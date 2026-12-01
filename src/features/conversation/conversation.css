@@ -1901,6 +1901,7 @@
   white-space: pre-wrap;
   user-select: text;
   -webkit-user-select: text;
+}
 
 /* tool-images: the images a tool returned (a Read of a PNG, an MCP screenshot),
    a strip of thumbnails under the call's row — one more division of the rail,
