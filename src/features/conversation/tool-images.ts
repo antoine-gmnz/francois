@@ -36,3 +36,22 @@ export function stepImage(index: number, count: number, key: string): number | n
   if (key === 'ArrowLeft') return (index - 1 + count) % count;
   return null;
 }
+
+/** The row's count label — the same words the core writes as an image-only meta. */
+export function imagesLabel(count: number): string {
+  return count === 1 ? 'image' : `${count} images`;
+}
+
+/**
+ * True when the row's meta only restates the image count (`image`, `3 images`)
+ * — the images chip says it already, so the plain chip is dropped.
+ */
+export function isImageCountMeta(meta: string | undefined, count: number): boolean {
+  return meta !== undefined && count > 0 && meta === imagesLabel(count);
+}
+
+/** Thumbnails shown inline in the row; anything past `max` reads as `+N`. */
+export const MAX_INLINE_THUMBS = 3;
+export function visibleThumbs(images: ToolImage[], max = MAX_INLINE_THUMBS): { shown: ToolImage[]; overflow: number } {
+  return { shown: images.slice(0, max), overflow: Math.max(0, images.length - max) };
+}

@@ -25,6 +25,7 @@ import type { RuntimeToolCall, SessionId } from '../../../contract/common';
 import type { StepDetail } from '../../../contract/command-inspect';
 import CommandBlock from '../commands/CommandCard';
 import { ToolImages } from './ToolImages';
+import { isImageCountMeta } from './tool-images';
 import { toneVar } from '../../lib/tone';
 import { stepDetail as fetchStepDetail } from '../../lib/api';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
@@ -239,7 +240,10 @@ function ToolRowImpl({
   /** command-inspect FR-16: threaded to the mounted StepDetailPanel. */
   onOpenShell?: () => void;
 }) {
-  const chips = toolResultChips(b.meta, b.tone);
+  // tool-images: the images chip carries the count, so an image-only meta
+  // (`image`, `3 images`) is not repeated as a plain chip beside it.
+  const imageCount = b.images?.length ?? 0;
+  const chips = isImageCountMeta(b.meta, imageCount) ? [] : toolResultChips(b.meta, b.tone);
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<StepDetail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -284,6 +288,8 @@ function ToolRowImpl({
   // actually the thing about to toggle.
   function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (!expandable) return;
+    // Keys from a control inside the row (the tool-images chip) are its own.
+    if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       handleClick();
@@ -326,6 +332,7 @@ function ToolRowImpl({
               ))
             )}
           </span>
+          {b.images !== undefined && b.images.length > 0 && <ToolImages images={b.images} />}
           {expandable && (
             <span className="toolrow__disclosure">
               open <span className="toolrow__chevron">⌄</span>
@@ -333,7 +340,6 @@ function ToolRowImpl({
           )}
         </span>
       </div>
-      {b.images !== undefined && b.images.length > 0 && <ToolImages images={b.images} />}
       {present && sessionId && b.hasDetail && phase && (
         <div key={phase} className={stepDetailWrapClass(exiting)}>
           <div className="step-detail-wrap__inner">
