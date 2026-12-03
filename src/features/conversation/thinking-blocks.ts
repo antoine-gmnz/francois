@@ -57,9 +57,35 @@ export const THINKING_EVENT_HANDLERS = {
 };
 
 /** What the disclosure row states. A live block has no text yet (the core
- *  sends it whole at the end), so it only says it is thinking. */
+ *  sends it whole at the end), so it only says it is thinking — the caret
+ *  beside it carries the "still going". A settled one is a past thought. */
 export function thinkingLabel(b: ThinkingConversationBlock): string {
-  return b.isStreaming ? 'Thinking…' : 'Thinking';
+  return b.isStreaming ? 'Thinking' : 'Thought';
+}
+
+/** Whitespace-separated words in a thought. */
+export function thinkingWordCount(text: string): number {
+  const t = text.trim();
+  return t === '' ? 0 : t.split(/\s+/).length;
+}
+
+/** The row's size figure — "214 words", "1.2k words". Derived from the text
+ *  alone, so it reads the same after a reload (the stream carries no duration). */
+export function thinkingMeta(text: string): string {
+  const n = thinkingWordCount(text);
+  const figure = n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(n);
+  return `${figure} ${n === 1 ? 'word' : 'words'}`;
+}
+
+/** Longest preview the collapsed row ever receives; CSS ellipsizes it to one
+ *  line, this only keeps a long thought out of the DOM twice. */
+const PREVIEW_MAX = 240;
+
+/** The collapsed row's one-line preview: the thought with its line breaks and
+ *  runs of whitespace folded to single spaces, capped at PREVIEW_MAX. */
+export function thinkingPreview(text: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > PREVIEW_MAX ? `${flat.slice(0, PREVIEW_MAX).trimEnd()}…` : flat;
 }
 
 /** Whether the row can open: only a settled block with something in it. */
