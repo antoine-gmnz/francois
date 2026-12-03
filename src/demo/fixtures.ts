@@ -358,7 +358,7 @@ export const TRANSCRIPT: ConversationBlock[] = [
     summary: 'state|nonce  ·  src/auth',
     meta: '18 matches in 6 files',
   },
-  // thinking-blocks: a settled thought, collapsed under its "Thinking" disclosure.
+  // thinking-blocks: a settled thought, collapsed under its "Thought" disclosure.
   {
     kind: 'thinking',
     blockId: `${b(4)}-thinking`,

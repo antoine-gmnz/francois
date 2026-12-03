@@ -1856,51 +1856,103 @@
 
 /* ── thinking-blocks (IMPROVEMENTS C1) ─────────────────────────────────────
    The model's extended thinking, collapsed inside the reply it precedes.
-   Muted on purpose: a thought is context for the answer, so it must never
-   read as louder than the prose under it. */
+   Figma "Transcript / Thinking" (283:30601). Muted on purpose: a thought is
+   context for the answer, so it must never read as louder than the prose
+   under it — the row has no fill until hovered, and only the live spark
+   carries colour (cyan = the live thing). */
 .thinking {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  border: 1px solid transparent;
+  border-radius: var(--radius-6);
   color: var(--text-faint);
-  font-size: var(--font-size-12);
 }
-.thinking--live {
-  flex-direction: row;
+.thinking--open {
+  background: var(--bg-rail);
+  border-color: var(--line-subtle);
+}
+.thinking__row {
+  display: flex;
   align-items: center;
-  gap: var(--space-6);
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-6) var(--space-10);
+  font: var(--type-ui);
+  color: inherit;
 }
 .thinking__toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-6);
-  align-self: flex-start;
-  padding: 0;
+  width: 100%;
   border: 0;
+  border-radius: var(--radius-6);
   background: none;
-  color: inherit;
-  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
-.thinking__toggle:hover,
-.thinking--open .thinking__toggle {
-  color: var(--text-muted);
+.thinking:not(.thinking--open) .thinking__toggle:hover {
+  background: var(--bg-rail);
 }
 .thinking__toggle:focus-visible {
   outline: 1px solid var(--border-focus);
-  outline-offset: 2px;
+  outline-offset: -1px;
+}
+.thinking__icon {
+  flex-shrink: 0;
+}
+.thinking--live .thinking__icon {
+  color: var(--state-running);
+}
+.thinking--open .thinking__icon {
+  color: var(--text-muted);
+}
+.thinking__label {
+  flex-shrink: 0;
+  font: var(--type-ui-medium);
+  color: var(--text-muted);
+}
+.thinking__toggle:hover .thinking__label,
+.thinking--open .thinking__label {
+  color: var(--text-secondary);
+}
+.thinking__meta {
+  flex-shrink: 0;
+  font: var(--type-mono);
+}
+.thinking__preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .thinking__caret {
-  width: 1ch;
+  flex-shrink: 0;
+  width: 14px;
+  text-align: center;
+  transition: transform 120ms ease;
 }
+.thinking--open .thinking__caret {
+  transform: rotate(90deg);
+}
+/* The thought sits under a 1px rule aligned with the label: row padding (10)
+   + icon (14) + gap (8) = 32. */
 .thinking__body {
+  padding: var(--space-2) var(--space-12) var(--space-12) var(--space-32);
+}
+.thinking__text {
   padding-left: var(--space-12);
   border-left: 1px solid var(--line-subtle);
+  font: var(--type-ui);
+  line-height: 20px;
   color: var(--text-muted);
-  line-height: 1.6;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   user-select: text;
   -webkit-user-select: text;
+}
+@media (prefers-reduced-motion: reduce) {
+  .thinking__caret {
+    transition: none;
+  }
 }
 
 /* tool-images: the images a tool returned (a Read of a PNG, an MCP screenshot),

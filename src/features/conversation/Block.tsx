@@ -110,7 +110,7 @@ function BlockImpl({
     return <SubagentBanner b={block} />;
   }
 
-  // thinking-blocks: the collapsed "Thinking" disclosure (ThinkingBlock.tsx).
+  // thinking-blocks: the collapsed "Thought" disclosure (ThinkingBlock.tsx).
   if (block.kind === 'thinking') {
     return <ThinkingBody b={block} />;
   }

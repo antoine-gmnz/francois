@@ -13,7 +13,7 @@ import {
   type TranscriptAction,
   type TranscriptState,
 } from './conversation-blocks';
-import { thinkingExpandable, thinkingLabel } from './thinking-blocks';
+import { thinkingExpandable, thinkingLabel, thinkingMeta, thinkingPreview, thinkingWordCount } from './thinking-blocks';
 import { groupTurns, turnIsStreaming } from './transcript-turns';
 
 const S0: TranscriptState = { blocks: [], windowSize: RENDER_WINDOW };
@@ -146,12 +146,46 @@ describe('thinking blocks inside turns', () => {
 describe('thinking disclosure helpers', () => {
   it('a live block says it is thinking and cannot open', () => {
     const b = { kind: 'thinking', blockId: 'k', isStreaming: true, text: '' } as const;
-    expect(thinkingLabel(b)).toBe('Thinking…');
+    expect(thinkingLabel(b)).toBe('Thinking');
     expect(thinkingExpandable(b)).toBe(false);
   });
-  it('a settled block with text opens', () => {
+  it('a settled block reads as a past thought and opens', () => {
     const b = { kind: 'thinking', blockId: 'k', isStreaming: false, text: 'x' } as const;
-    expect(thinkingLabel(b)).toBe('Thinking');
+    expect(thinkingLabel(b)).toBe('Thought');
     expect(thinkingExpandable(b)).toBe(true);
+  });
+});
+
+describe('thinkingWordCount', () => {
+  it('counts whitespace-separated words across lines', () => {
+    expect(thinkingWordCount('one two\n\nthree\tfour  ')).toBe(4);
+  });
+  it('is zero for empty or blank text', () => {
+    expect(thinkingWordCount('')).toBe(0);
+    expect(thinkingWordCount('  \n ')).toBe(0);
+  });
+});
+
+describe('thinkingMeta', () => {
+  it('pluralises the word count', () => {
+    expect(thinkingMeta('one')).toBe('1 word');
+    expect(thinkingMeta('one two')).toBe('2 words');
+  });
+  it('abbreviates thousands', () => {
+    expect(thinkingMeta(Array(1240).fill('w').join(' '))).toBe('1.2k words');
+  });
+});
+
+describe('thinkingPreview', () => {
+  it('collapses newlines and runs of whitespace onto one line', () => {
+    expect(thinkingPreview('  First line.\n\n  Second   line.\n')).toBe('First line. Second line.');
+  });
+  it('is empty-safe', () => {
+    expect(thinkingPreview('')).toBe('');
+  });
+  it('caps a long thought so the row never carries the whole text', () => {
+    const p = thinkingPreview('a '.repeat(500));
+    expect(p.length).toBeLessThanOrEqual(241);
+    expect(p.endsWith('…')).toBe(true);
   });
 });
