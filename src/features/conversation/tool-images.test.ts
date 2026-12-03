@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatImageBytes, imageCaption, imageFileName, stepImage } from './tool-images';
+import { formatImageBytes, imageCaption, imageFileName, imagesLabel, isImageCountMeta, stepImage, visibleThumbs } from './tool-images';
 import { transcriptReducer } from './conversation-blocks';
 import { compactBlocks } from './tool-runs';
 import type { ToolImage } from '../../../contract/common';
@@ -8,6 +8,26 @@ import type { ToolConversationBlock } from '../../../contract/conversation-view'
 const png: ToolImage = { path: 'C:\\data\\tool-images\\s1\\b1-0.png', mime: 'image/png', bytes: 14_336 };
 
 describe('tool-images helpers', () => {
+  it('labels the count the way the core writes an image-only meta', () => {
+    expect(imagesLabel(1)).toBe('image');
+    expect(imagesLabel(3)).toBe('3 images');
+  });
+
+  it('recognises the image-only meta so the row does not say it twice', () => {
+    expect(isImageCountMeta('image', 1)).toBe(true);
+    expect(isImageCountMeta('3 images', 3)).toBe(true);
+    expect(isImageCountMeta('12 lines', 1)).toBe(false);
+    expect(isImageCountMeta('image', 2)).toBe(false);
+    expect(isImageCountMeta(undefined, 1)).toBe(false);
+  });
+
+  it('shows at most three thumbnails and counts the rest', () => {
+    const many = Array.from({ length: 7 }, (_, i) => ({ ...png, path: `p${i}.png` }));
+    expect(visibleThumbs(many)).toEqual({ shown: many.slice(0, 3), overflow: 4 });
+    expect(visibleThumbs(many.slice(0, 2))).toEqual({ shown: many.slice(0, 2), overflow: 0 });
+    expect(visibleThumbs([])).toEqual({ shown: [], overflow: 0 });
+  });
+
   it('formats sizes as a glance', () => {
     expect(formatImageBytes(512)).toBe('512 B');
     expect(formatImageBytes(14_336)).toBe('14 KB');
