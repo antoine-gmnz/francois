@@ -366,21 +366,20 @@ fn live_flow_relays_confirmations_and_waiting_states() {
         cp2.state.waiting.questions
     );
 
-    // Reframe (CP2) as the card relays it: Cohorte 4.2 only relays CP2
-    // continue|correct from a pipe; reframe is a person's decision (exit 5).
-    let (_, res) = sb.act(
-        "reframe CP2 (relayed)",
-        &Action::Checkpoint {
-            ticket: t.clone(),
-            cp: "cp2".into(),
-            action: "reframe".into(),
-            note: Some("narrow it".into()),
-        },
-    );
+    // Reframe (CP2): cohorte 4.2 relays only continue|correct from a pipe,
+    // so Francois no longer relays it at all (it is a `Decision::Cp2Reframe`
+    // through the confirmation PTY). The relay is refused before any spawn.
+    let relayed = actions::argv(&Action::Checkpoint {
+        ticket: t.clone(),
+        cp: "cp2".into(),
+        action: "reframe".into(),
+        note: Some("narrow it".into()),
+    });
     eprintln!(
-        "LIVE | reframe relayed | {:?}",
-        res.as_ref().map_err(|e| e.code)
+        "LIVE | reframe relayed | refused before spawning: {}",
+        relayed.is_err()
     );
+    assert!(relayed.is_err());
 
     // Continue (CP2, relayed) — on a security question the detached drive
     // asks again and parks again: record what the relay achieves.
