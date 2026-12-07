@@ -80,6 +80,34 @@
 .cohorte-card__actions .btn svg {
   flex-shrink: 0;
 }
+.cohorte-card__terminal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.cohorte-card__terminal-text {
+  margin: 0;
+  font: var(--type-small);
+  color: var(--text-muted);
+}
+.cohorte-card__terminal-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.cohorte-card__terminal-cmd {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--space-4) var(--space-8);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  font: var(--type-mono-small);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .cohorte-card__hint {
   margin: 0;
   font: var(--type-small);

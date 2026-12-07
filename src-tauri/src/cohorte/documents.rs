@@ -441,6 +441,10 @@ mod tests {
     const STATUS_FRAMING: &str = include_str!("fixtures/v4.2.0/status-framing.json");
     const STATUS_CP2: &str = include_str!("fixtures/v4.2.0/status-cp2.json");
     const STATUS_ELSEWHERE: &str = include_str!("fixtures/v4.2.0/status-elsewhere.json");
+    // Captured live: the detached autopilot met a security question, which
+    // 4.2.0 answers only at an interactive `cohorte autopilot <id>`.
+    const STATUS_CP2_TERMINAL_Q: &str =
+        include_str!("fixtures/v4.2.0/status-cp2-terminal-question.json");
     const ACT_CP2: &str = include_str!("fixtures/v4.2.0/autopilot-cp2.json");
     const ACT_ELSEWHERE: &str = include_str!("fixtures/v4.2.0/autopilot-elsewhere.json");
     const TAKE: &str = include_str!("fixtures/v4.2.0/take.json");
@@ -510,6 +514,24 @@ mod tests {
         );
         let cp = d.state.feature.checkpoint.unwrap();
         assert_eq!(cp.kind, "cp2");
+    }
+
+    #[test]
+    fn a_terminal_only_question_parks_as_a_plain_cp2_checkpoint() {
+        let d = parse_status(STATUS_CP2_TERMINAL_Q, None, 0).unwrap();
+        assert_eq!(d.state.waiting.code, WaitingCode::Checkpoint);
+        assert_eq!(d.state.waiting.word, "cp2");
+        // no structured question: only the prose reason says where to answer
+        assert!(d.state.waiting.questions.is_none_or(|q| q.is_empty()));
+        let reason = d.state.waiting.reason.as_deref().expect("a reason");
+        assert!(reason.contains("answered only at the terminal"), "{reason}");
+        assert!(
+            reason.contains("`cohorte autopilot export-csv`"),
+            "{reason}"
+        );
+        let cp = d.state.feature.checkpoint.expect("the open checkpoint");
+        assert_eq!(cp.kind, "cp2");
+        assert_eq!(cp.reason.as_deref(), Some(reason));
     }
 
     #[test]

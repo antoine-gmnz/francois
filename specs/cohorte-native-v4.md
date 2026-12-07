@@ -196,6 +196,13 @@ action, `Esc` = blur (gate-keys reuse); `n` in the Tickets list = New ticket.
     text (Cohorte refuses a reframe without words) and runs `checkpoint <t> reframe --note=<text>`
     without `--detach` — 4.2.0 runs a confirmed reframe in the foreground regardless, so the strip
     follows the lead's re-framing turn until it rests. A confirmed reframe clears the answer box.
+  - CP2 parked on a question Cohorte answers **only at a terminal** (a security / irreversible /
+    cost question met by a detached drive; 4.2.0 says so only in prose — the reason contains
+    "answered only at the terminal" and/or `` run `cohorte autopilot ``): **no Continue** (the
+    detached drive re-asks and re-parks at CP2, forever), Correct, Reframe… and Abandon… stay, and the card
+    explains that Cohorte takes this answer only at a terminal and shows the exact command
+    `cohorte autopilot <id> --project <root>` with a **Copy** button. Without the phrase the card is
+    the plain CP2 card.
   - CP3: summary + PR link → **Approve and ship…** · **Correct** · **Abandon…** — approve and abandon
     confirmed in the card.
   - CP0 / CP4 / merge: action buttons all confirmed in the card (`ticket move … backlog|rejected`,
@@ -513,7 +520,10 @@ page `124:2`); redraw only where adaptation fails. New or changed surfaces:
 
 Upstream requests (filed separately): `cohorte watch --json` (or `autopilot --follow --json`) event
 stream; pause/resume/cancel of a drive; a sanctioned confirmation channel for a host UI such as
-Francois (so the in-card PTY can be replaced by an explicit API without weakening the check).
+Francois (so the in-card PTY can be replaced by an explicit API without weakening the check); a
+structured marker on a question that is answered only at a terminal (e.g. `rest.answerAt:
+"terminal"`, mirrored on `feature.checkpoint`) instead of prose in `reason`, so a host UI does not
+have to match Cohorte's wording to know Continue cannot get past it.
 
 ## Remediation
 
@@ -545,3 +555,7 @@ Francois (so the in-card PTY can be replaced by an explicit API without weakenin
 ### 2026-12-07 — CP2 reframe is person-only (found against the real cohorte 4.2.0)
 
 - 2026-12-07 — 1 finding (HIGH), fixed on `fix/cohorte-cp2-reframe-person-only`: the card's **Reframe** relayed `checkpoint <t> reframe --note=… --detach --json --no-interactive`, which 4.2.0 refuses from a pipe (exit 5 → `COHORTE_PERSON_ONLY`, logged as a contract bug), so Reframe always failed. Reframe is now `CohortePersonDecision` `cp2-reframe {ticket, note}` through the confirmation PTY (FR-14…16), `reframe` is gone from the relayed CP2 actions, the note is required (Cohorte: "say what the lead should change"; the card used to mark it optional), and `--detach` is not passed (4.2.0 ignores it for a confirmed reframe: "this decision runs here, in the foreground").
+
+### 2026-12-07 — CP2 terminal-only question (found against the real cohorte 4.2.0)
+
+- 2026-12-07 — 1 finding (HIGH), fixed on `fix/cohorte-cp2-terminal-question`: a detached drive that meets a security / irreversible / cost question parks at CP2 with `waiting: []` and a prose reason ("… is answered only at the terminal that runs it: run `cohorte autopilot <id>` in a terminal"); the card's **Continue** relay exits 0, the drive re-asks and re-parks with a new `openedAt`, an endless loop with no way out. The card now recognises the phrase (frontend-only, conservative match; absent → unchanged), drops Continue, and shows the `cohorte autopilot <id> --project <root>` command with Copy. Fixture `status-cp2-terminal-question.json` pins the captured document (parses to `checkpoint` / `cp2`). Upstream request filed for a structured marker (§11).
