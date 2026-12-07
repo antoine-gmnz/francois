@@ -196,7 +196,15 @@ export const useCohorteStore = create<CohorteStoreState>()((set) => ({
         case 'confirm.exited': {
           if (s.dismissed[e.confirmId]) return {};
           const open = confirmFor(s, e.confirmId);
-          if (open) return { confirms: { ...s.confirms, [open.root]: { ...open, exitCode: e.exitCode } } };
+          if (open) {
+            const confirms = { ...s.confirms, [open.root]: { ...open, exitCode: e.exitCode } };
+            // A decision that carried the reply box's words (CP2 reframe) spent them once Cohorte took it.
+            const key = draftKey(open.root, open.ticket);
+            if (e.exitCode !== 0 || !('note' in open.decision) || !(key in s.drafts)) return { confirms };
+            const drafts = { ...s.drafts };
+            delete drafts[key];
+            return { confirms, drafts };
+          }
           return { pendingConfirm: bufferEarly(s.pendingConfirm, e.confirmId, (p) => ({ ...p, exitCode: e.exitCode })) };
         }
       }

@@ -59,6 +59,8 @@ export function decisionLabel(d: CohortePersonDecision): string {
     case 'cp2-abandon':
     case 'cp3-abandon':
       return `Abandon ${d.ticket}`;
+    case 'cp2-reframe':
+      return `Reframe ${d.ticket}`;
     case 'cp3-approve':
       return `Approve and ship ${d.ticket}`;
     case 'merge':

@@ -50,14 +50,39 @@ pub enum Action {
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Decision {
-    Cp0 { ticket: String, to: String },
-    Cp1Abandon { ticket: String },
-    Cp2Abandon { ticket: String },
-    Cp3Abandon { ticket: String },
-    Cp3Approve { ticket: String },
-    Merge { ticket: String },
-    Accept { ticket: String, verdict: String },
-    TakeOver { ticket: String },
+    Cp0 {
+        ticket: String,
+        to: String,
+    },
+    Cp1Abandon {
+        ticket: String,
+    },
+    Cp2Abandon {
+        ticket: String,
+    },
+    Cp3Abandon {
+        ticket: String,
+    },
+    Cp3Approve {
+        ticket: String,
+    },
+    /// CP2 reframe: sends the feature back to the lead with the user's words.
+    /// Person-only in cohorte 4.2.0 (`bin/flow.js` relays only cp2
+    /// continue|correct from a pipe), and `--note` is required by Cohorte.
+    Cp2Reframe {
+        ticket: String,
+        note: String,
+    },
+    Merge {
+        ticket: String,
+    },
+    Accept {
+        ticket: String,
+        verdict: String,
+    },
+    TakeOver {
+        ticket: String,
+    },
 }
 
 fn invalid(msg: impl Into<String>) -> AppError {
@@ -152,20 +177,20 @@ pub fn argv(action: &Action) -> Result<Vec<String>, AppError> {
         } => {
             let allowed: &[&str] = match cp.as_str() {
                 "cp1" => &["approve", "correct"],
-                "cp2" => &["continue", "correct", "reframe"],
+                // `reframe` is a person's decision in 4.2.0 (exit 5 from a
+                // pipe): it goes through the confirmation PTY (`Decision::Cp2Reframe`).
+                "cp2" => &["continue", "correct"],
                 _ => return Err(invalid("Only CP1 and CP2 answers can be relayed.")),
             };
             if !allowed.contains(&action.as_str()) {
                 return Err(invalid(format!("`{action}` is not a {cp} answer.")));
             }
             let mut v = vec![s("checkpoint"), s(check_ticket(ticket)?), action.clone()];
-            // `correct` and `reframe` redirect the work: they need the words.
+            // `correct` redirects the work: it needs the words.
             // `approve` / `continue` may carry them.
             match note.as_deref().map(sanitize_note).transpose()? {
                 Some(n) if !n.trim().is_empty() => v.push(bound("--note", n)),
-                _ if matches!(action.as_str(), "correct" | "reframe") => {
-                    return Err(invalid("A note is required."))
-                }
+                _ if action == "correct" => return Err(invalid("A note is required.")),
                 // Cohorte refuses a pipe-relayed answer with no `--note`
                 // ("not typed at a terminal"), so the relay always supplies one.
                 _ => v.push(bound("--note", "approved from Francois (no comment)")),
@@ -219,6 +244,9 @@ pub fn argv(action: &Action) -> Result<Vec<String>, AppError> {
 /// `cp3-approve` and `merge` carry `--detach`: Cohorte applies the decision in
 /// the foreground, then hands only what follows to a background drive, so the
 /// PTY ends once the person's part is done instead of running the whole ship.
+/// `cp2-reframe` does not: 4.2.0 ignores `--detach` for a confirmed reframe
+/// ("this decision runs here, in the foreground") and follows the lead's
+/// re-framing turn in the PTY, so passing it would only mislead `shown`.
 pub fn decision_argv(d: &Decision, root: &str) -> Result<(Vec<String>, String), AppError> {
     let s = |v: &str| v.to_string();
     let args = match d {
@@ -241,6 +269,12 @@ pub fn decision_argv(d: &Decision, root: &str) -> Result<(Vec<String>, String), 
                 s("--detach"),
             ]
         }
+        Decision::Cp2Reframe { ticket, note } => vec![
+            s("checkpoint"),
+            s(check_ticket(ticket)?),
+            s("reframe"),
+            bound("--note", nonblank_note(note)?),
+        ],
         Decision::Merge { ticket } => vec![s("merge"), s(check_ticket(ticket)?), s("--detach")],
         Decision::Accept { ticket, verdict } => {
             if !["ok", "not-quite"].contains(&verdict.as_str()) {
@@ -322,22 +356,65 @@ mod tests {
     }
 
     #[test]
-    fn a_reframe_carries_the_users_words() {
-        let v = argv(&parse(
+    fn a_cp2_reframe_is_never_relayed() {
+        // cohorte 4.2.0 relays only cp1 approve|reply and cp2 continue|correct
+        // from a pipe; a reframe is the person's (exit 5 → COHORTE_PERSON_ONLY).
+        let e = argv(&parse(
             serde_json::json!({"verb":"checkpoint","ticket":"T-1",
             "cp":"cp2","action":"reframe","note":"narrow it"}),
         ))
+        .unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn a_cp2_reframe_decision_carries_the_users_words_without_detach() {
+        let d = |v: serde_json::Value| serde_json::from_value::<Decision>(v).unwrap();
+        use serde_json::json;
+        let (argv, shown) = decision_argv(
+            &d(json!({"kind":"cp2-reframe","ticket":"T-1","note":"narrow\r it\u{1b}"})),
+            "/r",
+        )
         .unwrap();
+        // 4.2.0 runs a confirmed reframe in the foreground whatever --detach
+        // says, so it is not passed (the shown command stays what runs).
         assert_eq!(
-            v,
+            argv,
             [
                 "checkpoint",
                 "T-1",
                 "reframe",
                 "--note=narrow it",
-                "--detach"
+                "--project",
+                "/r"
             ]
         );
+        assert_eq!(shown, "cohorte checkpoint T-1 reframe --note=narrow it");
+        // free text that looks like a flag stays bound to --note
+        let (argv, _) = decision_argv(
+            &d(json!({"kind":"cp2-reframe","ticket":"T-1","note":"--detach"})),
+            "/r",
+        )
+        .unwrap();
+        assert!(argv.iter().any(|a| a == "--note=--detach"));
+        assert!(!argv.iter().any(|a| a == "--detach"));
+        // Cohorte refuses a reframe without words ("say what the lead should change")
+        for blank in [" \n ", "", "\u{1b}"] {
+            let e = decision_argv(
+                &d(json!({"kind":"cp2-reframe","ticket":"T-1","note":blank})),
+                "/r",
+            )
+            .unwrap_err();
+            assert_eq!(e.code, ErrorCode::InvalidInput);
+        }
+        let missing: Result<Decision, _> =
+            serde_json::from_value(json!({"kind":"cp2-reframe","ticket":"T-1"}));
+        assert!(missing.is_err(), "the note is part of the decision");
+        assert!(decision_argv(
+            &d(json!({"kind":"cp2-reframe","ticket":"-x","note":"n"})),
+            "/r"
+        )
+        .is_err());
     }
 
     #[test]
@@ -438,6 +515,7 @@ mod tests {
             json!({"kind":"merge","ticket":"T-1"}),
             json!({"kind":"accept","ticket":"T-1","verdict":"not-quite"}),
             json!({"kind":"take-over","ticket":"T-1"}),
+            json!({"kind":"cp2-reframe","ticket":"T-1","note":"n"}),
         ] {
             let (argv, _) = decision_argv(&d(dec.clone()), "/r").unwrap();
             assert!(

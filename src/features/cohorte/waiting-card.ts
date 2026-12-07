@@ -24,7 +24,8 @@ export type NoteRule = 'none' | 'optional' | 'required';
 
 export type CardRun =
   | { mode: 'relay'; build: (note: string) => CohorteAction }
-  | { mode: 'confirm'; decision: CohortePersonDecision };
+  /** `decision` is fixed, or built from the reply box when the decision carries the user's words (CP2 reframe). */
+  | { mode: 'confirm'; decision: CohortePersonDecision | ((note: string) => CohortePersonDecision) };
 
 export interface CardAction {
   id: string;
@@ -167,7 +168,8 @@ export function cardActions(kind: CardKind, ticket: string): CardAction[] {
       return [
         { id: 'continue', label: 'Continue', tier: 'primary', note: 'optional', run: { mode: 'relay', build: (n) => ({ verb: 'checkpoint', ticket, cp: 'cp2', action: 'continue', ...withNote(n) }) } },
         { id: 'correct', label: 'Correct', tier: 'secondary', note: 'required', run: { mode: 'relay', build: (n) => ({ verb: 'checkpoint', ticket, cp: 'cp2', action: 'correct', ...withNote(n) }) } },
-        { id: 'reframe', label: 'Reframe', tier: 'secondary', note: 'optional', run: { mode: 'relay', build: (n) => ({ verb: 'checkpoint', ticket, cp: 'cp2', action: 'reframe', ...withNote(n) }) } },
+        // cohorte 4.2.0 relays only continue/correct from a pipe: a reframe is the person's, typed `yes` in the strip.
+        { id: 'reframe', label: 'Reframe…', tier: 'secondary', note: 'required', run: { mode: 'confirm', decision: (n) => ({ kind: 'cp2-reframe', ticket, note: n.trim() }) } },
         abandon('cp2-abandon', ticket),
       ];
     case 'cp3':
@@ -194,6 +196,11 @@ export function cardActions(kind: CardKind, ticket: string): CardAction[] {
     default:
       return [];
   }
+}
+
+/** The decision a confirm button starts, with the reply box's current text. */
+export function decisionFor(run: Extract<CardRun, { mode: 'confirm' }>, note: string): CohortePersonDecision {
+  return typeof run.decision === 'function' ? run.decision(note) : run.decision;
 }
 
 /** Whether `action` may run with the reply box's current text. */

@@ -44,6 +44,7 @@ describe('confirmOutcome', () => {
 describe('decisionLabel', () => {
   it('names each decision', () => {
     expect(decisionLabel({ kind: 'cp3-approve', ticket: 'T-1' })).toBe('Approve and ship T-1');
+    expect(decisionLabel({ kind: 'cp2-reframe', ticket: 'T-1', note: 'n' })).toBe('Reframe T-1');
     expect(decisionLabel({ kind: 'cp0', ticket: 'T-1', to: 'rejected' })).toBe('Reject T-1');
     expect(decisionLabel({ kind: 'accept', ticket: 'T-1', verdict: 'not-quite' })).toBe('Send T-1 back');
   });

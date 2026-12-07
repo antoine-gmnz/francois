@@ -86,6 +86,28 @@ describe('confirmation output', () => {
     expect(get().confirms[ROOT]).toMatchObject({ output: 'Merge? (yes/no)', exitCode: 0, submitted: false });
   });
 
+  it('a confirmed reframe spends the reply draft it carried; a declined one keeps it', () => {
+    const k = draftKey(ROOT, 'T-42');
+    const reframe = (id: string) =>
+      get().beginConfirm({ confirmId: id, root: ROOT, ticket: 'T-42', decision: { kind: 'cp2-reframe', ticket: 'T-42', note: 'narrow it' }, command: 'x', startedAt: 1 });
+    get().setDraft(k, 'narrow it');
+    reframe('r1');
+    get().applyEvent({ type: 'confirm.exited', confirmId: 'r1', exitCode: 1 });
+    expect(get().drafts[k]).toBe('narrow it');
+    get().closeConfirm(ROOT);
+    reframe('r2');
+    get().applyEvent({ type: 'confirm.exited', confirmId: 'r2', exitCode: 0 });
+    expect(k in get().drafts).toBe(false);
+  });
+
+  it('a confirmed decision without words leaves the draft alone', () => {
+    const k = draftKey(ROOT, 'T-42');
+    get().setDraft(k, 'keep');
+    start();
+    get().applyEvent({ type: 'confirm.exited', confirmId: 'c1', exitCode: 0 });
+    expect(get().drafts[k]).toBe('keep');
+  });
+
   it('buffers output that arrives before the start call resolved', () => {
     get().applyEvent({ type: 'confirm.output', confirmId: 'c2', chunk: 'early ' });
     get().applyEvent({ type: 'confirm.exited', confirmId: 'c2', exitCode: 1 });
