@@ -1,12 +1,20 @@
 ---
 id: cli-companion
 title: CLI companion (the `francois` CLI)
-status: shipped
+status: frozen
 created: 2026-07-18
 depends_on: [session-engine]
 ---
 
 # CLI companion (the `francois` CLI)
+
+> **Status note — 2026-12-07: back to `frozen`.** Commit 0d4b4ea (2026-11-26) marked this spec
+> `shipped`, but none of it is built: there is no socket or named-pipe listener in the core, no
+> `CliHello`/`CliRequest` handling, no `contract/cli-companion.ts`, and the `francois` binary has no
+> `version`/`sessions`/`agents` verbs. What does exist under the `francois` name is the npm launcher
+> (`packaging/npm/bin/francois.js`: launch, `--attach`, `--version`, `shortcut`, `uninstall`) and
+> `francois ext install|list|remove` from `extension-install`, which work on the filesystem and
+> never talk to the running app. `docs/reference/cli.md` already describes this spec as not built.
 
 ## 1. Summary
 
