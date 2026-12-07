@@ -84,7 +84,9 @@ The stream grants nothing: it cannot answer, approve or move anything, and its c
 reaches the UI (only "poll now"). The child is spawned like every other `cohorte` call (FR-2);
 lines are bounded; ticket ids are validated before use; an unknown major stops the reader.
 
-## 7. Open points for Antoine
+## 7. Decisions on the open points (2026-12-07)
+
+Decided: root-wide kick until Cohorte freezes its line shape; 30 s / 60 s safety cadences; `doctor` stays on its 10-minute poll. The original questions:
 
 - Use the ticket id to poll only that feature (instead of a root-wide kick) once Cohorte's line
   shape is frozen.
