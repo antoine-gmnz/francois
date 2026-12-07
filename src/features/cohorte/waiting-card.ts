@@ -137,17 +137,21 @@ export function cardBody(state: CohorteFeatureState): string[] {
   return lines;
 }
 
-// cohorte 4.2.0 parks a detached drive at CP2 when it meets a security /
-// irreversible / cost question, and takes the answer ONLY at an interactive
-// `cohorte autopilot <id>`: its reason says "… is answered only at the terminal
-// that runs it: run `cohorte autopilot <id>` in a terminal". There is no
-// structured marker yet (upstream request in the spec), so match the prose
-// conservatively — either signal is enough; neither → the card is unchanged.
+// A detached drive that meets a security / irreversible / cost question parks
+// at CP2 and takes the answer ONLY at an interactive `cohorte autopilot <id>`.
+// cohorte ≥ 4.3.0 says so in a structured field (`waiting.answerAt ===
+// 'terminal'`, read from `rest.answerAt` / `checkpoint.answerAt` by the core),
+// which wins. cohorte 4.2.0 has no field — only its reason says "… is answered
+// only at the terminal that runs it: run `cohorte autopilot <id>` in a
+// terminal" — so without the field we still match that prose conservatively:
+// either signal is enough; neither → the card is unchanged. Keep the fallback
+// while 4.2.0 is in the supported range.
 const AT_TERMINAL = [/answered only at the terminal/i, /run `cohorte autopilot\b/i];
 
 /** Whether this CP2 waits on a question Cohorte answers only at a terminal (Continue would re-park it forever). */
 export function answeredAtTerminal(state: CohorteFeatureState): boolean {
   if (cardKind(state) !== 'cp2') return false;
+  if (state.waiting.answerAt === 'terminal') return true;
   const reasons = [state.waiting.reason, state.feature.checkpoint?.reason];
   return reasons.some((r) => typeof r === 'string' && AT_TERMINAL.some((re) => re.test(r)));
 }

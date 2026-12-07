@@ -155,6 +155,23 @@ describe('a CP2 question Cohorte answers only at a terminal', () => {
     expect(answeredAtTerminal(featureState({ code: 'error', word: 'failed', reason: REASON }))).toBe(false);
   });
 
+  it('reads cohorte 4.3.0 `answerAt: "terminal"` first, whatever the prose says', () => {
+    // fixture v4.3.0/status-cp2-answer-at-terminal.json carries the field; the reason may change wording
+    expect(answeredAtTerminal(featureState(
+      { code: 'checkpoint', word: 'cp2', reason: 'Should the export require the admin role?', answerAt: 'terminal' },
+      { phase: 'cp2', checkpoint: { kind: 'cp2', reason: null, openedAt: 'x' } },
+    ))).toBe(true);
+    expect(answeredAtTerminal(featureState({ code: 'checkpoint', word: 'cp2', reason: null, answerAt: 'terminal' }, { phase: 'cp2' }))).toBe(true);
+    // still a CP2-only notion
+    expect(answeredAtTerminal(featureState({ code: 'lead', word: 'lead', reason: null, answerAt: 'terminal' }))).toBe(false);
+  });
+
+  it('falls back to the 4.2.0 prose when the field is absent', () => {
+    const s = parked(REASON);
+    expect(s.waiting.answerAt).toBeUndefined();
+    expect(answeredAtTerminal(s)).toBe(true);
+  });
+
   it('drops Continue (it re-parks forever) and keeps Correct and Abandon', () => {
     const acts = cardActions('cp2', 'export-csv', { answeredAtTerminal: true });
     expect(acts.map((a) => a.id)).not.toContain('continue');

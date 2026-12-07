@@ -75,7 +75,7 @@ traffic, just sooner.
 | A first line soon after start | not stated | **ask**: emit a `hello` (or a snapshot) line at once, so a host can tell "supported and quiet" from "hung" — this reader treats a silent stream as not live and keeps polling |
 | Pause / resume / cancel of a drive | `autopilot <id> --pause | --resume | --cancel`, documented exit codes | ✓ (Francois buttons: later spec) |
 | A sanctioned confirmation channel for a host UI | **not done**, proposal only (`docs/design/host-confirmation.md`) — security boundary "the agent does not click for the human" | ✗ by decision — Francois keeps the in-card PTY (FR-14…16), which already respects that boundary |
-| *(new, from the 2026-12-07 validation run)* a structured marker when a question can only be answered at a terminal | not in lot 6 | **ask**: e.g. `rest.answerAt: "terminal"` on the status document, instead of prose in `reason` (see `fix/cohorte-cp2-terminal-question`) |
+| *(new, from the 2026-12-07 validation run)* a structured marker when a question can only be answered at a terminal | not in lot 6 | ✓ **delivered in 4.3.0**: `rest.answerAt: "terminal"` and `feature.checkpoint.answerAt: "terminal"` — Francois reads it first, prose kept as the 4.2.0 fallback (`feat/cohorte-answer-at`) |
 | *(new)* reframe at CP2 | relayable only `cp2 continue|correct` | none needed — Francois moves reframe to the confirmation PTY (`fix/cohorte-cp2-reframe-person-only`) |
 
 ## 6. Security
