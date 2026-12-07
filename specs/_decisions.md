@@ -102,6 +102,7 @@
 
 - 2026-12-07 · surfaces · Integrate Cohorte 4 natively through its public `cohorte` CLI only (`>=4.2.0 <5.0.0`, `--json` + exit codes) and never read or write its state files — because the CLI is the contract Cohorte publishes and its state layout is not · supersedes 2026-11-17 surfaces · cohorte-native-v4
 - 2026-12-07 · security · A relayed Cohorte answer always carries the user's own typed words; Francois never fills `--note` with a default — because Cohorte records that note as the developer's validation · cohorte-native-v4
+- 2026-12-07 · surfaces · The francois-plugin-cohorte extension is retired: the native integration is the only Cohorte path and Francois no longer hides or special-cases the plugin (FR-40 removed) — because two ways to show Cohorte meant two to keep in step with its CLI · cohorte-native-v4
 
 ## Superseded
 

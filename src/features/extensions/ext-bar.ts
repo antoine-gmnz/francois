@@ -37,11 +37,9 @@ export function barExtensions(
   pinned: readonly ExtensionId[],
   sticky: readonly string[],
   activeId: ExtensionId | null,
-  /** cohorte-native-v4 FR-40: ids a built-in surface replaces for this project — no tab, no pin. */
-  hidden: readonly string[] = [],
 ): ExtensionInfo[] {
   const pins = new Set(pinned);
-  return visibleExtensions(list, sticky).filter((e) => !hidden.includes(e.id) && (pins.has(e.id) || e.id === activeId));
+  return visibleExtensions(list, sticky).filter((e) => pins.has(e.id) || e.id === activeId);
 }
 
 /** The `2 on` badge in the `◈` menu header. Counts the switch, not the pin. */

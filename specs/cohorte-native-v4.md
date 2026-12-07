@@ -249,7 +249,10 @@ action, `Esc` = blur (gate-keys reuse); `n` in the Tickets list = New ticket.
 
 ### 4.6 Plugin coexistence
 
-- **FR-40 [core+front]** When the native integration is `detected` for a project, the
+- **FR-40 — retired 2026-12-07** (the extension itself is retired; native is the only path; the
+  hiding code is removed — an installed copy is an ordinary extension the user removes with
+  `francois ext remove cohorte`). Original text, kept for history:
+  When the native integration is `detected` for a project, the
   `francois-plugin-cohorte` extension's panels are hidden for that project (its tab and pin), with a
   one-line note in the extension's row: "Replaced by the built-in Cohorte integration". Detection
   `not-detected` / `cli-*` leaves the plugin untouched.
@@ -504,7 +507,7 @@ page `124:2`); redraw only where adaptation fails. New or changed surfaces:
   — 2026-12-07: unit-tested (`actions.test.ts`); not observed in the app (validation 2026-12-07: `specs/research/cohorte-native-v4-validation.md`)
 - [ ] Settings · Cohorte shows doctor's non-ok checks with their fix and the 30-day cost (FR-38).
   — 2026-12-07: real `doctor --json` (exit 1) and `metrics --json` parse; page not observed (validation 2026-12-07: `specs/research/cohorte-native-v4-validation.md`)
-- [ ] With the native integration detected, the plugin's panels are hidden for that project (FR-40).
+- ~~With the native integration detected, the plugin's panels are hidden for that project (FR-40).~~ Retired 2026-12-07 with the plugin.
   — 2026-12-07: unit-tested (`plugin.test.ts`); not observed in the app (validation 2026-12-07: `specs/research/cohorte-native-v4-validation.md`)
 - [x] Parsers pass on every phase-0 fixture, and ignore an added unknown field (FR-3).
   — 2026-12-07: fixture tests green, and every real 4.2.0 document of the live run parsed (validation 2026-12-07: `specs/research/cohorte-native-v4-validation.md`)
