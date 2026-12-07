@@ -186,14 +186,12 @@ pub fn argv(action: &Action) -> Result<Vec<String>, AppError> {
                 return Err(invalid(format!("`{action}` is not a {cp} answer.")));
             }
             let mut v = vec![s("checkpoint"), s(check_ticket(ticket)?), action.clone()];
-            // `correct` redirects the work: it needs the words.
-            // `approve` / `continue` may carry them.
+            // Every relayed answer carries the user's own words: Cohorte
+            // refuses a pipe answer without `--note` and records it as the
+            // developer's validation, so Francois never writes it for them.
             match note.as_deref().map(sanitize_note).transpose()? {
                 Some(n) if !n.trim().is_empty() => v.push(bound("--note", n)),
-                _ if action == "correct" => return Err(invalid("A note is required.")),
-                // Cohorte refuses a pipe-relayed answer with no `--note`
-                // ("not typed at a terminal"), so the relay always supplies one.
-                _ => v.push(bound("--note", "approved from Francois (no comment)")),
+                _ => return Err(invalid("A note is required.")),
             }
             v.push(s("--detach"));
             v
@@ -344,15 +342,21 @@ mod tests {
     }
 
     #[test]
-    fn a_relayed_approve_without_words_still_carries_a_note() {
-        let a = parse(
-            serde_json::json!({"verb":"checkpoint","ticket":"T-1","cp":"cp1","action":"approve"}),
-        );
-        let v = argv(&a).unwrap();
-        assert!(
-            v.iter().any(|a| a.starts_with("--note=")),
-            "Cohorte refuses a pipe answer without one"
-        );
+    fn a_relayed_approve_or_continue_needs_the_users_own_words() {
+        // Cohorte records the --note of a relayed answer as the developer's
+        // validation: Francois never writes it for them.
+        for (cp, action) in [("cp1", "approve"), ("cp2", "continue")] {
+            for note in [serde_json::Value::Null, serde_json::json!("  ")] {
+                let a = parse(serde_json::json!({"verb":"checkpoint","ticket":"T-1",
+                    "cp":cp,"action":action,"note":note}));
+                assert!(argv(&a).is_err(), "{cp} {action} {note}");
+            }
+            let a = parse(serde_json::json!({"verb":"checkpoint","ticket":"T-1",
+                "cp":cp,"action":action,"note":"looks right, go"}));
+            assert!(argv(&a)
+                .unwrap()
+                .contains(&"--note=looks right, go".to_string()));
+        }
     }
 
     #[test]

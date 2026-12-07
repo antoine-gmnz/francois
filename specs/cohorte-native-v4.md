@@ -154,7 +154,8 @@ action, `Esc` = blur (gate-keys reuse); `n` in the Tickets list = New ticket.
   continue|correct` from a pipe and refuses anything else with exit 5, so a reframe is a person-only
   decision (`cp2-reframe`, FR-14).
 - **FR-12 [core]** `--note` text is the user's own words, passed as one argv element, ≤ 8 KiB,
-  control characters stripped except `\n`.
+  control characters stripped except `\n`. Every relayed checkpoint answer (CP1 approve/correct, CP2 continue/correct)
+  requires a non-blank note; Francois never supplies a default text (decision 2026-12-07).
 - **FR-13 [core]** Exit 4 → `COHORTE_DRIVEN_ELSEWHERE {by, pid}`; exit 5 → `COHORTE_PERSON_ONLY`
   (should not happen for allowed verbs; logged as a contract bug).
 - **FR-14 [core]** `cohorte_confirm_start(root, decision)` spawns the person-only command
@@ -189,7 +190,7 @@ action, `Esc` = blur (gate-keys reuse); `n` in the Tickets list = New ticket.
   features. Empty state per §8.
 - **FR-31 [front] Waiting card** — one per waiting feature:
   - `lead`: the lead's reason + reply box → **Reply** (`lead --note`).
-  - `checkpoint` CP1: **Approve** (`checkpoint approve --note` optional) · **Correct** (reply box) ·
+  - `checkpoint` CP1: **Approve** (`checkpoint approve --note`, the user's words required) · **Correct** (reply box) ·
     **Abandon…** (confirmed in the card).
   - `question` / CP2: the question(s) + answer box → **Continue** · **Correct** · **Reframe…** ·
     **Abandon…**. Reframe and Abandon are confirmed in the card; Reframe requires the answer box's
@@ -559,3 +560,7 @@ have to match Cohorte's wording to know Continue cannot get past it.
 ### 2026-12-07 — CP2 terminal-only question (found against the real cohorte 4.2.0)
 
 - 2026-12-07 — 1 finding (HIGH), fixed on `fix/cohorte-cp2-terminal-question`: a detached drive that meets a security / irreversible / cost question parks at CP2 with `waiting: []` and a prose reason ("… is answered only at the terminal that runs it: run `cohorte autopilot <id>` in a terminal"); the card's **Continue** relay exits 0, the drive re-asks and re-parks with a new `openedAt`, an endless loop with no way out. The card now recognises the phrase (frontend-only, conservative match; absent → unchanged), drops Continue, and shows the `cohorte autopilot <id> --project <root>` command with Copy. Fixture `status-cp2-terminal-question.json` pins the captured document (parses to `checkpoint` / `cp2`). Upstream request filed for a structured marker (§11).
+
+### Decision — 2026-12-07
+
+- 2026-12-07 — relayed CP1 approve / CP2 continue no longer send `--note=approved from Francois (no comment)` when nothing was typed: the note is required (card and core). Cohorte records a relayed `--note` as the developer's own validation, so the host must not write it. Branch `fix/cohorte-relay-own-words`.

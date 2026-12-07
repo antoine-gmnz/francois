@@ -19,7 +19,9 @@
 > `<area>` is a short tag, not a path: `auth`, `data`, `api`, `ui`, `deploy`, `naming`, `surfaces`…
 >
 > **Reversing a decision** never edits or deletes a line — append a superseding one and move the old
-> one to `## Superseded`:
+> one to `- 2026-12-07 · security · A relayed Cohorte answer always carries the user's own typed words; Francois never fills `--note` with a default — because Cohorte records that note as the developer's validation · cohorte-native-v4
+
+## Superseded`:
 >
 > ```
 > - <YYYY-MM-DD> · <area> · <the new decision> — because <reason> · supersedes <YYYY-MM-DD> <area> · <feature_id>
