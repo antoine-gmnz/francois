@@ -90,7 +90,8 @@ that owns the feature — never in a new top-level file.
 
 - **frontend** (`src/`): `src/features/<feature>/` holds that feature's components, its
   pure helpers, its tests, **and its stylesheet** together (`accounts`, `agents`,
-  `cloud-sessions`, `cohorte`, `commands`, `conversation`, `diff`, `extensions`, `mcp`,
+  `cloud-sessions`, `code`, `cohorte`, `commands`, `context`, `conversation`, `diff`,
+  `extensions`, `github`, `mcp`,
   `notifications`, `overview`, `palette`, `permissions`, `profiles`, `projects`,
   `questions`, `remote`, `sessions`, `shell`, `skills`, `update`, `usage`,
   `workflows`).
@@ -124,7 +125,7 @@ that owns the feature — never in a new top-level file.
     files anywhere — import the module directly.
 - **core** (`src-tauri/src/`): each large domain is a module directory (`session/`,
   `diff/`, `permissions/`, `project/`, `profiles/`, `extensions/`, `account/`,
-  `shell/`, `editor/`, `update/`). Its `mod.rs` owns the **shared data model** — the types whose
+  `shell/`, `editor/`, `update/`, `github/`, `lsp/`, `vsx/`, `cohorte/`). Its `mod.rs` owns the **shared data model** — the types whose
   fields the whole domain touches — and declares the child modules; each child owns one
   concern plus its own `#[cfg(test)] mod tests`. Keeping the model in `mod.rs` is
   deliberate: Rust lets a child read an ancestor's private fields, so children need no
@@ -202,7 +203,7 @@ that owns the feature — never in a new top-level file.
 | `mcp-panel` | pane [4]: MCP server status + attach | session-engine |
 | `skills-panel` | pane [5]: skills list + run | session-engine |
 | `command-palette` | ⌘K modal + command registry | all UI features |
-| `cli-companion` | `francois` CLI ↔ running app | session-engine |
+| `cli-companion` *(frozen)* | `francois` CLI ↔ running app over a local socket — not built; the launcher CLI and `francois ext` (extension-install) are what ship | session-engine |
 | `session-questions` | SESSION tab: AskUserQuestion cards over the stdio control channel | session-engine, conversation-view |
 | `slash-menu` | SESSION composer: "/" command autocomplete popup + per-session command registry | session-engine, conversation-view, interactive-commands, skills-panel |
 | `permission-guardrails` | SESSION tab: approval cards for gated tool calls + a rules editor over Claude Code's own `settings.json` | session-engine, conversation-view, session-questions, command-palette |
