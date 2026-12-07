@@ -4,6 +4,8 @@ mod boundary_tests;
 pub(crate) mod context;
 #[cfg(test)]
 mod product_tests;
+#[cfg(test)]
+mod session_env_tests;
 use super::{ControlAck, PendingCounts, PermissionDecision, TurnContext, TurnControl};
 use crate::ipc::{AppError, ErrorCode};
 use crate::session::application::{RuntimeEvent, RuntimeEventSink, RuntimePort};
@@ -157,6 +159,7 @@ pub fn run_compact(
     system_prompt: Option<&str>,
     extra_args: &[String],
     response_mode: crate::session::ResponseMode,
+    session_env: &crate::session::child_env::SessionEnvVars,
     limit: u64,
 ) -> Option<u64> {
     let args = turn_args(
@@ -172,10 +175,12 @@ pub fn run_compact(
     let (program, argv) = claude_invocation(runtime, cwd, args, worktree_distro);
     let mut cmd = crate::process_util::spawn(program)
         .args(argv)
-        .envs(advisor_env(
-            account_env(account_config_dir, runtime, &[]),
+        .envs(compact_env(
+            account_config_dir,
             advisor,
             runtime,
+            session_env,
+            crate::session::child_env::hameau_detected(),
         ))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());
@@ -198,6 +203,25 @@ pub fn run_compact(
     };
     let _ = child.close();
     used
+}
+
+/// `/compact`'s spawn environment: the same as a turn's — account home, then
+/// the session's own variables and the Hameau marker (session-env FR-8), then
+/// the advisor switch. Pure; unit-tested.
+pub(super) fn compact_env(
+    account_config_dir: Option<&str>,
+    advisor: Option<&str>,
+    runtime: &str,
+    session_env: &crate::session::child_env::SessionEnvVars,
+    hameau_detected: bool,
+) -> Vec<(String, String)> {
+    let env = crate::session::child_env::with_session_env(
+        account_env(account_config_dir, runtime, &[]),
+        session_env,
+        hameau_detected,
+        runtime,
+    );
+    advisor_env(env, advisor, runtime)
 }
 
 /// The context figure of a `/compact` run's stdout, by the turn's own rules
@@ -381,6 +405,31 @@ impl RuntimePort for ClaudeCodeAdapter {
     }
 }
 
+/// The turn's `Command`, built but not started: the resolved execution
+/// environment (account home + session-env, `resolve_execution`) with the
+/// advisor switch applied on top, piped stdio, and the cwd for a native turn.
+/// Split out so its environment is assertable without spawning anything.
+pub(super) fn turn_command(
+    ctx: &TurnContext,
+    program: String,
+    argv: Vec<String>,
+) -> crate::process_util::CommandBuilder {
+    let command = crate::process_util::spawn(program)
+        .args(argv)
+        .envs(advisor_env(
+            ctx.execution.environment.clone(),
+            ctx.advisor_model.as_deref(),
+            &ctx.runtime,
+        ))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped());
+    if ctx.runtime != "wsl" {
+        command.current_dir(&ctx.cwd) // wsl turns get their cwd via `--cd`
+    } else {
+        command
+    }
+}
+
 /// The whole native turn start behind `ClaudeCodeAdapter::begin_turn`.
 /// `launch` sees the resolved `(program, argv)` and returns what is actually
 /// executed — identity in production; a test swaps only the executable.
@@ -402,18 +451,7 @@ pub(super) fn begin_native_turn(
     let (program, argv) =
         claude_invocation(&ctx.runtime, &ctx.cwd, args, ctx.worktree_distro.as_deref());
     let (program, argv) = launch(program, argv);
-    let mut command = crate::process_util::spawn(program)
-        .args(argv)
-        .envs(advisor_env(
-            ctx.execution.environment.clone(),
-            ctx.advisor_model.as_deref(),
-            &ctx.runtime,
-        ))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped());
-    if ctx.runtime != "wsl" {
-        command = command.current_dir(&ctx.cwd);
-    }
+    let command = turn_command(&ctx, program, argv);
     let child = Arc::new(command.start_owned().map_err(|error| {
         AppError::new(
             ErrorCode::SpawnFailed,

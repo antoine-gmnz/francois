@@ -340,6 +340,7 @@ pub fn session_compact(
         system_prompt,
         extra_args,
         turn_response_mode,
+        session_env,
     ) = {
         let mut map = engine.sessions.lock().unwrap_or_else(|p| p.into_inner());
         let Some(s) = map.get_mut(&session_id) else {
@@ -376,6 +377,8 @@ pub fn session_compact(
             // and /compact is a claude spawn on behalf of this session like any
             // other turn — it rides along with the two above.
             s.response_mode,
+            // session-env FR-8: /compact is a session child like any turn.
+            s.session_env.clone(),
         )
     };
     // multi-account FR-21: a /compact turn is a claude spawn on behalf of the
@@ -423,6 +426,7 @@ pub fn session_compact(
         system_prompt.as_deref(),
         &extra_args,
         turn_response_mode,
+        &session_env,
         limit,
     );
     {

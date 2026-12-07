@@ -195,8 +195,26 @@ fn signed_in(runtime: AgentRuntime, home: &str) -> bool {
 pub(crate) fn resolve_execution(
     ctx: &mut TurnContext,
     runtime: AgentRuntime,
+    account: (crate::account::AccountKind, Option<String>),
+    signed_in: impl Fn(AgentRuntime, &str) -> bool,
+) -> Result<(), AppError> {
+    resolve_execution_with(
+        ctx,
+        runtime,
+        account,
+        signed_in,
+        crate::session::child_env::hameau_detected(),
+    )
+}
+
+/// `resolve_execution` with Hameau detection injected (session-env FR-9), so a
+/// test can resolve the environment of a machine that has — or lacks — it.
+pub(crate) fn resolve_execution_with(
+    ctx: &mut TurnContext,
+    runtime: AgentRuntime,
     (kind, home): (crate::account::AccountKind, Option<String>),
     signed_in: impl Fn(AgentRuntime, &str) -> bool,
+    hameau_detected: bool,
 ) -> Result<(), AppError> {
     if AgentRuntime::from_account_kind(kind).0 != runtime {
         return Err(AppError::new(
@@ -210,7 +228,15 @@ pub(crate) fn resolve_execution(
         runtime: ctx.runtime.clone(),
         worktree_distro: ctx.worktree_distro.clone(),
     };
-    ctx.execution.environment = account_env_for_kind(home.as_deref(), kind, &ctx.runtime, &[]);
+    // session-env FR-7/FR-8: the account's env, then the session's own
+    // allow-listed variables and the Hameau marker — never overriding the
+    // former. Unchanged when both are empty (FR-11).
+    ctx.execution.environment = crate::session::child_env::with_session_env(
+        account_env_for_kind(home.as_deref(), kind, &ctx.runtime, &[]),
+        &ctx.session_env,
+        hameau_detected,
+        &ctx.runtime,
+    );
     ctx.execution.account_authenticated = home.as_deref().is_none_or(|h| signed_in(runtime, h));
     Ok(())
 }

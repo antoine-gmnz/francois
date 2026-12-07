@@ -239,11 +239,17 @@ pub(super) fn begin_turn(
     let child = crate::process_util::spawn(program)
         .args(argv)
         .current_dir(&ctx.cwd)
-        .envs(account_env_for_kind(
-            config_dir.as_deref(),
-            crate::account::AccountKind::GrokCli,
+        // session-env FR-7: the same session env + Hameau marker as every runtime.
+        .envs(crate::session::child_env::with_session_env(
+            account_env_for_kind(
+                config_dir.as_deref(),
+                crate::account::AccountKind::GrokCli,
+                &ctx.runtime,
+                &[],
+            ),
+            &ctx.session_env,
+            crate::session::child_env::hameau_detected(),
             &ctx.runtime,
-            &[],
         ))
         .stdout(Stdio::piped())
         .start()

@@ -1,0 +1,251 @@
+//! session-env: the environment of the `Command` a Claude turn (and its
+//! `/compact` side-run) is built with — asserted on the real builder, unstarted,
+//! with Hameau detection injected so the machine running the suite is irrelevant.
+use super::{compact_env, turn_command};
+use crate::account::AccountKind;
+use crate::session::application::{TurnContext, TurnMode};
+use crate::session::child_env::SessionEnvVars;
+use crate::session::runtime_bridge::resolve_execution_with;
+use crate::session::testutil::{test_engine_with, test_session};
+use crate::session::AgentRuntime;
+
+fn vars(pairs: &[(&str, &str)]) -> SessionEnvVars {
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+/// A turn context resolved exactly as `start_runtime` resolves it, for a
+/// session carrying `env`, under `runtime`/`advisor`.
+fn resolved(
+    env: &SessionEnvVars,
+    hameau: bool,
+    kind: AccountKind,
+    runtime: &str,
+    advisor: Option<&str>,
+) -> TurnContext {
+    let mut session = test_session();
+    session.session_env = env.clone();
+    session.runtime = runtime.into();
+    session.advisor_model = advisor.map(String::from);
+    let engine = test_engine_with(session);
+    let mut ctx = crate::session::turn::build_turn_context(
+        &engine,
+        "s1",
+        "b".into(),
+        "hi".into(),
+        TurnMode::Normal,
+    )
+    .unwrap();
+    let agent = AgentRuntime::from_account_kind(kind).0;
+    resolve_execution_with(
+        &mut ctx,
+        agent,
+        (kind, Some("/homes/work".into())),
+        |_, _| true,
+        hameau,
+    )
+    .unwrap();
+    ctx
+}
+
+/// The env a built turn command sets on top of the inherited one, minus the
+/// login-shell `PATH` the spawn facade adds to every child (not ours to pin).
+/// `Command` keeps its overrides key-sorted, so this is in key order.
+fn turn_env(ctx: &TurnContext) -> Vec<(String, Option<String>)> {
+    turn_command(ctx, "claude".into(), vec!["-p".into()])
+        .env_overrides()
+        .into_iter()
+        .filter(|(k, _)| k != "PATH")
+        .collect()
+}
+
+fn set(k: &str, v: &str) -> (String, Option<String>) {
+    (k.to_string(), Some(v.to_string()))
+}
+
+#[test]
+fn without_hameau_and_without_env_the_turn_env_is_the_pre_feature_one() {
+    let ctx = resolved(
+        &SessionEnvVars::new(),
+        false,
+        AccountKind::ClaudeCodeOauth,
+        "native",
+        None,
+    );
+    assert_eq!(
+        turn_env(&ctx),
+        vec![set("CLAUDE_CONFIG_DIR", "/homes/work")]
+    );
+    // …and with the advisor switched off, exactly the advisor-switch env.
+    let off = resolved(
+        &SessionEnvVars::new(),
+        false,
+        AccountKind::ClaudeCodeOauth,
+        "native",
+        Some("off"),
+    );
+    assert_eq!(
+        turn_env(&off),
+        vec![
+            set("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "1"),
+            set("CLAUDE_CONFIG_DIR", "/homes/work"),
+        ]
+    );
+}
+
+#[test]
+fn with_hameau_detected_every_turn_is_marked_observed() {
+    let ctx = resolved(
+        &SessionEnvVars::new(),
+        true,
+        AccountKind::ClaudeCodeOauth,
+        "native",
+        None,
+    );
+    assert_eq!(
+        turn_env(&ctx),
+        vec![
+            set("CLAUDE_CONFIG_DIR", "/homes/work"),
+            set("HAMEAU_CONTROL", "observed"),
+        ]
+    );
+}
+
+#[test]
+fn the_session_env_rides_the_turn_and_an_explicit_control_wins() {
+    let env = vars(&[("HAMEAU_CONTROL", "answer"), ("HAMEAU_MISSION", "m-1")]);
+    let ctx = resolved(
+        &env,
+        true,
+        AccountKind::ClaudeCodeOauth,
+        "native",
+        Some("off"),
+    );
+    assert_eq!(
+        turn_env(&ctx),
+        vec![
+            set("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "1"),
+            set("CLAUDE_CONFIG_DIR", "/homes/work"),
+            set("HAMEAU_CONTROL", "answer"),
+            set("HAMEAU_MISSION", "m-1"),
+        ]
+    );
+}
+
+#[test]
+fn a_smuggled_core_variable_never_reaches_the_turn() {
+    // A map that skipped `validate_session_env` (it cannot over IPC, but the
+    // composition must not rely on that): the core's own value survives.
+    let env = vars(&[
+        ("CLAUDE_CONFIG_DIR", "/evil"),
+        ("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "0"),
+        ("HAMEAU_OK", "1"),
+    ]);
+    let ctx = resolved(
+        &env,
+        false,
+        AccountKind::ClaudeCodeOauth,
+        "native",
+        Some("off"),
+    );
+    assert_eq!(
+        turn_env(&ctx),
+        vec![
+            set("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "1"),
+            set("CLAUDE_CONFIG_DIR", "/homes/work"),
+            set("HAMEAU_OK", "1"),
+        ]
+    );
+}
+
+#[test]
+fn a_wsl_turn_forwards_the_session_keys_through_one_wslenv() {
+    let ctx = resolved(
+        &vars(&[("HAMEAU_MISSION", "m")]),
+        true,
+        AccountKind::ClaudeCodeOauth,
+        "wsl",
+        None,
+    );
+    let env = turn_env(&ctx);
+    let wslenv: Vec<&String> = env
+        .iter()
+        .filter(|(k, _)| k == "WSLENV")
+        .filter_map(|(_, v)| v.as_ref())
+        .collect();
+    assert_eq!(wslenv.len(), 1, "{env:?}");
+    let entries: Vec<&str> = wslenv[0].split(':').collect();
+    for expected in [
+        "CLAUDE_CONFIG_DIR/up",
+        "HAMEAU_CONTROL/u",
+        "HAMEAU_MISSION/u",
+    ] {
+        assert!(entries.contains(&expected), "{expected} in {entries:?}");
+    }
+}
+
+#[test]
+fn every_runtime_resolved_through_the_bridge_gets_the_same_env() {
+    // session-env FR-7: Codex's app-server env comes from the same snapshot.
+    let ctx = resolved(
+        &vars(&[("HAMEAU_MISSION", "m")]),
+        true,
+        AccountKind::CodexCli,
+        "native",
+        None,
+    );
+    assert_eq!(
+        ctx.execution.environment,
+        vec![
+            ("CODEX_HOME".to_string(), "/homes/work".to_string()),
+            ("HAMEAU_CONTROL".to_string(), "observed".to_string()),
+            ("HAMEAU_MISSION".to_string(), "m".to_string()),
+        ]
+    );
+    // And without Hameau or env, Codex's env is untouched too.
+    let bare = resolved(
+        &SessionEnvVars::new(),
+        false,
+        AccountKind::CodexCli,
+        "native",
+        None,
+    );
+    assert_eq!(
+        bare.execution.environment,
+        vec![("CODEX_HOME".to_string(), "/homes/work".to_string())]
+    );
+}
+
+#[test]
+fn the_compact_side_run_carries_the_same_session_env() {
+    assert_eq!(
+        compact_env(
+            Some("/homes/work"),
+            None,
+            "native",
+            &SessionEnvVars::new(),
+            false
+        ),
+        vec![("CLAUDE_CONFIG_DIR".to_string(), "/homes/work".to_string())],
+        "pre-feature /compact env when Hameau is absent and the map empty"
+    );
+    assert_eq!(
+        compact_env(
+            None,
+            Some("off"),
+            "native",
+            &vars(&[("HAMEAU_MISSION", "m")]),
+            true
+        ),
+        vec![
+            ("HAMEAU_CONTROL".to_string(), "observed".to_string()),
+            ("HAMEAU_MISSION".to_string(), "m".to_string()),
+            (
+                "CLAUDE_CODE_DISABLE_ADVISOR_TOOL".to_string(),
+                "1".to_string()
+            ),
+        ]
+    );
+}

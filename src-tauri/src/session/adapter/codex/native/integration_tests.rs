@@ -86,6 +86,7 @@ pub(super) fn context(generation: u64, resume: Option<&str>) -> TurnContext {
         resume: resume.map(String::from),
         system_prompt: None,
         extra_args: vec![],
+        session_env: Default::default(),
         response_mode: crate::session::ResponseMode::Default,
     }
 }

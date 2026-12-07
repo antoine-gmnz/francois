@@ -108,6 +108,7 @@ export type ErrorCode =
   | 'GH_UNAVAILABLE' | 'GH_FAILED' | 'GH_LOG_NOT_READY' | 'GH_LOG_GONE' | 'GH_LOG_TOO_LARGE' // github-page: gh missing/unauthenticated/not GitHub (detail: { status }) · gh exited non-zero (detail: { code, stderr }) · github-ci-logs: job not completed · log 404/410 (retention) · log > 32 MiB (detail: { capBytes })
   | 'PROFILE_NOT_FOUND' // session-profiles: a profileId that is not in the registry
   | 'PROFILE_ARG_DENIED' // session-profiles: extraArgs carried a denied flag (detail: { flag, reason })
+  | 'SESSION_ENV_DENIED' // session-env: an `env` entry outside the allow-list / malformed (detail: SessionEnvDeniedDetail)
   | 'RUNTIME_UNAVAILABLE' | 'RUNTIME_INCOMPATIBLE'
   | 'RUNTIME_PROTOCOL_ERROR'
   | 'RUNTIME_TIMEOUT'

@@ -209,6 +209,8 @@ pub enum ErrorCode {
     ProfileNotFound,
     /// session-profiles: extraArgs carried a denied flag (detail: { flag, reason })
     ProfileArgDenied,
+    /// session-env: an `env` entry outside the allow-list or malformed (detail: { key?, reason })
+    SessionEnvDenied,
     /// pi-runtime-boundary FR-6: the selected runtime is not installed or not selectable
     RuntimeUnavailable,
     /// pi-runtime-boundary FR-6: the runtime answered with an incompatible version/protocol
@@ -386,6 +388,7 @@ impl ErrorCode {
         ErrorCode::ExtConsentStale,
         ErrorCode::ProfileNotFound,
         ErrorCode::ProfileArgDenied,
+        ErrorCode::SessionEnvDenied,
         ErrorCode::RuntimeUnavailable,
         ErrorCode::RuntimeIncompatible,
         ErrorCode::RuntimeProtocolError,
@@ -527,6 +530,7 @@ impl ErrorCode {
             ErrorCode::ExtConsentStale => "EXT_CONSENT_STALE",
             ErrorCode::ProfileNotFound => "PROFILE_NOT_FOUND",
             ErrorCode::ProfileArgDenied => "PROFILE_ARG_DENIED",
+            ErrorCode::SessionEnvDenied => "SESSION_ENV_DENIED",
             ErrorCode::RuntimeUnavailable => "RUNTIME_UNAVAILABLE",
             ErrorCode::RuntimeIncompatible => "RUNTIME_INCOMPATIBLE",
             ErrorCode::RuntimeProtocolError => "RUNTIME_PROTOCOL_ERROR",
