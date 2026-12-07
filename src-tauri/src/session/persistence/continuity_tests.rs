@@ -151,3 +151,70 @@ fn advisor_model_round_trips_and_unknown_values_load_as_inherited() {
         );
     }
 }
+
+/// session-env FR-4/FR-5: a session's env survives quit/reopen verbatim, so
+/// a resumed turn gets the same variables; a pre-feature record (no `env` key)
+/// loads with none and writes none back; a tampered record keeps only the
+/// allow-listed, well-formed entries.
+#[test]
+fn session_env_round_trips_and_old_records_load_without_one() {
+    let engine = Engine::default();
+    let record = json!({"id":"s", "name":"n", "cwd":"/repo", "claudeSessionId":"thread",
+        "env": {"HAMEAU_CONTROL": "answer", "HAMEAU_MISSION": "m-1"}});
+    load_session_records(&engine, vec![record], &HashSet::new(), &HashSet::new());
+    let loaded = engine.with_session("s", |s| s.session_env.clone()).unwrap();
+    assert_eq!(
+        loaded.into_iter().collect::<Vec<_>>(),
+        vec![
+            ("HAMEAU_CONTROL".to_string(), "answer".to_string()),
+            ("HAMEAU_MISSION".to_string(), "m-1".to_string()),
+        ]
+    );
+    let saved = persisted_session_records(&engine);
+    assert_eq!(
+        saved[0]["env"],
+        json!({"HAMEAU_CONTROL": "answer", "HAMEAU_MISSION": "m-1"})
+    );
+    // …and a resumed turn's context carries it.
+    let ctx = crate::session::turn::build_turn_context(
+        &engine,
+        "s",
+        "b".into(),
+        "t".into(),
+        crate::session::application::TurnMode::Normal,
+    )
+    .unwrap();
+    assert_eq!(
+        ctx.session_env.get("HAMEAU_MISSION").map(String::as_str),
+        Some("m-1")
+    );
+    assert_eq!(ctx.resume.as_deref(), Some("thread"));
+
+    let old = Engine::default();
+    load_session_records(
+        &old,
+        vec![json!({"id":"o", "name":"n", "cwd":"/repo"})],
+        &HashSet::new(),
+        &HashSet::new(),
+    );
+    assert!(old.with_session("o", |s| s.session_env.is_empty()).unwrap());
+    let rec = &persisted_session_records(&old)[0];
+    assert!(rec.get("env").is_none(), "omit-not-null: {rec}");
+
+    let tampered = Engine::default();
+    load_session_records(
+        &tampered,
+        vec![json!({"id":"t", "name":"n", "cwd":"/repo",
+            "env": {"PATH": "/evil", "CLAUDE_CONFIG_DIR": "/evil", "HAMEAU_OK": "1", "HAMEAU_N": 2}})],
+        &HashSet::new(),
+        &HashSet::new(),
+    );
+    assert_eq!(
+        tampered
+            .with_session("t", |s| s.session_env.clone())
+            .unwrap()
+            .into_iter()
+            .collect::<Vec<_>>(),
+        vec![("HAMEAU_OK".to_string(), "1".to_string())]
+    );
+}

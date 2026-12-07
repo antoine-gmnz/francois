@@ -164,6 +164,7 @@ pub fn test_session() -> Session {
         runtime_generation: None,
         system_prompt: None,
         extra_args: Vec::new(),
+        session_env: Default::default(),
         profile: None,
         pi_profile_settings: None,
         pi_launch_prompt: None,

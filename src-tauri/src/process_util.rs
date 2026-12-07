@@ -455,6 +455,22 @@ impl CommandBuilder {
         self
     }
 
+    /// The environment overrides set on this builder so far, in insertion
+    /// order (`None` = removed) — what a test asserts a spawn's env against
+    /// without starting it.
+    #[cfg(test)]
+    pub(crate) fn env_overrides(&self) -> Vec<(String, Option<String>)> {
+        self.cmd
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect()
+    }
+
     pub fn stdin(mut self, cfg: Stdio) -> Self {
         self.cmd.stdin(cfg);
         self

@@ -482,6 +482,8 @@ pub struct PersistedMeta {
     system_prompt: Option<String>,
     /// session-profiles FR-19: empty on every pre-feature record.
     extra_args: Vec<String>,
+    /// session-env FR-4: empty on every pre-feature record (no `env` key).
+    session_env: crate::session::child_env::SessionEnvVars,
     /// session-profiles FR-16/FR-19: None on every pre-feature record, and
     /// on every session not created from a profile. A malformed value loads
     /// as "no profile" rather than costing the session its whole record —
@@ -706,6 +708,8 @@ pub fn parse_session_record(rec: &Value, now: u64) -> Option<PersistedMeta> {
             .and_then(|v| v.as_str())
             .filter(|s| !s.trim().is_empty())
             .map(String::from),
+        // session-env FR-5: re-validated on load; a bad entry costs only itself.
+        session_env: crate::session::child_env::sanitize_persisted(rec.get("env")),
         extra_args: rec
             .get("extraArgs")
             .and_then(|v| v.as_array())
@@ -2738,6 +2742,11 @@ fn persisted_session_records(engine: &Engine) -> Vec<Value> {
             if !s.extra_args.is_empty() {
                 rec["extraArgs"] = serde_json::to_value(&s.extra_args).unwrap_or(Value::Null);
             }
+            // session-env FR-5: same omit-not-null convention — no key at all
+            // for a session created without an env.
+            if !s.session_env.is_empty() {
+                rec["env"] = serde_json::to_value(&s.session_env).unwrap_or(Value::Null);
+            }
             if let Some(p) = &s.profile {
                 rec["profile"] = serde_json::to_value(p).unwrap_or(Value::Null);
             }
@@ -2940,6 +2949,7 @@ fn load_session_records(
                 // persisted values, not the profile's current ones.
                 system_prompt: m.system_prompt,
                 extra_args: m.extra_args,
+                session_env: m.session_env,
                 profile: m.profile,
                 pi_profile_settings: m.pi_profile_settings,
                 pi_launch_prompt: m.pi_launch_prompt,

@@ -379,6 +379,7 @@ mod tests {
             resume: None,
             system_prompt: None,
             extra_args: Vec::new(),
+            session_env: Default::default(),
             response_mode: crate::session::ResponseMode::Default,
         };
         assert_eq!(ctx.session_id, "s1");

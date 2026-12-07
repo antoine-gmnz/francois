@@ -1,3 +1,4 @@
+mod child_env;
 mod codex_resources;
 // session.rs — the Francois session engine (specs/session-engine.md).
 //
@@ -866,6 +867,10 @@ pub struct Session {
     /// session-profiles FR-12: raw extra argv tokens, appended last to every
     /// turn's `turn_args`. Empty when the session carries none.
     extra_args: Vec<String>,
+    /// session-env FR-4: the session's own environment variables (allow-listed
+    /// `HAMEAU_*` keys only), snapshotted at creation, persisted, and added to
+    /// every turn child. Empty for every session created without one.
+    session_env: child_env::SessionEnvVars,
     /// session-profiles FR-16: the profile identity this session was created
     /// from, if any — snapshot-only, never re-resolved.
     profile: Option<SessionProfileRef>,
@@ -1093,6 +1098,7 @@ impl Session {
             runtime_generation: None,
             system_prompt,
             extra_args,
+            session_env: Default::default(),
             profile,
             pi_profile_settings,
             pi_launch_prompt,

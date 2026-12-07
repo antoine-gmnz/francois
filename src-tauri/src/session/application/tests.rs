@@ -256,6 +256,7 @@ fn context(id: &str) -> TurnContext {
         resume: None,
         system_prompt: None,
         extra_args: vec![],
+        session_env: Default::default(),
         response_mode: ResponseMode::Default,
         scope: RuntimeScope::default(),
         execution: ExecutionConfig::default(),

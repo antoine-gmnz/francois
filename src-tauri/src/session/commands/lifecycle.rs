@@ -410,7 +410,14 @@ pub fn session_create(
     // rule. `session::commands::pi_profile::resolve_pi_profile` is the whole
     // decision.
     pi_profile: Option<crate::profiles::PiProfileSettingsInput>,
+    // session-env FR-1/FR-4: allow-listed variables for every turn child.
+    // Validated FIRST — a refused key creates, probes and spawns nothing.
+    env: Option<crate::session::child_env::SessionEnvVars>,
 ) -> IpcResult<Value> {
+    let session_env = env.unwrap_or_default();
+    if let Err(e) = crate::session::child_env::validate_session_env(&session_env) {
+        return e.into();
+    }
     let account_id = match crate::account::resolve_new_session_account(&app, account_id.as_deref())
     {
         Ok(id) => id,
@@ -665,6 +672,11 @@ pub fn session_create(
                     ..session
                 },
                 None => session,
+            };
+            // session-env FR-5/FR-6: snapshotted once, persisted below.
+            let session = Session {
+                session_env,
+                ..session
             };
             let meta_before = session.meta(&app);
             engine

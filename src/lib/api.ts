@@ -283,10 +283,12 @@ export const sessionModels = (input: SessionModelsInput = {}) =>
 // sends `runtimeModel` (SessionCreateInput's own field) INSTEAD, never both;
 // `NewSessionRequest.modelId` stays required for every other caller of that
 // shared shape.
+// session-env: and an optional `env` (allow-listed HAMEAU_* keys only — the core
+// refuses anything else with SESSION_ENV_DENIED). No UI sends it yet.
 export const sessionCreate = (
   req: Omit<NewSessionRequest, 'modelId'> & { modelId?: string } &
     Pick<ProjectAwareSessionCreateRequest, 'projectId'> &
-    Pick<SessionCreateInput, 'worktree' | 'systemPrompt' | 'extraArgs' | 'profileId' | 'responseMode' | 'resourcePolicy' | 'piProfile' | 'runtimeModel'>,
+    Pick<SessionCreateInput, 'worktree' | 'systemPrompt' | 'extraArgs' | 'profileId' | 'responseMode' | 'resourcePolicy' | 'piProfile' | 'runtimeModel' | 'env'>,
 ) => ipc<Result<SessionMeta>>('session_create', req);
 export const sessionRemove = (sessionId: SessionId) => ipc<Result<null>>('session_remove', { sessionId });
 // session-rename §5: mutate a session's display name. The core validates/cleans it

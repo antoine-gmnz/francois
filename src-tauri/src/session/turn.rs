@@ -58,6 +58,8 @@ pub(crate) fn build_turn_context(
             // snapshotted at creation — never re-read from the profile.
             system_prompt: s.system_prompt.clone(),
             extra_args: s.extra_args.clone(),
+            // session-env FR-6: every turn of the session carries its env.
+            session_env: s.session_env.clone(),
             // response-mode FR-5: snapshotted at spawn like everything else
             // here — a switch mid-turn cannot reach the running turn (FR-4).
             response_mode: s.response_mode,

@@ -31,6 +31,7 @@ import type {
 } from './common';
 import type { WorktreeCreateOptions } from './session-worktree';
 import type { PiProfileSettings } from './session-profiles';
+import type { SessionEnvVars } from './session-env';
 
 // ---------- francois:session:create ----------
 
@@ -89,8 +90,17 @@ export interface SessionCreateInput {
    * core does no seeding of its own, and a profile can never fabricate the acknowledgment.
    */
   piProfile?: PiProfileSettings;
+  /**
+   * session-env: extra environment variables for every turn child of this session
+   * (claude turns and /compact, Codex, Grok), snapshotted at creation and persisted.
+   * Keys must be under SESSION_ENV_KEY_PREFIXES (exactly `HAMEAU_` today) — anything
+   * else refuses the whole create with SESSION_ENV_DENIED (detail: SessionEnvDeniedDetail).
+   * Omit (or `{}`) for none. Never echoed back in SessionMeta.
+   */
+  env?: SessionEnvVars;
 }
 // invoke('session_create', req: SessionCreateInput): Promise<Result<SessionMeta>>
+// Added error code for session-env: 'SESSION_ENV_DENIED'.
 // Added error codes for session-profiles: 'PROFILE_NOT_FOUND' | 'PROFILE_ARG_DENIED'.
 // Added for the Pi tasks: 'MODEL_UNAVAILABLE' (pair absent from the fresh snapshot) ·
 //   'PROFILE_RUNTIME_MISMATCH' · 'ACCOUNT_CONFIG_UNTRUSTED' · 'ACCOUNT_CONFIG_CHANGED'.
