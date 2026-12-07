@@ -166,3 +166,9 @@ No UI. Not applicable.
 ## Remediation
 
 (Empty until a review returns findings.)
+
+## Decisions taken — 2026-12-07
+
+- **Remote-control PTY: no marker.** Kept as in §7.4: the user answers that session from another device, so neither "Francois answers" nor `observed` describes it. Revisit only if Hameau asks for it.
+- **Hameau detection: once per app run, no TTL.** Installing or removing `hameau` takes effect at the next launch; a TTL would add a timer for a change that happens a few times a year.
+- **A `HAMEAU_*` variable inherited by Francois itself** keeps reaching its children as before: the allow-list governs what a session *adds*, not the app's own environment.
