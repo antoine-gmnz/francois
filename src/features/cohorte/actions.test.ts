@@ -20,7 +20,7 @@ vi.mock('../../lib/send-prompt', () => ({ sendPrompt }));
 import type { CohorteFeatureState } from '../../../contract/cohorte-native-v4';
 import { useCohorteStore } from '../../lib/cohorteStore';
 import { useStore } from '../../lib/store';
-import { closeConfirm, launchSlash, runRelay, startConfirm } from './actions';
+import { closeConfirm, launchSlash, runControl, runRelay, startConfirm } from './actions';
 import { featureState, ticket } from './cohorte.testutil';
 import { atOrUnder, focusedIdleSession, runItem } from './menu-run';
 import { MENU_ITEMS } from './actions-menu';
@@ -28,7 +28,7 @@ import { MENU_ITEMS } from './actions-menu';
 const ROOT = '/repo/orbit';
 const get = () => useCohorteStore.getState();
 const reset = () =>
-  useCohorteStore.setState({ detections: {}, roots: {}, drafts: {}, busy: {}, confirms: {}, pendingConfirm: {}, dismissed: {}, menu: null });
+  useCohorteStore.setState({ detections: {}, roots: {}, drafts: {}, busy: {}, confirms: {}, pendingConfirm: {}, dismissed: {}, pausePending: {}, menu: null });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -65,6 +65,56 @@ describe('runRelay', () => {
     const first = runRelay(ROOT, 'T-42', { verb: 'take', ticket: 'T-42' });
     expect(await runRelay(ROOT, 'T-42', { verb: 'take', ticket: 'T-42' })).toBeNull();
     release({ ok: true, data: { exitCode: 0, feature: null, ticket: null } });
+    await first;
+    expect(api.cohorteAct).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('runControl (cohorte-drive-control)', () => {
+  const key = `${ROOT}\u0000T-42`;
+  const running = featureState({ code: 'none', word: 'autopilot' }, { phase: 'autopilot' }, { controls: true });
+  const reply = (action: 'pause' | 'cancel' | 'resume', state: 'requested' | 'applied' | 'withdrawn', feature = running) =>
+    ({ ok: true, data: { exitCode: 0, feature, ticket: null, control: { action, state } } });
+
+  it('relays exactly one control action with no note, and remembers a requested pause', async () => {
+    api.cohorteAct.mockResolvedValue(reply('pause', 'requested'));
+    expect(await runControl(ROOT, 'T-42', 'pause', 's1')).toBeNull();
+    expect(api.cohorteAct).toHaveBeenCalledTimes(1);
+    expect(api.cohorteAct).toHaveBeenCalledWith({ root: ROOT, sessionId: 's1', action: { verb: 'control', ticket: 'T-42', op: 'pause' } });
+    expect(get().pausePending[key]).toBe(true);
+    expect(get().busy).toEqual({});
+  });
+
+  it('a withdrawn resume forgets the pending pause', async () => {
+    get().setPausePending(ROOT, 'T-42', true);
+    api.cohorteAct.mockResolvedValue(reply('resume', 'withdrawn'));
+    expect(await runControl(ROOT, 'T-42', 'resume')).toBeNull();
+    expect(get().pausePending).toEqual({});
+  });
+
+  it('an applied cancel lands the feature at CP2 and leaves nothing pending', async () => {
+    get().setPausePending(ROOT, 'T-42', true);
+    const cp2 = featureState({ code: 'checkpoint', word: 'cp2' }, { phase: 'cp2', checkpoint: { kind: 'cp2', reason: 'cancelled', openedAt: 'x' } }, { controls: true });
+    api.cohorteAct.mockResolvedValue(reply('cancel', 'applied', cp2));
+    expect(await runControl(ROOT, 'T-42', 'cancel')).toBeNull();
+    expect(get().roots[ROOT].features['T-42'].waiting.code).toBe('checkpoint');
+    expect(get().pausePending).toEqual({});
+  });
+
+  it('shows Cohorte\'s own refusal inline and keeps the pending state as it was', async () => {
+    get().setPausePending(ROOT, 'T-42', true);
+    api.cohorteAct.mockResolvedValue({ ok: false, error: { code: 'COHORTE_CLI_FAILED', message: 'export-csv is not running the autopilot (it is at CP2) — nothing to pause' } });
+    expect(await runControl(ROOT, 'T-42', 'resume')).toMatch(/not running the autopilot/);
+    expect(get().pausePending[key]).toBe(true);
+    expect(get().busy).toEqual({});
+  });
+
+  it('ignores a second control while one runs for the same ticket', async () => {
+    let release!: (v: unknown) => void;
+    api.cohorteAct.mockReturnValue(new Promise((r) => (release = r)));
+    const first = runControl(ROOT, 'T-42', 'cancel');
+    expect(await runControl(ROOT, 'T-42', 'pause')).toBeNull();
+    release(reply('cancel', 'applied'));
     await first;
     expect(api.cohorteAct).toHaveBeenCalledTimes(1);
   });

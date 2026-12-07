@@ -8,9 +8,10 @@
 //!
 //! Shapes were captured from `cohorte@4.2.0` (see `fixtures/v4.2.0/`).
 
+use super::schema::{control_reply, error_message, has_controls, pending_control};
 use super::{
-    Checkpoint, CommandCost, Drive, Driver, Feature, FeatureState, Health, HealthCheck,
-    HealthSummary, Metrics, Ticket, Waiting, WaitingCode,
+    Checkpoint, CommandCost, ControlReply, Drive, Driver, Feature, FeatureState, Health,
+    HealthCheck, HealthSummary, Metrics, Ticket, Waiting, WaitingCode,
 };
 use crate::ipc::{AppError, ErrorCode};
 use serde_json::Value;
@@ -33,11 +34,11 @@ fn root_object(stdout: &str) -> Result<Value, AppError> {
     }
 }
 
-fn s(v: &Value, key: &str) -> Option<String> {
+pub(super) fn s(v: &Value, key: &str) -> Option<String> {
     v.get(key).and_then(Value::as_str).map(str::to_owned)
 }
 
-fn s_or(v: &Value, key: &str, default: &str) -> String {
+pub(super) fn s_or(v: &Value, key: &str, default: &str) -> String {
     s(v, key).unwrap_or_else(|| default.to_string())
 }
 
@@ -259,10 +260,13 @@ fn parse_drive(v: &Value) -> Option<Drive> {
 }
 
 /// A feature object (from a list or a detach document) with no status detail.
+/// `controls` is the list document's (`TicketList::controls`): a nested
+/// feature object carries no `schema` of its own.
 pub fn feature_state_from_feature(
     raw: &Value,
     account_id: Option<String>,
     now: u64,
+    controls: bool,
 ) -> Result<FeatureState, AppError> {
     let feature = parse_feature(raw)?;
     Ok(FeatureState {
@@ -271,6 +275,8 @@ pub fn feature_state_from_feature(
         drive: None,
         account_id,
         polled_at: now,
+        controls,
+        control: None,
     })
 }
 
@@ -278,6 +284,8 @@ pub struct TicketList {
     pub tickets: Vec<Ticket>,
     /// `(ticketId, feature object)` for every ticket that has one.
     pub features: Vec<(String, Value)>,
+    /// `has_controls` of the list document.
+    pub controls: bool,
 }
 
 pub fn parse_ticket_list(stdout: &str) -> Result<TicketList, AppError> {
@@ -295,7 +303,11 @@ pub fn parse_ticket_list(stdout: &str) -> Result<TicketList, AppError> {
         }
         tickets.push(ticket);
     }
-    Ok(TicketList { tickets, features })
+    Ok(TicketList {
+        tickets,
+        features,
+        controls: has_controls(&doc),
+    })
 }
 
 pub struct StatusDoc {
@@ -330,6 +342,8 @@ pub fn parse_status(
             drive,
             account_id,
             polled_at: now,
+            controls: has_controls(&doc),
+            control: pending_control(&doc),
         },
     })
 }
@@ -337,6 +351,11 @@ pub fn parse_status(
 pub struct ActDoc {
     pub ticket: Option<Ticket>,
     pub feature: Option<FeatureState>,
+    /// cohorte-drive-control: the reply of `autopilot --pause|--cancel|--resume`.
+    pub control: Option<ControlReply>,
+    /// `error.message` of a `cohorte.error/1` document (4.3 prints one on
+    /// stdout when a verb fails, e.g. exit 1 "not running the autopilot").
+    pub error: Option<String>,
 }
 
 /// The document an action verb prints. Two shapes exist: the settled one
@@ -368,11 +387,18 @@ pub fn parse_action(
                 drive,
                 account_id,
                 polled_at: now,
+                controls: has_controls(&doc),
+                control: None,
             })
         }
         None => None,
     };
-    Ok(ActDoc { ticket, feature })
+    Ok(ActDoc {
+        ticket,
+        feature,
+        control: control_reply(&doc),
+        error: error_message(&doc),
+    })
 }
 
 /// `doctor --json` (exit 1 with a document still wins, FR-10).
@@ -494,7 +520,7 @@ mod tests {
     #[test]
     fn a_list_derived_feature_keeps_its_lead_session_as_none() {
         let l = parse_ticket_list(LIST).unwrap();
-        let st = feature_state_from_feature(&l.features[0].1, None, 1).unwrap();
+        let st = feature_state_from_feature(&l.features[0].1, None, 1, l.controls).unwrap();
         // framed in the user's own Claude Code session: nothing waits in Francois
         assert_eq!(st.waiting.code, WaitingCode::None);
         assert_eq!(st.feature.phase, "framing");

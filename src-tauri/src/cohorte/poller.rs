@@ -70,15 +70,26 @@ pub fn apply_list(
 ) -> Vec<Event> {
     let mut features: HashMap<String, FeatureState> = HashMap::new();
     for (id, raw) in &list.features {
-        let Ok(mut from_list) =
-            documents::feature_state_from_feature(raw, account_id.map(str::to_owned), now)
-        else {
+        let Ok(mut from_list) = documents::feature_state_from_feature(
+            raw,
+            account_id.map(str::to_owned),
+            now,
+            list.controls,
+        ) else {
             continue;
         };
         // A richer status document (drive tail, parked questions) already kept
         // for the same feature content is not downgraded by the poorer list one.
         match docs.features.get(id) {
             Some(old) if old.feature == from_list.feature => from_list = old.clone(),
+            // A list feature says nothing about a pending control: keep the one
+            // the last status document gave while the drive is still running,
+            // rather than flipping it to "unknown" until the next status poll.
+            Some(old)
+                if old.feature.phase == "autopilot" && from_list.feature.phase == "autopilot" =>
+            {
+                from_list.control = old.control.clone();
+            }
             _ => {}
         }
         features.insert(id.clone(), from_list);

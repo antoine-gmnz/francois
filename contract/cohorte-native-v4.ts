@@ -86,7 +86,16 @@ export interface CohorteFeatureState {
   drive: CohorteDrive | null;
   accountId: AccountId | null;
   polledAt: number;              // epoch ms
+  /** cohorte-drive-control: the CLI takes `autopilot --pause|--cancel|--resume` (its documents carry a
+   *  `schema: "cohorte.<name>/1"`; cohorte 4.2.0's carry none). Always sent by the core; absent = false. */
+  controls?: boolean;
+  /** cohorte-drive-control: the pause / cancel the status document says is pending (`autopilot --status`
+   *  `control`). `null` = nothing pending; ABSENT = the document did not say (4.2.0, an older 4.3 build,
+   *  a list- or action-derived state) — then only the control command's own reply is known. */
+  control?: CohorteControlPending | null;
 }
+
+export interface CohorteControlPending { action: 'pause' | 'cancel'; at: string; by: 'ui' | 'cli' }
 
 export interface CohorteHealthCheck {
   id: string; label: string; status: 'ok' | 'warn' | 'bad' | 'skip'; detail: string; fix?: string;
@@ -132,9 +141,19 @@ export type CohorteAction =
   | { verb: 'checkpoint'; ticket: string; cp: 'cp1'; action: 'approve' | 'correct'; note?: string }
   | { verb: 'checkpoint'; ticket: string; cp: 'cp2'; action: 'continue' | 'correct'; note?: string }   // reframe is person-only: CohortePersonDecision 'cp2-reframe'
   | { verb: 'autopilot'; ticket: string }                                       // autopilot <t> --detach
+  | { verb: 'control'; ticket: string; op: CohorteControlOp }                   // autopilot <t> --pause|--cancel|--resume (cohorte-drive-control)
   | { verb: 'ticket-create'; title: string; need?: string; type?: 'feature' | 'bug' | 'tech'; criteria?: string[] };
 export interface CohorteActPayload { root: string; sessionId?: SessionId; action: CohorteAction }
-export interface CohorteActData { exitCode: number; feature: CohorteFeatureState | null; ticket: CohorteTicket | null }
+/** cohorte-drive-control — the drive controls of cohorte ≥ 4.3 and their reply (`cohorte.autopilot-control/1`). */
+export type CohorteControlOp = 'pause' | 'cancel' | 'resume';
+export type CohorteControlState = 'requested' | 'applied' | 'withdrawn';
+export interface CohorteControlReply { action: CohorteControlOp; state: CohorteControlState }
+export interface CohorteActData {
+  exitCode: number;
+  feature: CohorteFeatureState | null;
+  ticket: CohorteTicket | null;
+  control?: CohorteControlReply;  // present iff the action was a `control` and Cohorte answered with its document
+}
 // invoke('cohorte_act', p): Promise<Result<CohorteActData>>
 // errors: COHORTE_NOT_DETECTED, COHORTE_DRIVEN_ELSEWHERE {by, pid}, COHORTE_PERSON_ONLY,
 //         COHORTE_CLI_FAILED {exitCode, stderr}, COHORTE_CLI_TIMEOUT, COHORTE_OUTPUT_INVALID, INVALID_INPUT

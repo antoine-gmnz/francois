@@ -7,6 +7,8 @@
 //!  * `detect`    — root walk + CLI probe (FR-4, FR-5).
 //!  * `documents` — CLI JSON → contract types, tolerant of unknown fields (FR-3).
 //!  * `poller`    — per-root polling + change diffing (FR-7, FR-8).
+//!  * `schema`    — the versioned 4.3 documents (drive-control capability,
+//!    pending control, control reply, error document).
 //!  * `actions`   — `CohorteAction` → argv (FR-11, FR-12).
 //!  * `confirm`   — the confirmation PTY and its single write path (FR-14…16).
 //!  * `commands`  — the Tauri command surface (contract/cohorte-native-v4.ts).
@@ -23,6 +25,7 @@ mod documents;
 #[cfg(all(test, unix))] // the live checks build fake `cohorte` shell scripts
 mod live_tests;
 mod poller;
+mod schema;
 mod watch;
 
 pub use commands::*;
@@ -161,6 +164,23 @@ pub struct FeatureState {
     pub drive: Option<Drive>,
     pub account_id: Option<String>,
     pub polled_at: u64,
+    /// cohorte-drive-control: the CLI that printed this state takes
+    /// `autopilot --pause|--cancel|--resume` (`documents::has_controls`).
+    pub controls: bool,
+    /// cohorte-drive-control: the pause / cancel the status document says is
+    /// pending (`control`, cohorte 4.3 after the pending-control change).
+    /// `None` = the document did not say (4.2.0, an older 4.3, a list or action
+    /// document) → omitted on the wire; `Some(None)` = nothing pending → `null`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub control: Option<Option<PendingControl>>,
+}
+
+/// `control` of `autopilot --status`: `{action: pause|cancel, at, by: ui|cli}`.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct PendingControl {
+    pub action: String,
+    pub at: String,
+    pub by: String,
 }
 
 impl FeatureState {
@@ -168,9 +188,28 @@ impl FeatureState {
     /// not a change (FR-8: emit only changes). `account_id` is ignored too: a
     /// poll stamps the project default and an action the session's account, so
     /// it flips between documents describing the same feature.
+    ///
+    /// `controls` IS compared: one CLI prints the same `schema` on every
+    /// document (list, status, action), so it never flips between polls; it
+    /// changes only when the CLI itself is swapped (4.2 ↔ 4.3), and then the
+    /// buttons must appear or go — one event, which is a real change. So is
+    /// `control`: a pause becoming pending (or withdrawn) changes the view.
     pub fn same_content(&self, other: &FeatureState) -> bool {
-        self.feature == other.feature && self.waiting == other.waiting && self.drive == other.drive
+        self.feature == other.feature
+            && self.waiting == other.waiting
+            && self.drive == other.drive
+            && self.controls == other.controls
+            && self.control == other.control
     }
+}
+
+/// cohorte-drive-control: what `autopilot <id> --pause|--cancel|--resume`
+/// answered (`cohorte.autopilot-control/1`): `action` = pause | cancel | resume,
+/// `state` = requested | applied | withdrawn.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct ControlReply {
+    pub action: String,
+    pub state: String,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

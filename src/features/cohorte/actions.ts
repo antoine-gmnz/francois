@@ -2,7 +2,7 @@
 // confirmation lifecycle (FR-14/FR-32), opening the tabs (FR-33/FR-34) and the
 // `/cohorte-*` launcher (FR-37). Each relayed call is exactly one `cohorte_act`.
 
-import type { CohorteAction, CohortePersonDecision } from '../../../contract/cohorte-native-v4';
+import type { CohorteAction, CohorteControlOp, CohortePersonDecision } from '../../../contract/cohorte-native-v4';
 import type { AppError, SessionId, SessionMeta } from '../../../contract/common';
 import { cohorteAct, cohorteConfirmCancel, cohorteConfirmStart, sessionCreate } from '../../lib/api';
 import { draftKey, useCohorteStore } from '../../lib/cohorteStore';
@@ -31,6 +31,37 @@ export async function runRelay(root: string, ticket: string, action: CohorteActi
       s.applyEvent({ type: 'feature.changed', root, state: feature, previousWaiting: prev });
     }
     s.setDraft(key, '');
+    return null;
+  } catch {
+    return 'Could not reach the core.';
+  } finally {
+    useCohorteStore.getState().setBusy(key, false);
+  }
+}
+
+/**
+ * cohorte-drive-control: one `cohorte_act` `{verb: 'control'}` — no note, never a PTY (Cohorte relays
+ * pause / cancel / resume from a pipe). The reply's state is what the window remembers: `requested`
+ * pause → pending; `withdrawn` / `applied` → nothing pending. Resolves the inline error, or null.
+ */
+export async function runControl(root: string, ticket: string, op: CohorteControlOp, sessionId?: SessionId): Promise<string | null> {
+  const store = useCohorteStore.getState();
+  const key = busyKey(root, ticket);
+  if (store.busy[key]) return null;
+  store.setBusy(key, true);
+  try {
+    const res = await cohorteAct({ root, ...(sessionId ? { sessionId } : {}), action: { verb: 'control', ticket, op } });
+    if (!res.ok) return actErrorMessage(res.error);
+    const { feature, control } = res.data;
+    const s = useCohorteStore.getState();
+    if (feature) {
+      const prev = s.roots[root]?.features[feature.feature.id]?.waiting.code ?? null;
+      s.applyEvent({ type: 'feature.changed', root, state: feature, previousWaiting: prev });
+    }
+    if (control) {
+      const stillRunning = !feature || feature.feature.phase === 'autopilot';
+      s.setPausePending(root, ticket, control.action === 'pause' && control.state === 'requested' && stillRunning);
+    }
     return null;
   } catch {
     return 'Could not reach the core.';

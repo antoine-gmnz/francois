@@ -9,6 +9,7 @@ import { openTickets } from './actions';
 import { driveTail, phaseStrip } from './feature-view';
 import { isWaitingOnYou } from './linkage';
 import { costLabel } from './settings';
+import DriveControls from './DriveControls';
 import WaitingCard from './WaitingCard';
 import './cohorte.css';
 
@@ -66,6 +67,7 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
           {strip.terminal && <li className={`cohorte-stages__item cohorte-stages__item--${strip.terminal}`}>{strip.terminal}</li>}
         </ol>
         {(isWaitingOnYou(state.waiting.code) || state.waiting.code === 'elsewhere') && <WaitingCard root={root} state={state} />}
+        <DriveControls root={root} state={state} />
         {tail.length > 0 && (
           <section>
             <h3 className="cohorte-view__sub">Drive{state.drive?.running ? ' · running' : ''}</h3>

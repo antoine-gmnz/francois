@@ -117,6 +117,13 @@ export interface CohorteStoreState {
   dismissed: Record<string, true>;
   /** The actions menu, open when non-null. */
   menu: CohorteMenuContext | null;
+  /**
+   * cohorte-drive-control: pauses Cohorte answered `requested` and that have not applied yet, by
+   * root+ticket. FALLBACK only — the status document's `control` wins when it has the key
+   * (`pendingControl`); older 4.3 builds lack it, and then the control's own reply is all there is.
+   * Memory only, gone when the feature leaves `autopilot` or after a withdraw.
+   */
+  pausePending: Record<string, true>;
 
   applyEvent: (e: CohorteEvent) => void;
   setDetection: (startDir: string, d: CohorteDetection) => void;
@@ -125,6 +132,7 @@ export interface CohorteStoreState {
   setMetrics: (root: string, m: CohorteMetrics) => void;
   setDraft: (key: string, text: string) => void;
   setBusy: (key: string, busy: boolean) => void;
+  setPausePending: (root: string, ticket: string, pending: boolean) => void;
   beginConfirm: (c: Omit<CohorteConfirm, 'output' | 'exitCode' | 'submitted'>) => void;
   markSubmitted: (root: string) => void;
   closeConfirm: (root: string) => void;
@@ -145,6 +153,22 @@ function upsertTicket(list: CohorteTicket[], t: CohorteTicket): CohorteTicket[] 
   return next;
 }
 
+/** `pausePending` minus the entries of `root` whose feature is not (or no longer) in `autopilot`. */
+function prunePending(
+  pending: Record<string, true>,
+  root: string,
+  inAutopilot: (ticket: string) => boolean,
+): Record<string, true> {
+  const prefix = draftKey(root, '');
+  let changed = false;
+  const next: Record<string, true> = {};
+  for (const k of Object.keys(pending)) {
+    if (k.startsWith(prefix) && !inAutopilot(k.slice(prefix.length))) changed = true;
+    else next[k] = true;
+  }
+  return changed ? next : pending;
+}
+
 function confirmFor(s: CohorteStoreState, confirmId: string): CohorteConfirm | null {
   return Object.values(s.confirms).find((c) => c.confirmId === confirmId) ?? null;
 }
@@ -158,6 +182,7 @@ export const useCohorteStore = create<CohorteStoreState>()((set) => ({
   pendingConfirm: {},
   dismissed: {},
   menu: null,
+  pausePending: {},
 
   applyEvent: (e) =>
     set((s) => {
@@ -170,17 +195,26 @@ export const useCohorteStore = create<CohorteStoreState>()((set) => ({
           return patch;
         }
         case 'snapshot':
-          return withRoot(s, e.root, () => ({ tickets: e.tickets, features: e.features, pollError: null, loaded: true }));
+          return {
+            ...withRoot(s, e.root, () => ({ tickets: e.tickets, features: e.features, pollError: null, loaded: true })),
+            pausePending: prunePending(s.pausePending, e.root, (t) => e.features[t]?.feature.phase === 'autopilot'),
+          };
         case 'ticket.changed':
           return withRoot(s, e.root, (r) => ({ tickets: upsertTicket(r.tickets, e.ticket), pollError: null }));
         case 'ticket.removed':
-          return withRoot(s, e.root, (r) => {
-            const features = { ...r.features };
-            delete features[e.ticketId];
-            return { tickets: r.tickets.filter((t) => t.id !== e.ticketId), features };
-          });
+          return {
+            ...withRoot(s, e.root, (r) => {
+              const features = { ...r.features };
+              delete features[e.ticketId];
+              return { tickets: r.tickets.filter((t) => t.id !== e.ticketId), features };
+            }),
+            pausePending: prunePending(s.pausePending, e.root, (t) => t !== e.ticketId),
+          };
         case 'feature.changed':
-          return withRoot(s, e.root, (r) => ({ features: { ...r.features, [e.state.feature.id]: e.state }, pollError: null }));
+          return {
+            ...withRoot(s, e.root, (r) => ({ features: { ...r.features, [e.state.feature.id]: e.state }, pollError: null })),
+            pausePending: prunePending(s.pausePending, e.root, (t) => t !== e.state.feature.id || e.state.feature.phase === 'autopilot'),
+          };
         case 'health.changed':
           return withRoot(s, e.root, () => ({ health: e.health }));
         case 'poll.error':
@@ -235,6 +269,16 @@ export const useCohorteStore = create<CohorteStoreState>()((set) => ({
       const next = { ...s.busy };
       delete next[key];
       return { busy: next };
+    }),
+
+  setPausePending: (root, ticket, pending) =>
+    set((s) => {
+      const key = draftKey(root, ticket);
+      if (pending) return s.pausePending[key] ? {} : { pausePending: { ...s.pausePending, [key]: true } };
+      if (!(key in s.pausePending)) return {};
+      const next = { ...s.pausePending };
+      delete next[key];
+      return { pausePending: next };
     }),
 
   beginConfirm: (c) =>

@@ -553,3 +553,30 @@
   align-items: center;
   gap: var(--space-4);
 }
+
+/* cohorte-drive-control — Pause / Cancel… / Resume on a running autopilot */
+.cohorte-drive-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.side-panel__body > .cohorte-drive-controls {
+  margin: var(--space-4) var(--space-14);
+}
+.cohorte-drive-controls__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+}
+.cohorte-drive-controls__buttons .btn svg {
+  flex-shrink: 0;
+}
+.cohorte-drive-controls__notice {
+  margin: 0;
+  font: var(--type-small);
+  color: var(--text-muted);
+}
+.cohorte-drive-controls__armed {
+  font-weight: 600;
+}
