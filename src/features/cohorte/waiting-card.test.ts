@@ -69,11 +69,12 @@ describe('cardActions', () => {
     expect(canRun(reply, 'x')).toBe(true);
   });
 
-  it('CP1: approve (optional note) / correct (required) / abandon is confirmed', () => {
+  it('CP1: approve and correct both need the words (Cohorte records them) / abandon is confirmed', () => {
     const [approve, correct, ab] = cardActions('cp1', 'T-1');
-    expect(approve.run.mode === 'relay' && approve.run.build('')).toEqual({ verb: 'checkpoint', ticket: 'T-1', cp: 'cp1', action: 'approve' });
+    expect(approve.run.mode === 'relay' && approve.run.build('go')).toEqual({ verb: 'checkpoint', ticket: 'T-1', cp: 'cp1', action: 'approve', note: 'go' });
     expect(correct.run.mode === 'relay' && correct.run.build('fix')).toMatchObject({ action: 'correct', note: 'fix' });
-    expect(canRun(approve, '')).toBe(true);
+    expect(canRun(approve, '')).toBe(false);
+    expect(canRun(approve, 'looks right')).toBe(true);
     expect(canRun(correct, '')).toBe(false);
     expect(ab.run).toEqual({ mode: 'confirm', decision: { kind: 'cp1-abandon', ticket: 'T-1' } });
   });
@@ -82,6 +83,7 @@ describe('cardActions', () => {
     const acts = cardActions('cp2', 'T-1');
     expect(acts.map((a) => a.id)).toEqual(['continue', 'correct', 'reframe', 'abandon']);
     expect(acts[0].run.mode === 'relay' && acts[0].run.build('go')).toEqual({ verb: 'checkpoint', ticket: 'T-1', cp: 'cp2', action: 'continue', note: 'go' });
+    expect(canRun(acts[0], ' ')).toBe(false);
   });
 
   it('CP2 reframe is a person-only decision carrying the typed note (cohorte 4.2.0 refuses it from a pipe)', () => {
