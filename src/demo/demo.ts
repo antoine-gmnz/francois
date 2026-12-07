@@ -10,6 +10,7 @@
 // agent steps, a rising context meter — so a recording started at any moment
 // catches something happening, and loops rather than settling into a still.
 
+import { demoCohorteData, demoCohorteDetection, demoCohorteHealth, demoCohorteMetrics } from './cohorte-fixtures';
 import { gitlabChecks, gitlabCommit, gitlabJob, gitlabLog, gitlabPull, gitlabRepo } from './gitlab-fixtures';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import type { AgentInfo, AgentStep, Result, SessionEvent, SessionMeta } from '../../contract/common';
@@ -213,6 +214,28 @@ function route(cmd: string, a: Args): unknown {
         command: 'npm i -g francois@latest --allowed-scripts=francois',
         checkedAt: T0,
       });
+
+    // ---- cohorte-native-v4 (FR-39) ----
+    // The confirmation-input command is deliberately NOT scripted: the demo never answers a
+    // confirmation, so the strip waits for a person exactly as the real one does.
+    case 'cohorte_detect':
+      return ok(demoCohorteDetection(String(g?.startDir ?? a?.startDir ?? '')));
+    case 'cohorte_refresh':
+    case 'cohorte_confirm_cancel':
+      return ok(null);
+    case 'cohorte_tickets':
+      return ok(demoCohorteData());
+    case 'cohorte_health':
+      return ok(demoCohorteHealth());
+    case 'cohorte_metrics':
+      return ok(demoCohorteMetrics());
+    case 'cohorte_act':
+      return ok({ exitCode: 0, feature: null, ticket: null });
+    case 'cohorte_confirm_start': {
+      const confirmId = `demo-confirm-${Date.now()}`;
+      setTimeout(() => emit('francois://cohorte/event', { type: 'confirm.output', confirmId, chunk: 'Ship this feature? Type yes to confirm: ' }), 50);
+      return ok({ confirmId, command: 'cohorte checkpoint T-44 approve' });
+    }
 
     // ---- accounts / projects ----
     case 'account_list':

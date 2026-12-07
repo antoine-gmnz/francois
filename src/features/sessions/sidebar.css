@@ -459,6 +459,11 @@
 .roster-row--cursor {
   border-color: var(--line-default);
 }
+/* A focusable row (the Cohorte orphan rows, FR-35) takes the kit's focus ring. */
+.roster-row:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
 /* split-by-4 FR-22: only the FOCUSED pane's row gets the edge. */
 .roster-row--pane-focus {
 }

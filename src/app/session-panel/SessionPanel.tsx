@@ -8,6 +8,7 @@
 // compact figure, exactly as drawn.
 
 import type { SessionMeta } from '../../../contract/common';
+import { useCohorteStore } from '../../lib/cohorteStore';
 import { useStore } from '../../lib/store';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
@@ -20,12 +21,14 @@ export default function SessionPanel({ session }: { session: SessionMeta | null 
   const tab = useStore((s) => s.sessionPanelTab);
   const setTab = useStore((s) => s.setSessionPanelTab);
   const setShow = useStore((s) => s.setShowSessionPanel);
-  const current = resolveSection(SESSION_PANEL_SECTIONS, tab);
+  const cohorteDetections = useCohorteStore((s) => s.detections);
+  const sections = SESSION_PANEL_SECTIONS.filter((s) => !s.available || s.available(session, { cohorteDetections }));
+  const current = resolveSection(sections, tab);
 
   return (
     <aside className="session-panel" aria-label="session panel">
       <div className="session-panel__tabs" role="tablist">
-        {SESSION_PANEL_SECTIONS.map((section) => (
+        {sections.map((section) => (
           <PanelTab
             key={section.id}
             section={section}

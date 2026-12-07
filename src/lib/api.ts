@@ -1,3 +1,20 @@
+import type {
+  CohorteActData,
+  CohorteActPayload,
+  CohorteConfirmCancelPayload,
+  CohorteConfirmInputPayload,
+  CohorteConfirmStartData,
+  CohorteConfirmStartPayload,
+  CohorteDetectPayload,
+  CohorteDetection,
+  CohorteEvent,
+  CohorteHealth,
+  CohorteMetrics,
+  CohorteRefreshPayload,
+  CohorteRootPayload,
+  CohorteTicketsData,
+  CohorteTicketsPayload,
+} from '../../contract/cohorte-native-v4';
 import type { OpenTargetRequest, OpenTargetResponse } from '../../contract/open-target';
 import type { SessionProjectHealthResponse, SessionTrustFolderResponse } from '../../contract/claude-project-health';
 import type { ContextBreakdownResponse } from '../../contract/token-viewer';
@@ -724,6 +741,24 @@ export function onShellEvent(cb: (e: ShellEvent) => void): Promise<UnlistenFn> {
 /** Subscribe to the core→frontend session event stream. */
 export function onSessionEvent(cb: (e: SessionEvent) => void): Promise<UnlistenFn> {
   return stream<SessionEvent>('francois://session/event', cb);
+}
+
+// ---------- cohorte-native-v4 (francois:cohorte:*) ----------
+
+export const cohorteDetect = (p: CohorteDetectPayload) => ipc<Result<CohorteDetection>>('cohorte_detect', p);
+export const cohorteRefresh = (p: CohorteRefreshPayload = {}) => ipc<Result<void>>('cohorte_refresh', p);
+export const cohorteTickets = (p: CohorteTicketsPayload) => ipc<Result<CohorteTicketsData>>('cohorte_tickets', p);
+export const cohorteHealth = (p: CohorteRootPayload) => ipc<Result<CohorteHealth>>('cohorte_health', p);
+export const cohorteMetrics = (p: CohorteRootPayload) => ipc<Result<CohorteMetrics>>('cohorte_metrics', p);
+export const cohorteAct = (p: CohorteActPayload) => ipc<Result<CohorteActData>>('cohorte_act', p);
+export const cohorteConfirmStart = (p: CohorteConfirmStartPayload) => ipc<Result<CohorteConfirmStartData>>('cohorte_confirm_start', p);
+/** FR-15/FR-16: the ONLY write path to a confirmation PTY — one caller, the card's typed-answer field. */
+export const cohorteConfirmInput = (p: CohorteConfirmInputPayload) => ipc<Result<void>>('cohorte_confirm_input', p);
+export const cohorteConfirmCancel = (p: CohorteConfirmCancelPayload) => ipc<Result<void>>('cohorte_confirm_cancel', p);
+
+/** Subscribe to francois://cohorte/event. */
+export function onCohorteEvent(cb: (e: CohorteEvent) => void): Promise<UnlistenFn> {
+  return stream<CohorteEvent>('francois://cohorte/event', cb);
 }
 
 // ---------- github-page (francois:github:*) ----------

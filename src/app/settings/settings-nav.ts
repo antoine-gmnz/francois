@@ -5,7 +5,7 @@
 // the account chip and ⌘K raise `accountsOpen`. Rather than rewire every caller,
 // the flags stay the source of truth for "Settings is open, and on which half":
 //
-//   projectsOpen → a PROJECT page (General, MCP servers — the sub-page is local)
+//   projectsOpen → a PROJECT page (General, MCP servers, Cohorte — the sub-page is local)
 //   accountsOpen → the Accounts page
 //
 // Keeping a flag up while Settings is open is also what keeps the app-wide
@@ -14,7 +14,7 @@
 // (`flagsForPage`); a flag raised from elsewhere while open is a new request
 // and wins (`resolveSettingsPage`).
 
-export type SettingsPage = 'general' | 'mcp' | 'accounts';
+export type SettingsPage = 'general' | 'mcp' | 'cohorte' | 'accounts';
 
 export interface SettingsFlags {
   projectsOpen: boolean;
@@ -26,7 +26,7 @@ export function isSettingsOpen(flags: SettingsFlags): boolean {
 }
 
 export function isProjectPage(page: SettingsPage | null): boolean {
-  return page === 'general' || page === 'mcp';
+  return page === 'general' || page === 'mcp' || page === 'cohorte';
 }
 
 /** Which page shows after the flags moved from `prev` to `next`. */

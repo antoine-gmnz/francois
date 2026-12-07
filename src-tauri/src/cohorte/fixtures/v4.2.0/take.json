@@ -1,0 +1,60 @@
+{
+  "rest": {
+    "code": 0,
+    "waiting": "framing",
+    "reason": "framed in your Claude Code session, in /tmp/orbit/proj-add-login"
+  },
+  "next": "once the developer approves the frozen spec: cohorte checkpoint add-login approve --detach",
+  "ticket": {
+    "id": "add-login",
+    "title": "Add login",
+    "type": "feature",
+    "status": "framing",
+    "requester": "",
+    "priority": "medium",
+    "size": "?",
+    "created": "2026-12-03",
+    "updated": "2026-12-03T11:39:29.882Z",
+    "parent": null,
+    "pr": null,
+    "conversation": null,
+    "need": "users sign in",
+    "value": "",
+    "criteria": [
+      "can sign in"
+    ],
+    "outOfScope": [],
+    "notes": "",
+    "acceptance": null,
+    "feedback": []
+  },
+  "feature": {
+    "v": 1,
+    "id": "add-login",
+    "projectId": "964d133c7b",
+    "ticketId": "add-login",
+    "title": "Add login",
+    "worktree": "/tmp/orbit/proj-add-login",
+    "branch": "feature/add-login",
+    "phase": "framing",
+    "checkpoint": null,
+    "leadRunId": null,
+    "currentRunId": null,
+    "stages": [],
+    "rounds": 0,
+    "decisions": [],
+    "corrections": [],
+    "pr": null,
+    "plan": null,
+    "error": null,
+    "warning": null,
+    "createdAt": "2026-12-03T11:39:29.799Z",
+    "updatedAt": "2026-12-03T11:39:30.274Z",
+    "costUsd": 0,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {},
+    "sessionLead": true,
+    "driver": null
+  }
+}

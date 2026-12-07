@@ -5,6 +5,8 @@ import {
   COLLAPSED_STATES_KEY,
   DEFAULT_COLLAPSED_STATES,
   flattenStateGroups,
+  orphanRowId,
+  rosterCursorRows,
   groupSessionsByState,
   parseCollapsedStates,
   persistCollapsedStates,
@@ -189,5 +191,58 @@ describe('groupSessionsByState — finished, unseen turns', () => {
   it('leaves the order alone when nothing is unseen', () => {
     const nodes = groupSessionsByState([session({ id: 'a', status: 'idle' }), session({ id: 'b', status: 'idle' })], {});
     expect(nodes[0].sessions.map((s) => s.id)).toEqual(['a', 'b']);
+  });
+});
+
+describe('groupSessionsByState · forceAttention (cohorte-native-v4 FR-35)', () => {
+  it('moves a linked session under WAITING ON YOU whatever its own status', () => {
+    const nodes = groupSessionsByState(
+      [session({ id: 'a', status: 'idle' }), session({ id: 'b', status: 'running' }), session({ id: 'c', status: 'idle' })],
+      undefined,
+      new Set(['a']),
+    );
+    expect(nodes.map((n) => [n.state, n.sessions.map((s) => s.id)])).toEqual([
+      ['attention', ['a']],
+      ['running', ['b']],
+      ['idle', ['c']],
+    ]);
+  });
+
+  it('is a no-op without the set', () => {
+    expect(groupSessionsByState([session({ id: 'a', status: 'idle' })]).map((n) => n.state)).toEqual(['idle']);
+  });
+});
+
+describe('rosterCursorRows · Cohorte orphan rows (cohorte-native-v4 FR-35)', () => {
+  const orphans = [
+    { root: '/repo/orbit', ticket: 'T-1' },
+    { root: '/repo/orbit', ticket: 'T-2' },
+  ];
+
+  it('puts the orphan rows first, ahead of WAITING ON YOU — their painted place', () => {
+    const nodes = groupSessionsByState([session({ id: 'a', status: 'awaiting_input' }), session({ id: 'b', status: 'idle' })]);
+    const rows = rosterCursorRows(nodes, new Set(), undefined, orphans);
+    expect(rows.map((r) => r.id)).toEqual([orphanRowId(orphans[0]), orphanRowId(orphans[1]), 'a', 'b']);
+    expect(rows[0].orphan).toEqual(orphans[0]);
+    expect(rows[2].orphan).toBeNull();
+  });
+
+  it('keeps them when no session waits (they get a heading of their own)', () => {
+    const nodes = groupSessionsByState([session({ id: 'b', status: 'idle' })]);
+    expect(rosterCursorRows(nodes, new Set([stateGroupKey('attention')]), undefined, orphans).map((r) => r.id)).toEqual([
+      orphanRowId(orphans[0]),
+      orphanRowId(orphans[1]),
+      'b',
+    ]);
+  });
+
+  it('drops them with a collapsed WAITING ON YOU, since they are not painted', () => {
+    const nodes = groupSessionsByState([session({ id: 'a', status: 'awaiting_input' }), session({ id: 'b', status: 'idle' })]);
+    expect(rosterCursorRows(nodes, new Set([stateGroupKey('attention')]), undefined, orphans).map((r) => r.id)).toEqual(['b']);
+  });
+
+  it('gives orphan rows ids no session id can take', () => {
+    expect(orphanRowId(orphans[0])).not.toMatch(/^[0-9a-f-]{36}$/);
+    expect(orphanRowId(orphans[0])).not.toBe(orphanRowId(orphans[1]));
   });
 });

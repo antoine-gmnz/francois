@@ -9,13 +9,15 @@
 // consented to routes through the consent dialog instead of flipping under the
 // cursor (extension-install FR-16).
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AppError } from '../../../contract/common';
 import type { ExtensionId, ExtensionInfo } from '../../../contract/extensions';
 import { extensionsSetEnabled } from '../../lib/api';
 import { useDismiss } from '../../lib/hooks/useDismiss';
 import { useMounted } from '../../lib/hooks/useMounted';
+import { useCohorteStore } from '../../lib/cohorteStore';
 import { useStore, type MainTab } from '../../lib/store';
+import { hiddenExtensionIds, REPLACED_NOTE } from '../cohorte/plugin';
 import {
   barExtensions,
   enabledCount,
@@ -67,7 +69,16 @@ export default function ExtensionsBarMenu({ display, mainTab, root, openExtTab }
   useDismiss(rootRef, { onEscape: () => setOpen(false), onOutsideClick: () => setOpen(false), enabled: open });
 
   const activeExtId = extIdFromTab(mainTab);
-  const tabs = barExtensions(extensions, pinnedIds, sticky, activeExtId);
+  // cohorte-native-v4 FR-40: the built-in integration replaces the plugin for a detected project.
+  const detection = useCohorteStore((s) => (root ? (s.detections[root] ?? null) : null));
+  const hidden = hiddenExtensionIds(detection);
+  const tabs = barExtensions(extensions, pinnedIds, sticky, activeExtId, hidden);
+  // A replaced extension's tab that is already open closes with it (FR-40: never two views of one project).
+  const replacedOpen = activeExtId !== null && hidden.includes(activeExtId);
+  const setMainTab = useStore((s) => s.setMainTab);
+  useEffect(() => {
+    if (replacedOpen) setMainTab('session');
+  }, [replacedOpen, setMainTab]);
   const openTab = activeExtId ? (extensions.find((e) => e.id === activeExtId) ?? null) : null;
   const on = enabledCount(extensions);
   const folded = display === 'folded';
@@ -210,7 +221,7 @@ export default function ExtensionsBarMenu({ display, mainTab, root, openExtTab }
                 tabIndex={-1}
                 className={current ? 'ext-bar__row ext-bar__row--on' : 'ext-bar__row'}
                 onClick={() => {
-                  if (!e.enabled) return;
+                  if (!e.enabled || hidden.includes(e.id)) return;
                   openExtTab(e.id);
                   setOpen(false);
                 }}
@@ -220,19 +231,19 @@ export default function ExtensionsBarMenu({ display, mainTab, root, openExtTab }
                   <span className={e.enabled ? 'ext-bar__row-label' : 'ext-bar__row-label ext-bar__row-label--off'}>
                     {sanitizeForDisplay(e.label)}
                   </span>
-                  <span className="ext-bar__row-detail">{extRowDetail(e)}</span>
+                  <span className="ext-bar__row-detail">{hidden.includes(e.id) ? REPLACED_NOTE : extRowDetail(e)}</span>
                 </span>
 
                 {/* The pin. Disabled extensions lose it entirely — the tab cannot
                     exist without the extension, so there is nothing to pin. */}
                 <span
                   className={
-                    'ext-bar__pin' + (pinned && e.enabled ? ' ext-bar__pin--on' : '') + (e.enabled ? '' : ' ext-bar__pin--gone')
+                    'ext-bar__pin' + (pinned && e.enabled ? ' ext-bar__pin--on' : '') + (e.enabled && !hidden.includes(e.id) ? '' : ' ext-bar__pin--gone')
                   }
-                  title={e.enabled ? (pinned ? 'unpin from the bar' : 'pin to the bar') : undefined}
+                  title={e.enabled && !hidden.includes(e.id) ? (pinned ? 'unpin from the bar' : 'pin to the bar') : undefined}
                   onClick={(ev) => {
                     ev.stopPropagation();
-                    if (e.enabled) togglePin(e.id);
+                    if (e.enabled && !hidden.includes(e.id)) togglePin(e.id);
                   }}
                 >
                   ◈

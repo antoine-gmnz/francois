@@ -1616,6 +1616,15 @@ impl Engine {
         self.with_session(session_id, |s| s.cwd.clone())
     }
 
+    /// cohorte-native-v4 FR-7: `(project_id, cwd)` of every session — a Cohorte
+    /// poller stays alive while a session of an open project sits in its root.
+    pub fn project_cwds(&self) -> Vec<(Option<String>, String)> {
+        self.sessions_guard()
+            .values()
+            .map(|s| (s.project_id.clone(), s.cwd.clone()))
+            .collect()
+    }
+
     /// The display name of a session (code-editor FR-3: the root picker's label). None if unknown.
     pub fn name_of(&self, session_id: &str) -> Option<String> {
         self.with_session(session_id, |s| s.name.clone())

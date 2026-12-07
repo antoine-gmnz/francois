@@ -121,9 +121,7 @@ pub(crate) fn resolve_native(
     })
 }
 
-/// FR-8: sources nvm when present (a login shell alone does not), then execs
-/// the positional args — never re-parsed by a shell.
-pub(crate) const WSL_EXEC: &str = r#"nvm_sh="${NVM_DIR:-$HOME/.nvm}/nvm.sh"; [ -s "$nvm_sh" ] && . "$nvm_sh" >/dev/null 2>&1; exec "$@""#;
+pub(crate) use crate::wsl::WSL_EXEC;
 const WSL_WHICH: &str = r#"nvm_sh="${NVM_DIR:-$HOME/.nvm}/nvm.sh"; [ -s "$nvm_sh" ] && . "$nvm_sh" >/dev/null 2>&1; command -v "$1""#;
 
 fn resolve_wsl(unc_root: &str, distro: &str, linux: &str, lang: LspLanguage) -> Option<Resolution> {

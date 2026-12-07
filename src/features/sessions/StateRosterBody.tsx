@@ -28,6 +28,8 @@ import { StateIcon } from '../../ui/StateIcon';
 import { Tag } from '../../ui/Tag';
 import type { PullSummary } from '../../../contract/github-page';
 import { sessionAccountBadge } from '../accounts/accounts';
+import { openFeature } from '../cohorte/actions';
+import type { CohorteRosterModel } from '../cohorte/linkage';
 import '../accounts/accounts.css';
 import type { RosterGroupTier } from './group-tier';
 import { pullMarkerTitle } from './roster-pulls';
@@ -56,6 +58,8 @@ export interface StateRowContext {
   pulls: ReadonlyMap<string, PullSummary>;
   onSelect: (id: string) => void;
   onContext: (id: string, x: number, y: number) => void;
+  /** cohorte-native-v4 FR-35 — absent ⇒ no Cohorte change to the roster. */
+  cohorte?: CohorteRosterModel;
 }
 
 export interface StateRosterBodyProps extends StateRowContext {
@@ -80,13 +84,64 @@ export function StateRosterBody({
   // per row — the roster re-renders on every session event.
   let flatIndex = -1;
 
+  // cohorte-native-v4 FR-35: waiting features with no linked session are project-level rows
+  // atop WAITING ON YOU — which gets a heading of its own when no session is in it. No inline
+  // Allow/Deny: an answer needs text or a typed confirmation, so the row opens the feature.
+  // They lead the painted order, so they take cursor indices 0..n-1 whenever they are shown
+  // (rosterCursorRows builds the same list for the keyboard).
+  const orphans = row.cohorte?.orphans ?? [];
+  const attentionNode = nodes.find((n) => n.state === 'attention');
+  const hasAttention = attentionNode !== undefined;
+  const orphansShown = !attentionNode || !collapsed.has(attentionNode.key);
+  const orphanRows = orphans.map((o, i) => {
+    const open = () => openFeature(o.root, o.ticket);
+    const classNames = i === row.cursorIndex ? 'roster-row roster-row--attention roster-row--cursor' : 'roster-row roster-row--attention';
+    return (
+      <div key={`${o.root}:${o.ticket}`} className="roster-row-wrap">
+        <div
+          className={classNames}
+          role="button"
+          tabIndex={0}
+          title={o.root}
+          aria-label={`Cohorte ${o.ticket}: ${o.line}`}
+          onClick={open}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            // The roster's own Enter handler listens on window — keep it from acting twice.
+            e.preventDefault();
+            e.stopPropagation();
+            open();
+          }}
+        >
+          <div className="roster-row__head">
+            <StateIcon kind="approval" />
+            <span className="roster-row__name truncate">Cohorte</span>
+            <Tag title="Cohorte feature">{o.ticket}</Tag>
+          </div>
+          <div className="roster-row__sub">{o.line}</div>
+        </div>
+      </div>
+    );
+  });
+  if (orphansShown) flatIndex = orphans.length - 1;
+
   return (
     <>
+      {orphans.length > 0 && !hasAttention && (
+        <div className="roster-state roster-state--attention">
+          <div className="roster-state__head roster-state__head--attention">
+            <span className="roster-state__label">needs you</span>
+            <span className="roster-state__count">{orphans.length}</span>
+          </div>
+          {orphanRows}
+        </div>
+      )}
       {nodes.map((node) => {
         const isCollapsed = collapsed.has(node.key);
         return (
           <div key={node.key} className={`roster-state roster-state--${node.state}`}>
             <StateHeading node={node} collapsed={isCollapsed} onToggle={() => onToggle(node.key)} />
+            {!isCollapsed && node.state === 'attention' && orphanRows}
             {!isCollapsed &&
               (node.tiers
                 ? node.tiers.map((tier) => {
@@ -178,7 +233,7 @@ function StateRow({ session, state, index, ...ctx }: { session: SessionMeta; sta
         {card ? (
           <AskCard session={session} parked={parked} tags={tags} now={ctx.now} onOpen={() => ctx.onSelect(session.id)} />
         ) : state === 'attention' ? (
-          <AttentionBody session={session} tags={tags} now={ctx.now} />
+          <AttentionBody session={session} tags={tags} now={ctx.now} cohorteAsk={ctx.cohorte?.bySession.get(session.id)?.line ?? null} />
         ) : state === 'running' ? (
           <RunningBody session={session} tags={tags} now={ctx.now} />
         ) : (
@@ -230,7 +285,7 @@ function RowTags({
 }
 
 /** NEEDS YOU without an inline answer: a question or a failure says what happened. */
-function AttentionBody({ session, tags, now }: { session: SessionMeta; tags: JSX.Element; now: number }) {
+function AttentionBody({ session, tags, now, cohorteAsk }: { session: SessionMeta; tags: JSX.Element; now: number; cohorteAsk: string | null }) {
   return (
     <>
       <div className="roster-row__head">
@@ -241,7 +296,7 @@ function AttentionBody({ session, tags, now }: { session: SessionMeta; tags: JSX
         <span className="roster-row__age">{formatRelativeTime(session.lastActivityAt, now)}</span>
       </div>
       <div className={session.status === 'error' ? 'roster-row__sub roster-row__sub--danger' : 'roster-row__sub'}>
-        {attentionNote(session)}
+        {cohorteAsk ?? attentionNote(session)}
       </div>
     </>
   );

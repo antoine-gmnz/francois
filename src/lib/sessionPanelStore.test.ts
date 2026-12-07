@@ -38,7 +38,7 @@ describe('session panel parsers', () => {
   });
 
   it('lists the design tabs in order', () => {
-    expect(SESSION_PANEL_TABS).toEqual(['changes', 'plan', 'activity', 'context']);
+    expect(SESSION_PANEL_TABS).toEqual(['changes', 'plan', 'activity', 'context', 'cohorte']);
   });
 });
 

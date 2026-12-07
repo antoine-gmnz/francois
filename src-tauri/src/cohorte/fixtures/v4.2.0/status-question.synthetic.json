@@ -1,0 +1,123 @@
+{
+  "ticket": {
+    "id": "add-login",
+    "title": "Add login",
+    "type": "feature",
+    "status": "framing",
+    "requester": "",
+    "priority": "medium",
+    "size": "?",
+    "created": "2026-12-03",
+    "updated": "2026-12-03T11:39:29.882Z",
+    "parent": null,
+    "pr": null,
+    "conversation": null,
+    "need": "users sign in",
+    "value": "",
+    "criteria": [
+      "can sign in"
+    ],
+    "outOfScope": [],
+    "notes": "",
+    "acceptance": null,
+    "feedback": []
+  },
+  "feature": {
+    "v": 1,
+    "id": "add-login",
+    "projectId": "964d133c7b",
+    "ticketId": "add-login",
+    "title": "Add login",
+    "worktree": "/tmp/orbit/proj-add-login",
+    "branch": "feature/add-login",
+    "phase": "checkpoint",
+    "checkpoint": {
+      "kind": "cp2",
+      "reason": "Which auth provider?",
+      "openedAt": "2026-12-03T11:40:18.358Z"
+    },
+    "leadRunId": null,
+    "currentRunId": null,
+    "stages": [],
+    "rounds": 0,
+    "decisions": [
+      {
+        "runId": "",
+        "stage": "cp1",
+        "question": "CP1 · the plan",
+        "header": "checkpoint",
+        "options": [],
+        "chosen": "approve",
+        "by": "remote",
+        "agreement": null,
+        "category": null,
+        "source": null,
+        "rationale": "relayed from a Claude Code session — the developer said: \"ok\"",
+        "id": "64403c",
+        "at": "2026-12-03T11:39:39.624Z",
+        "contested": null,
+        "confirmed": false
+      }
+    ],
+    "corrections": [],
+    "pr": null,
+    "plan": null,
+    "error": null,
+    "warning": null,
+    "createdAt": "2026-12-03T11:39:29.799Z",
+    "updatedAt": "2026-12-03T11:39:39.624Z",
+    "costUsd": 0,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {},
+    "sessionLead": false,
+    "driver": null
+  },
+  "waiting": [
+    {
+      "run": "r1",
+      "stage": "lead",
+      "requestId": "q1",
+      "kind": "question",
+      "what": "Which auth provider?",
+      "questions": [
+        {
+          "question": "Which auth provider?",
+          "header": "Auth",
+          "options": [
+            {
+              "label": "OIDC"
+            },
+            {
+              "label": "Password"
+            }
+          ],
+          "multiSelect": false
+        }
+      ]
+    }
+  ],
+  "drive": {
+    "pid": 61264,
+    "start": 1796297961,
+    "log": "/tmp/orbit/cfg/cohorte-ui/drives/964d133c7b/add-login.log",
+    "args": [
+      "take",
+      "add-login",
+      "--no-interactive",
+      "--project",
+      "."
+    ],
+    "startedAt": "2026-12-03T11:39:22.581Z",
+    "running": false,
+    "tail": [
+      "# cohorte take add-login --no-interactive --project . — 2026-12-03T11:39:21.111Z",
+      "error: only a backlog ticket can be taken (this one is validate)"
+    ]
+  },
+  "rest": {
+    "code": 2,
+    "waiting": "cp2",
+    "reason": "Which auth provider?"
+  }
+}

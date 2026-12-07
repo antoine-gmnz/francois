@@ -826,6 +826,26 @@ pub fn project_roots(app: &AppHandle) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
+/// cohorte-native-v4 FR-9: the default account of the project whose root is
+/// `root` (same normalized path), when it names one. `None` falls through to
+/// the app's default account at the call site.
+pub fn default_account_of_root(app: &AppHandle, root: &str) -> Option<String> {
+    let state = app.try_state::<ProjectRegistry>()?;
+    let doc = state.doc.lock().ok()?;
+    let want: PathBuf = Path::new(root).components().collect();
+    doc.projects
+        .iter()
+        .find(|p| {
+            let have: PathBuf = Path::new(&p.root).components().collect();
+            have == want
+                || (cfg!(windows)
+                    && have
+                        .to_string_lossy()
+                        .eq_ignore_ascii_case(&want.to_string_lossy()))
+        })
+        .and_then(|p| p.defaults.account_id.clone())
+}
+
 /// FR-19: validate a `session_create` link against the live registry.
 pub fn check_session_link(app: &AppHandle, project_id: &str) -> Result<(), AppError> {
     match app.try_state::<ProjectRegistry>() {

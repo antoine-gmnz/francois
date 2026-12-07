@@ -1,0 +1,454 @@
+//! cohorte-native-v4 FR-11…FR-13: the verbs Francois may relay, as argv.
+//!
+//! The contract's `CohorteAction` is the allow-list: any other verb is simply
+//! not representable, so there is no code path from the frontend to a person-only
+//! command except the confirmation PTY (`confirm.rs`).
+
+use crate::ipc::{AppError, ErrorCode};
+use serde::Deserialize;
+
+/// FR-12.
+pub const NOTE_MAX_BYTES: usize = 8 * 1024;
+const TITLE_MAX_CHARS: usize = 300;
+/// Each criterion is one argv element; an unbounded count could push the
+/// command line past Windows' 32 767-character limit.
+pub const CRITERIA_MAX: usize = 20;
+
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+#[serde(tag = "verb", rename_all = "kebab-case")]
+pub enum Action {
+    Take {
+        ticket: String,
+    },
+    Lead {
+        ticket: String,
+        note: String,
+    },
+    /// One variant for both cp1 and cp2 (serde cannot tag two variants with the
+    /// same `verb`); the pairing of `cp` and `action` is validated in `argv`.
+    Checkpoint {
+        ticket: String,
+        cp: String,
+        action: String,
+        #[serde(default)]
+        note: Option<String>,
+    },
+    Autopilot {
+        ticket: String,
+    },
+    TicketCreate {
+        title: String,
+        #[serde(default)]
+        need: Option<String>,
+        #[serde(default, rename = "type")]
+        kind: Option<String>,
+        #[serde(default)]
+        criteria: Option<Vec<String>>,
+    },
+}
+
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Decision {
+    Cp0 { ticket: String, to: String },
+    Cp1Abandon { ticket: String },
+    Cp2Abandon { ticket: String },
+    Cp3Abandon { ticket: String },
+    Cp3Approve { ticket: String },
+    Merge { ticket: String },
+    Accept { ticket: String, verdict: String },
+    TakeOver { ticket: String },
+}
+
+fn invalid(msg: impl Into<String>) -> AppError {
+    AppError::new(ErrorCode::InvalidInput, msg)
+}
+
+/// A ticket id is passed as a positional argv element, so one that starts with
+/// `-` would be read by Cohorte as a flag (`--driven`, `--detach`). Cohorte's
+/// own ids are slugs.
+pub fn check_ticket(id: &str) -> Result<&str, AppError> {
+    let ok = !id.is_empty()
+        && id.len() <= 128
+        && !id.starts_with('-')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    if ok {
+        Ok(id)
+    } else {
+        Err(invalid("That is not a valid ticket id."))
+    }
+}
+
+/// FR-12: the user's own words, as ONE argv element — control characters
+/// stripped except `\n` (so `\r`, ESC and NUL never reach a child), ≤ 8 KiB.
+pub fn sanitize_note(note: &str) -> Result<String, AppError> {
+    let cleaned: String = note
+        .chars()
+        .filter(|c| *c == '\n' || !c.is_control())
+        .collect();
+    if cleaned.len() > NOTE_MAX_BYTES {
+        return Err(invalid("The note is longer than 8 KiB."));
+    }
+    Ok(cleaned)
+}
+
+fn nonblank_note(note: &str) -> Result<String, AppError> {
+    let n = sanitize_note(note)?;
+    if n.trim().is_empty() {
+        return Err(invalid("A note is required."));
+    }
+    Ok(n)
+}
+
+/// A single-line free-text field (a ticket title / criterion).
+fn one_line(text: &str, what: &str) -> Result<String, AppError> {
+    let flat: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .trim()
+        .to_string();
+    if flat.is_empty() {
+        return Err(invalid(format!("{what} is required.")));
+    }
+    if flat.chars().count() > TITLE_MAX_CHARS {
+        return Err(invalid(format!("{what} is too long.")));
+    }
+    Ok(flat)
+}
+
+/// Free text bound to its flag as ONE argv element (`--note=<text>`), so text
+/// that itself starts with `--` can never be read as a flag. Cohorte 4.2.0's
+/// parser splits on the first `=` (multi-line values included).
+fn bound(flag: &str, text: impl AsRef<str>) -> String {
+    format!("{flag}={}", text.as_ref())
+}
+
+/// The verb's argv *before* the common `--json --no-interactive --project`.
+///
+/// Driving verbs (`take`, `lead`, `checkpoint`, `autopilot`) carry `--detach`:
+/// without it Cohorte drives the feature in the foreground until it rests on a
+/// person, which outlives the 10 s spawn bound and would be killed mid-run.
+pub fn argv(action: &Action) -> Result<Vec<String>, AppError> {
+    let s = |v: &str| v.to_string();
+    Ok(match action {
+        Action::Take { ticket } => vec![s("take"), s(check_ticket(ticket)?), s("--detach")],
+        Action::Autopilot { ticket } => {
+            vec![s("autopilot"), s(check_ticket(ticket)?), s("--detach")]
+        }
+        Action::Lead { ticket, note } => vec![
+            s("lead"),
+            s(check_ticket(ticket)?),
+            bound("--note", nonblank_note(note)?),
+            s("--detach"),
+        ],
+        Action::Checkpoint {
+            ticket,
+            cp,
+            action,
+            note,
+        } => {
+            let allowed: &[&str] = match cp.as_str() {
+                "cp1" => &["approve", "correct"],
+                "cp2" => &["continue", "correct", "reframe"],
+                _ => return Err(invalid("Only CP1 and CP2 answers can be relayed.")),
+            };
+            if !allowed.contains(&action.as_str()) {
+                return Err(invalid(format!("`{action}` is not a {cp} answer.")));
+            }
+            let mut v = vec![s("checkpoint"), s(check_ticket(ticket)?), action.clone()];
+            // `correct` and `reframe` redirect the work: they need the words.
+            // `approve` / `continue` may carry them.
+            match note.as_deref().map(sanitize_note).transpose()? {
+                Some(n) if !n.trim().is_empty() => v.push(bound("--note", n)),
+                _ if matches!(action.as_str(), "correct" | "reframe") => {
+                    return Err(invalid("A note is required."))
+                }
+                // Cohorte refuses a pipe-relayed answer with no `--note`
+                // ("not typed at a terminal"), so the relay always supplies one.
+                _ => v.push(bound("--note", "approved from Francois (no comment)")),
+            }
+            v.push(s("--detach"));
+            v
+        }
+        Action::TicketCreate {
+            title,
+            need,
+            kind,
+            criteria,
+        } => {
+            let mut v = vec![
+                s("ticket"),
+                s("create"),
+                bound("--title", one_line(title, "A title")?),
+                s("--status"),
+                s("validate"),
+            ];
+            if let Some(n) = need.as_deref().filter(|n| !n.trim().is_empty()) {
+                v.push(bound("--need", sanitize_note(n)?));
+            }
+            if let Some(k) = kind {
+                if !["feature", "bug", "tech"].contains(&k.as_str()) {
+                    return Err(invalid("The type must be feature, bug or tech."));
+                }
+                v.extend([s("--type"), k.clone()]);
+            }
+            let criteria: Vec<&String> = criteria
+                .iter()
+                .flatten()
+                .filter(|c| !c.trim().is_empty())
+                .collect();
+            if criteria.len() > CRITERIA_MAX {
+                return Err(invalid(format!(
+                    "At most {CRITERIA_MAX} acceptance criteria can be sent."
+                )));
+            }
+            for c in criteria {
+                v.push(bound("--criteria", one_line(c, "A criterion")?));
+            }
+            v
+        }
+    })
+}
+
+/// The person-only command for the confirmation PTY: `(argv incl. --project, shown)`.
+/// No `--json` / `--no-interactive` (FR-14) — Cohorte must see a terminal.
+///
+/// `cp3-approve` and `merge` carry `--detach`: Cohorte applies the decision in
+/// the foreground, then hands only what follows to a background drive, so the
+/// PTY ends once the person's part is done instead of running the whole ship.
+pub fn decision_argv(d: &Decision, root: &str) -> Result<(Vec<String>, String), AppError> {
+    let s = |v: &str| v.to_string();
+    let args = match d {
+        Decision::Cp0 { ticket, to } => {
+            if !["backlog", "rejected"].contains(&to.as_str()) {
+                return Err(invalid("CP0 moves a ticket to backlog or rejected."));
+            }
+            vec![s("ticket"), s("move"), s(check_ticket(ticket)?), to.clone()]
+        }
+        Decision::Cp1Abandon { ticket }
+        | Decision::Cp2Abandon { ticket }
+        | Decision::Cp3Abandon { ticket } => {
+            vec![s("checkpoint"), s(check_ticket(ticket)?), s("abandon")]
+        }
+        Decision::Cp3Approve { ticket } => {
+            vec![
+                s("checkpoint"),
+                s(check_ticket(ticket)?),
+                s("approve"),
+                s("--detach"),
+            ]
+        }
+        Decision::Merge { ticket } => vec![s("merge"), s(check_ticket(ticket)?), s("--detach")],
+        Decision::Accept { ticket, verdict } => {
+            if !["ok", "not-quite"].contains(&verdict.as_str()) {
+                return Err(invalid("The verdict must be ok or not-quite."));
+            }
+            vec![s("accept"), s(check_ticket(ticket)?), verdict.clone()]
+        }
+        Decision::TakeOver { ticket } => vec![s("take-over"), s(check_ticket(ticket)?)],
+    };
+    let shown = format!("cohorte {}", args.join(" "));
+    let mut argv = args;
+    argv.extend([s("--project"), root.to_string()]);
+    Ok((argv, shown))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(v: serde_json::Value) -> Action {
+        serde_json::from_value(v).expect("a contract action")
+    }
+
+    #[test]
+    fn every_contract_action_maps_to_one_argv() {
+        use serde_json::json;
+        let cases = [
+            (
+                json!({"verb":"take","ticket":"T-1"}),
+                vec!["take", "T-1", "--detach"],
+            ),
+            (
+                json!({"verb":"autopilot","ticket":"T-1"}),
+                vec!["autopilot", "T-1", "--detach"],
+            ),
+            (
+                json!({"verb":"lead","ticket":"T-1","note":"go"}),
+                vec!["lead", "T-1", "--note=go", "--detach"],
+            ),
+            (
+                json!({"verb":"checkpoint","ticket":"T-1","cp":"cp2","action":"continue","note":"ok"}),
+                vec!["checkpoint", "T-1", "continue", "--note=ok", "--detach"],
+            ),
+            (
+                json!({"verb":"checkpoint","ticket":"T-1","cp":"cp1","action":"correct","note":"no"}),
+                vec!["checkpoint", "T-1", "correct", "--note=no", "--detach"],
+            ),
+            (
+                json!({"verb":"ticket-create","title":"A","need":"n","type":"bug","criteria":["x","y"]}),
+                vec![
+                    "ticket",
+                    "create",
+                    "--title=A",
+                    "--status",
+                    "validate",
+                    "--need=n",
+                    "--type",
+                    "bug",
+                    "--criteria=x",
+                    "--criteria=y",
+                ],
+            ),
+        ];
+        for (json, want) in cases {
+            assert_eq!(argv(&parse(json)).unwrap(), want);
+        }
+    }
+
+    #[test]
+    fn a_relayed_approve_without_words_still_carries_a_note() {
+        let a = parse(
+            serde_json::json!({"verb":"checkpoint","ticket":"T-1","cp":"cp1","action":"approve"}),
+        );
+        let v = argv(&a).unwrap();
+        assert!(
+            v.iter().any(|a| a.starts_with("--note=")),
+            "Cohorte refuses a pipe answer without one"
+        );
+    }
+
+    #[test]
+    fn a_reframe_carries_the_users_words() {
+        let v = argv(&parse(
+            serde_json::json!({"verb":"checkpoint","ticket":"T-1",
+            "cp":"cp2","action":"reframe","note":"narrow it"}),
+        ))
+        .unwrap();
+        assert_eq!(
+            v,
+            [
+                "checkpoint",
+                "T-1",
+                "reframe",
+                "--note=narrow it",
+                "--detach"
+            ]
+        );
+    }
+
+    #[test]
+    fn criteria_are_capped_at_twenty() {
+        let many = |n: usize| {
+            serde_json::json!({"verb":"ticket-create","title":"t",
+                "criteria": (0..n).map(|i| format!("c{i}")).collect::<Vec<_>>()})
+        };
+        assert!(argv(&parse(many(CRITERIA_MAX))).is_ok());
+        let e = argv(&parse(many(CRITERIA_MAX + 1))).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn free_text_that_looks_like_a_flag_stays_bound_to_its_own() {
+        use serde_json::json;
+        let v = argv(&parse(
+            json!({"verb":"lead","ticket":"T-1","note":"--detach"}),
+        ))
+        .unwrap();
+        assert_eq!(v, ["lead", "T-1", "--note=--detach", "--detach"]);
+        assert_eq!(v.iter().filter(|a| *a == "--detach").count(), 1);
+        let v = argv(&parse(json!({"verb":"ticket-create","title":"--json",
+            "need":"--driven","criteria":["--detach"]})))
+        .unwrap();
+        for want in ["--title=--json", "--need=--driven", "--criteria=--detach"] {
+            assert!(v.iter().any(|a| a == want), "{want} in {v:?}");
+        }
+        assert!(!v
+            .iter()
+            .any(|a| a == "--detach" || a == "--driven" || a == "--json"));
+    }
+
+    #[test]
+    fn invalid_pairings_and_ids_are_refused() {
+        use serde_json::json;
+        for bad in [
+            json!({"verb":"checkpoint","ticket":"T-1","cp":"cp1","action":"continue"}),
+            json!({"verb":"checkpoint","ticket":"T-1","cp":"cp2","action":"approve"}),
+            json!({"verb":"checkpoint","ticket":"T-1","cp":"cp3","action":"approve"}),
+            json!({"verb":"checkpoint","ticket":"T-1","cp":"cp2","action":"correct"}),
+            json!({"verb":"checkpoint","ticket":"T-1","cp":"cp2","action":"reframe"}),
+            json!({"verb":"checkpoint","ticket":"T-1","cp":"cp2","action":"reframe","note":" 
+ "}),
+            json!({"verb":"take","ticket":"--detach"}),
+            json!({"verb":"take","ticket":"a b"}),
+            json!({"verb":"take","ticket":""}),
+            json!({"verb":"lead","ticket":"T-1","note":"   "}),
+            json!({"verb":"ticket-create","title":"  "}),
+            json!({"verb":"ticket-create","title":"t","type":"epic"}),
+        ] {
+            let e = argv(&parse(bad.clone()))
+                .err()
+                .unwrap_or_else(|| panic!("{bad}"));
+            assert_eq!(e.code, ErrorCode::InvalidInput, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_verb_outside_the_allow_list_does_not_deserialize() {
+        for v in ["merge", "accept", "take-over", "abandon"] {
+            let r: Result<Action, _> =
+                serde_json::from_value(serde_json::json!({"verb": v, "ticket": "T-1"}));
+            assert!(r.is_err(), "{v} must not be representable as an action");
+        }
+    }
+
+    #[test]
+    fn notes_keep_newlines_drop_other_control_bytes_and_cap_at_8_kib() {
+        assert_eq!(sanitize_note("a\nb\r\u{1b}[0m\u{0}c").unwrap(), "a\nb[0mc");
+        assert!(sanitize_note(&"x".repeat(NOTE_MAX_BYTES)).is_ok());
+        assert!(sanitize_note(&"x".repeat(NOTE_MAX_BYTES + 1)).is_err());
+    }
+
+    #[test]
+    fn decisions_map_to_the_person_only_commands_without_json_flags() {
+        let d = |v: serde_json::Value| serde_json::from_value::<Decision>(v).unwrap();
+        use serde_json::json;
+        let (argv, shown) =
+            decision_argv(&d(json!({"kind":"cp3-approve","ticket":"T-1"})), "/r").unwrap();
+        assert_eq!(
+            argv,
+            [
+                "checkpoint",
+                "T-1",
+                "approve",
+                "--detach",
+                "--project",
+                "/r"
+            ]
+        );
+        assert_eq!(shown, "cohorte checkpoint T-1 approve --detach");
+        for dec in [
+            json!({"kind":"cp0","ticket":"T-1","to":"backlog"}),
+            json!({"kind":"cp1-abandon","ticket":"T-1"}),
+            json!({"kind":"cp2-abandon","ticket":"T-1"}),
+            json!({"kind":"cp3-abandon","ticket":"T-1"}),
+            json!({"kind":"merge","ticket":"T-1"}),
+            json!({"kind":"accept","ticket":"T-1","verdict":"not-quite"}),
+            json!({"kind":"take-over","ticket":"T-1"}),
+        ] {
+            let (argv, _) = decision_argv(&d(dec.clone()), "/r").unwrap();
+            assert!(
+                !argv
+                    .iter()
+                    .any(|a| a == "--json" || a == "--no-interactive"),
+                "{dec}: Cohorte must see a terminal"
+            );
+            assert_eq!(&argv[argv.len() - 2..], ["--project", "/r"]);
+        }
+        assert!(decision_argv(&d(json!({"kind":"cp0","ticket":"T-1","to":"done"})), "/r").is_err());
+        assert!(decision_argv(&d(json!({"kind":"merge","ticket":"-x"})), "/r").is_err());
+    }
+}
