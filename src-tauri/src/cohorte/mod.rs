@@ -20,6 +20,8 @@ mod commands;
 mod confirm;
 mod detect;
 mod documents;
+#[cfg(test)]
+mod live_tests;
 mod poller;
 
 pub use commands::*;
