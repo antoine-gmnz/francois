@@ -137,6 +137,34 @@ export function cardBody(state: CohorteFeatureState): string[] {
   return lines;
 }
 
+// cohorte 4.2.0 parks a detached drive at CP2 when it meets a security /
+// irreversible / cost question, and takes the answer ONLY at an interactive
+// `cohorte autopilot <id>`: its reason says "… is answered only at the terminal
+// that runs it: run `cohorte autopilot <id>` in a terminal". There is no
+// structured marker yet (upstream request in the spec), so match the prose
+// conservatively — either signal is enough; neither → the card is unchanged.
+const AT_TERMINAL = [/answered only at the terminal/i, /run `cohorte autopilot\b/i];
+
+/** Whether this CP2 waits on a question Cohorte answers only at a terminal (Continue would re-park it forever). */
+export function answeredAtTerminal(state: CohorteFeatureState): boolean {
+  if (cardKind(state) !== 'cp2') return false;
+  const reasons = [state.waiting.reason, state.feature.checkpoint?.reason];
+  return reasons.some((r) => typeof r === 'string' && AT_TERMINAL.some((re) => re.test(r)));
+}
+
+const SHELL_SAFE = /^[\w@%+=:,./-]+$/;
+const shellArg = (arg: string): string => {
+  if (SHELL_SAFE.test(arg)) return arg;
+  // double quotes read the same in sh, PowerShell and cmd — unless the text needs escaping in sh
+  if (!/["$`]/.test(arg)) return `"${arg}"`;
+  return `'${arg.replace(/'/g, `'\\''`)}'`;
+};
+
+/** The command the user runs in a terminal to answer a terminal-only question. */
+export function terminalCommand(ticket: string, root: string): string {
+  return `cohorte autopilot ${shellArg(ticket)} --project ${shellArg(root)}`;
+}
+
 export function drivenByLine(waiting: CohorteWaiting): string {
   const d = waiting.driver;
   if (!d) return 'Driven elsewhere';
@@ -153,8 +181,13 @@ const abandon = (kind: 'cp1-abandon' | 'cp2-abandon' | 'cp3-abandon', ticket: st
   run: { mode: 'confirm', decision: { kind, ticket } },
 });
 
+export interface CardActionOptions {
+  /** CP2 parked on a question Cohorte answers only at a terminal (`answeredAtTerminal`): no Continue. */
+  answeredAtTerminal?: boolean;
+}
+
 /** FR-31's buttons for a card kind. CP3 "Correct" is not representable in `CohorteAction` (cp1/cp2 only) and is omitted. */
-export function cardActions(kind: CardKind, ticket: string): CardAction[] {
+export function cardActions(kind: CardKind, ticket: string, opts: CardActionOptions = {}): CardAction[] {
   switch (kind) {
     case 'lead':
       return [{ id: 'reply', label: 'Reply', tier: 'primary', note: 'required', run: { mode: 'relay', build: (note) => ({ verb: 'lead', ticket, note: note.trim() }) } }];
@@ -164,14 +197,17 @@ export function cardActions(kind: CardKind, ticket: string): CardAction[] {
         { id: 'correct', label: 'Correct', tier: 'secondary', note: 'required', run: { mode: 'relay', build: (n) => ({ verb: 'checkpoint', ticket, cp: 'cp1', action: 'correct', ...withNote(n) }) } },
         abandon('cp1-abandon', ticket),
       ];
-    case 'cp2':
-      return [
+    case 'cp2': {
+      const acts: CardAction[] = [
         { id: 'continue', label: 'Continue', tier: 'primary', note: 'optional', run: { mode: 'relay', build: (n) => ({ verb: 'checkpoint', ticket, cp: 'cp2', action: 'continue', ...withNote(n) }) } },
         { id: 'correct', label: 'Correct', tier: 'secondary', note: 'required', run: { mode: 'relay', build: (n) => ({ verb: 'checkpoint', ticket, cp: 'cp2', action: 'correct', ...withNote(n) }) } },
         // cohorte 4.2.0 relays only continue/correct from a pipe: a reframe is the person's, typed `yes` in the strip.
         { id: 'reframe', label: 'Reframe…', tier: 'secondary', note: 'required', run: { mode: 'confirm', decision: (n) => ({ kind: 'cp2-reframe', ticket, note: n.trim() }) } },
         abandon('cp2-abandon', ticket),
       ];
+      // Continue re-runs the detached drive, which asks again and re-parks: it can never get past this question.
+      return opts.answeredAtTerminal ? acts.filter((a) => a.id !== 'continue') : acts;
+    }
     case 'cp3':
       return [
         { id: 'approve', label: 'Approve and ship…', tier: 'primary', note: 'none', run: { mode: 'confirm', decision: { kind: 'cp3-approve', ticket } } },
