@@ -138,6 +138,11 @@ pub struct Waiting {
     pub questions: Option<Vec<serde_json::Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub driver: Option<Driver>,
+    /// cohorte 4.3.0+: `"terminal"` when this checkpoint takes its answer only
+    /// at an interactive `cohorte autopilot <id>` (`rest.answerAt` /
+    /// `feature.checkpoint.answerAt`). Absent on 4.2.0, which says it in prose.
+    #[serde(rename = "answerAt", skip_serializing_if = "Option::is_none")]
+    pub answer_at: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

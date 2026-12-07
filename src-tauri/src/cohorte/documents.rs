@@ -132,6 +132,18 @@ fn question_texts(entries: &[Value]) -> Vec<Value> {
     out
 }
 
+/// cohorte 4.3.0's structured marker for a checkpoint only a terminal can
+/// answer: `rest.answerAt`, else `feature.checkpoint.answerAt`. Only the value
+/// `"terminal"` is known; anything else is dropped rather than guessed at.
+fn answer_at(rest: Option<&Value>, checkpoint: Option<&Value>) -> Option<String> {
+    [rest, checkpoint]
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.get("answerAt").and_then(Value::as_str))
+        .find(|a| *a == "terminal")
+        .map(str::to_owned)
+}
+
 /// FR-10, with the precedence this integration settled on. `autopilot --status`
 /// always exits 0 and its `rest` never says `question`/`elsewhere`, so for a
 /// polled document the code is derived from the document itself:
@@ -154,6 +166,7 @@ pub fn derive_waiting(
     let phase = s_or(feature, "phase", "");
     let checkpoint = feature.get("checkpoint").filter(|c| c.is_object());
     let driver = driver_of(feature);
+    let answer_at = answer_at(rest, checkpoint);
 
     let mk = |code: WaitingCode, word: String, reason: Option<String>| Waiting {
         code,
@@ -161,6 +174,7 @@ pub fn derive_waiting(
         reason,
         questions: None,
         driver: None,
+        answer_at: answer_at.clone(),
     };
 
     if rest_code == Some(4) {
@@ -445,6 +459,10 @@ mod tests {
     // 4.2.0 answers only at an interactive `cohorte autopilot <id>`.
     const STATUS_CP2_TERMINAL_Q: &str =
         include_str!("fixtures/v4.2.0/status-cp2-terminal-question.json");
+    // Captured from cohorte 4.3.0: the same terminal-only question, now with
+    // the structured `answerAt: "terminal"` on `rest` and on the checkpoint.
+    const STATUS_CP2_ANSWER_AT: &str =
+        include_str!("fixtures/v4.3.0/status-cp2-answer-at-terminal.json");
     const ACT_CP2: &str = include_str!("fixtures/v4.2.0/autopilot-cp2.json");
     const ACT_ELSEWHERE: &str = include_str!("fixtures/v4.2.0/autopilot-elsewhere.json");
     const TAKE: &str = include_str!("fixtures/v4.2.0/take.json");
@@ -532,6 +550,43 @@ mod tests {
         let cp = d.state.feature.checkpoint.expect("the open checkpoint");
         assert_eq!(cp.kind, "cp2");
         assert_eq!(cp.reason.as_deref(), Some(reason));
+    }
+
+    #[test]
+    fn a_4_2_terminal_only_question_has_no_answer_at_marker() {
+        // 4.2.0 says it only in prose: the field stays absent (and off the wire).
+        let d = parse_status(STATUS_CP2_TERMINAL_Q, None, 0).unwrap();
+        assert_eq!(d.state.waiting.answer_at, None);
+        let v = serde_json::to_value(&d.state.waiting).unwrap();
+        assert!(v.get("answerAt").is_none(), "{v}");
+    }
+
+    #[test]
+    fn a_4_3_terminal_only_question_carries_answer_at_terminal() {
+        let d = parse_status(STATUS_CP2_ANSWER_AT, None, 0).unwrap();
+        assert_eq!(d.state.waiting.code, WaitingCode::Checkpoint);
+        assert_eq!(d.state.waiting.word, "cp2");
+        assert_eq!(d.state.waiting.answer_at.as_deref(), Some("terminal"));
+        let v = serde_json::to_value(&d.state.waiting).unwrap();
+        assert_eq!(v["answerAt"], "terminal");
+    }
+
+    #[test]
+    fn answer_at_is_read_from_the_checkpoint_when_rest_is_absent() {
+        // list-derived states have no `rest`: the checkpoint's marker is enough
+        let f = serde_json::json!({"id":"a","phase":"cp2",
+            "checkpoint":{"kind":"cp2","reason":"r","openedAt":"x","answerAt":"terminal"}});
+        let w = derive_waiting(None, &[], &f, None);
+        assert_eq!(w.answer_at.as_deref(), Some("terminal"));
+    }
+
+    #[test]
+    fn an_unknown_answer_at_value_is_ignored() {
+        let f = serde_json::json!({"id":"a","phase":"cp2",
+            "checkpoint":{"kind":"cp2","reason":"r","openedAt":"x","answerAt":"phone"}});
+        let rest = serde_json::json!({"code":2,"waiting":"cp2","answerAt":"anywhere"});
+        assert_eq!(derive_waiting(Some(&rest), &[], &f, None).answer_at, None);
+        assert_eq!(derive_waiting(None, &[], &f, None).answer_at, None);
     }
 
     #[test]

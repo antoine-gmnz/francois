@@ -68,6 +68,9 @@ export interface CohorteWaiting {
   reason: string | null;
   questions?: unknown[];         // CP2 questions as Cohorte sends them; rendered as text
   driver?: { by: 'ui' | 'terminal'; pid: number };
+  /** cohorte ≥ 4.3.0: this checkpoint takes its answer only at an interactive `cohorte autopilot <id>`
+   *  (from `rest.answerAt` / `feature.checkpoint.answerAt`; unknown values dropped). Absent on 4.2.0. */
+  answerAt?: 'terminal';
 }
 
 export interface CohorteDrive {

@@ -198,8 +198,11 @@ action, `Esc` = blur (gate-keys reuse); `n` in the Tickets list = New ticket.
     without `--detach` — 4.2.0 runs a confirmed reframe in the foreground regardless, so the strip
     follows the lead's re-framing turn until it rests. A confirmed reframe clears the answer box.
   - CP2 parked on a question Cohorte answers **only at a terminal** (a security / irreversible /
-    cost question met by a detached drive; 4.2.0 says so only in prose — the reason contains
-    "answered only at the terminal" and/or `` run `cohorte autopilot ``): **no Continue** (the
+    cost question met by a detached drive). cohorte ≥ 4.3.0 marks it with `answerAt: "terminal"` on
+    `rest` and on `feature.checkpoint`; the core copies it to `CohorteWaiting.answerAt` (only the value
+    `terminal`; unknown values dropped) and the card reads the field first. Without the field
+    (4.2.0 says so only in prose) the card falls back to the reason containing "answered only at the
+    terminal" and/or `` run `cohorte autopilot ``. Either way: **no Continue** (the
     detached drive re-asks and re-parks at CP2, forever), Correct, Reframe… and Abandon… stay, and the card
     explains that Cohorte takes this answer only at a terminal and shows the exact command
     `cohorte autopilot <id> --project <root>` with a **Copy** button. Without the phrase the card is
@@ -328,6 +331,7 @@ export interface CohorteWaiting {
   reason: string | null;
   questions?: unknown[];         // CP2 questions as Cohorte sends them; rendered as text
   driver?: { by: 'ui' | 'terminal'; pid: number };
+  answerAt?: 'terminal';         // cohorte ≥ 4.3.0 only (rest / checkpoint `answerAt`); FR-31
 }
 
 export interface CohorteDrive {
@@ -583,3 +587,7 @@ have to match Cohorte's wording to know Continue cannot get past it.
 
 - 2026-12-07 — first run against cohorte 4.2.0 (core live checks + suites): 3 of 11 criteria ticked, the rest annotated; 2 defects (D1 CP2 security question loops, D2 Reframe relayed but person-only), fixes on `fix/cohorte-cp2-terminal-question` and `fix/cohorte-cp2-reframe-person-only`. The two WSL follow-ups above are **not testable on macOS**; the code paths they ask for exist and are unit-tested. Details: `specs/research/cohorte-native-v4-validation.md`.
 - 2026-12-07 — status `shipped` → `in-review`: 3 of 11 acceptance criteria are proven and the live window has not been checked yet; back to `shipped` once the manual pass of `specs/research/cohorte-native-v4-validation.md` is done and D1/D2 are merged.
+
+### 2026-12-07 — `answerAt` marker (cohorte 4.3.0)
+
+- 2026-12-07 — cohorte 4.3.0 ships the structured marker requested above (§11, `cohorte-watch-stream` §5): `rest.answerAt: "terminal"` and `feature.checkpoint.answerAt: "terminal"`. Branch `feat/cohorte-answer-at`: `CohorteWaiting.answerAt?: 'terminal'` (contract), set by `documents::derive_waiting` (rest first, then the checkpoint; any other value ignored), and `answeredAtTerminal()` reads it before the prose match, which stays for 4.2.0. Fixture `fixtures/v4.3.0/status-cp2-answer-at-terminal.json`; the 4.2.0 fixture parses with the field absent.
