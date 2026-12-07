@@ -101,6 +101,7 @@
 - 2026-09-24 · api · Live GitHub data is polled only while its view is visible AND something it shows is still in progress; a finished or hidden view makes zero gh calls — because every poll spends the user's own GitHub rate limit · github-ci-logs
 
 - 2026-11-17 · surfaces · No built-in Cohorte integration: no `cohorte` IPC domain, error codes, run view, gates, panel tab or Settings page; Cohorte reaches Francois only as the francois-plugin-cohorte extension — because the integration targeted retired Cohorte lines (cohorte-engine, `cohorte/1`, `.cohorte/`, `cohorte run|loop|ship --live`) and Cohorte 3.x runs inside ordinary Claude sessions · retires cohorte-integration, cohorte-actions
+- 2026-12-07 · security · A relayed Cohorte answer always carries the user's own typed words; Francois never fills `--note` with a default — because Cohorte records that note as the developer's validation · cohorte-native-v4
 
 ## Superseded
 
