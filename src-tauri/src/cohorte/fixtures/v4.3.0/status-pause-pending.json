@@ -1,0 +1,168 @@
+{
+  "schema": "cohorte.autopilot-status/1",
+  "ticket": {
+    "id": "remind-patients",
+    "title": "Remind patients",
+    "type": "tech",
+    "status": "building",
+    "requester": "",
+    "priority": "medium",
+    "size": "?",
+    "created": "2026-12-07",
+    "updated": "2026-12-07T17:06:41.738Z",
+    "parent": null,
+    "pr": null,
+    "conversation": null,
+    "need": "",
+    "value": "",
+    "criteria": [],
+    "outOfScope": [],
+    "notes": "",
+    "acceptance": null,
+    "feedback": []
+  },
+  "feature": {
+    "v": 1,
+    "id": "remind-patients",
+    "projectId": "f65c862270",
+    "ticketId": "remind-patients",
+    "title": "Remind patients",
+    "worktree": "/tmp/cohorte-sandbox/app-remind-patients",
+    "branch": "feature/remind-patients",
+    "phase": "autopilot",
+    "checkpoint": null,
+    "leadRunId": "fb31fa01",
+    "currentRunId": "8cf9b535",
+    "stages": [
+      {
+        "stage": "build",
+        "runId": "8cf9b535",
+        "model": "sonnet",
+        "status": "running",
+        "costUsd": null,
+        "startedAt": "2026-12-07T17:06:41.739Z",
+        "endedAt": null
+      }
+    ],
+    "rounds": 0,
+    "decisions": [
+      {
+        "runId": "",
+        "stage": "cp1",
+        "question": "CP1 · the plan is ready",
+        "header": "checkpoint",
+        "options": [],
+        "chosen": "approve",
+        "by": "remote",
+        "agreement": null,
+        "category": null,
+        "source": null,
+        "rationale": "relayed from a Claude Code session — the developer said: \"go\"",
+        "id": "a30f6a",
+        "at": "2026-12-07T17:06:39.691Z",
+        "contested": null,
+        "confirmed": false
+      },
+      {
+        "runId": "8cf9b535",
+        "stage": "build",
+        "question": "Which validation library?",
+        "header": "visible",
+        "options": [
+          "zod (Recommended)",
+          "yup"
+        ],
+        "chosen": "zod (Recommended)",
+        "by": "decider",
+        "agreement": 1,
+        "category": "visible",
+        "source": {
+          "kind": "spec",
+          "ref": "§5",
+          "quote": "zod everywhere"
+        },
+        "rationale": "the spec says zod (haiku, 3/3)",
+        "id": "d9ecfd",
+        "at": "2026-12-07T17:06:41.830Z",
+        "contested": null,
+        "confirmed": false
+      }
+    ],
+    "corrections": [],
+    "pr": null,
+    "plan": {
+      "summary": "An export endpoint and a button.",
+      "criteria": [
+        {
+          "id": "C1",
+          "text": "export works"
+        }
+      ],
+      "contract": "GET /export.csv",
+      "surfaces": [
+        {
+          "key": "api",
+          "tasks": [
+            "endpoint"
+          ]
+        }
+      ],
+      "risks": [],
+      "assumptions": [
+        "UTF-8"
+      ],
+      "questions": [],
+      "size": "M"
+    },
+    "error": null,
+    "warning": null,
+    "createdAt": "2026-12-07T17:06:37.033Z",
+    "updatedAt": "2026-12-07T17:06:41.830Z",
+    "costUsd": 0,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {},
+    "sessionLead": false,
+    "driver": {
+      "pid": 20191,
+      "start": 1796663200,
+      "by": "cli",
+      "at": "2026-12-07T17:06:41.743Z"
+    }
+  },
+  "waiting": [],
+  "drive": {
+    "pid": 20191,
+    "start": 1796663199,
+    "log": "/tmp/cohorte-sandbox/.claude/cohorte-ui/drives/f65c862270/remind-patients.log",
+    "args": [
+      "checkpoint",
+      "remind-patients",
+      "approve",
+      "--note",
+      "go",
+      "--project",
+      "/tmp/cohorte-sandbox/app"
+    ],
+    "startedAt": "2026-12-07T17:06:39.617Z",
+    "running": true,
+    "tail": [
+      "# cohorte checkpoint remind-patients approve --note go --project /tmp/cohorte-sandbox/app — 2026-12-07T17:06:39.614Z",
+      "CP1 · approve — the lead freezes the spec, then the autopilot runs",
+      "",
+      "lead: Frozen.",
+      "",
+      "▶ build · sonnet",
+      "  decider: Which validation library? → zod (Recommended) (spec §5)"
+    ]
+  },
+  "rest": {
+    "code": 0,
+    "waiting": "autopilot"
+  },
+  "control": {
+    "action": "pause",
+    "at": "2026-12-07T17:06:42.345Z",
+    "by": "cli"
+  }
+}

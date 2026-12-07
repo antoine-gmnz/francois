@@ -5,7 +5,10 @@
 use super::actions::{self, Action, Decision};
 use super::documents;
 use super::{cli, confirm, detect, emit, poller};
-use super::{CohorteState, DetectState, Detection, Event, FeatureState, Health, Metrics, Ticket};
+use super::{
+    CohorteState, ControlReply, DetectState, Detection, Event, FeatureState, Health, Metrics,
+    Ticket,
+};
 use crate::ipc::{ok, AppError, ErrorCode, IpcResult};
 use serde::Serialize;
 use serde_json::json;
@@ -19,6 +22,9 @@ use tauri::{AppHandle, Manager, State};
 /// (`detach()` in bin/flow.js), which is longer than the 10 s every other flow
 /// spawn gets, so those verbs get room to answer.
 const DETACH_TIMEOUT: Duration = Duration::from_secs(30);
+/// cohorte-drive-control: `autopilot --cancel` waits up to 15 s inside Cohorte
+/// for the stage in flight to stop before it answers; leave it room.
+const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 
 // ---------- helpers ----------
 
@@ -241,6 +247,9 @@ pub struct ActData {
     pub exit_code: i32,
     pub feature: Option<FeatureState>,
     pub ticket: Option<Ticket>,
+    /// cohorte-drive-control: the reply of a `control` action.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub control: Option<ControlReply>,
 }
 
 /// The ticket an action is about, for the immediate re-poll.
@@ -249,9 +258,30 @@ fn ticket_of(action: &Action) -> Option<&str> {
         Action::Take { ticket }
         | Action::Lead { ticket, .. }
         | Action::Checkpoint { ticket, .. }
-        | Action::Autopilot { ticket } => Some(ticket),
+        | Action::Autopilot { ticket }
+        | Action::Control { ticket, .. } => Some(ticket),
         Action::TicketCreate { .. } => None,
     }
+}
+
+/// How long the spawn for `action` (with its final `argv`) may run.
+pub(super) fn timeout_for(action: &Action, argv: &[String]) -> Duration {
+    if matches!(action, Action::Control { .. }) {
+        CONTROL_TIMEOUT
+    } else if argv.iter().any(|a| a == "--detach") {
+        DETACH_TIMEOUT
+    } else {
+        cli::FLOW_TIMEOUT
+    }
+}
+
+/// A control document's `feature` names the drive's own process as its
+/// `driver` but carries no `drive`, so on its own it reads as "driven
+/// elsewhere". The status re-poll that follows has the drive: try it first and
+/// fold the control's feature only when that poll fails, instead of flashing
+/// an elsewhere card between the two.
+fn poll_before_folding(action: &Action) -> bool {
+    matches!(action, Action::Control { .. })
 }
 
 /// FR-10 / FR-13 for an action's exit code. 0/2/3 mean the verb ran and the
@@ -286,7 +316,11 @@ pub(super) fn classify_exit(
             ))
         }
         1 if feature.is_some_and(|f| f.waiting.code == super::WaitingCode::Error) => Ok(()),
-        code => Err(cli::failed(code, stderr)),
+        code => Err(cli::failed_with(
+            code,
+            stderr,
+            doc.as_ref().ok().and_then(|d| d.error.as_deref()),
+        )),
     }
 }
 
@@ -332,9 +366,7 @@ fn act(
     let args = actions::argv(&action)?;
     let (account_id, config_dir) = account(app, &root, &session_id);
     let mut plan = cli::Plan::flow(&root, args, config_dir.clone());
-    if plan.argv.iter().any(|a| a == "--detach") {
-        plan.timeout = DETACH_TIMEOUT;
-    }
+    plan.timeout = timeout_for(&action, &plan.argv);
     // §9: every relayed verb is one argv-only call, visible in the debug log.
     eprintln!("francois: cohorte act {:?}", plan.argv);
     let out = {
@@ -351,23 +383,30 @@ fn act(
             exit_code: out.exit,
             feature: None,
             ticket: None,
+            control: None,
         });
     };
     let ticket_id = ticket_of(&action)
         .map(str::to_owned)
         .or_else(|| doc.ticket.as_ref().map(|t| t.id.clone()));
-    let mut events = Vec::new();
-    {
-        let mut inner = state.lock();
-        let docs = inner.docs.entry(root.clone()).or_default();
-        if let Some(t) = doc.ticket.clone() {
-            events.extend(poller::upsert_ticket(docs, &root, t));
+    let fold = |feature: Option<FeatureState>| {
+        let mut events = Vec::new();
+        {
+            let mut inner = state.lock();
+            let docs = inner.docs.entry(root.clone()).or_default();
+            if let Some(t) = doc.ticket.clone() {
+                events.extend(poller::upsert_ticket(docs, &root, t));
+            }
+            if let Some(f) = feature {
+                events.extend(poller::apply_feature(docs, &root, f));
+            }
         }
-        if let Some(f) = doc.feature.clone() {
-            events.extend(poller::apply_feature(docs, &root, f));
-        }
+        events.into_iter().for_each(|e| emit(app, e));
+    };
+    let late = poll_before_folding(&action);
+    if !late {
+        fold(doc.feature.clone());
     }
-    events.into_iter().for_each(|e| emit(app, e));
 
     // "then triggers an immediate poll of that ticket" — the document of the
     // action is only what the verb printed; status carries the drive and the
@@ -376,11 +415,19 @@ fn act(
         (Some(id), true) => poller::poll_ticket_now(app, &root, id, account_id, config_dir),
         _ => None,
     };
+    if late {
+        fold(if polled.is_some() {
+            None
+        } else {
+            doc.feature.clone()
+        });
+    }
     poller::wake(app, Some(&root));
     Ok(ActData {
         exit_code: out.exit,
         feature: polled.or(doc.feature),
         ticket: doc.ticket,
+        control: doc.control,
     })
 }
 
@@ -614,5 +661,73 @@ mod tests {
         let failed = r#"{"rest":{"code":1,"waiting":"failed","reason":"boom"},
             "feature":{"id":"a","phase":"failed","error":"boom"}}"#;
         assert!(classify_exit(1, "", &[], &doc(failed)).is_ok());
+    }
+
+    // ---------- cohorte-drive-control ----------
+
+    const NOT_RUNNING: &str = include_str!("fixtures/v4.3.0/control-not-running.json");
+    const PAUSE: &str = include_str!("fixtures/v4.3.0/control-pause-requested.json");
+
+    #[test]
+    fn exit_1_prefers_the_error_documents_message_over_stderr() {
+        let stderr =
+            "error: export-csv is not running the autopilot (it is at CP2) — nothing to pause";
+        let e = classify_exit(1, stderr, &[], &doc(NOT_RUNNING)).expect_err("refused");
+        assert_eq!(e.code, ErrorCode::CohorteCliFailed);
+        assert_eq!(
+            e.message,
+            "export-csv is not running the autopilot (it is at CP2) — nothing to pause"
+        );
+        let d = e.detail.expect("detail");
+        assert_eq!(
+            (d["exitCode"].as_i64(), d["stderr"].as_str()),
+            (Some(1), Some(stderr))
+        );
+        // no error document: stderr's first line, as before
+        let e = classify_exit(1, "first\nsecond", &[], &doc("")).expect_err("failed");
+        assert_eq!(e.message, "first");
+    }
+
+    #[test]
+    fn act_data_carries_the_control_reply_only_when_there_is_one() {
+        let d = act_doc(0, "", &[], doc(PAUSE)).unwrap().unwrap();
+        let data = ActData {
+            exit_code: 0,
+            feature: d.feature,
+            ticket: d.ticket,
+            control: d.control,
+        };
+        let v = serde_json::to_value(&data).unwrap();
+        assert_eq!(
+            v["control"],
+            json!({"action": "pause", "state": "requested"})
+        );
+        let none = ActData {
+            exit_code: 0,
+            feature: None,
+            ticket: None,
+            control: None,
+        };
+        assert!(serde_json::to_value(&none)
+            .unwrap()
+            .get("control")
+            .is_none());
+    }
+
+    #[test]
+    fn a_drive_control_waits_longer_than_a_flow_verb_and_polls_before_folding() {
+        let ctl: Action =
+            serde_json::from_value(json!({"verb":"control","ticket":"T-1","op":"cancel"})).unwrap();
+        let take: Action = serde_json::from_value(json!({"verb":"take","ticket":"T-1"})).unwrap();
+        // cancel waits up to 15 s inside Cohorte for the stage to stop
+        assert!(timeout_for(&ctl, &["autopilot".into()]) >= Duration::from_secs(30));
+        assert_eq!(
+            timeout_for(&take, &["take".into(), "--detach".into()]),
+            DETACH_TIMEOUT
+        );
+        assert_eq!(timeout_for(&take, &["take".into()]), cli::FLOW_TIMEOUT);
+        assert_eq!(ticket_of(&ctl), Some("T-1"));
+        assert!(poll_before_folding(&ctl));
+        assert!(!poll_before_folding(&take));
     }
 }

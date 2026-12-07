@@ -1,0 +1,118 @@
+{
+  "schema": "cohorte.autopilot-control/1",
+  "action": "resume",
+  "state": "withdrawn",
+  "feature": {
+    "v": 1,
+    "id": "remind-patients",
+    "projectId": "8001f72454",
+    "ticketId": "remind-patients",
+    "title": "Remind patients",
+    "worktree": "/tmp/cohorte-sandbox/app-remind-patients",
+    "branch": "feature/remind-patients",
+    "phase": "autopilot",
+    "checkpoint": null,
+    "leadRunId": "55d12454",
+    "currentRunId": "2f72ada6",
+    "stages": [
+      {
+        "stage": "build",
+        "runId": "2f72ada6",
+        "model": "sonnet",
+        "status": "running",
+        "costUsd": null,
+        "startedAt": "2026-12-07T16:54:56.617Z",
+        "endedAt": null
+      }
+    ],
+    "rounds": 0,
+    "decisions": [
+      {
+        "runId": "",
+        "stage": "cp1",
+        "question": "CP1 · the plan is ready",
+        "header": "checkpoint",
+        "options": [],
+        "chosen": "approve",
+        "by": "remote",
+        "agreement": null,
+        "category": null,
+        "source": null,
+        "rationale": "relayed from a Claude Code session — the developer said: \"go\"",
+        "id": "b81cf8",
+        "at": "2026-12-07T16:54:54.577Z",
+        "contested": null,
+        "confirmed": false
+      },
+      {
+        "runId": "2f72ada6",
+        "stage": "build",
+        "question": "Which validation library?",
+        "header": "visible",
+        "options": [
+          "zod (Recommended)",
+          "yup"
+        ],
+        "chosen": "zod (Recommended)",
+        "by": "decider",
+        "agreement": 1,
+        "category": "visible",
+        "source": {
+          "kind": "spec",
+          "ref": "§5",
+          "quote": "zod everywhere"
+        },
+        "rationale": "the spec says zod (haiku, 3/3)",
+        "id": "d56b8e",
+        "at": "2026-12-07T16:54:56.689Z",
+        "contested": null,
+        "confirmed": false
+      }
+    ],
+    "corrections": [],
+    "pr": null,
+    "plan": {
+      "summary": "An export endpoint and a button.",
+      "criteria": [
+        {
+          "id": "C1",
+          "text": "export works"
+        }
+      ],
+      "contract": "GET /export.csv",
+      "surfaces": [
+        {
+          "key": "api",
+          "tasks": [
+            "endpoint"
+          ]
+        }
+      ],
+      "risks": [],
+      "assumptions": [
+        "UTF-8"
+      ],
+      "questions": [],
+      "size": "M"
+    },
+    "error": null,
+    "warning": null,
+    "createdAt": "2026-12-07T16:54:52.017Z",
+    "updatedAt": "2026-12-07T16:54:56.689Z",
+    "costUsd": 0,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {},
+    "sessionLead": false,
+    "driver": {
+      "pid": 73488,
+      "start": 1796662495,
+      "by": "cli",
+      "at": "2026-12-07T16:54:56.619Z"
+    }
+  },
+  "rest": {
+    "code": 0,
+    "waiting": "autopilot"
+  }
+}

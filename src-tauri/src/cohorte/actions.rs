@@ -36,6 +36,13 @@ pub enum Action {
     Autopilot {
         ticket: String,
     },
+    /// cohorte-drive-control: `autopilot <t> --pause|--cancel|--resume`.
+    /// Relayed (Cohorte does not hold these for a person); no note, no
+    /// `--detach` — the command answers once the control is recorded / applied.
+    Control {
+        ticket: String,
+        op: String,
+    },
     TicketCreate {
         title: String,
         #[serde(default)]
@@ -162,6 +169,15 @@ pub fn argv(action: &Action) -> Result<Vec<String>, AppError> {
         Action::Take { ticket } => vec![s("take"), s(check_ticket(ticket)?), s("--detach")],
         Action::Autopilot { ticket } => {
             vec![s("autopilot"), s(check_ticket(ticket)?), s("--detach")]
+        }
+        Action::Control { ticket, op } => {
+            let flag = match op.as_str() {
+                "pause" => "--pause",
+                "cancel" => "--cancel",
+                "resume" => "--resume",
+                _ => return Err(invalid("A drive control is pause, cancel or resume.")),
+            };
+            vec![s("autopilot"), s(check_ticket(ticket)?), s(flag)]
         }
         Action::Lead { ticket, note } => vec![
             s("lead"),
@@ -532,5 +548,38 @@ mod tests {
         }
         assert!(decision_argv(&d(json!({"kind":"cp0","ticket":"T-1","to":"done"})), "/r").is_err());
         assert!(decision_argv(&d(json!({"kind":"merge","ticket":"-x"})), "/r").is_err());
+    }
+
+    // ---------- cohorte-drive-control ----------
+
+    #[test]
+    fn a_drive_control_maps_to_autopilot_with_its_flag_and_no_detach() {
+        use serde_json::json;
+        for (op, flag) in [
+            ("pause", "--pause"),
+            ("cancel", "--cancel"),
+            ("resume", "--resume"),
+        ] {
+            let a = parse(json!({"verb":"control","ticket":"T-1","op":op}));
+            assert_eq!(argv(&a).unwrap(), ["autopilot", "T-1", flag], "{op}");
+        }
+    }
+
+    #[test]
+    fn a_drive_control_refuses_other_ops_bad_ids_and_a_note() {
+        use serde_json::json;
+        for bad in [
+            json!({"verb":"control","ticket":"T-1","op":"stop"}),
+            json!({"verb":"control","ticket":"T-1","op":"--pause"}),
+            json!({"verb":"control","ticket":"--detach","op":"pause"}),
+        ] {
+            let e = argv(&parse(bad.clone()))
+                .err()
+                .unwrap_or_else(|| panic!("{bad}"));
+            assert_eq!(e.code, ErrorCode::InvalidInput, "{bad}");
+        }
+        // the contract carries no note: an extra field is not a way to send one
+        let a = parse(json!({"verb":"control","ticket":"T-1","op":"resume","note":"go"}));
+        assert!(!argv(&a).unwrap().iter().any(|x| x.starts_with("--note")));
     }
 }

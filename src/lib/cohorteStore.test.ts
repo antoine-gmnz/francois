@@ -9,7 +9,7 @@ const detected: CohorteDetection = { state: 'detected', root: ROOT, cli: { versi
 const get = () => useCohorteStore.getState();
 
 beforeEach(() => {
-  useCohorteStore.setState({ detections: {}, roots: {}, drafts: {}, busy: {}, confirms: {}, pendingConfirm: {}, dismissed: {}, menu: null });
+  useCohorteStore.setState({ detections: {}, roots: {}, drafts: {}, busy: {}, confirms: {}, pendingConfirm: {}, dismissed: {}, pausePending: {}, menu: null });
 });
 
 describe('document events', () => {
@@ -192,5 +192,46 @@ describe('actions menu', () => {
     expect(get().menu).toEqual({ cwd: '/repo/orbit', root: ROOT });
     get().closeMenu();
     expect(get().menu).toBeNull();
+  });
+});
+
+describe('pending pause (cohorte-drive-control)', () => {
+  const running = featureState({ code: 'none', word: 'autopilot' }, { phase: 'autopilot' }, { controls: true });
+  const key = draftKey(ROOT, 'T-42');
+
+  it('is remembered per root+ticket, in memory only', () => {
+    get().setPausePending(ROOT, 'T-42', true);
+    expect(get().pausePending[key]).toBe(true);
+    get().setPausePending(ROOT, 'T-42', false);
+    expect(get().pausePending).toEqual({});
+  });
+
+  it('survives polls while the feature stays in autopilot', () => {
+    get().applyEvent({ type: 'snapshot', root: ROOT, tickets: [ticket()], features: { 'T-42': running } });
+    get().setPausePending(ROOT, 'T-42', true);
+    get().applyEvent({ type: 'feature.changed', root: ROOT, state: { ...running, polledAt: 9 }, previousWaiting: 'none' });
+    expect(get().pausePending[key]).toBe(true);
+  });
+
+  it('is cleared when the feature leaves autopilot (the pause applied, or anything else)', () => {
+    get().setPausePending(ROOT, 'T-42', true);
+    const cp2 = featureState({ code: 'checkpoint', word: 'cp2' }, { phase: 'cp2', checkpoint: { kind: 'cp2', reason: 'paused', openedAt: 'x' } }, { controls: true });
+    get().applyEvent({ type: 'feature.changed', root: ROOT, state: cp2, previousWaiting: 'none' });
+    expect(get().pausePending).toEqual({});
+  });
+
+  it('is cleared by a snapshot that no longer shows the feature in autopilot, and by ticket.removed', () => {
+    get().setPausePending(ROOT, 'T-42', true);
+    get().setPausePending(ROOT, 'T-43', true);
+    get().applyEvent({ type: 'snapshot', root: ROOT, tickets: [ticket()], features: { 'T-42': running } });
+    expect(Object.keys(get().pausePending)).toEqual([key]);
+    get().applyEvent({ type: 'ticket.removed', root: ROOT, ticketId: 'T-42' });
+    expect(get().pausePending).toEqual({});
+  });
+
+  it('only touches its own root', () => {
+    get().setPausePending('/other', 'T-42', true);
+    get().applyEvent({ type: 'feature.changed', root: ROOT, state: featureState({ code: 'none' }, { phase: 'done' }), previousWaiting: 'none' });
+    expect(get().pausePending[draftKey('/other', 'T-42')]).toBe(true);
   });
 });

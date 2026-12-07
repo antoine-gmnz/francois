@@ -353,13 +353,22 @@ pub fn sanitize_stderr(raw: &[u8]) -> String {
 
 /// FR-13 / `COHORTE_CLI_FAILED {exitCode, stderr}`.
 pub fn failed(exit: i32, stderr: &str) -> AppError {
+    failed_with(exit, stderr, None)
+}
+
+/// `failed`, with the message a `cohorte.error/1` document on stdout gave
+/// (cohorte 4.3) preferred over stderr's first line — the document is the
+/// structured form of the same text, without the `error:` prefix. stderr stays
+/// in the detail either way.
+pub fn failed_with(exit: i32, stderr: &str, message: Option<&str>) -> AppError {
+    let message = match message.map(str::trim).filter(|m| !m.is_empty()) {
+        Some(m) => m.to_string(),
+        None if stderr.is_empty() => format!("`cohorte` exited with code {exit}."),
+        None => stderr.lines().next().unwrap_or("").to_string(),
+    };
     AppError::with_detail(
         ErrorCode::CohorteCliFailed,
-        if stderr.is_empty() {
-            format!("`cohorte` exited with code {exit}.")
-        } else {
-            stderr.lines().next().unwrap_or("").to_string()
-        },
+        message,
         json!({ "exitCode": exit, "stderr": stderr }),
     )
 }

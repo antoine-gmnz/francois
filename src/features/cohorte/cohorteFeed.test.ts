@@ -32,7 +32,7 @@ const get = () => useCohorteStore.getState();
 
 beforeEach(() => {
   vi.clearAllMocks();
-  useCohorteStore.setState({ detections: {}, roots: {}, drafts: {}, busy: {}, confirms: {}, pendingConfirm: {}, dismissed: {}, menu: null });
+  useCohorteStore.setState({ detections: {}, roots: {}, drafts: {}, busy: {}, confirms: {}, pendingConfirm: {}, dismissed: {}, pausePending: {}, menu: null });
   useNotificationsStore.setState((s) => ({ enabled: { ...s.enabled, attention: true, turnDone: true } }));
 });
 

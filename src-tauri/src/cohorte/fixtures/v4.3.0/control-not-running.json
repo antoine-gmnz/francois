@@ -1,0 +1,8 @@
+{
+  "schema": "cohorte.error/1",
+  "error": {
+    "kind": "error",
+    "message": "export-csv is not running the autopilot (it is at CP2) — nothing to pause"
+  },
+  "exit": 1
+}

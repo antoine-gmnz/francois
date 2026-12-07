@@ -13,12 +13,22 @@
 //! cd src-tauri && cargo test cohorte::live_tests -- --ignored --nocapture --test-threads=1
 //! ```
 //!
+//! Against a cohorte that is not the one on the login-shell PATH (a 4.3
+//! checkout while 4.2.0 is installed globally), point the TEST-ONLY override
+//! at a wrapper — production code never reads it:
+//!
+//! ```sh
+//! printf '#!/bin/sh\nexec node ~/dev-perso/cohorte-wt/verify/bin/cli.js "$@"\n' > /tmp/c43 && chmod +x /tmp/c43
+//! eval "$(node scripts/cohorte-live/sandbox.mjs --cohorte-repo ~/dev-perso/cohorte-wt/verify)"
+//! FRANCOIS_COHORTE_LIVE_PROGRAM=/tmp/c43 cargo test cohorte::live_tests -- --ignored --nocapture --test-threads=1
+//! ```
+//!
 //! Not covered here on purpose: steps that make Cohorte call `gh` (CP3 ship,
 //! merge). The login-shell PATH that every spawn gets is put in FRONT of the
 //! process PATH, so the sandbox's fake `gh` would lose to a real one.
 
 use super::actions::{self, Action, Decision};
-use super::commands::classify_exit;
+use super::commands::{classify_exit, timeout_for};
 use super::confirm::{self, ConfirmSlots, Sink, StartSpec};
 use super::detect::{self, CliProbe};
 use super::documents::{self, StatusDoc};
@@ -41,7 +51,12 @@ fn sandbox() -> Option<Sandbox> {
         config.contains("francois-cohorte-live-"),
         "FRANCOIS_COHORTE_LIVE_CONFIG must be a sandbox from sandbox.mjs, got {config}"
     );
-    let program = cli::program().expect("`cohorte` on the login-shell PATH");
+    // Test-only: run a specific cohorte (e.g. an unreleased 4.3 checkout)
+    // instead of the one the login-shell PATH resolves.
+    let program = match std::env::var("FRANCOIS_COHORTE_LIVE_PROGRAM") {
+        Ok(p) if !p.is_empty() => PathBuf::from(p),
+        _ => cli::program().expect("`cohorte` on the login-shell PATH"),
+    };
     Some(Sandbox {
         root,
         config,
@@ -65,7 +80,9 @@ impl Sandbox {
 
     fn act(&self, step: &str, action: &Action) -> (cli::Output, Result<(), crate::ipc::AppError>) {
         let args = actions::argv(action).expect("a valid action");
-        let (plan, out) = self.flow(args);
+        let mut plan = cli::Plan::flow(&self.root, args, Some(self.config.clone()));
+        plan.timeout = timeout_for(action, &plan.argv); // as `commands::act` does
+        let out = cli::run_program(&self.program, &plan).expect("cohorte ran");
         let doc = documents::parse_action(&out.stdout, None, 0);
         let classified = classify_exit(out.exit, &out.stderr, &plan.argv, &doc);
         journal(
@@ -537,4 +554,215 @@ fn live_driven_elsewhere() {
     let err = res.expect_err("exit 4 is a refusal");
     eprintln!("LIVE | driven elsewhere | {:?} {:?}", err.code, err.detail);
     assert_eq!(err.code, crate::ipc::ErrorCode::CohorteDrivenElsewhere);
+}
+
+/// Points the sandbox's fake `claude` (`COHORTE_CLAUDE_BIN`, inherited by the
+/// `cohorte` children and their detached drives) at a wrapper that sleeps
+/// `<delay file>` seconds before every STAGE run (`--input-format`; the
+/// decider's one-shot calls are not delayed), so a stage stays in flight long
+/// enough to pause / resume / cancel it. Restores the variable on drop.
+struct SlowStages {
+    delay: PathBuf,
+    real: String,
+}
+
+impl SlowStages {
+    fn install(home: &str) -> SlowStages {
+        use std::os::unix::fs::PermissionsExt;
+        let real = std::env::var("COHORTE_CLAUDE_BIN").expect("the sandbox's fake claude");
+        let delay = Path::new(home).join("francois-claude-delay");
+        let wrapper = Path::new(home).join("francois-slow-claude.sh");
+        let q = |p: &Path| format!("'{}'", p.to_string_lossy().replace('\'', r"'\''"));
+        std::fs::write(
+            &wrapper,
+            format!(
+                "#!/bin/sh\nd=$(cat {} 2>/dev/null || echo 0)\ncase \" $* \" in *\" --input-format \"*) sleep \"$d\";; esac\nexec {} \"$@\"\n",
+                q(&delay),
+                q(Path::new(&real))
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("COHORTE_CLAUDE_BIN", &wrapper);
+        SlowStages { delay, real }
+    }
+
+    fn set(&self, secs: u32) {
+        std::fs::write(&self.delay, secs.to_string()).unwrap();
+    }
+}
+
+impl Drop for SlowStages {
+    fn drop(&mut self) {
+        std::env::set_var("COHORTE_CLAUDE_BIN", &self.real);
+    }
+}
+
+impl Sandbox {
+    /// One drive control through Francois's own argv / plan / parser / exit
+    /// classification, as `cohorte_act` runs it.
+    fn control(&self, op: &str, ticket: &str) -> documents::ActDoc {
+        let action = Action::Control {
+            ticket: ticket.into(),
+            op: op.into(),
+        };
+        let (out, classified) = self.act(&format!("control {op}"), &action);
+        let doc = documents::parse_action(&out.stdout, None, 0).expect("a control document");
+        eprintln!(
+            "LIVE | control {op} | reply {:?} | feature phase {:?} | ok {}",
+            doc.control,
+            doc.feature.as_ref().map(|f| f.feature.phase.clone()),
+            classified.is_ok()
+        );
+        assert!(classified.is_ok(), "{op}: {classified:?}");
+        doc
+    }
+}
+
+/// cohorte-drive-control + the 4.3 `answerAt` marker, against a REAL 4.3 CLI
+/// (`FRANCOIS_COHORTE_LIVE_PROGRAM`). With a 4.2 CLI it proves only that the
+/// capability reads false, and stops.
+#[test]
+#[ignore = "needs a sandbox from scripts/cohorte-live/sandbox.mjs"]
+fn cohorte_4_3_drive_controls_and_answer_at() {
+    let Some(sb) = sandbox() else { return };
+    let (_, lout) = sb.flow(vec!["ticket".into(), "list".into()]);
+    let list = documents::parse_ticket_list(&lout.stdout).expect("ticket list parses");
+    eprintln!("LIVE | capability | ticket list controls {}", list.controls);
+    if !list.controls {
+        eprintln!(
+            "LIVE | capability | no drive controls on this CLI (4.2): nothing to drive, no buttons"
+        );
+        return;
+    }
+    let home = std::env::var("FRANCOIS_COHORTE_LIVE_HOME").expect("sandbox home");
+    let slow = SlowStages::install(&home);
+    slow.set(0);
+
+    let (out, ok) = sb.act(
+        "new ticket (drive control)",
+        &Action::TicketCreate {
+            title: "Remind patients".into(),
+            need: None,
+            kind: Some("feature".into()),
+            criteria: None,
+        },
+    );
+    assert!(ok.is_ok());
+    let t = documents::parse_action(&out.stdout, None, 0)
+        .unwrap()
+        .ticket
+        .unwrap()
+        .id;
+    let cp0 = Decision::Cp0 {
+        ticket: t.clone(),
+        to: "backlog".into(),
+    };
+    assert_eq!(sb.confirm("CP0 typed yes", &cp0, &["yes"]).0, 0);
+    assert!(sb
+        .act("take", &Action::Take { ticket: t.clone() })
+        .1
+        .is_ok());
+    sb.until(&t, "CP1", |d| d.state.waiting.word == "cp1");
+
+    // The build will sit in flight for 20 s: room to pause, resume and cancel.
+    slow.set(20);
+    let cp1 = Action::Checkpoint {
+        ticket: t.clone(),
+        cp: "cp1".into(),
+        action: "approve".into(),
+        note: Some("go".into()),
+    };
+    assert!(sb.act("approve CP1", &cp1).1.is_ok());
+    let running = sb.until(&t, "a running autopilot", |d| {
+        d.state.feature.phase == "autopilot" && d.state.waiting.code == WaitingCode::None
+    });
+    eprintln!(
+        "LIVE | running | controls {} | control {:?} | drive running {:?}",
+        running.state.controls,
+        running.state.control,
+        running.state.drive.as_ref().map(|d| d.running)
+    );
+    assert!(running.state.controls, "the buttons would show");
+    assert_eq!(running.state.control, Some(None), "nothing pending yet");
+
+    let pause = sb.control("pause", &t);
+    assert_eq!(
+        pause.control.as_ref().map(|c| c.state.as_str()),
+        Some("requested")
+    );
+    let st = sb.status(&t);
+    eprintln!(
+        "LIVE | status after pause | phase {} | control {:?}",
+        st.state.feature.phase, st.state.control
+    );
+    assert_eq!(st.state.feature.phase, "autopilot");
+    assert_eq!(
+        st.state
+            .control
+            .as_ref()
+            .and_then(|c| c.as_ref())
+            .map(|c| c.action.as_str()),
+        Some("pause")
+    );
+
+    let resume = sb.control("resume", &t);
+    assert_eq!(
+        resume.control.as_ref().map(|c| c.state.as_str()),
+        Some("withdrawn")
+    );
+    let st = sb.status(&t);
+    eprintln!(
+        "LIVE | status after resume | phase {} | control {:?}",
+        st.state.feature.phase, st.state.control
+    );
+    assert_eq!(st.state.control, Some(None));
+
+    let cancel = sb.control("cancel", &t);
+    assert_eq!(
+        cancel.control.as_ref().map(|c| c.state.as_str()),
+        Some("applied")
+    );
+    let f = cancel.feature.expect("the cancelled feature");
+    assert_eq!(
+        (f.waiting.code, f.waiting.word.as_str()),
+        (WaitingCode::Checkpoint, "cp2")
+    );
+    slow.set(0);
+
+    // Not in the autopilot any more: exit 1 with a `cohorte.error/1` on stdout,
+    // whose message is what the card shows.
+    let (out, res) = sb.act(
+        "pause at CP2",
+        &Action::Control {
+            ticket: t.clone(),
+            op: "pause".into(),
+        },
+    );
+    let err = res.expect_err("exit 1");
+    eprintln!(
+        "LIVE | pause at CP2 | exit {} | message {:?}",
+        out.exit, err.message
+    );
+    assert_eq!(out.exit, 1);
+    assert!(!err.message.starts_with("error:"), "{}", err.message);
+
+    // CP2 continue → build again → review (REVISE) → fix asks a security
+    // question, which a detached drive parks at CP2 for a terminal.
+    let cont = Action::Checkpoint {
+        ticket: t.clone(),
+        cp: "cp2".into(),
+        action: "continue".into(),
+        note: Some("go on".into()),
+    };
+    assert!(sb.act("continue CP2", &cont).1.is_ok());
+    let q = sb.until(&t, "a terminal-only CP2", |d| {
+        d.state.waiting.answer_at.is_some()
+    });
+    eprintln!(
+        "LIVE | terminal-only CP2 | word {} | answerAt {:?} | reason {:?}",
+        q.state.waiting.word, q.state.waiting.answer_at, q.state.waiting.reason
+    );
+    assert_eq!(q.state.waiting.word, "cp2");
+    assert_eq!(q.state.waiting.answer_at.as_deref(), Some("terminal"));
 }

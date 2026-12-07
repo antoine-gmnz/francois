@@ -1,0 +1,298 @@
+{
+  "schema": "cohorte.ticket-list/1",
+  "project": "/tmp/cohorte-sandbox/app",
+  "tracker": {
+    "kind": "local",
+    "dir": "/tmp/cohorte-sandbox/.claude/cohorte-ui/tickets/8001f72454",
+    "board": null,
+    "reason": "no cohorte.config.yaml — connect Obsidian in Settings to keep tickets in your vault",
+    "projectName": "app"
+  },
+  "tickets": [
+    {
+      "id": "remind-patients",
+      "title": "Remind patients",
+      "type": "tech",
+      "status": "building",
+      "requester": "",
+      "priority": "medium",
+      "size": "?",
+      "created": "2026-12-07",
+      "updated": "2026-12-07T16:54:57.361Z",
+      "parent": null,
+      "pr": null,
+      "conversation": null,
+      "need": "",
+      "value": "",
+      "criteria": [],
+      "outOfScope": [],
+      "notes": "",
+      "acceptance": null,
+      "feedback": [],
+      "feature": {
+        "v": 1,
+        "id": "remind-patients",
+        "projectId": "8001f72454",
+        "ticketId": "remind-patients",
+        "title": "Remind patients",
+        "worktree": "/tmp/cohorte-sandbox/app-remind-patients",
+        "branch": "feature/remind-patients",
+        "phase": "cp2",
+        "checkpoint": {
+          "kind": "cp2",
+          "reason": "cancelled from a terminal: the stage in flight was stopped — continue to run it again",
+          "openedAt": "2026-12-07T16:54:57.360Z"
+        },
+        "leadRunId": "55d12454",
+        "currentRunId": null,
+        "stages": [
+          {
+            "stage": "build",
+            "runId": "2f72ada6",
+            "model": "sonnet",
+            "status": "stopped",
+            "costUsd": 0.5,
+            "startedAt": "2026-12-07T16:54:56.617Z",
+            "endedAt": "2026-12-07T16:54:57.362Z",
+            "note": "built"
+          }
+        ],
+        "rounds": 0,
+        "decisions": [
+          {
+            "runId": "",
+            "stage": "cp1",
+            "question": "CP1 · the plan is ready",
+            "header": "checkpoint",
+            "options": [],
+            "chosen": "approve",
+            "by": "remote",
+            "agreement": null,
+            "category": null,
+            "source": null,
+            "rationale": "relayed from a Claude Code session — the developer said: \"go\"",
+            "id": "b81cf8",
+            "at": "2026-12-07T16:54:54.577Z",
+            "contested": null,
+            "confirmed": false
+          },
+          {
+            "runId": "2f72ada6",
+            "stage": "build",
+            "question": "Which validation library?",
+            "header": "visible",
+            "options": [
+              "zod (Recommended)",
+              "yup"
+            ],
+            "chosen": "zod (Recommended)",
+            "by": "decider",
+            "agreement": 1,
+            "category": "visible",
+            "source": {
+              "kind": "spec",
+              "ref": "§5",
+              "quote": "zod everywhere"
+            },
+            "rationale": "the spec says zod (haiku, 3/3)",
+            "id": "d56b8e",
+            "at": "2026-12-07T16:54:56.689Z",
+            "contested": null,
+            "confirmed": false
+          }
+        ],
+        "corrections": [],
+        "pr": null,
+        "plan": {
+          "summary": "An export endpoint and a button.",
+          "criteria": [
+            {
+              "id": "C1",
+              "text": "export works"
+            }
+          ],
+          "contract": "GET /export.csv",
+          "surfaces": [
+            {
+              "key": "api",
+              "tasks": [
+                "endpoint"
+              ]
+            }
+          ],
+          "risks": [],
+          "assumptions": [
+            "UTF-8"
+          ],
+          "questions": [],
+          "size": "M"
+        },
+        "error": null,
+        "warning": null,
+        "createdAt": "2026-12-07T16:54:52.017Z",
+        "updatedAt": "2026-12-07T16:54:57.363Z",
+        "costUsd": 0.5,
+        "reservationsAck": false,
+        "lastBlocking": null,
+        "failures": {
+          "build": 1
+        },
+        "sessionLead": false,
+        "driver": null
+      }
+    },
+    {
+      "id": "export-csv",
+      "title": "Export CSV",
+      "type": "tech",
+      "status": "building",
+      "requester": "",
+      "priority": "medium",
+      "size": "?",
+      "created": "2026-12-07",
+      "updated": "2026-12-07T16:54:51.502Z",
+      "parent": null,
+      "pr": null,
+      "conversation": null,
+      "need": "",
+      "value": "",
+      "criteria": [],
+      "outOfScope": [],
+      "notes": "",
+      "acceptance": null,
+      "feedback": [],
+      "feature": {
+        "v": 1,
+        "id": "export-csv",
+        "projectId": "8001f72454",
+        "ticketId": "export-csv",
+        "title": "Export CSV",
+        "worktree": "/tmp/cohorte-sandbox/app-export-csv",
+        "branch": "feature/export-csv",
+        "phase": "cp2",
+        "checkpoint": {
+          "kind": "cp2",
+          "reason": "fix asks: Should the export require the admin role? — a security question is answered only at the terminal that runs it: run `cohorte autopilot export-csv` in a terminal",
+          "openedAt": "2026-12-07T16:54:51.501Z",
+          "answerAt": "terminal"
+        },
+        "leadRunId": "9085f3d0",
+        "currentRunId": null,
+        "stages": [
+          {
+            "stage": "build",
+            "runId": "97dc1f27",
+            "model": "sonnet",
+            "status": "done",
+            "costUsd": 0.5,
+            "startedAt": "2026-12-07T16:54:47.303Z",
+            "endedAt": "2026-12-07T16:54:49.377Z"
+          },
+          {
+            "stage": "review",
+            "runId": "7c0d1fec",
+            "model": "sonnet",
+            "status": "done",
+            "costUsd": 0.3,
+            "startedAt": "2026-12-07T16:54:49.379Z",
+            "endedAt": "2026-12-07T16:54:51.413Z"
+          },
+          {
+            "stage": "fix",
+            "runId": "53cae94d",
+            "model": "sonnet",
+            "status": "stopped",
+            "costUsd": null,
+            "startedAt": "2026-12-07T16:54:51.414Z",
+            "endedAt": "2026-12-07T16:54:51.503Z"
+          }
+        ],
+        "rounds": 1,
+        "decisions": [
+          {
+            "runId": "",
+            "stage": "cp1",
+            "question": "CP1 · the plan is ready",
+            "header": "checkpoint",
+            "options": [],
+            "chosen": "approve",
+            "by": "remote",
+            "agreement": null,
+            "category": null,
+            "source": null,
+            "rationale": "relayed from a Claude Code session — the developer said: \"go\"",
+            "id": "b6d5f4",
+            "at": "2026-12-07T16:54:45.267Z",
+            "contested": null,
+            "confirmed": false
+          },
+          {
+            "runId": "97dc1f27",
+            "stage": "build",
+            "question": "Which validation library?",
+            "header": "visible",
+            "options": [
+              "zod (Recommended)",
+              "yup"
+            ],
+            "chosen": "zod (Recommended)",
+            "by": "decider",
+            "agreement": 1,
+            "category": "visible",
+            "source": {
+              "kind": "spec",
+              "ref": "§5",
+              "quote": "zod everywhere"
+            },
+            "rationale": "the spec says zod (haiku, 3/3)",
+            "id": "241b86",
+            "at": "2026-12-07T16:54:47.372Z",
+            "contested": null,
+            "confirmed": false
+          }
+        ],
+        "corrections": [],
+        "pr": null,
+        "plan": {
+          "summary": "An export endpoint and a button.",
+          "criteria": [
+            {
+              "id": "C1",
+              "text": "export works"
+            }
+          ],
+          "contract": "GET /export.csv",
+          "surfaces": [
+            {
+              "key": "api",
+              "tasks": [
+                "endpoint"
+              ]
+            }
+          ],
+          "risks": [],
+          "assumptions": [
+            "UTF-8"
+          ],
+          "questions": [],
+          "size": "M"
+        },
+        "error": null,
+        "warning": null,
+        "createdAt": "2026-12-07T16:54:42.769Z",
+        "updatedAt": "2026-12-07T16:54:51.503Z",
+        "costUsd": 0.8,
+        "reservationsAck": false,
+        "lastBlocking": 1,
+        "failures": {
+          "build": 0,
+          "review": 0,
+          "fix": 1
+        },
+        "sessionLead": false,
+        "driver": null
+      }
+    }
+  ],
+  "adoptable": []
+}

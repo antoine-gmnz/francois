@@ -12,6 +12,7 @@ import { openFeature, openTickets } from './actions';
 import { driveTail, phaseStrip } from './feature-view';
 import { isWaitingOnYou, linkedFeature, sessionRoot } from './linkage';
 import { costLabel } from './settings';
+import DriveControls from './DriveControls';
 import WaitingCard from './WaitingCard';
 import './cohorte.css';
 
@@ -55,6 +56,7 @@ export default function CohortePanelSection({ session }: SessionPanelSectionProp
         ) : (
           <p className="cohorte-panel__quiet">Nothing waits on you here.</p>
         )}
+        <DriveControls root={root} state={linked} sessionId={session.id} />
         {tail.length > 0 && (
           <>
             <SidePanelLabel>Drive</SidePanelLabel>
