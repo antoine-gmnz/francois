@@ -1,6 +1,6 @@
 # Francois — Claude Code Session Orchestrator
 
-A terminal application for running and supervising [Claude Code](https://claude.com/claude-code) sessions. One window shows every session, its conversation, its diff, its subagents, its MCP servers, and its skills — plus a **regular terminal** (real shell) alongside the AI, so you never have to leave the app to run commands yourself. The session engine underneath is model-agnostic — Claude Code, Codex and Grok already share the same orchestration, and a Pi runtime is being added behind a release gate (see [Pi runtime](#pi-runtime-gated) below).
+A terminal application for running and supervising [Claude Code](https://claude.com/claude-code) sessions. One window shows every session, its conversation, its diff, its subagents, its MCP servers, and its skills — plus a **regular terminal** (real shell) alongside the AI, so you never have to leave the app to run commands yourself. The session engine underneath is model-agnostic — Claude Code, Codex and Grok share the same orchestration.
 
 The name **Francois** is a nod to Claude François, the French singer. (The design mock still uses the earlier working name "clyde", v0.4.2 — treat every "clyde" in the mock as "francois".) The reference design lives in this repo:
 
@@ -157,6 +157,30 @@ A desktop banner when a session is blocked on an approval or a question, or its 
 errors — plus a short synthesized tone for the same two classes (Web Audio, no asset), with no focus
 gate, one master toggle, a 1.5s throttle, and silence under OS Do Not Disturb.
 
+### 10. Code editor
+
+A **Code** view in the app bar: Monaco over a VS Code-style file explorer rooted at a project or a
+session's worktree — split editors, quick open, search in files, a problems panel. Real language
+servers (`typescript-language-server`, `rust-analyzer`, `pyright-langserver`, `gopls`, when
+installed) bring cross-file definition, references and rename; an EXTENSIONS view installs the
+declarative half of VS Code extensions from Open VSX (grammars, snippets, language configuration —
+never extension code). Agent-aware: send a selection to a session, see which lines an agent changed,
+review a file against `HEAD` and revert hunks.
+
+### 11. GitHub & GitLab
+
+A repositories view in the app bar: pull/merge requests, commits, branches and worktrees for one
+repo, live CI job steps and in-app step logs, through the `gh` / `glab` CLI's own authentication.
+
+### 12. Cohorte
+
+In a project set up for Cohorte 4 (`PIPELINE.md` + `.claude/pipeline.json`, `cohorte` CLI
+`>=4.2.0 <5.0.0`), Francois polls the CLI and shows tickets, each feature's phase and the checkpoint
+waiting on you — roster, notification, a Cohorte tab in the session panel, a tickets tab and
+Settings · Cohorte. Relayed answers go through the CLI; person-only decisions run in a PTY inside the
+waiting card, where the user types Cohorte's `yes`. Nothing runs in a project that is not detected.
+See `docs/guide/cohorte.md`.
+
 ## Keyboard model
 
 Keyboard-first throughout. Single-key bindings stand down while a text input or the SHELL terminal
@@ -246,43 +270,22 @@ token override of the same system (geometry, type and spacing do not change).
    clock in the app row.
 7. **Beyond the app window** — remote control (hand a session to Claude Code's native Remote Control),
    cloud-session adoption, out-of-process extension providers, desktop notifications + audio cues, an
-   in-app self-update, and the `francois` CLI companion.
+   in-app self-update, and the `francois` launcher CLI (launch, desktop registration, uninstall,
+   `ext install|list|remove`).
+8. **Code editor** — Monaco in the webview; the core serves files per root, runs Language Server
+   Protocol servers per (root, language) and installs the declarative part of Open VSX extensions.
+9. **Repositories** — GitHub and GitLab through the user's own `gh` / `glab` CLI authentication.
+10. **Cohorte** — the `cohorte` CLI polled per detected project root, its documents diffed into
+   events; person-only decisions run in a core-owned PTY the user types into. Cohorte's state files
+   are never read or written.
 
 Every frontend↔core payload shape lives in [`contract/`](contract/); the Rust core mirrors it with
 serde. Spawned children resolve their binaries against the **login-shell** PATH, not launchd's.
 
-## Pi runtime (gated)
+## Retired runtimes
 
-Francois's session engine is model-agnostic: `AgentRuntime` already covers Claude Code, Codex
-and Grok, and Pi is the newest addition, driven over its own RPC subprocess rather than
-Claude Code's `stream-json`. Pi is **not generally available**: session creation stays closed
-to ordinary users until every dependent Pi spec passes acceptance and a real Pi installation
-is certified on each supported OS (`specs/pi-migration-rollout.md` FR-8).
-
-### Setup
-
-- Pi is external and separately installed and authenticated — Francois neither installs nor
-  updates it. The certified package is `@earendil-works/pi-coding-agent`; Pi requires
-  **Node >=22.19.0** of its own.
-- Accounts reference an existing Pi configuration directory (`~/.pi/agent` by default,
-  `PI_CODING_AGENT_DIR`) instead of a Francois-owned config dir; Francois does not mirror or
-  manage it.
-- Compatibility is checked by package-version match against a certified manifest today, not
-  by a live protocol capture — a matching install reports as unverified, not certified.
-- Existing Claude Code, Codex, Grok and endpoint accounts/sessions are untouched: they remain
-  visible and resumable on their original runtime, and no history converts into Pi.
-
-### Limitations
-
-- No native approval enforcement: Pi tools run with the user's own process permissions.
-  Francois shows *"Pi tools run with your user permissions; François does not approve each
-  tool call"* rather than offering a permission-mode picker (plan/accept-edits/bypass), a
-  filesystem sandbox, project confinement, or network restriction.
-- Arbitrary Pi extensions stay disabled; project resources (AGENTS.md, instructions, skills)
-  are ignored unless explicitly allowed per session.
-- Deferred beyond this rollout: native approval interception, arbitrary Pi extension/package
-  management, MCP/subagent/workflow parity, branch-tree editing, Remote Control parity, a
-  managed or bundled Pi distribution, and exact subscription plan meters.
+Pi was retired on 2026-09-22; saved Pi sessions, accounts and profiles stay readable as read-only
+data (`specs/pi-retirement-data-compatibility.md`), and nothing can start a Pi session.
 
 ## Open decisions
 
@@ -290,4 +293,6 @@ is certified on each supported OS (`specs/pi-migration-rollout.md` FR-8).
 - ~~**Name**~~: resolved — **Francois** (after Claude François, the French singer).
 - ~~**Scope of v1**~~: resolved — multi-pane split views (up to four), session persistence/restore and
   remote sessions all shipped. What is still open is tracked as specs in `specs/`, not here:
-  `session-brake` (stop a turn mid-flight) and `cli-companion` are frozen but not built.
+  `cli-companion` (a live channel into the running app) is frozen but not built. Stopping a turn
+  mid-flight ships through `francois:session:interrupt` (the **Stop** control, `⌃C` in the composer);
+  the `session-brake` spec that proposed a separate `session_stop` stays frozen and unbuilt.

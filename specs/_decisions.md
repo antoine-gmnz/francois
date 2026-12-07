@@ -100,7 +100,7 @@
 - 2026-09-21 · requests · Pending requests belong to live session state; transcript replay never grants reply authority · process-runtime-boundaries
 - 2026-09-24 · api · Live GitHub data is polled only while its view is visible AND something it shows is still in progress; a finished or hidden view makes zero gh calls — because every poll spends the user's own GitHub rate limit · github-ci-logs
 
-- 2026-11-17 · surfaces · No built-in Cohorte integration: no `cohorte` IPC domain, error codes, run view, gates, panel tab or Settings page; Cohorte reaches Francois only as the francois-plugin-cohorte extension — because the integration targeted retired Cohorte lines (cohorte-engine, `cohorte/1`, `.cohorte/`, `cohorte run|loop|ship --live`) and Cohorte 3.x runs inside ordinary Claude sessions · retires cohorte-integration, cohorte-actions
+- 2026-12-07 · surfaces · Integrate Cohorte 4 natively through its public `cohorte` CLI only (`>=4.2.0 <5.0.0`, `--json` + exit codes) and never read or write its state files — because the CLI is the contract Cohorte publishes and its state layout is not · supersedes 2026-11-17 surfaces · cohorte-native-v4
 - 2026-12-07 · security · A relayed Cohorte answer always carries the user's own typed words; Francois never fills `--note` with a default — because Cohorte records that note as the developer's validation · cohorte-native-v4
 
 ## Superseded
@@ -142,3 +142,4 @@
 - 2026-10-08 · ui · Anything the UI composes FOR a session (selection, comment, revert note) lands as an editable composer item sent only with the user's next message — never into the core's busy-turn queue, never auto-sent — because that queue drains automatically at turn end, and an agent acting on text the user did not send is unattended steering · code-editor-agents
 - 2026-10-08 · ui · Editor ↔ agent coordination locks the USER side only; the agent is never blocked or denied by the editor — because blocking the agent would turn an editing convenience into a second permission system · code-editor-agents
 - 2026-10-08 · design · code-editor-agents built from the written brief before its frames existed; frames 47–51 / L47–L51 drawn after the build, so the UI still needs a visual check against them · code-editor-agents
+- 2026-11-17 · surfaces · No built-in Cohorte integration: no `cohorte` IPC domain, error codes, run view, gates, panel tab or Settings page; Cohorte reaches Francois only as the francois-plugin-cohorte extension — because the integration targeted retired Cohorte lines (cohorte-engine, `cohorte/1`, `.cohorte/`, `cohorte run|loop|ship --live`) and Cohorte 3.x runs inside ordinary Claude sessions · retires cohorte-integration, cohorte-actions · superseded 2026-12-07 by cohorte-native-v4

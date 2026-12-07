@@ -56,6 +56,10 @@ It's a **native desktop app** (Tauri 2: Rust core, system webview — no Electro
 
 **⎇ GitHub and GitLab** — a repositories page for pull/merge requests, commits, branches and worktrees, with live CI check runs and in-app step logs. It reuses the `gh` / `glab` CLI's existing authentication, so there is nothing to sign in to twice.
 
+**✎ A code editor** — a **Code** view in the app bar: Monaco (VS Code's editor engine) over a file explorer rooted at a project or a session's worktree, with split editors, quick open, search in files and a problems panel. Real language servers (TypeScript, Rust, Python, Go — whichever you already have installed) give cross-file go-to-definition, references and rename, and the declarative half of VS Code extensions from Open VSX adds grammars and snippets without running extension code. It knows about your agents too: send a selection to a session, see which lines an agent just changed, review a file against `HEAD`.
+
+**⛭ Cohorte, built in** — in a project set up for [Cohorte](https://www.npmjs.com/package/cohorte) 4, Francois polls the `cohorte` CLI and shows its tickets, each feature's phase and the checkpoint waiting on you — in the roster, as a notification and as a card in the session panel. It relays the answers Cohorte accepts from a pipe; the decisions only a person may take run in the card, where you type Cohorte's own `yes`. It talks to Cohorte only through its CLI and nothing runs in a project without one. See [Cohorte](docs/guide/cohorte.md).
+
 **⌬ More than Claude** — Codex (ChatGPT subscription, via `codex login`), Grok and OpenAI-compatible endpoints run through the same roster, transcript and approvals as Claude Code. See [Accounts](docs/guide/accounts.md).
 
 **⟳ Durable sessions** — quit, reopen, and your fleet is still there: transcripts, status, model, context usage. Sessions are resumable, not disposable. Optionally run one in its own `git worktree`.
@@ -145,8 +149,9 @@ separate data directories — run both at once, sessions never collide.
 
 ## Roadmap
 
-- **Session brake** — stop a running turn mid-flight ([spec](specs/session-brake.md))
-- **`francois` CLI** — talk to the running app from any terminal ([spec](specs/cli-companion.md))
+- **Live `francois` CLI** — query the running app's sessions and agents from any terminal ([spec](specs/cli-companion.md), frozen, not built). The `francois` command you get today launches and manages the install, and `francois ext install|list|remove` manages extensions on disk — see [the CLI reference](docs/reference/cli.md).
+
+Stopping a running turn mid-flight, which used to sit here, ships: **Stop** in the session header or the composer, or `⌃C` in the composer.
 
 ## The name
 

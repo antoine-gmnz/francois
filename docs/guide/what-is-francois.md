@@ -43,6 +43,11 @@ window: its own transcript, its own diff, its own subagents, its own MCP servers
   [Interface tour](/guide/interface-tour) and [Accounts & usage](/guide/accounts).
 - **Notifications** — a banner and a tone when a session needs you or a turn lands. See
   [Notifications & sound](/guide/notifications).
+- **Code** and **GitHub / GitLab** views in the app bar — a Monaco editor with language servers,
+  and pull/merge requests, commits, branches and CI for a repo. See
+  [GitHub & GitLab](/guide/repositories).
+- **Cohorte** — in a Cohorte 4 project, its tickets and the checkpoints waiting on you, answered
+  from the app. See [Cohorte](/guide/cohorte).
 
 ## What Francois is not
 
@@ -56,11 +61,11 @@ window: its own transcript, its own diff, its own subagents, its own MCP servers
 
 ## What's next
 
-Two features have frozen specs but aren't built yet: a **session brake** to stop a running turn
-mid-flight from anywhere in the app, and a live **`francois` CLI companion** that talks to the
-already-running app from any terminal (distinct from the install/launcher CLI documented in
-[The francois CLI](/reference/cli), which is built today). Everything else in this guide is shipped
-and working.
+One feature has a frozen spec but isn't built yet: a live **`francois` CLI companion** that talks
+to the already-running app from any terminal (distinct from the install/launcher CLI documented in
+[The francois CLI](/reference/cli), which is built today). Stopping a running turn mid-flight, once
+listed here, ships: **Stop** in the session header or the composer, or `⌃C` in the composer.
+Everything else in this guide is shipped, except where a page says otherwise.
 
 ## The name
 
