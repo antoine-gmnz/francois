@@ -155,7 +155,7 @@ function isGitUrl(source) {
  * convention is still installable — by its full URL, exactly as before. */
 const PLUGIN_REPO_PREFIX = 'francois-plugin-';
 /** The owner a bare `<name>` (no `<owner>/`) is looked up under. */
-const DEFAULT_PLUGIN_OWNER = 'antoine-gmnz';
+const DEFAULT_PLUGIN_OWNER = 'TheBidouilleAgency';
 /** GitHub's own owner rule: alphanumerics and single hyphens, not at the ends. */
 const OWNER_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 

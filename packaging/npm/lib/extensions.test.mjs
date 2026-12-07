@@ -467,7 +467,7 @@ describe('resolveInstallSource', () => {
   it('a bare name with no local directory resolves to the default org convention', () => {
     const r = resolveInstallSource('cohorte', { cwd: tempDir() });
     expect(r.kind).toBe('git');
-    expect(r.location).toBe('https://github.com/antoine-gmnz/francois-plugin-cohorte.git');
+    expect(r.location).toBe('https://github.com/TheBidouilleAgency/francois-plugin-cohorte.git');
     expect(r.id).toBe('cohorte');
   });
 

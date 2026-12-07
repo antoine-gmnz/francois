@@ -49,7 +49,7 @@ Usage
   francois ext remove <id> [--yes]
 
 A bare <name> resolves by CONVENTION to the repository
-\`github.com/antoine-gmnz/francois-plugin-<name>\`; \`<owner>/<name>\` uses that
+\`github.com/TheBidouilleAgency/francois-plugin-<name>\`; \`<owner>/<name>\` uses that
 owner instead. There is no index and nothing to search — the convention is a
 URL shorthand, so any plugin is still installable by its full URL. An existing
 local directory of that name always wins, so nothing reaches the network when

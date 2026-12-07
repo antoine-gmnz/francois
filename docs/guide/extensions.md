@@ -19,7 +19,7 @@ extension.
 
 ```sh
 francois ext install ./my-plugin                    # a local directory
-francois ext install TheBidouilleAgency/cohorte     # → github.com/TheBidouilleAgency/francois-plugin-cohorte
+francois ext install cohorte                        # → github.com/TheBidouilleAgency/francois-plugin-cohorte
 francois ext install someone/thing                  # → github.com/someone/francois-plugin-thing
 francois ext install git@github.com:you/repo.git    # any git URL
 ```
@@ -31,12 +31,10 @@ name always wins over the remote.
 The extension's **id is its directory name** (`my-plugin`), never something the manifest declares —
 so nothing can impersonate an id you already trust.
 
-::: warning A bare name looks under one fixed owner
-`francois ext install <name>` (no `owner/`) resolves to `github.com/antoine-gmnz/francois-plugin-<name>`.
-The Cohorte plugin is not published there — it lives at
-[`TheBidouilleAgency/francois-plugin-cohorte`](https://github.com/TheBidouilleAgency/francois-plugin-cohorte),
-so install it with the `owner/name` form above (or its full git URL). Either way it lands under the
-id `cohorte`.
+::: info Where a bare name is looked up
+`francois ext install <name>` (no `owner/`) resolves to
+`github.com/TheBidouilleAgency/francois-plugin-<name>`, where the published plugins live
+(`cohorte`, `docker`, `git`). Anything else needs `owner/name` or a full git URL.
 :::
 
 ::: tip The Cohorte plugin steps aside for the built-in integration

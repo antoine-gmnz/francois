@@ -39,7 +39,7 @@ The install source can be four things, resolved most-explicit-first:
 | --- | --- |
 | `./my-plugin` | that directory, copied |
 | `https://…` or `git@host:path` | that repository, cloned shallow |
-| `thing` | `github.com/antoine-gmnz/francois-plugin-thing` |
+| `thing` | `github.com/TheBidouilleAgency/francois-plugin-thing` |
 | `someone/thing` | `github.com/someone/francois-plugin-thing` |
 
 An **existing local directory always wins** over the bare-name form, so a bare name never silently
