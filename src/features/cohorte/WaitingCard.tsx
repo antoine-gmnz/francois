@@ -13,7 +13,7 @@ import { Tag } from '../../ui/Tag';
 import { runRelay, startConfirm } from './actions';
 import ConfirmStrip from './ConfirmStrip';
 import { cardKey } from './feature-view';
-import { actErrorMessage, canRun, cardActions, cardBody, cardKind, cardLabel, drivenByLine, takesNote, type CardAction } from './waiting-card';
+import { actErrorMessage, canRun, cardActions, cardBody, cardKind, cardLabel, decisionFor, drivenByLine, takesNote, type CardAction } from './waiting-card';
 import './cohorte.css';
 
 export interface WaitingCardProps {
@@ -42,7 +42,7 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
     if (a.run.mode === 'relay') {
       void runRelay(root, ticket, a.run.build(note), sessionId).then(setError);
     } else {
-      void startConfirm(root, a.run.decision, sessionId).then((err) => setError(err ? actErrorMessage(err) : null));
+      void startConfirm(root, decisionFor(a.run, note), sessionId).then((err) => setError(err ? actErrorMessage(err) : null));
     }
   };
 

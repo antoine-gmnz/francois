@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { featureState } from './cohorte.testutil';
-import { actErrorMessage, askLine, canRun, cardActions, cardBody, cardKind, cardLabel, drivenByLine, questionText, takesNote } from './waiting-card';
+import { actErrorMessage, askLine, canRun, cardActions, cardBody, cardKind, cardLabel, decisionFor, drivenByLine, questionText, takesNote } from './waiting-card';
 
 const cp = (kind: 'cp0' | 'cp1' | 'cp2' | 'cp3' | 'cp4', code: 'checkpoint' | 'person' = 'checkpoint') =>
   featureState({ code, word: 'checkpoint' }, { phase: 'checkpoint', checkpoint: { kind, reason: 'why', openedAt: 'x' } });
@@ -82,6 +82,21 @@ describe('cardActions', () => {
     const acts = cardActions('cp2', 'T-1');
     expect(acts.map((a) => a.id)).toEqual(['continue', 'correct', 'reframe', 'abandon']);
     expect(acts[0].run.mode === 'relay' && acts[0].run.build('go')).toEqual({ verb: 'checkpoint', ticket: 'T-1', cp: 'cp2', action: 'continue', note: 'go' });
+  });
+
+  it('CP2 reframe is a person-only decision carrying the typed note (cohorte 4.2.0 refuses it from a pipe)', () => {
+    const reframe = cardActions('cp2', 'T-1').find((a) => a.id === 'reframe')!;
+    expect(reframe.label).toBe('Reframe…');
+    expect(reframe.run.mode).toBe('confirm');
+    // Cohorte refuses a reframe without words, so the note is required
+    expect(reframe.note).toBe('required');
+    expect(canRun(reframe, '  ')).toBe(false);
+    expect(reframe.run.mode === 'confirm' && decisionFor(reframe.run, '  narrow it ')).toEqual({ kind: 'cp2-reframe', ticket: 'T-1', note: 'narrow it' });
+  });
+
+  it('decisionFor returns a fixed decision unchanged, whatever the note', () => {
+    const [, , ab] = cardActions('cp1', 'T-1');
+    expect(ab.run.mode === 'confirm' && decisionFor(ab.run, 'ignored')).toEqual({ kind: 'cp1-abandon', ticket: 'T-1' });
   });
 
   it('CP3 ships only through a confirmation, and offers no Correct (not in the contract)', () => {

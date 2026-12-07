@@ -49,10 +49,10 @@ meanwhile (left unanswered in the doc — this default stands until changed).
   - Surface what waits on the user — checkpoint (exit 2), parked question (exit 3) — in the roster,
     as a desktop notification and as an inline card.
   - Relay the answers Cohorte accepts from a pipe: `take`, `lead --note`, `checkpoint` CP1 approve /
-    correct / abandon-request, CP2 continue / correct / reframe, `autopilot --detach`, `ticket create
+    correct / abandon-request, CP2 continue / correct, `autopilot --detach`, `ticket create
     --status validate`.
-  - Take every person-only decision (CP0, CP3 approve, merge, accept, abandon, take-over, ticket to
-    backlog) **in the session screen**: the waiting card runs the command in a core-owned PTY and shows
+  - Take every person-only decision (CP0, CP2 reframe, CP3 approve, merge, accept, abandon, take-over,
+    ticket to backlog) **in the session screen**: the waiting card runs the command in a core-owned PTY and shows
     Cohorte's own confirmation prompt; the user types the answer in the card. No terminal tab.
   - Launch `/cohorte-po`, `/cohorte-lead <ticket>`, `/cohorte-brainstorm`, `/cohorte-spec`,
     `/cohorte-patch`, `/cohorte-loop <id>` in a session.
@@ -148,8 +148,11 @@ action, `Esc` = blur (gate-keys reuse); `n` in the Tickets list = New ticket.
 
 - **FR-11 [core]** `cohorte_act(root, action)` runs exactly one relayed verb (§5 `CohorteAction`),
   then triggers an immediate poll of that ticket. Allowed: `take` (+`--detach`), `lead --note`,
-  `checkpoint <cp1|cp2 action> --note`, `autopilot --detach`, `ticket create --status validate`.
-  Any other verb is not representable in the contract.
+  `checkpoint <cp1 approve|correct · cp2 continue|correct> --note`, `autopilot --detach`, `ticket
+  create --status validate`. Any other verb is not representable in the contract. CP2 `reframe` is
+  **not** relayed: cohorte 4.2.0's `bin/flow.js` relays only `cp1 approve|reply` and `cp2
+  continue|correct` from a pipe and refuses anything else with exit 5, so a reframe is a person-only
+  decision (`cp2-reframe`, FR-14).
 - **FR-12 [core]** `--note` text is the user's own words, passed as one argv element, ≤ 8 KiB,
   control characters stripped except `\n`.
 - **FR-13 [core]** Exit 4 → `COHORTE_DRIVEN_ELSEWHERE {by, pid}`; exit 5 → `COHORTE_PERSON_ONLY`
@@ -188,8 +191,11 @@ action, `Esc` = blur (gate-keys reuse); `n` in the Tickets list = New ticket.
   - `lead`: the lead's reason + reply box → **Reply** (`lead --note`).
   - `checkpoint` CP1: **Approve** (`checkpoint approve --note` optional) · **Correct** (reply box) ·
     **Abandon…** (confirmed in the card).
-  - `question` / CP2: the question(s) + answer box → **Continue** · **Correct** · **Reframe** ·
-    **Abandon…** (confirmed in the card).
+  - `question` / CP2: the question(s) + answer box → **Continue** · **Correct** · **Reframe…** ·
+    **Abandon…**. Reframe and Abandon are confirmed in the card; Reframe requires the answer box's
+    text (Cohorte refuses a reframe without words) and runs `checkpoint <t> reframe --note=<text>`
+    without `--detach` — 4.2.0 runs a confirmed reframe in the foreground regardless, so the strip
+    follows the lead's re-framing turn until it rests. A confirmed reframe clears the answer box.
   - CP3: summary + PR link → **Approve and ship…** · **Correct** · **Abandon…** — approve and abandon
     confirmed in the card.
   - CP0 / CP4 / merge: action buttons all confirmed in the card (`ticket move … backlog|rejected`,
@@ -370,7 +376,7 @@ export type CohorteAction =
   | { verb: 'take'; ticket: string }                                            // take <t> --detach
   | { verb: 'lead'; ticket: string; note: string }
   | { verb: 'checkpoint'; ticket: string; cp: 'cp1'; action: 'approve' | 'correct'; note?: string }
-  | { verb: 'checkpoint'; ticket: string; cp: 'cp2'; action: 'continue' | 'correct' | 'reframe'; note?: string }
+  | { verb: 'checkpoint'; ticket: string; cp: 'cp2'; action: 'continue' | 'correct'; note?: string }   // reframe is person-only: CohortePersonDecision 'cp2-reframe'
   | { verb: 'autopilot'; ticket: string }                                       // autopilot <t> --detach
   | { verb: 'ticket-create'; title: string; need?: string; type?: 'feature' | 'bug' | 'tech'; criteria?: string[] };
 export interface CohorteActPayload { root: string; sessionId?: SessionId; action: CohorteAction }
@@ -384,6 +390,7 @@ export type CohortePersonDecision =
   | { kind: 'cp0'; ticket: string; to: 'backlog' | 'rejected' }                 // ticket move
   | { kind: 'cp1-abandon' | 'cp2-abandon' | 'cp3-abandon'; ticket: string }     // checkpoint <t> abandon
   | { kind: 'cp3-approve'; ticket: string }                                      // checkpoint <t> approve
+  | { kind: 'cp2-reframe'; ticket: string; note: string }                        // checkpoint <t> reframe --note=<text> (note required, non-blank)
   | { kind: 'merge'; ticket: string }
   | { kind: 'accept'; ticket: string; verdict: 'ok' | 'not-quite' }
   | { kind: 'take-over'; ticket: string };
@@ -534,3 +541,7 @@ Francois (so the in-card PTY can be replaced by an explicit API without weakenin
 
 - [ ] MEDIUM · src-tauri/src/cohorte/detect.rs · spec-violation · §7 WSL: `probe_cli()` only checks the Windows side, so a WSL root with `cohorte` installed only in the distro reads `cli-missing` and never reaches the new WSL routing; the version check also probes the wrong binary. Probe (and version-check) through `cli::target` for WSL roots · test: a WSL root probes via wsl.exe
 - [ ] LOW · src-tauri/src/cohorte/cli.rs · quality · under WSL a distro without `cohorte` surfaces as exit 127 / COHORTE_CLI_FAILED instead of COHORTE_CLI_MISSING. Map exit 127 on a WSL target to CLI_MISSING · test: exit 127 on a WSL target is CLI_MISSING
+
+### 2026-12-07 — CP2 reframe is person-only (found against the real cohorte 4.2.0)
+
+- 2026-12-07 — 1 finding (HIGH), fixed on `fix/cohorte-cp2-reframe-person-only`: the card's **Reframe** relayed `checkpoint <t> reframe --note=… --detach --json --no-interactive`, which 4.2.0 refuses from a pipe (exit 5 → `COHORTE_PERSON_ONLY`, logged as a contract bug), so Reframe always failed. Reframe is now `CohortePersonDecision` `cp2-reframe {ticket, note}` through the confirmation PTY (FR-14…16), `reframe` is gone from the relayed CP2 actions, the note is required (Cohorte: "say what the lead should change"; the card used to mark it optional), and `--detach` is not passed (4.2.0 ignores it for a confirmed reframe: "this decision runs here, in the foreground").

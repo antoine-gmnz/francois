@@ -127,7 +127,7 @@ export type CohorteAction =
   | { verb: 'take'; ticket: string }                                            // take <t> --detach
   | { verb: 'lead'; ticket: string; note: string }
   | { verb: 'checkpoint'; ticket: string; cp: 'cp1'; action: 'approve' | 'correct'; note?: string }
-  | { verb: 'checkpoint'; ticket: string; cp: 'cp2'; action: 'continue' | 'correct' | 'reframe'; note?: string }
+  | { verb: 'checkpoint'; ticket: string; cp: 'cp2'; action: 'continue' | 'correct'; note?: string }   // reframe is person-only: CohortePersonDecision 'cp2-reframe'
   | { verb: 'autopilot'; ticket: string }                                       // autopilot <t> --detach
   | { verb: 'ticket-create'; title: string; need?: string; type?: 'feature' | 'bug' | 'tech'; criteria?: string[] };
 export interface CohorteActPayload { root: string; sessionId?: SessionId; action: CohorteAction }
@@ -141,6 +141,7 @@ export type CohortePersonDecision =
   | { kind: 'cp0'; ticket: string; to: 'backlog' | 'rejected' }                 // ticket move
   | { kind: 'cp1-abandon' | 'cp2-abandon' | 'cp3-abandon'; ticket: string }     // checkpoint <t> abandon
   | { kind: 'cp3-approve'; ticket: string }                                      // checkpoint <t> approve
+  | { kind: 'cp2-reframe'; ticket: string; note: string }                        // checkpoint <t> reframe --note=<text> (note required, non-blank)
   | { kind: 'merge'; ticket: string }
   | { kind: 'accept'; ticket: string; verdict: 'ok' | 'not-quite' }
   | { kind: 'take-over'; ticket: string };
