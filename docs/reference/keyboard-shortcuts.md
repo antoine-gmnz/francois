@@ -28,6 +28,7 @@ roster. The four panels are main-pane tabs now — `3`–`6` open them. In DIFF,
 | `a` | New agent (when a session is active) |
 | `[` | Fold the roster to its 46px rail, or unfold it |
 | `⌘K` / `Ctrl+K` | Toggle the command palette |
+| `⌘⇧C` / `Ctrl+Shift+C` | Open the [Cohorte](/guide/cohorte) actions menu (not from SHELL or an input field) |
 | `esc` | Dismiss the command palette or an open modal |
 
 ## In the roster (pane `[1]` focused)
