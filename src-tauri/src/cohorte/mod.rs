@@ -21,6 +21,7 @@ mod confirm;
 mod detect;
 mod documents;
 mod poller;
+mod watch;
 
 pub use commands::*;
 
@@ -281,6 +282,9 @@ pub(crate) struct Inner {
     /// is non-empty (FR-7: "while a project with that root is open").
     pub watchers: HashMap<String, std::collections::HashSet<String>>,
     pub pollers: HashMap<String, poller::PollerHandle>,
+    /// cohorte-watch-stream FR-W4: probe keys (`detect::probe_key`) whose CLI
+    /// has no usable `cohorte watch`. Cleared by `cohorte_refresh`.
+    pub watch_unsupported: std::collections::HashSet<String>,
     /// FR-2 "at most one spawn at a time per root".
     pub spawn_locks: HashMap<String, Arc<Mutex<()>>>,
 }

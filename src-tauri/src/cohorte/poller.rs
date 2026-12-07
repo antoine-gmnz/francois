@@ -5,8 +5,8 @@
 
 use super::documents::{self, is_terminal_phase};
 use super::{
-    cli, emit, CohorteState, Event, FeatureState, Health, Inner, PollError, RootDocs, Ticket,
-    WaitingCode,
+    cli, detect, emit, watch, CohorteState, Event, FeatureState, Health, Inner, PollError,
+    RootDocs, Ticket, WaitingCode,
 };
 use crate::ipc::AppError;
 use std::collections::{HashMap, HashSet};
@@ -473,12 +473,75 @@ pub fn wake(app: &AppHandle, root: Option<&str>) {
     }
 }
 
+/// cohorte-watch-stream FR-W1…W5, once per cycle: collect how the stream
+/// ended, restart it when due (or when the account changed), and report
+/// whether it is live. Every change line kicks this poller.
+#[allow(clippy::too_many_arguments)]
+fn tend_stream(
+    app: &AppHandle,
+    root: &str,
+    probe_key: &str,
+    config_dir: &Option<String>,
+    kick: &Arc<(Mutex<bool>, Condvar)>,
+    sup: &mut watch::Supervisor,
+    stream: &mut watch::Guard,
+    stream_cfg: &mut Option<Option<String>>,
+    now: Instant,
+) -> bool {
+    if let Some(s) = stream.0.clone() {
+        if stream_cfg.as_ref() != Some(config_dir) {
+            s.stop();
+            stream.0 = None;
+            sup.stopped();
+        } else if let Some(end) = s.ended() {
+            stream.0 = None;
+            sup.ended(end, now);
+            if end == watch::End::Unsupported {
+                app.state::<CohorteState>()
+                    .lock()
+                    .watch_unsupported
+                    .insert(probe_key.to_string());
+            }
+        } else if s.live() {
+            sup.healthy();
+        }
+    }
+    if stream.0.is_none() && sup.step(now) == watch::Step::Start {
+        let kick = kick.clone();
+        let started = cli::program().ok().and_then(|program| {
+            watch::start(
+                &program,
+                &watch::plan(root, config_dir.clone()),
+                move |_ticket| {
+                    let (m, cv) = &*kick;
+                    *m.lock().unwrap_or_else(|p| p.into_inner()) = true;
+                    cv.notify_all();
+                },
+            )
+        });
+        sup.started(started.is_some());
+        stream.0 = started;
+        *stream_cfg = Some(config_dir.clone());
+    }
+    stream.0.as_ref().is_some_and(|s| s.live())
+}
+
 fn run(app: AppHandle, root: String, stop: Arc<AtomicBool>, kick: Arc<(Mutex<bool>, Condvar)>) {
     let mut next_list = Instant::now();
     let mut next_health = Instant::now() + HEALTH_EVERY;
     let mut statuses = StatusSchedule::default();
     let mut list_failures: u32 = 0;
     let mut next_reconcile = Instant::now();
+    // cohorte-watch-stream: the optional event stream and its supervisor.
+    let probe_key = detect::probe_key(&root);
+    let mut watch_sup = watch::Supervisor::new(
+        app.state::<CohorteState>()
+            .lock()
+            .watch_unsupported
+            .contains(&probe_key),
+    );
+    let mut stream = watch::Guard::default();
+    let mut stream_cfg: Option<Option<String>> = None;
 
     while !stop.load(Ordering::SeqCst) {
         let kicked = std::mem::take(&mut *kick.0.lock().unwrap_or_else(|p| p.into_inner()));
@@ -498,6 +561,19 @@ fn run(app: AppHandle, root: String, stop: Arc<AtomicBool>, kick: Arc<(Mutex<boo
             1
         };
         let (account_id, config_dir) = account_for(&app, &root, None);
+        let live = tend_stream(
+            &app,
+            &root,
+            &probe_key,
+            &config_dir,
+            &kick,
+            &mut watch_sup,
+            &mut stream,
+            &mut stream_cfg,
+            now,
+        );
+        let (status_every, list_every) =
+            watch::cadence(live, STATUS_EVERY * hidden, LIST_EVERY * hidden);
         let mut list_error: Option<(AppError, Duration)> = None;
 
         if kicked || now >= next_list {
@@ -516,7 +592,7 @@ fn run(app: AppHandle, root: String, stop: Arc<AtomicBool>, kick: Arc<(Mutex<boo
                     };
                     events.into_iter().for_each(|e| emit(&app, e));
                     list_failures = 0;
-                    next_list = Instant::now() + LIST_EVERY * hidden;
+                    next_list = Instant::now() + list_every;
                 }
                 Err(e) => {
                     list_failures = list_failures.saturating_add(1);
@@ -546,7 +622,7 @@ fn run(app: AppHandle, root: String, stop: Arc<AtomicBool>, kick: Arc<(Mutex<boo
             poll_statuses(
                 &due,
                 &mut statuses,
-                STATUS_EVERY * hidden,
+                status_every,
                 kicked,
                 || stop.load(Ordering::SeqCst),
                 |id| fetch_status(&app, &root, id, account_id.clone(), config_dir.clone()),
