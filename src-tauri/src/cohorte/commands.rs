@@ -265,7 +265,7 @@ fn ticket_of(action: &Action) -> Option<&str> {
 }
 
 /// How long the spawn for `action` (with its final `argv`) may run.
-fn timeout_for(action: &Action, argv: &[String]) -> Duration {
+pub(super) fn timeout_for(action: &Action, argv: &[String]) -> Duration {
     if matches!(action, Action::Control { .. }) {
         CONTROL_TIMEOUT
     } else if argv.iter().any(|a| a == "--detach") {
