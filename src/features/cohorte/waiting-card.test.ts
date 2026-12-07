@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { featureState } from './cohorte.testutil';
-import { actErrorMessage, askLine, canRun, cardActions, cardBody, cardKind, cardLabel, decisionFor, drivenByLine, questionText, takesNote } from './waiting-card';
+import { actErrorMessage, answeredAtTerminal, askLine, canRun, cardActions, cardBody, cardKind, cardLabel, decisionFor, drivenByLine, questionText, takesNote, terminalCommand } from './waiting-card';
 
 const cp = (kind: 'cp0' | 'cp1' | 'cp2' | 'cp3' | 'cp4', code: 'checkpoint' | 'person' = 'checkpoint') =>
   featureState({ code, word: 'checkpoint' }, { phase: 'checkpoint', checkpoint: { kind, reason: 'why', openedAt: 'x' } });
@@ -125,5 +125,45 @@ describe('actErrorMessage', () => {
     expect(actErrorMessage({ code: 'COHORTE_DRIVEN_ELSEWHERE', message: 'm', detail: { by: 'ui', pid: 3 } })).toMatch(/cohorte ui \(pid 3\)/);
     expect(actErrorMessage({ code: 'COHORTE_PERSON_ONLY', message: 'm' })).toMatch(/confirmed by you/);
     expect(actErrorMessage({ code: 'COHORTE_CLI_FAILED', message: 'raw' })).toBe('raw');
+  });
+});
+
+describe('a CP2 question Cohorte answers only at a terminal', () => {
+  // the reason cohorte 4.2.0 really writes (fixture status-cp2-terminal-question.json)
+  const REASON =
+    'fix asks: Should the export require the admin role? — a security question is answered only at the terminal that runs it: run `cohorte autopilot export-csv` in a terminal';
+  const parked = (reason: string | null, cpReason: string | null = reason) =>
+    featureState(
+      { code: 'checkpoint', word: 'cp2', reason, questions: [] },
+      { ticketId: 'export-csv', phase: 'cp2', checkpoint: { kind: 'cp2', reason: cpReason, openedAt: '2026-12-07T14:36:36.881Z' } },
+    );
+
+  it('is recognised from the reason, on the rest or on the checkpoint', () => {
+    expect(answeredAtTerminal(parked(REASON))).toBe(true);
+    expect(answeredAtTerminal(parked(null, REASON))).toBe(true);
+    // either of Cohorte's two signals is enough
+    expect(answeredAtTerminal(parked('a cost question is answered only at the terminal that runs it'))).toBe(true);
+    expect(answeredAtTerminal(parked('Pick one — run `cohorte autopilot export-csv` in a terminal'))).toBe(true);
+  });
+
+  it('is not recognised without the phrase, or outside CP2', () => {
+    expect(answeredAtTerminal(parked('Which auth provider?'))).toBe(false);
+    expect(answeredAtTerminal(parked(null))).toBe(false);
+    expect(answeredAtTerminal(featureState({ code: 'lead', word: 'lead', reason: REASON }))).toBe(false);
+    expect(answeredAtTerminal(featureState({ code: 'error', word: 'failed', reason: REASON }))).toBe(false);
+  });
+
+  it('drops Continue (it re-parks forever) and keeps Correct and Abandon', () => {
+    const acts = cardActions('cp2', 'export-csv', { answeredAtTerminal: true });
+    expect(acts.map((a) => a.id)).not.toContain('continue');
+    expect(acts.map((a) => a.id)).toEqual(expect.arrayContaining(['correct', 'abandon']));
+    expect(cardActions('cp2', 'export-csv').map((a) => a.id)).toEqual(['continue', 'correct', 'reframe', 'abandon']);
+    expect(cardActions('cp2', 'export-csv', { answeredAtTerminal: false }).map((a) => a.id)).toEqual(['continue', 'correct', 'reframe', 'abandon']);
+  });
+
+  it('names the exact command to run, with the project', () => {
+    expect(terminalCommand('export-csv', '/repo/app')).toBe('cohorte autopilot export-csv --project /repo/app');
+    expect(terminalCommand('export-csv', '/Users/me/My Repo')).toBe('cohorte autopilot export-csv --project "/Users/me/My Repo"');
+    expect(terminalCommand('x', "/a/it's $HOME")).toBe(`cohorte autopilot x --project '/a/it'\\''s $HOME'`);
   });
 });

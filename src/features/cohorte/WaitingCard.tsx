@@ -13,7 +13,8 @@ import { Tag } from '../../ui/Tag';
 import { runRelay, startConfirm } from './actions';
 import ConfirmStrip from './ConfirmStrip';
 import { cardKey } from './feature-view';
-import { actErrorMessage, canRun, cardActions, cardBody, cardKind, cardLabel, decisionFor, drivenByLine, takesNote, type CardAction } from './waiting-card';
+import TerminalAnswer from './TerminalAnswer';
+import { actErrorMessage, answeredAtTerminal, canRun, cardActions, cardBody, cardKind, cardLabel, decisionFor, drivenByLine, takesNote, type CardAction } from './waiting-card';
 import './cohorte.css';
 
 export interface WaitingCardProps {
@@ -28,7 +29,8 @@ export interface WaitingCardProps {
 export default function WaitingCard({ root, state, sessionId, compact = false }: WaitingCardProps): JSX.Element {
   const kind = cardKind(state);
   const ticket = state.feature.ticketId;
-  const actions = cardActions(kind, ticket);
+  const atTerminal = answeredAtTerminal(state);
+  const actions = cardActions(kind, ticket, { answeredAtTerminal: atTerminal });
   const key = draftKey(root, ticket);
   const note = useCohorteStore((s) => s.drafts[key] ?? '');
   const busy = useCohorteStore((s) => s.busy[key] === true);
@@ -72,6 +74,7 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
           {line}
         </p>
       ))}
+      {atTerminal && <TerminalAnswer root={root} ticket={ticket} />}
       {kind === 'cp3' && state.feature.pr && (
         <button type="button" className="cohorte-card__pr" title="Open the pull request" onClick={() => void githubOpenUrl({ cwd: root, url: state.feature.pr as string })}>
           {state.feature.pr}
