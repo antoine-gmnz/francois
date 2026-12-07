@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import type { ProjectId, SessionMeta } from '../../../contract/common';
+import type { ProjectId } from '../../../contract/common';
+
+/** A cursor stop — a session row, or any other row keyed by an id no session takes. */
+export interface CursorRow {
+  id: string;
+}
 
 /** What the cursor remembers between renders: where it sat, and on whom. */
 export interface RowCursorAnchor {
   index: number;
-  /** The cursored session's id — `null` before the cursor has ever resolved. */
+  /** The cursored row's id — `null` before the cursor has ever resolved. */
   cursoredId: string | null;
 }
 
@@ -21,7 +26,7 @@ export interface RowCursorAnchor {
  * index, else 0.
  */
 export function deriveRowCursor(
-  visible: readonly SessionMeta[],
+  visible: readonly CursorRow[],
   activeSessionId: string | null,
   anchor: RowCursorAnchor,
 ): RowCursorAnchor {
@@ -50,7 +55,7 @@ export function deriveRowCursor(
  * so the project-scope reset wins over the clamp on the same render.
  */
 export function useRowCursorClamp(
-  visible: SessionMeta[],
+  visible: readonly CursorRow[],
   activeSessionId: string | null,
   activeProjectId: ProjectId | null,
 ): [number, Dispatch<SetStateAction<number>>] {

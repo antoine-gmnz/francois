@@ -17,6 +17,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import AccountsPage from '../../features/accounts/AccountsPage';
 import { accountSessionCounts } from '../../features/accounts/accounts';
 import { providerGroups, splitRail } from '../../features/accounts/providers';
+import CohorteSettingsPage from '../../features/cohorte/CohorteSettingsPage';
+import { onCohorteSettingsRequest, takeCohorteSettingsRequest } from '../../features/cohorte/settings-request';
 import McpServersPage from '../../features/mcp/McpServersPage';
 import { mcpReferenceSessionId } from '../../features/mcp/mcp-settings';
 import { useMcpServers } from '../../features/mcp/useMcpServers';
@@ -53,6 +55,14 @@ export default function SettingsView({ home, paneSessionId }: SettingsViewProps)
     // `page` is read, not tracked: navigating is not a flag change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectsOpen, accountsOpen]);
+
+  // cohorte-native-v4 FR-38: "Cohorte: Settings" (palette) lands on the Cohorte page.
+  useEffect(() => {
+    if (projectsOpen && takeCohorteSettingsRequest()) go('cohorte');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectsOpen]);
+  // A request while Settings is already open navigates in place.
+  useEffect(() => onCohorteSettingsRequest(() => go('cohorte')));
 
   const go = (next: SettingsPage) => {
     const st = useStore.getState();
@@ -133,6 +143,7 @@ export default function SettingsView({ home, paneSessionId }: SettingsViewProps)
         <SettingsNavGroup label="Project" action={<SettingsProjectPicker settings={projectSettings} home={home} />}>
           <SettingsNavItem label="General" selected={page === 'general'} onSelect={() => go('general')} />
           <SettingsNavItem label="MCP servers" count={mcpFeed.servers.length} selected={page === 'mcp'} onSelect={() => go('mcp')} />
+          <SettingsNavItem label="Cohorte" selected={page === 'cohorte'} onSelect={() => go('cohorte')} />
           <SettingsNavItem label="Skills" count={skillsCount} title="Opens the Skills tab" onSelect={openSkills} />
           <SettingsNavItem
             label="Profiles"
@@ -171,6 +182,7 @@ export default function SettingsView({ home, paneSessionId }: SettingsViewProps)
               onAddServer={addServer}
             />
           )}
+          {page === 'cohorte' && <CohorteSettingsPage project={selectedProject ?? null} />}
           {page === 'accounts' && <AccountsPage />}
         </div>
       </main>

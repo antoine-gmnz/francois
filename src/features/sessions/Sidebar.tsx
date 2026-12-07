@@ -21,11 +21,14 @@ import { RosterGate } from './RosterGate';
 import { SessionContextMenu, type MenuState } from './SessionContextMenu';
 import './sidebar.css';
 import {
-    flattenStateGroups,
+    rosterCursorRows,
     groupSessionsByState,
     loadCollapsedStates,
     persistCollapsedStates,
 } from './state-groups';
+import { openFeature } from '../cohorte/actions';
+import { isCohorteTab } from '../cohorte/tab';
+import { useCohorteRoster } from '../cohorte/useCohorteRoster';
 import { StateRosterBody } from './StateRosterBody';
 import { useRosterPulls } from './useRosterPulls';
 import { useRowCursorClamp } from './useRowCursorClamp';
@@ -117,9 +120,12 @@ export default function Sidebar({ home }: { home: string }) {
   // looking at. ARCHIVED starts collapsed (state-groups' own record).
   // A turn that finished while you were elsewhere floats to the top of IDLE.
   const unseenTurns = useStore((s) => s.unseenTurns);
+  // cohorte-native-v4 FR-35: a session linked to a waiting Cohorte feature joins WAITING ON YOU.
+  const cohorte = useCohorteRoster(inScope, projects.find((p) => p.id === activeProjectId)?.root ?? null);
+  const forceAttention = useMemo(() => new Set(cohorte.bySession.keys()), [cohorte]);
   const stateNodes = useMemo(
-    () => groupSessionsByState(inScope, unseenTurns),
-    [inScope, unseenTurns],
+    () => groupSessionsByState(inScope, unseenTurns, forceAttention),
+    [inScope, unseenTurns, forceAttention],
   );
   const [collapsedStates, setCollapsedStates] = useState<ReadonlySet<string>>(loadCollapsedStates);
 
@@ -132,10 +138,11 @@ export default function Sidebar({ home }: { home: string }) {
   const [collapsedTiers, setCollapsedTiers] = useState<ReadonlySet<string>>(loadCollapsedTiers);
 
   // The FLAT painted order — what the keyboard cursor indexes, so ↑/↓ always
-  // walks what is actually on screen (a collapsed group's rows are not).
+  // walks what is actually on screen (a collapsed group's rows are not). The
+  // Cohorte orphan rows (FR-35) lead it, as they lead the painted roster.
   const visible = useMemo(
-    () => flattenStateGroups(groupedStateNodes, collapsedStates, collapsedTiers),
-    [groupedStateNodes, collapsedStates, collapsedTiers],
+    () => rosterCursorRows(groupedStateNodes, collapsedStates, collapsedTiers, cohorte.orphans),
+    [groupedStateNodes, collapsedStates, collapsedTiers, cohorte.orphans],
   );
 
   // 12b: "project becomes a tag, only shown when more than one project is open"
@@ -198,7 +205,14 @@ export default function Sidebar({ home }: { home: string }) {
     if (focusedPaneIndex > 0) assignToFocusedPane(id);
     else setActiveSessionId(id);
     const t = useStore.getState().mainTab;
-    if (t === 'overview' || t === 'github') setMainTab('session');
+    if (t === 'overview' || t === 'github' || isCohorteTab(t)) setMainTab('session');
+  };
+
+  // Enter on the cursored row: a Cohorte orphan opens its feature, a session is selected.
+  const activateRow = (id: string) => {
+    const orphan = visible.find((r) => r.id === id)?.orphan;
+    if (orphan) openFeature(orphan.root, orphan.ticket);
+    else selectSession(id);
   };
 
   // Keyboard handling for pane [1] and the filter input (FR-16/17/20).
@@ -215,7 +229,7 @@ export default function Sidebar({ home }: { home: string }) {
     projectsOpen,
     menuOpen: !!menu,
     sessionSettingsOpen,
-    selectSession,
+    selectSession: activateRow,
     setFocusedPane,
   });
 
@@ -377,7 +391,7 @@ export default function Sidebar({ home }: { home: string }) {
         activeProjectId={activeProjectId}
         inProjectCount={inProject.length}
         activeProject={activeProject}
-        visibleCount={stateNodes.length}
+        visibleCount={stateNodes.length + cohorte.orphans.length}
       >
         <StateRosterBody
           nodes={groupedStateNodes}
@@ -387,6 +401,7 @@ export default function Sidebar({ home }: { home: string }) {
           onToggleTier={toggleTier}
           home={home}
           now={now}
+          cohorte={cohorte}
           cursorIndex={focused ? rowCursor : -1}
           activeSessionId={activeSessionId}
           derived={derived}

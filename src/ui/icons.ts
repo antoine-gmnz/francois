@@ -22,6 +22,7 @@ export const ICON_NAMES = [
   'clock',
   'cloud',
   'code',
+  'cohorte',
   'cog',
   'command',
   'comment',

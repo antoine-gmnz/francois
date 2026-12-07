@@ -94,10 +94,15 @@ export function stateGroupKey(state: SessionState): string {
  * The one exception: IDLE rows whose turn finished while you were elsewhere
  * (`unseen`) float to the top of IDLE — they are the ones with news.
  */
-export function groupSessionsByState(sessions: readonly SessionMeta[], unseen?: UnseenTurns): RosterStateNode[] {
+export function groupSessionsByState(
+  sessions: readonly SessionMeta[],
+  unseen?: UnseenTurns,
+  /** cohorte-native-v4 FR-35: sessions linked to a waiting Cohorte feature join WAITING ON YOU whatever their own status. */
+  forceAttention?: ReadonlySet<string>,
+): RosterStateNode[] {
   const byState = new Map<SessionState, SessionMeta[]>();
   for (const session of sessions) {
-    const state = stateOf(session.status);
+    const state = forceAttention?.has(session.id) ? 'attention' : stateOf(session.status);
     const bucket = byState.get(state);
     if (bucket) bucket.push(session);
     else byState.set(state, [session]);
@@ -139,6 +144,42 @@ export function flattenStateGroups(
     out.push(...node.sessions);
   }
   return out;
+}
+
+/** cohorte-native-v4 FR-35: a waiting Cohorte feature with no linked session. */
+export interface RosterOrphanRef {
+  root: string;
+  ticket: string;
+}
+
+/** An orphan row's cursor id — a prefix no session uuid can carry. */
+export function orphanRowId(o: RosterOrphanRef): string {
+  return `cohorte-orphan:${o.root}\u0000${o.ticket}`;
+}
+
+/** One cursor stop: a session row (`orphan` null) or a Cohorte orphan row. */
+export interface RosterCursorRow {
+  id: string;
+  session: SessionMeta | null;
+  orphan: RosterOrphanRef | null;
+}
+
+/**
+ * What the keyboard cursor walks: the Cohorte orphan rows first — they are painted
+ * atop WAITING ON YOU, which always leads — then `flattenStateGroups`. Orphans are
+ * off-screen, so not stops, only while a WAITING ON YOU heading exists and is
+ * collapsed; with no waiting session they carry a heading of their own.
+ */
+export function rosterCursorRows(
+  nodes: readonly RosterStateNode[],
+  collapsed: ReadonlySet<string> = new Set(),
+  collapsedTiers: ReadonlySet<string> | undefined,
+  orphans: readonly RosterOrphanRef[],
+): RosterCursorRow[] {
+  const attention = nodes.find((n) => n.state === 'attention');
+  const shown = !attention || !collapsed.has(attention.key);
+  const head: RosterCursorRow[] = shown ? orphans.map((o) => ({ id: orphanRowId(o), session: null, orphan: o })) : [];
+  return [...head, ...flattenStateGroups(nodes, collapsed, collapsedTiers).map((session) => ({ id: session.id, session, orphan: null }))];
 }
 
 // ---------- collapse record (localStorage, its own key space) ----------

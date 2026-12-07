@@ -1,0 +1,201 @@
+// cohorte-native-v4 — the imperative layer against a mocked core: one `cohorte_act`
+// per relayed verb (§9), the confirmation lifecycle (FR-14/FR-32) and the slash
+// launcher's first message (FR-37).
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const api = vi.hoisted(() => ({
+  cohorteAct: vi.fn(),
+  cohorteConfirmStart: vi.fn(),
+  cohorteConfirmCancel: vi.fn(),
+  sessionCreate: vi.fn(),
+}));
+const sendPrompt = vi.hoisted(() => vi.fn());
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve({ ok: true, data: null }) }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: () => Promise.resolve(() => {}) }));
+vi.mock('../../lib/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/api')>()), ...api }));
+vi.mock('../../lib/send-prompt', () => ({ sendPrompt }));
+
+import type { CohorteFeatureState } from '../../../contract/cohorte-native-v4';
+import { useCohorteStore } from '../../lib/cohorteStore';
+import { useStore } from '../../lib/store';
+import { closeConfirm, launchSlash, runRelay, startConfirm } from './actions';
+import { featureState, ticket } from './cohorte.testutil';
+import { atOrUnder, focusedIdleSession, runItem } from './menu-run';
+import { MENU_ITEMS } from './actions-menu';
+
+const ROOT = '/repo/orbit';
+const get = () => useCohorteStore.getState();
+const reset = () =>
+  useCohorteStore.setState({ detections: {}, roots: {}, drafts: {}, busy: {}, confirms: {}, pendingConfirm: {}, dismissed: {}, menu: null });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.cohorteConfirmCancel.mockResolvedValue({ ok: true, data: null });
+  reset();
+});
+
+describe('runRelay', () => {
+  it('runs exactly one cohorte_act with the action and the session, then applies the result', async () => {
+    const next: CohorteFeatureState = featureState({ code: 'none' });
+    api.cohorteAct.mockResolvedValue({ ok: true, data: { exitCode: 0, feature: next, ticket: ticket({ title: 'x' }) } });
+    get().setDraft(`${ROOT}\u0000T-42`, 'my reply');
+    const err = await runRelay(ROOT, 'T-42', { verb: 'lead', ticket: 'T-42', note: 'my reply' }, 's1');
+    expect(err).toBeNull();
+    expect(api.cohorteAct).toHaveBeenCalledTimes(1);
+    expect(api.cohorteAct).toHaveBeenCalledWith({ root: ROOT, sessionId: 's1', action: { verb: 'lead', ticket: 'T-42', note: 'my reply' } });
+    expect(get().roots[ROOT].features['T-42'].waiting.code).toBe('none');
+    expect(get().roots[ROOT].tickets[0].title).toBe('x');
+    expect(get().drafts).toEqual({}); // the reply was sent
+    expect(get().busy).toEqual({});
+  });
+
+  it('words a driven-elsewhere failure and keeps the draft', async () => {
+    api.cohorteAct.mockResolvedValue({ ok: false, error: { code: 'COHORTE_DRIVEN_ELSEWHERE', message: 'm', detail: { by: 'ui', pid: 812 } } });
+    get().setDraft(`${ROOT}\u0000T-42`, 'keep me');
+    expect(await runRelay(ROOT, 'T-42', { verb: 'autopilot', ticket: 'T-42' })).toMatch(/cohorte ui \(pid 812\)/);
+    expect(get().drafts[`${ROOT}\u0000T-42`]).toBe('keep me');
+    expect(get().busy).toEqual({});
+  });
+
+  it('ignores a second call while one runs for the same ticket', async () => {
+    let release!: (v: unknown) => void;
+    api.cohorteAct.mockReturnValue(new Promise((r) => (release = r)));
+    const first = runRelay(ROOT, 'T-42', { verb: 'take', ticket: 'T-42' });
+    expect(await runRelay(ROOT, 'T-42', { verb: 'take', ticket: 'T-42' })).toBeNull();
+    release({ ok: true, data: { exitCode: 0, feature: null, ticket: null } });
+    await first;
+    expect(api.cohorteAct).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('confirmation lifecycle', () => {
+  const decision = { kind: 'merge', ticket: 'T-42' } as const;
+
+  it('opens one strip per root and sends nothing to the PTY', async () => {
+    api.cohorteConfirmStart.mockResolvedValue({ ok: true, data: { confirmId: 'c1', command: 'cohorte merge T-42' } });
+    expect(await startConfirm(ROOT, decision, 's1')).toBeNull();
+    expect(api.cohorteConfirmStart).toHaveBeenCalledWith({ root: ROOT, sessionId: 's1', decision });
+    expect(get().confirms[ROOT]).toMatchObject({ confirmId: 'c1', ticket: 'T-42', submitted: false });
+  });
+
+  it('a second "…" for the same ticket focuses the open strip; another ticket is told to finish first', async () => {
+    api.cohorteConfirmStart.mockResolvedValue({ ok: true, data: { confirmId: 'c1', command: 'x' } });
+    await startConfirm(ROOT, decision);
+    expect(await startConfirm(ROOT, decision)).toBeNull();
+    const busy = await startConfirm(ROOT, { kind: 'merge', ticket: 'T-43' });
+    expect(busy?.code).toBe('COHORTE_CONFIRM_BUSY');
+    expect(api.cohorteConfirmStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('a finished confirmation never locks the root: the next one replaces it', async () => {
+    api.cohorteConfirmStart.mockResolvedValueOnce({ ok: true, data: { confirmId: 'c1', command: 'x' } }).mockResolvedValueOnce({ ok: true, data: { confirmId: 'c2', command: 'y' } });
+    await startConfirm(ROOT, decision);
+    get().applyEvent({ type: 'confirm.exited', confirmId: 'c1', exitCode: 0 });
+    expect(await startConfirm(ROOT, { kind: 'merge', ticket: 'T-43' })).toBeNull();
+    expect(get().confirms[ROOT].confirmId).toBe('c2');
+  });
+
+  it('applies output and exit events that arrived before the start result, once it resolves', async () => {
+    let resolve!: (v: unknown) => void;
+    api.cohorteConfirmStart.mockReturnValue(new Promise((r) => (resolve = r)));
+    const started = startConfirm(ROOT, decision);
+    // Cohorte refuses immediately: its output and exit land before the start call returns.
+    get().applyEvent({ type: 'confirm.output', confirmId: 'c9', chunk: 'nothing to merge\n' });
+    get().applyEvent({ type: 'confirm.exited', confirmId: 'c9', exitCode: 2 });
+    expect(get().confirms).toEqual({});
+    resolve({ ok: true, data: { confirmId: 'c9', command: 'cohorte merge T-42' } });
+    expect(await started).toBeNull();
+    expect(get().confirms[ROOT]).toMatchObject({ confirmId: 'c9', output: 'nothing to merge\n', exitCode: 2 });
+    expect(get().pendingConfirm).toEqual({});
+  });
+
+  it('surfaces a refused start', async () => {
+    api.cohorteConfirmStart.mockResolvedValue({ ok: false, error: { code: 'PTY_ERROR', message: 'no pty' } });
+    expect(await startConfirm(ROOT, decision)).toMatchObject({ code: 'PTY_ERROR' });
+    expect(get().confirms).toEqual({});
+  });
+
+  it('closing a live strip kills the PTY; closing a finished one does not', async () => {
+    api.cohorteConfirmStart.mockResolvedValue({ ok: true, data: { confirmId: 'c1', command: 'x' } });
+    await startConfirm(ROOT, decision);
+    closeConfirm(ROOT);
+    expect(api.cohorteConfirmCancel).toHaveBeenCalledWith({ confirmId: 'c1' });
+    expect(get().confirms).toEqual({});
+
+    api.cohorteConfirmCancel.mockClear();
+    api.cohorteConfirmStart.mockResolvedValue({ ok: true, data: { confirmId: 'c2', command: 'x' } });
+    await startConfirm(ROOT, decision);
+    get().applyEvent({ type: 'confirm.exited', confirmId: 'c2', exitCode: 1 });
+    closeConfirm(ROOT);
+    expect(api.cohorteConfirmCancel).not.toHaveBeenCalled();
+  });
+});
+
+describe('the slash launcher (FR-37)', () => {
+  it('starts a session in the folder and sends the command as its first message', async () => {
+    api.sessionCreate.mockResolvedValue({ ok: true, data: { id: 'new1' } });
+    sendPrompt.mockResolvedValue(true);
+    expect(await launchSlash(ROOT, '/cohorte-po', { projectId: 'p1', accountId: 'acct' })).toBe(true);
+    expect(api.sessionCreate).toHaveBeenCalledWith(expect.objectContaining({ cwd: ROOT, projectId: 'p1', accountId: 'acct' }));
+    expect(sendPrompt).toHaveBeenCalledWith('new1', '/cohorte-po');
+  });
+
+  it('every menu item sends exactly its command (ticket items with the picked id)', async () => {
+    api.sessionCreate.mockResolvedValue({ ok: true, data: { id: 'n' } });
+    sendPrompt.mockResolvedValue(true);
+    for (const item of MENU_ITEMS) {
+      sendPrompt.mockClear();
+      await runItem(item, ROOT, { ticket: item.needsTicket ? 'T-42' : undefined });
+      expect(sendPrompt).toHaveBeenCalledWith('n', item.needsTicket ? `${item.slash} T-42` : item.slash);
+    }
+  });
+
+  it('refuses a ticket item with no ticket, and sends nothing', async () => {
+    expect(await runItem(MENU_ITEMS.find((i) => i.id === 'lead')!, ROOT)).toBe(false);
+    expect(sendPrompt).not.toHaveBeenCalled();
+    expect(api.sessionCreate).not.toHaveBeenCalled();
+  });
+
+  it('Alt sends into the focused idle session of the project instead of a new one', async () => {
+    useStore.setState({ sessions: [{ id: 'idle1', cwd: `${ROOT}/sub`, status: 'idle' } as never], lastFocusedSessionId: 'idle1' });
+    sendPrompt.mockResolvedValue(true);
+    await runItem(MENU_ITEMS[0], ROOT, { alt: true });
+    expect(api.sessionCreate).not.toHaveBeenCalled();
+    expect(sendPrompt).toHaveBeenCalledWith('idle1', '/cohorte-po');
+    useStore.setState({ sessions: [], lastFocusedSessionId: null });
+  });
+});
+
+describe('focusedIdleSession', () => {
+  const focus = (cwd: string) =>
+    useStore.setState({ sessions: [{ id: 'f1', cwd, status: 'idle' } as never], lastFocusedSessionId: 'f1' });
+
+  it('matches the folder itself and anything under it', () => {
+    focus('/work/app');
+    expect(focusedIdleSession('/work/app')?.id).toBe('f1');
+    focus('/work/app/sub');
+    expect(focusedIdleSession('/work/app/')?.id).toBe('f1');
+  });
+
+  it('does not match a sibling folder that shares the prefix', () => {
+    focus('/work/app2');
+    expect(focusedIdleSession('/work/app')).toBeNull();
+  });
+
+  it('compares Windows paths case- and separator-insensitively', () => {
+    focus('c:/Work/App/sub');
+    expect(focusedIdleSession('C:\\work\\app')?.id).toBe('f1');
+    useStore.setState({ sessions: [], lastFocusedSessionId: null });
+  });
+});
+
+describe('atOrUnder', () => {
+  it('is containment, not a string prefix', () => {
+    expect(atOrUnder('/work/app', '/work/app')).toBe(true);
+    expect(atOrUnder('/work/app/x', '/work/app')).toBe(true);
+    expect(atOrUnder('/work/app2', '/work/app')).toBe(false);
+    expect(atOrUnder('/work', '/work/app')).toBe(false);
+  });
+});

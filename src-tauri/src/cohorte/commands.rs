@@ -1,0 +1,614 @@
+//! cohorte-native-v4: the `francois:cohorte:<verb>` Tauri command surface
+//! (contract/cohorte-native-v4.ts). Commands never reject for a domain failure —
+//! every one resolves an `IpcResult` (§Conventions).
+
+use super::actions::{self, Action, Decision};
+use super::documents;
+use super::{cli, confirm, detect, emit, poller};
+use super::{CohorteState, DetectState, Detection, Event, FeatureState, Health, Metrics, Ticket};
+use crate::ipc::{ok, AppError, ErrorCode, IpcResult};
+use serde::Serialize;
+use serde_json::json;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::{AppHandle, Manager, State};
+
+/// `--detach` can wait up to 20 s inside Cohorte for the feature's lease
+/// (`detach()` in bin/flow.js), which is longer than the 10 s every other flow
+/// spawn gets, so those verbs get room to answer.
+const DETACH_TIMEOUT: Duration = Duration::from_secs(30);
+
+// ---------- helpers ----------
+
+/// The root must be one this app has detected as a usable Cohorte 4 project.
+fn require_detected(state: &CohorteState, root: &str) -> Result<(), AppError> {
+    let inner = state.lock();
+    let known = inner
+        .detections
+        .values()
+        .any(|d| d.state == DetectState::Detected && d.root.as_deref() == Some(root));
+    if known {
+        Ok(())
+    } else {
+        Err(AppError::new(
+            ErrorCode::CohorteNotDetected,
+            "This is not a detected Cohorte 4 project.",
+        ))
+    }
+}
+
+/// (Re)resolve one `startDir` and bring watchers + pollers in line (FR-4/7).
+fn resolve(app: &AppHandle, state: &CohorteState, start_dir: &str) -> Detection {
+    let d = detect::detect(start_dir, |root| cached_probe(state, root));
+    {
+        let mut inner = state.lock();
+        for w in inner.watchers.values_mut() {
+            w.remove(start_dir);
+        }
+        inner.detections.insert(start_dir.to_string(), d.clone());
+        if d.state == DetectState::Detected {
+            if let Some(root) = &d.root {
+                inner
+                    .watchers
+                    .entry(root.clone())
+                    .or_default()
+                    .insert(start_dir.to_string());
+            }
+        }
+        inner.watchers.retain(|_, w| !w.is_empty());
+    }
+    if d.state == DetectState::Detected {
+        if let Some(root) = &d.root {
+            poller::ensure_running(app, root);
+        }
+    }
+    // A startDir that is no longer open (its project closed) must not bring
+    // its poller back to life (FR-7).
+    poller::reconcile_open(app);
+    d
+}
+
+/// FR-5: the CLI probe for `root`'s target, spawned at most once per process.
+/// The lock is never held across the spawn (up to 5 s). A probe that could not
+/// read a version is not kept — a cold WSL distro can miss the 5 s budget, and
+/// that must not pin `cli-incompatible` until the next refresh.
+fn cached_probe(state: &CohorteState, root: &str) -> detect::CliProbe {
+    let key = detect::probe_key(root);
+    if let Some(p) = state.lock().cli_probes.get(&key).cloned() {
+        return p;
+    }
+    let p = detect::probe_cli_for(root);
+    let unknown = matches!(&p, detect::CliProbe::Found { version, .. } if version == "unknown");
+    if !unknown {
+        state.lock().cli_probes.insert(key, p.clone());
+    }
+    p
+}
+
+fn account(
+    app: &AppHandle,
+    root: &str,
+    session_id: &Option<String>,
+) -> (Option<String>, Option<String>) {
+    poller::account_for(app, root, session_id.as_deref())
+}
+
+// ---------- detect / refresh / tickets ----------
+
+/// francois:cohorte:detect
+#[tauri::command(async)]
+pub fn cohorte_detect(
+    app: AppHandle,
+    state: State<'_, CohorteState>,
+    start_dir: String,
+) -> IpcResult<Detection> {
+    if start_dir.trim().is_empty() || !Path::new(&start_dir).is_dir() {
+        return AppError::new(
+            ErrorCode::InvalidInput,
+            "startDir must be an existing directory.",
+        )
+        .into();
+    }
+    let cached = state.lock().detections.get(&start_dir).cloned();
+    let d = match cached {
+        Some(d) => d,
+        None => resolve(&app, &state, &start_dir),
+    };
+    emit(
+        &app,
+        Event::Detection {
+            start_dir,
+            detection: d.clone(),
+        },
+    );
+    ok(d)
+}
+
+/// francois:cohorte:refresh — re-probe the CLI, re-detect, poll now.
+#[tauri::command(async)]
+pub fn cohorte_refresh(
+    app: AppHandle,
+    state: State<'_, CohorteState>,
+    root: Option<String>,
+) -> IpcResult<()> {
+    // Closed projects are forgotten first, so the re-resolve below cannot
+    // revive their pollers (FR-7).
+    poller::reconcile_open(&app);
+    let dirs: Vec<(String, Option<String>)> = state
+        .lock()
+        .detections
+        .iter()
+        .map(|(k, d)| (k.clone(), d.root.clone()))
+        .collect();
+    state.lock().cli_probes.clear();
+    for (dir, r) in dirs {
+        if root.as_ref().is_none_or(|want| r.as_ref() == Some(want)) {
+            let d = resolve(&app, &state, &dir);
+            emit(
+                &app,
+                Event::Detection {
+                    start_dir: dir,
+                    detection: d,
+                },
+            );
+        }
+    }
+    poller::wake(&app, root.as_deref());
+    ok(())
+}
+
+#[derive(Serialize)]
+pub struct TicketsData {
+    pub tickets: Vec<Ticket>,
+    pub features: HashMap<String, FeatureState>,
+}
+
+/// francois:cohorte:tickets — the last kept documents; never spawns.
+#[tauri::command(async)]
+pub fn cohorte_tickets(state: State<'_, CohorteState>, root: String) -> IpcResult<TicketsData> {
+    if let Err(e) = require_detected(&state, &root) {
+        return e.into();
+    }
+    let inner = state.lock();
+    let data = inner
+        .docs
+        .get(&root)
+        .map(|d| TicketsData {
+            tickets: d.tickets.clone(),
+            features: d.features.clone(),
+        })
+        .unwrap_or(TicketsData {
+            tickets: Vec::new(),
+            features: HashMap::new(),
+        });
+    ok(data)
+}
+
+// ---------- health / metrics ----------
+
+/// francois:cohorte:health — spawns `doctor`.
+#[tauri::command(async)]
+pub fn cohorte_health(
+    app: AppHandle,
+    state: State<'_, CohorteState>,
+    root: String,
+    session_id: Option<String>,
+) -> IpcResult<Health> {
+    if let Err(e) = require_detected(&state, &root) {
+        return e.into();
+    }
+    let (_, dir) = account(&app, &root, &session_id);
+    let result = poller::fetch_health(&app, &root, dir);
+    if let Ok(h) = &result {
+        let ev = poller::apply_health(
+            state.lock().docs.entry(root.clone()).or_default(),
+            &root,
+            h.clone(),
+        );
+        if let Some(ev) = ev {
+            emit(&app, ev);
+        }
+    }
+    result.into()
+}
+
+/// francois:cohorte:metrics — spawns `metrics --days=30`.
+#[tauri::command(async)]
+pub fn cohorte_metrics(
+    app: AppHandle,
+    state: State<'_, CohorteState>,
+    root: String,
+    session_id: Option<String>,
+) -> IpcResult<Metrics> {
+    if let Err(e) = require_detected(&state, &root) {
+        return e.into();
+    }
+    let (_, dir) = account(&app, &root, &session_id);
+    poller::fetch_metrics(&app, &root, dir).into()
+}
+
+// ---------- act ----------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActData {
+    pub exit_code: i32,
+    pub feature: Option<FeatureState>,
+    pub ticket: Option<Ticket>,
+}
+
+/// The ticket an action is about, for the immediate re-poll.
+fn ticket_of(action: &Action) -> Option<&str> {
+    match action {
+        Action::Take { ticket }
+        | Action::Lead { ticket, .. }
+        | Action::Checkpoint { ticket, .. }
+        | Action::Autopilot { ticket } => Some(ticket),
+        Action::TicketCreate { .. } => None,
+    }
+}
+
+/// FR-10 / FR-13 for an action's exit code. 0/2/3 mean the verb ran and the
+/// flow now rests (done / checkpoint / parked question); 4 and 5 are refusals;
+/// 1 with a *failed feature* document is the document winning; anything else is
+/// `COHORTE_CLI_FAILED {exitCode, stderr}`.
+fn classify_exit(
+    exit: i32,
+    stderr: &str,
+    argv: &[String],
+    doc: &Result<documents::ActDoc, AppError>,
+) -> Result<(), AppError> {
+    let feature = doc.as_ref().ok().and_then(|d| d.feature.as_ref());
+    match exit {
+        0 | 2 | 3 => Ok(()),
+        4 => {
+            let driver = feature.and_then(|f| f.waiting.driver.clone());
+            let (by, pid) = driver.map(|d| (d.by, d.pid)).unwrap_or(("terminal", 0));
+            Err(AppError::with_detail(
+                ErrorCode::CohorteDrivenElsewhere,
+                format!("Another process is driving this feature (pid {pid})."),
+                json!({ "by": by, "pid": pid }),
+            ))
+        }
+        5 => {
+            eprintln!(
+                "francois: cohorte refused a relayed verb as person-only (contract bug): {argv:?}"
+            );
+            Err(AppError::new(
+                ErrorCode::CohortePersonOnly,
+                "This decision has to be confirmed by typing yes.",
+            ))
+        }
+        1 if feature.is_some_and(|f| f.waiting.code == super::WaitingCode::Error) => Ok(()),
+        code => Err(cli::failed(code, stderr)),
+    }
+}
+
+/// The action's document once its exit is classified. `None` when the verb ran
+/// (0/2/3) but printed nothing usable: the verb already happened, so this is
+/// not an error — a retry would run it twice (a second `ticket create`) — and
+/// the next poll brings the view up to date.
+fn act_doc(
+    exit: i32,
+    stderr: &str,
+    argv: &[String],
+    doc: Result<documents::ActDoc, AppError>,
+) -> Result<Option<documents::ActDoc>, AppError> {
+    classify_exit(exit, stderr, argv, &doc)?;
+    match doc {
+        Ok(d) => Ok(Some(d)),
+        Err(_) if matches!(exit, 0 | 2 | 3) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// francois:cohorte:act — exactly one relayed verb (FR-11), then an immediate
+/// poll of that ticket.
+#[tauri::command(async)]
+pub fn cohorte_act(
+    app: AppHandle,
+    state: State<'_, CohorteState>,
+    root: String,
+    session_id: Option<String>,
+    action: Action,
+) -> IpcResult<ActData> {
+    act(&app, &state, root, session_id, action).into()
+}
+
+fn act(
+    app: &AppHandle,
+    state: &CohorteState,
+    root: String,
+    session_id: Option<String>,
+    action: Action,
+) -> Result<ActData, AppError> {
+    require_detected(state, &root)?;
+    let args = actions::argv(&action)?;
+    let (account_id, config_dir) = account(app, &root, &session_id);
+    let mut plan = cli::Plan::flow(&root, args, config_dir.clone());
+    if plan.argv.iter().any(|a| a == "--detach") {
+        plan.timeout = DETACH_TIMEOUT;
+    }
+    // §9: every relayed verb is one argv-only call, visible in the debug log.
+    eprintln!("francois: cohorte act {:?}", plan.argv);
+    let out = {
+        let lock = state.spawn_lock(&root);
+        let _g = lock.lock().unwrap_or_else(|p| p.into_inner());
+        cli::run(&plan)?
+    };
+    let now = crate::ids::now_ms();
+    let doc = documents::parse_action(&out.stdout, account_id.clone(), now);
+
+    let Some(doc) = act_doc(out.exit, &out.stderr, &plan.argv, doc)? else {
+        poller::wake(app, Some(&root));
+        return Ok(ActData {
+            exit_code: out.exit,
+            feature: None,
+            ticket: None,
+        });
+    };
+    let ticket_id = ticket_of(&action)
+        .map(str::to_owned)
+        .or_else(|| doc.ticket.as_ref().map(|t| t.id.clone()));
+    let mut events = Vec::new();
+    {
+        let mut inner = state.lock();
+        let docs = inner.docs.entry(root.clone()).or_default();
+        if let Some(t) = doc.ticket.clone() {
+            events.extend(poller::upsert_ticket(docs, &root, t));
+        }
+        if let Some(f) = doc.feature.clone() {
+            events.extend(poller::apply_feature(docs, &root, f));
+        }
+    }
+    events.into_iter().for_each(|e| emit(app, e));
+
+    // "then triggers an immediate poll of that ticket" — the document of the
+    // action is only what the verb printed; status carries the drive and the
+    // parked questions.
+    let polled = match (ticket_id.as_deref(), doc.feature.is_some()) {
+        (Some(id), true) => poller::poll_ticket_now(app, &root, id, account_id, config_dir),
+        _ => None,
+    };
+    poller::wake(app, Some(&root));
+    Ok(ActData {
+        exit_code: out.exit,
+        feature: polled.or(doc.feature),
+        ticket: doc.ticket,
+    })
+}
+
+// ---------- confirm ----------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfirmStartData {
+    pub confirm_id: String,
+    pub command: String,
+}
+
+/// francois:cohorte:confirmStart — run a person-only command in a core-owned
+/// PTY. Nothing is written to it (FR-16).
+#[tauri::command(async)]
+pub fn cohorte_confirm_start(
+    app: AppHandle,
+    state: State<'_, CohorteState>,
+    root: String,
+    session_id: Option<String>,
+    decision: Decision,
+) -> IpcResult<ConfirmStartData> {
+    confirm_start(&app, &state, root, session_id, decision).into()
+}
+
+fn confirm_start(
+    app: &AppHandle,
+    state: &CohorteState,
+    root: String,
+    session_id: Option<String>,
+    decision: Decision,
+) -> Result<ConfirmStartData, AppError> {
+    require_detected(state, &root)?;
+    let (_, config_dir) = account(app, &root, &session_id);
+    let (spec, shown) = confirm_spec(
+        root,
+        &decision,
+        config_dir,
+        std::env::var("WSLENV").ok().as_deref(),
+        cli::program,
+    )?;
+    let handle = app.clone();
+    let sink: confirm::Sink = Arc::new(move |e| emit(&handle, e));
+    let pty = confirm::start(&state.confirm, spec, sink, confirm::IDLE_TIMEOUT)?;
+    Ok(ConfirmStartData {
+        confirm_id: pty.id.clone(),
+        command: shown,
+    })
+}
+
+/// The confirmation PTY's spawn for `root`, and the command shown for it.
+/// §7: a WSL root runs `cohorte` inside its distro (`cli::target`) with the
+/// root translated, so the Windows binary (`native`) is never asked for.
+fn confirm_spec(
+    root: String,
+    decision: &Decision,
+    config_dir: Option<String>,
+    inherited_wslenv: Option<&str>,
+    native: impl FnOnce() -> Result<std::path::PathBuf, AppError>,
+) -> Result<(confirm::StartSpec, String), AppError> {
+    let t = cli::target(&root);
+    let (argv, shown) = actions::decision_argv(decision, &t.root_arg)?;
+    let (program, argv, wslenv) = match t.wsl {
+        Some(prefix) => (
+            cli::wsl_program(),
+            prefix.into_iter().chain(argv).collect(),
+            Some(cli::wsl_env(
+                inherited_wslenv,
+                config_dir.is_some(),
+                &["TERM/u"],
+            )),
+        ),
+        None => (native()?, argv, None),
+    };
+    let spec = confirm::StartSpec {
+        root,
+        cwd: t.cwd,
+        program,
+        argv,
+        config_dir,
+        path_env: crate::process_util::login_shell_path_env(),
+        wslenv,
+    };
+    Ok((spec, shown))
+}
+
+/// francois:cohorte:confirmInput — the ONLY write path to a confirmation PTY
+/// (FR-15). The frontend calls it solely from the card's input field on a user
+/// submit (FR-16).
+#[tauri::command(async)]
+pub fn cohorte_confirm_input(
+    state: State<'_, CohorteState>,
+    confirm_id: String,
+    text: String,
+) -> IpcResult<()> {
+    match state.confirm.get(&confirm_id) {
+        Some(pty) => pty.send_input(&text).into(),
+        None => AppError::new(
+            ErrorCode::CohorteConfirmGone,
+            "The confirmation is no longer running.",
+        )
+        .into(),
+    }
+}
+
+/// francois:cohorte:confirmCancel — idempotent (an unknown id is `Ok`).
+#[tauri::command(async)]
+pub fn cohorte_confirm_cancel(state: State<'_, CohorteState>, confirm_id: String) -> IpcResult<()> {
+    state.confirm.cancel(&confirm_id);
+    ok(())
+}
+
+/// App exit: stop the pollers and kill any open confirmation (§7).
+pub fn kill_all(app: &AppHandle) {
+    if let Some(state) = app.try_state::<CohorteState>() {
+        state.confirm.kill_all();
+        let mut inner = state.lock();
+        for (_, h) in inner.pollers.drain() {
+            h.stop();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn merge(ticket: &str) -> Decision {
+        serde_json::from_value(json!({"kind":"merge","ticket":ticket})).unwrap()
+    }
+
+    #[test]
+    fn a_wsl_root_confirms_through_wsl_exe_with_translated_paths() {
+        let root = "\\\\wsl$\\Ubuntu\\home\\u\\api".to_string();
+        let (spec, shown) = confirm_spec(
+            root.clone(),
+            &merge("T-1"),
+            Some(r"C:\acct".into()),
+            Some("FOO/u"),
+            || panic!("the Windows cohorte is never needed for a WSL root"),
+        )
+        .unwrap();
+        assert_eq!(spec.program, cli::wsl_program());
+        assert_eq!(spec.root, root, "the identity stays the UNC root");
+        assert_eq!(spec.cwd, None);
+        assert_eq!(&spec.argv[..4], ["-d", "Ubuntu", "--cd", "/home/u/api"]);
+        assert_eq!(
+            &spec.argv[spec.argv.len() - 6..],
+            [
+                "cohorte",
+                "merge",
+                "T-1",
+                "--detach",
+                "--project",
+                "/home/u/api"
+            ]
+        );
+        assert!(spec.argv.contains(&"--exec".to_string()));
+        assert!(!spec.argv.iter().any(|a| a == "--json"));
+        assert_eq!(
+            spec.wslenv.as_deref(),
+            Some("FOO/u:TERM/u:CLAUDE_CONFIG_DIR/up")
+        );
+        assert_eq!(shown, "cohorte merge T-1 --detach");
+    }
+
+    #[test]
+    fn a_native_root_confirms_with_the_native_binary_in_its_own_cwd() {
+        let (spec, _) = confirm_spec("/r".into(), &merge("T-1"), None, None, || {
+            Ok(std::path::PathBuf::from("/bin/cohorte"))
+        })
+        .unwrap();
+        assert_eq!(spec.program, std::path::PathBuf::from("/bin/cohorte"));
+        assert_eq!(spec.cwd, Some(std::path::PathBuf::from("/r")));
+        assert_eq!(spec.argv, ["merge", "T-1", "--detach", "--project", "/r"]);
+        assert_eq!(spec.wslenv, None);
+    }
+
+    fn doc(text: &str) -> Result<documents::ActDoc, AppError> {
+        documents::parse_action(text, None, 0)
+    }
+
+    const ELSEWHERE: &str = include_str!("fixtures/v4.2.0/autopilot-elsewhere.json");
+    const CP2: &str = include_str!("fixtures/v4.2.0/autopilot-cp2.json");
+
+    #[test]
+    fn exits_0_2_3_mean_the_verb_ran() {
+        for code in [0, 2, 3] {
+            assert!(classify_exit(code, "", &[], &doc(CP2)).is_ok());
+        }
+    }
+
+    #[test]
+    fn exit_4_is_driven_elsewhere_with_the_drivers_pid() {
+        let e = classify_exit(4, "", &[], &doc(ELSEWHERE)).expect_err("refused");
+        assert_eq!(e.code, ErrorCode::CohorteDrivenElsewhere);
+        let d = e.detail.expect("detail");
+        assert_eq!(
+            (d["by"].as_str(), d["pid"].as_u64()),
+            (Some("ui"), Some(65712))
+        );
+    }
+
+    #[test]
+    fn exit_5_is_person_only_and_other_codes_carry_stderr() {
+        let e = classify_exit(5, "", &[], &doc("not json")).expect_err("refused");
+        assert_eq!(e.code, ErrorCode::CohortePersonOnly);
+        let e = classify_exit(1, "error: no ticket x", &[], &doc("not json")).expect_err("failed");
+        assert_eq!(e.code, ErrorCode::CohorteCliFailed);
+        let d = e.detail.expect("detail");
+        assert_eq!(d["exitCode"], 1);
+        assert_eq!(d["stderr"], "error: no ticket x");
+    }
+
+    #[test]
+    fn an_accepted_exit_with_no_usable_document_still_resolves_ok() {
+        for (code, out) in [(0, ""), (2, "not json"), (3, "[1,2]"), (0, "42")] {
+            let r = act_doc(code, "", &[], doc(out));
+            assert!(matches!(r, Ok(None)), "exit {code} with {out:?}");
+        }
+        assert!(matches!(act_doc(0, "", &[], doc(CP2)), Ok(Some(_))));
+        // a refusal is still a refusal, document or not
+        let Err(e) = act_doc(1, "boom", &[], doc("")) else {
+            panic!("exit 1 without a failed-feature document is a failure");
+        };
+        assert_eq!(e.code, ErrorCode::CohorteCliFailed);
+    }
+
+    #[test]
+    fn exit_1_with_a_failed_feature_document_is_the_document_winning() {
+        let failed = r#"{"rest":{"code":1,"waiting":"failed","reason":"boom"},
+            "feature":{"id":"a","phase":"failed","error":"boom"}}"#;
+        assert!(classify_exit(1, "", &[], &doc(failed)).is_ok());
+    }
+}

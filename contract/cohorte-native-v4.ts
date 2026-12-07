@@ -1,0 +1,168 @@
+// contract/cohorte-native-v4.ts — canonical payload shapes for the Cohorte 4 native integration
+// (frontend <-> core). Authored from specs/cohorte-native-v4.md §5; implementers import read-only.
+// Error codes live in contract/error-code.ts.
+
+import type { SessionId, AccountId } from './common';
+// `Result<T>` (from ./common) wraps every invoke() below.
+
+// ---------- shared vocabulary ----------
+
+export type CohorteDetectState = 'not-detected' | 'cli-missing' | 'cli-incompatible' | 'detected';
+
+export interface CohorteDetection {
+  state: CohorteDetectState;
+  root?: string;                 // present iff detected / cli-*; the main checkout or the worktree root
+  viaWorktree?: boolean;         // root found through git-common-dir
+  cli?: { version: string; path: string };
+  supportedRange: '>=4.2.0 <5.0.0';
+}
+
+export type CohorteTicketStatus =
+  | 'discussion' | 'validate' | 'backlog' | 'framing' | 'building'
+  | 'checkpoint' | 'pr' | 'acceptance' | 'done' | 'rejected';
+
+export interface CohorteTicket {
+  id: string;
+  title: string;
+  type: 'feature' | 'bug' | 'tech';
+  status: CohorteTicketStatus;
+  priority: 'high' | 'medium' | 'low';
+  size: 'S' | 'M' | 'L' | '?';
+  requester: string;
+  need: string;
+  criteria: string[];
+  parent: string | null;
+  pr: string | null;
+  updated: string;               // ISO, as Cohorte writes it
+}
+
+/** Cohorte's own phase names; unknown future values are kept as-is. */
+export type CohortePhase =
+  | 'provisioning' | 'framing' | 'freezing' | 'autopilot' | 'building' | 'checkpoint'
+  | 'pr' | 'merging' | 'closing' | 'done' | 'failed' | 'abandoned' | (string & {});
+
+export type CohorteCheckpointKind = 'cp0' | 'cp1' | 'cp2' | 'cp3' | 'cp4';
+
+export interface CohorteFeature {
+  id: string;                    // = ticket id
+  ticketId: string;
+  title: string;
+  phase: CohortePhase;
+  checkpoint: { kind: CohorteCheckpointKind; reason: string | null; openedAt: string } | null;
+  worktree: string | null;
+  branch: string | null;
+  pr: string | null;
+  rounds: number;
+  costUsd: number;
+  error: string | null;
+  warning: string | null;
+  updatedAt: string;
+}
+
+export type CohorteWaitingCode = 'none' | 'lead' | 'checkpoint' | 'question' | 'elsewhere' | 'person' | 'error';
+
+export interface CohorteWaiting {
+  code: CohorteWaitingCode;
+  /** Cohorte's `rest.waiting` word (phase name, 'question', 'lead', 'elsewhere', 'failed', …). */
+  word: string;
+  reason: string | null;
+  questions?: unknown[];         // CP2 questions as Cohorte sends them; rendered as text
+  driver?: { by: 'ui' | 'terminal'; pid: number };
+}
+
+export interface CohorteDrive {
+  pid: number;
+  log: string;                   // path of the drive's log
+  running: boolean;
+  tail: string[];                // last lines, oldest first, ≤ 20 kept
+}
+
+export interface CohorteFeatureState {
+  feature: CohorteFeature;
+  waiting: CohorteWaiting;
+  drive: CohorteDrive | null;
+  accountId: AccountId | null;
+  polledAt: number;              // epoch ms
+}
+
+export interface CohorteHealthCheck {
+  id: string; label: string; status: 'ok' | 'warn' | 'bad' | 'skip'; detail: string; fix?: string;
+}
+export interface CohorteHealth {
+  checks: CohorteHealthCheck[];
+  summary: { ok: number; warn: number; bad: number; skip: number };
+  polledAt: number;
+}
+
+/** Shape pinned by the phase-0 fixture of `metrics --json --days 30`. */
+export interface CohorteMetrics {
+  days: number;
+  costUsd: number;
+  byCommand: { command: string; runs: number; costUsd: number; minutes: number }[];
+}
+
+// ---------- francois:cohorte:detect ----------
+export interface CohorteDetectPayload { startDir: string }
+// invoke('cohorte_detect', p): Promise<Result<CohorteDetection>>
+// errors: INVALID_INPUT
+
+// ---------- francois:cohorte:refresh ----------
+export interface CohorteRefreshPayload { root?: string }   // omit = every root
+// invoke('cohorte_refresh', p): Promise<Result<void>>     — re-probe + immediate poll
+
+// ---------- francois:cohorte:tickets ----------
+export interface CohorteTicketsPayload { root: string }
+export interface CohorteTicketsData { tickets: CohorteTicket[]; features: Record<string, CohorteFeatureState> }
+// invoke('cohorte_tickets', p): Promise<Result<CohorteTicketsData>>   — last kept documents, no spawn
+// errors: COHORTE_NOT_DETECTED
+
+// ---------- francois:cohorte:health / metrics ----------
+export interface CohorteRootPayload { root: string; sessionId?: SessionId }
+// invoke('cohorte_health', p): Promise<Result<CohorteHealth>>    — spawns doctor --json
+// invoke('cohorte_metrics', p): Promise<Result<CohorteMetrics>>  — spawns metrics --json --days 30
+// errors: COHORTE_NOT_DETECTED, COHORTE_CLI_FAILED, COHORTE_CLI_TIMEOUT, COHORTE_OUTPUT_INVALID
+
+// ---------- francois:cohorte:act ----------
+export type CohorteAction =
+  | { verb: 'take'; ticket: string }                                            // take <t> --detach
+  | { verb: 'lead'; ticket: string; note: string }
+  | { verb: 'checkpoint'; ticket: string; cp: 'cp1'; action: 'approve' | 'correct'; note?: string }
+  | { verb: 'checkpoint'; ticket: string; cp: 'cp2'; action: 'continue' | 'correct' | 'reframe'; note?: string }
+  | { verb: 'autopilot'; ticket: string }                                       // autopilot <t> --detach
+  | { verb: 'ticket-create'; title: string; need?: string; type?: 'feature' | 'bug' | 'tech'; criteria?: string[] };
+export interface CohorteActPayload { root: string; sessionId?: SessionId; action: CohorteAction }
+export interface CohorteActData { exitCode: number; feature: CohorteFeatureState | null; ticket: CohorteTicket | null }
+// invoke('cohorte_act', p): Promise<Result<CohorteActData>>
+// errors: COHORTE_NOT_DETECTED, COHORTE_DRIVEN_ELSEWHERE {by, pid}, COHORTE_PERSON_ONLY,
+//         COHORTE_CLI_FAILED {exitCode, stderr}, COHORTE_CLI_TIMEOUT, COHORTE_OUTPUT_INVALID, INVALID_INPUT
+
+// ---------- francois:cohorte:confirmStart / confirmInput / confirmCancel ----------
+export type CohortePersonDecision =
+  | { kind: 'cp0'; ticket: string; to: 'backlog' | 'rejected' }                 // ticket move
+  | { kind: 'cp1-abandon' | 'cp2-abandon' | 'cp3-abandon'; ticket: string }     // checkpoint <t> abandon
+  | { kind: 'cp3-approve'; ticket: string }                                      // checkpoint <t> approve
+  | { kind: 'merge'; ticket: string }
+  | { kind: 'accept'; ticket: string; verdict: 'ok' | 'not-quite' }
+  | { kind: 'take-over'; ticket: string };
+export interface CohorteConfirmStartPayload { root: string; sessionId?: SessionId; decision: CohortePersonDecision }
+export interface CohorteConfirmStartData { confirmId: string; command: string }   // command = what Cohorte will show as typed
+// invoke('cohorte_confirm_start', p): Promise<Result<CohorteConfirmStartData>>
+// errors: COHORTE_NOT_DETECTED, COHORTE_CONFIRM_BUSY, PTY_ERROR, INVALID_INPUT
+export interface CohorteConfirmInputPayload { confirmId: string; text: string }   // the user's typed text, ≤ 256 printable chars
+// invoke('cohorte_confirm_input', p): Promise<Result<void>>
+// errors: COHORTE_CONFIRM_GONE, INVALID_INPUT
+export interface CohorteConfirmCancelPayload { confirmId: string }
+// invoke('cohorte_confirm_cancel', p): Promise<Result<void>>
+
+// ---------- francois:cohorte:event (core → frontend) ----------
+export type CohorteEvent =
+  | { type: 'detection'; startDir: string; detection: CohorteDetection }
+  | { type: 'snapshot'; root: string; tickets: CohorteTicket[]; features: Record<string, CohorteFeatureState> }
+  | { type: 'ticket.changed'; root: string; ticket: CohorteTicket }
+  | { type: 'ticket.removed'; root: string; ticketId: string }
+  | { type: 'feature.changed'; root: string; state: CohorteFeatureState; previousWaiting: CohorteWaitingCode | null }
+  | { type: 'health.changed'; root: string; health: CohorteHealth }
+  | { type: 'poll.error'; root: string; error: { code: string; message: string }; retryInMs: number }
+  | { type: 'confirm.output'; confirmId: string; chunk: string }                 // raw PTY bytes as UTF-8
+  | { type: 'confirm.exited'; confirmId: string; exitCode: number };
+// listen('francois://cohorte/event', (e: { payload: CohorteEvent }) => …)

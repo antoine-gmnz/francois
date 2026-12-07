@@ -1,0 +1,137 @@
+{
+  "project": "/tmp/orbit/proj",
+  "runtimes": [],
+  "versions": {
+    "cli": "4.2.0",
+    "latest": null,
+    "global": {
+      "present": false,
+      "version": null,
+      "dir": "/tmp/orbit/cfg/cohorte"
+    },
+    "bundled": {
+      "present": false,
+      "version": null,
+      "dir": "/tmp/orbit/proj/.claude"
+    },
+    "legacy": {
+      "global": {
+        "present": false,
+        "version": null,
+        "dir": "/tmp/orbit/cfg"
+      },
+      "bundled": {
+        "present": false,
+        "version": null,
+        "dir": "/tmp/orbit/proj/.claude"
+      }
+    },
+    "pointer": {
+      "present": true,
+      "mode": null,
+      "core_version": null
+    },
+    "installMode": "none",
+    "installedVersion": null,
+    "freshness": null,
+    "globalFreshness": null
+  },
+  "profile": null,
+  "specs": [],
+  "checks": [
+    {
+      "id": "core",
+      "label": "Core & pointer",
+      "status": "bad",
+      "detail": "cohorte is not installed on this machine",
+      "fix": "npm i -g cohorte && cohorte install"
+    },
+    {
+      "id": "profile",
+      "label": "Profile (PIPELINE.md)",
+      "status": "bad",
+      "detail": "PIPELINE.md present but its `yaml pipeline-profile` block is missing or unparseable",
+      "fix": "/cohorte-init-pipeline   (or fix the fenced yaml block)"
+    },
+    {
+      "id": "profile-json",
+      "label": "Profile cache (.claude/profile.json)",
+      "status": "skip",
+      "detail": "no parseable profile block to cache"
+    },
+    {
+      "id": "agents",
+      "label": "Surfaces ↔ agents",
+      "status": "skip",
+      "detail": "no surfaces to reconcile"
+    },
+    {
+      "id": "gate",
+      "label": "Gate config",
+      "status": "skip",
+      "detail": "no gate block in the profile"
+    },
+    {
+      "id": "artifacts",
+      "label": "Local artifacts",
+      "status": "bad",
+      "detail": "not gitignored: .claude/preflight.ok, .claude/pipeline-metrics.jsonl, specs/reports/ — the phase-gate stamp — a versioned one breaks the gate in every clone and worktree",
+      "fix": "add .claude/preflight.ok + .claude/pipeline-metrics.jsonl + specs/reports/ to .gitignore, then `git rm --cached --ignore-unmatch .claude/preflight.ok`"
+    },
+    {
+      "id": "hooks",
+      "label": "Gate hook",
+      "status": "bad",
+      "detail": "gate not registered in .claude/settings.json",
+      "fix": "cohorte sync   (copies and registers the project gate — then commit .claude/)"
+    },
+    {
+      "id": "trust",
+      "label": "Folder trust",
+      "status": "skip",
+      "detail": "no Claude Code user store found (never run on this machine?)"
+    },
+    {
+      "id": "retrieval",
+      "label": "Code retrieval",
+      "status": "skip",
+      "detail": "provider: none"
+    },
+    {
+      "id": "design",
+      "label": "Design system",
+      "status": "skip",
+      "detail": "design.enabled: false"
+    },
+    {
+      "id": "isolation",
+      "label": "Isolation",
+      "status": "skip",
+      "detail": "isolation.enabled: false"
+    },
+    {
+      "id": "workflows",
+      "label": "Workflows",
+      "status": "skip",
+      "detail": "no core installed"
+    },
+    {
+      "id": "identity",
+      "label": "Git identity",
+      "status": "ok",
+      "detail": "t <a@b.c> (from file:.git/config)"
+    },
+    {
+      "id": "specs",
+      "label": "Specs",
+      "status": "skip",
+      "detail": "no specs yet"
+    }
+  ],
+  "summary": {
+    "ok": 1,
+    "warn": 0,
+    "bad": 4,
+    "skip": 9
+  }
+}

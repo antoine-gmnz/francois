@@ -16,6 +16,7 @@ import { projectList } from '../../lib/api';
 import { useMounted } from '../../lib/hooks/useMounted';
 import { useProjectPins } from '../../lib/projectPinsStore';
 import { useStore } from '../../lib/store';
+import { isCohorteTab } from '../cohorte/tab';
 import { Icon } from '../../ui/Icon';
 import { StateIcon } from '../../ui/StateIcon';
 import { safeCall } from '../projects/projects';
@@ -116,7 +117,7 @@ export function ProjectScopePicker({ onClose, position }: { onClose: () => void;
     setActiveSessionId(sessionId);
     // Same rule as Sidebar.selectSession: picking a session leaves either
     // app-scoped destination (Overview or GitHub — app-bar.ts).
-    if (mainTab === 'overview' || mainTab === 'github') setMainTab('session');
+    if (mainTab === 'overview' || mainTab === 'github' || isCohorteTab(mainTab)) setMainTab('session');
   };
 
   const onKeyDown = (e: KeyboardEvent) => {

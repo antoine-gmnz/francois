@@ -262,6 +262,26 @@ pub enum ErrorCode {
     /// code-editor-vsx FR-3: the extension has no declarative contribution Francois can load
     VsxUnsupported,
     Internal,
+    /// cohorte-native-v4
+    CohorteNotDetected,
+    /// cohorte-native-v4
+    CohorteCliMissing,
+    /// cohorte-native-v4
+    CohorteCliIncompatible,
+    /// cohorte-native-v4
+    CohorteCliFailed,
+    /// cohorte-native-v4
+    CohorteCliTimeout,
+    /// cohorte-native-v4
+    CohorteOutputInvalid,
+    /// cohorte-native-v4
+    CohorteDrivenElsewhere,
+    /// cohorte-native-v4
+    CohortePersonOnly,
+    /// cohorte-native-v4
+    CohorteConfirmBusy,
+    /// cohorte-native-v4
+    CohorteConfirmGone,
 }
 
 impl ErrorCode {
@@ -393,6 +413,16 @@ impl ErrorCode {
         ErrorCode::VsxInvalidPackage,
         ErrorCode::VsxUnsupported,
         ErrorCode::Internal,
+        ErrorCode::CohorteNotDetected,
+        ErrorCode::CohorteCliMissing,
+        ErrorCode::CohorteCliIncompatible,
+        ErrorCode::CohorteCliFailed,
+        ErrorCode::CohorteCliTimeout,
+        ErrorCode::CohorteOutputInvalid,
+        ErrorCode::CohorteDrivenElsewhere,
+        ErrorCode::CohortePersonOnly,
+        ErrorCode::CohorteConfirmBusy,
+        ErrorCode::CohorteConfirmGone,
     ];
 
     /// The wire spelling — identical to what `Serialize` produces (pinned by
@@ -524,6 +554,16 @@ impl ErrorCode {
             ErrorCode::VsxInvalidPackage => "VSX_INVALID_PACKAGE",
             ErrorCode::VsxUnsupported => "VSX_UNSUPPORTED",
             ErrorCode::Internal => "INTERNAL",
+            ErrorCode::CohorteNotDetected => "COHORTE_NOT_DETECTED",
+            ErrorCode::CohorteCliMissing => "COHORTE_CLI_MISSING",
+            ErrorCode::CohorteCliIncompatible => "COHORTE_CLI_INCOMPATIBLE",
+            ErrorCode::CohorteCliFailed => "COHORTE_CLI_FAILED",
+            ErrorCode::CohorteCliTimeout => "COHORTE_CLI_TIMEOUT",
+            ErrorCode::CohorteOutputInvalid => "COHORTE_OUTPUT_INVALID",
+            ErrorCode::CohorteDrivenElsewhere => "COHORTE_DRIVEN_ELSEWHERE",
+            ErrorCode::CohortePersonOnly => "COHORTE_PERSON_ONLY",
+            ErrorCode::CohorteConfirmBusy => "COHORTE_CONFIRM_BUSY",
+            ErrorCode::CohorteConfirmGone => "COHORTE_CONFIRM_GONE",
         }
     }
 }

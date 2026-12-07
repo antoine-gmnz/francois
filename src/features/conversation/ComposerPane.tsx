@@ -49,6 +49,7 @@ import {
 import { appendToDraft, parkPrompt, resolvePrompt, usePendingQueue, wasWronglyOptimistic } from '../../lib/pending-queue';
 import { useSessionAttachments } from './useSessionAttachments';
 import { composeWithChips, removeChip, useContextChips } from '../../lib/context-chips';
+import CohorteComposerControl from '../cohorte/CohorteComposerControl';
 import ContextChipStrip from './ContextChipStrip';
 
 export interface ComposerPaneProps {
@@ -428,7 +429,14 @@ export default function ComposerPane({
         readingHint={readingHint}
         onAttachClick={attachments.onAttachClick}
         onRemoveAttachment={attachments.onRemoveAttachment}
-        runChip={meta && !inert ? <RunChip session={meta} compact /> : undefined}
+        runChip={
+          meta && !inert ? (
+            <>
+              <RunChip session={meta} compact />
+              <CohorteComposerControl session={meta} />
+            </>
+          ) : undefined
+        }
         onInputChange={(e) => {
           setBrowse(null);
           setInput(e.target.value);

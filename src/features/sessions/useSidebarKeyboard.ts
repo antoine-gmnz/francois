@@ -1,10 +1,10 @@
 import { useEffect, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import type { SessionMeta } from '../../../contract/common';
 import type { Pane } from '../../lib/store';
+import type { CursorRow } from './useRowCursorClamp';
 
 export interface UseSidebarKeyboardOptions {
   focusedPane: Pane;
-  visible: SessionMeta[];
+  visible: readonly CursorRow[];
   rowCursor: number;
   setRowCursor: Dispatch<SetStateAction<number>>;
   sidebarFilter: string | null;
@@ -18,6 +18,7 @@ export interface UseSidebarKeyboardOptions {
   menuOpen: boolean;
   /** session-settings-sheet FR-19: true while the settings sheet is up — pane [1] keys are off. */
   sessionSettingsOpen: boolean;
+  /** Enter on the cursored row: a session id, or a non-session row's id. */
   selectSession: (id: string) => void;
   setFocusedPane: (p: Pane) => void;
 }

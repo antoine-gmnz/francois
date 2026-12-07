@@ -1,0 +1,23 @@
+{
+  "ticket": {
+    "id": "second",
+    "title": "Second",
+    "type": "tech",
+    "status": "validate",
+    "requester": "",
+    "priority": "medium",
+    "size": "?",
+    "created": "2026-12-03",
+    "updated": "2026-12-03T11:40:56.085Z",
+    "parent": null,
+    "pr": null,
+    "conversation": null,
+    "need": "n",
+    "value": "",
+    "criteria": [],
+    "outOfScope": [],
+    "notes": "",
+    "acceptance": null,
+    "feedback": []
+  }
+}

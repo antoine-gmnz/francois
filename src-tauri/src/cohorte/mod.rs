@@ -1,0 +1,431 @@
+//! cohorte-native-v4 FR-1: the native Cohorte 4 integration — detection of a
+//! Cohorte root, a poller over the `cohorte` CLI's `--json` documents, the
+//! relayed verbs, and the in-card confirmation PTY for person-only decisions.
+//!
+//! Module map (this file owns the shared data model, per the core convention):
+//!  * `cli`       — the one place a `cohorte` child is spawned (FR-2).
+//!  * `detect`    — root walk + CLI probe (FR-4, FR-5).
+//!  * `documents` — CLI JSON → contract types, tolerant of unknown fields (FR-3).
+//!  * `poller`    — per-root polling + change diffing (FR-7, FR-8).
+//!  * `actions`   — `CohorteAction` → argv (FR-11, FR-12).
+//!  * `confirm`   — the confirmation PTY and its single write path (FR-14…16).
+//!  * `commands`  — the Tauri command surface (contract/cohorte-native-v4.ts).
+//!
+//! Francois never opens a file under the Cohorte root or `CLAUDE_CONFIG_DIR`
+//! for writing (FR-6); everything is the CLI's.
+
+mod actions;
+mod cli;
+mod commands;
+mod confirm;
+mod detect;
+mod documents;
+mod poller;
+
+pub use commands::*;
+
+use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+use tauri::{AppHandle, Emitter};
+
+/// `francois:cohorte:event` on Tauri (conventions: `francois://<domain>/event`).
+pub const EVENT_CHANNEL: &str = "francois://cohorte/event";
+/// FR-5; mirrored literally in `CohorteDetection.supportedRange`.
+pub const SUPPORTED_RANGE: &str = ">=4.2.0 <5.0.0";
+
+// ---------- shared vocabulary (contract/cohorte-native-v4.ts) ----------
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum DetectState {
+    NotDetected,
+    CliMissing,
+    CliIncompatible,
+    Detected,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct CliInfo {
+    pub version: String,
+    pub path: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Detection {
+    pub state: DetectState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub via_worktree: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cli: Option<CliInfo>,
+    pub supported_range: &'static str,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Ticket {
+    pub id: String,
+    pub title: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub status: String,
+    pub priority: String,
+    pub size: String,
+    pub requester: String,
+    pub need: String,
+    pub criteria: Vec<String>,
+    pub parent: Option<String>,
+    pub pr: Option<String>,
+    pub updated: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Checkpoint {
+    pub kind: String,
+    pub reason: Option<String>,
+    pub opened_at: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Feature {
+    pub id: String,
+    pub ticket_id: String,
+    pub title: String,
+    pub phase: String,
+    pub checkpoint: Option<Checkpoint>,
+    pub worktree: Option<String>,
+    pub branch: Option<String>,
+    pub pr: Option<String>,
+    pub rounds: u64,
+    pub cost_usd: f64,
+    pub error: Option<String>,
+    pub warning: Option<String>,
+    pub updated_at: String,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum WaitingCode {
+    None,
+    Lead,
+    Checkpoint,
+    Question,
+    Elsewhere,
+    Person,
+    Error,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Driver {
+    pub by: &'static str,
+    pub pid: u64,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Waiting {
+    pub code: WaitingCode,
+    pub word: String,
+    pub reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub questions: Option<Vec<serde_json::Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub driver: Option<Driver>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Drive {
+    pub pid: u64,
+    pub log: String,
+    pub running: bool,
+    pub tail: Vec<String>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureState {
+    pub feature: Feature,
+    pub waiting: Waiting,
+    pub drive: Option<Drive>,
+    pub account_id: Option<String>,
+    pub polled_at: u64,
+}
+
+impl FeatureState {
+    /// Equality that ignores the poll stamp — a poll that found nothing new is
+    /// not a change (FR-8: emit only changes). `account_id` is ignored too: a
+    /// poll stamps the project default and an action the session's account, so
+    /// it flips between documents describing the same feature.
+    pub fn same_content(&self, other: &FeatureState) -> bool {
+        self.feature == other.feature && self.waiting == other.waiting && self.drive == other.drive
+    }
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct HealthCheck {
+    pub id: String,
+    pub label: String,
+    pub status: String,
+    pub detail: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct HealthSummary {
+    pub ok: u64,
+    pub warn: u64,
+    pub bad: u64,
+    pub skip: u64,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Health {
+    pub checks: Vec<HealthCheck>,
+    pub summary: HealthSummary,
+    pub polled_at: u64,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandCost {
+    pub command: String,
+    pub runs: u64,
+    pub cost_usd: f64,
+    pub minutes: f64,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Metrics {
+    pub days: u64,
+    pub cost_usd: f64,
+    pub by_command: Vec<CommandCost>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct PollError {
+    pub code: String,
+    pub message: String,
+}
+
+/// `CohorteEvent` — tagged by `type`, dotted names exactly as the contract.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(tag = "type")]
+pub enum Event {
+    #[serde(rename = "detection", rename_all = "camelCase")]
+    Detection {
+        start_dir: String,
+        detection: Detection,
+    },
+    #[serde(rename = "snapshot")]
+    Snapshot {
+        root: String,
+        tickets: Vec<Ticket>,
+        features: HashMap<String, FeatureState>,
+    },
+    #[serde(rename = "ticket.changed")]
+    TicketChanged { root: String, ticket: Ticket },
+    #[serde(rename = "ticket.removed", rename_all = "camelCase")]
+    TicketRemoved { root: String, ticket_id: String },
+    #[serde(rename = "feature.changed", rename_all = "camelCase")]
+    FeatureChanged {
+        root: String,
+        state: FeatureState,
+        previous_waiting: Option<WaitingCode>,
+    },
+    #[serde(rename = "health.changed")]
+    HealthChanged { root: String, health: Health },
+    #[serde(rename = "poll.error", rename_all = "camelCase")]
+    PollError {
+        root: String,
+        error: PollError,
+        retry_in_ms: u64,
+    },
+    #[serde(rename = "confirm.output", rename_all = "camelCase")]
+    ConfirmOutput { confirm_id: String, chunk: String },
+    #[serde(rename = "confirm.exited", rename_all = "camelCase")]
+    ConfirmExited { confirm_id: String, exit_code: i64 },
+}
+
+pub fn emit(app: &AppHandle, ev: Event) {
+    let _ = app.emit(EVENT_CHANNEL, ev);
+}
+
+// ---------- state (in memory only — Cohorte owns persistence, §6) ----------
+
+/// What the poller keeps per root: the last documents, for diffing and for
+/// `cohorte_tickets` (which never spawns).
+#[derive(Default)]
+pub(crate) struct RootDocs {
+    pub tickets: Vec<Ticket>,
+    pub features: HashMap<String, FeatureState>,
+    pub health: Option<Health>,
+    pub snapshotted: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Inner {
+    /// FR-4 cache: startDir → detection. Cleared by `cohorte_refresh`.
+    pub detections: HashMap<String, Detection>,
+    /// FR-5: the CLI probes, once per process (re-run on refresh), keyed by
+    /// `detect::probe_key` — the native CLI, or one per WSL distro (§7).
+    pub cli_probes: HashMap<String, detect::CliProbe>,
+    pub docs: HashMap<String, RootDocs>,
+    /// root → the startDirs that resolved to it. A poller runs while this set
+    /// is non-empty (FR-7: "while a project with that root is open").
+    pub watchers: HashMap<String, std::collections::HashSet<String>>,
+    pub pollers: HashMap<String, poller::PollerHandle>,
+    /// FR-2 "at most one spawn at a time per root".
+    pub spawn_locks: HashMap<String, Arc<Mutex<()>>>,
+}
+
+#[derive(Default)]
+pub struct CohorteState {
+    pub(crate) inner: Mutex<Inner>,
+    pub(crate) confirm: Arc<confirm::ConfirmSlots>,
+}
+
+impl CohorteState {
+    /// Poison-tolerant: a panicked poll must not wedge every later command.
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    pub(crate) fn spawn_lock(&self, root: &str) -> Arc<Mutex<()>> {
+        self.lock()
+            .spawn_locks
+            .entry(root.to_string())
+            .or_default()
+            .clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// The `CohorteEvent` union: dotted `type` tags and camelCase fields,
+    /// exactly as contract/cohorte-native-v4.ts names them.
+    #[test]
+    fn every_event_variant_serializes_to_its_contract_tag_and_fields() {
+        let root = "/r".to_string();
+        let health = Health {
+            checks: vec![],
+            summary: HealthSummary {
+                ok: 1,
+                warn: 0,
+                bad: 0,
+                skip: 0,
+            },
+            polled_at: 7,
+        };
+        let detection = Detection {
+            state: DetectState::CliIncompatible,
+            root: Some(root.clone()),
+            via_worktree: Some(true),
+            cli: Some(CliInfo {
+                version: "3.0.0".into(),
+                path: "/bin/cohorte".into(),
+            }),
+            supported_range: SUPPORTED_RANGE,
+        };
+        let cases = [
+            (
+                Event::Detection {
+                    start_dir: "/s".into(),
+                    detection,
+                },
+                json!({"type": "detection", "startDir": "/s", "detection": {
+                    "state": "cli-incompatible", "root": "/r", "viaWorktree": true,
+                    "cli": {"version": "3.0.0", "path": "/bin/cohorte"},
+                    "supportedRange": ">=4.2.0 <5.0.0"}}),
+            ),
+            (
+                Event::Snapshot {
+                    root: root.clone(),
+                    tickets: vec![],
+                    features: HashMap::new(),
+                },
+                json!({"type": "snapshot", "root": "/r", "tickets": [], "features": {}}),
+            ),
+            (
+                Event::TicketRemoved {
+                    root: root.clone(),
+                    ticket_id: "T-1".into(),
+                },
+                json!({"type": "ticket.removed", "root": "/r", "ticketId": "T-1"}),
+            ),
+            (
+                Event::HealthChanged {
+                    root: root.clone(),
+                    health,
+                },
+                json!({"type": "health.changed", "root": "/r", "health": {"checks": [],
+                    "summary": {"ok": 1, "warn": 0, "bad": 0, "skip": 0}, "polledAt": 7}}),
+            ),
+            (
+                Event::PollError {
+                    root: root.clone(),
+                    error: PollError {
+                        code: "COHORTE_CLI_TIMEOUT".into(),
+                        message: "m".into(),
+                    },
+                    retry_in_ms: 6000,
+                },
+                json!({"type": "poll.error", "root": "/r",
+                    "error": {"code": "COHORTE_CLI_TIMEOUT", "message": "m"}, "retryInMs": 6000}),
+            ),
+            (
+                Event::ConfirmOutput {
+                    confirm_id: "c".into(),
+                    chunk: "Type yes".into(),
+                },
+                json!({"type": "confirm.output", "confirmId": "c", "chunk": "Type yes"}),
+            ),
+            (
+                Event::ConfirmExited {
+                    confirm_id: "c".into(),
+                    exit_code: 0,
+                },
+                json!({"type": "confirm.exited", "confirmId": "c", "exitCode": 0}),
+            ),
+        ];
+        for (ev, want) in cases {
+            assert_eq!(serde_json::to_value(&ev).unwrap(), want);
+        }
+    }
+
+    #[test]
+    fn a_detection_without_a_root_omits_the_optional_fields() {
+        let d = Detection {
+            state: DetectState::NotDetected,
+            root: None,
+            via_worktree: None,
+            cli: None,
+            supported_range: SUPPORTED_RANGE,
+        };
+        assert_eq!(
+            serde_json::to_value(&d).unwrap(),
+            json!({"state": "not-detected", "supportedRange": ">=4.2.0 <5.0.0"})
+        );
+    }
+
+    #[test]
+    fn previous_waiting_serializes_as_a_code_or_null() {
+        assert_eq!(
+            serde_json::to_value(Some(WaitingCode::Question)).unwrap(),
+            json!("question")
+        );
+        assert_eq!(
+            serde_json::to_value(None::<WaitingCode>).unwrap(),
+            json!(null)
+        );
+    }
+}

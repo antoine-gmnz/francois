@@ -7,8 +7,8 @@
 import type { StateCreator } from 'zustand';
 import type { AppState } from './store';
 
-/** The panel's four tabs, in the design's order. */
-export const SESSION_PANEL_TABS = ['changes', 'plan', 'activity', 'context'] as const;
+/** The panel's tabs, in the design's order; `cohorte` (cohorte-native-v4 FR-30) trails and shows only in a detected project. */
+export const SESSION_PANEL_TABS = ['changes', 'plan', 'activity', 'context', 'cohorte'] as const;
 export type SessionPanelTab = (typeof SESSION_PANEL_TABS)[number];
 
 const OPEN_KEY = 'francois.sessionPanel';

@@ -6,8 +6,8 @@
 // crate relative to it.
 
 use francois::{
-    account, diagnostics, diff, dnd, editor, extensions, github, lsp, permissions, profiles,
-    project, session, shell, update, usage, vsx, window,
+    account, cohorte, diagnostics, diff, dnd, editor, extensions, github, lsp, permissions,
+    profiles, project, session, shell, update, usage, vsx, window,
 };
 
 use tauri::RunEvent;
@@ -55,6 +55,13 @@ fn main() {
         // log-tail streams. Another LEAF lock — nothing under extensions/ ever
         // takes Engine.sessions, and no other domain takes this one.
         .manage(extensions::ExtensionState::default())
+        // cohorte-native-v4 §6: per-root detection, documents and pollers, in
+        // memory only. NOT a leaf: `poller::reconcile_open` reads the project
+        // registry and Engine.sessions (`project_cwds`) — both taken and
+        // released BEFORE the cohorte lock, never while holding it. It runs on
+        // every detect/refresh (`resolve`, `cohorte_refresh`), and in each
+        // poller on a kick and at most every 5 s — not on every 500 ms tick.
+        .manage(cohorte::CohorteState::default())
         .setup(|app| {
             diagnostics::install_panic_log(app.handle());
             // core-architecture-wave3 FR-9: the crate root is the one place that
@@ -308,6 +315,15 @@ fn main() {
             extensions::extensions_panel,
             extensions::extensions_open_stream,
             extensions::extensions_close_stream,
+            cohorte::cohorte_detect,
+            cohorte::cohorte_refresh,
+            cohorte::cohorte_tickets,
+            cohorte::cohorte_health,
+            cohorte::cohorte_metrics,
+            cohorte::cohorte_act,
+            cohorte::cohorte_confirm_start,
+            cohorte::cohorte_confirm_input,
+            cohorte::cohorte_confirm_cancel,
             diff::diff_get_summary,
             diff::diff_get_file_diff,
             diff::diff_stage_all,
@@ -338,6 +354,9 @@ fn main() {
                 // (`docker logs -f`) — it goes with the window, like every other
                 // process this app owns.
                 extensions::kill_all_streams(app);
+                // cohorte-native-v4: pollers stop, an open confirmation PTY dies
+                // with the app (nothing it was asked to do ran).
+                cohorte::kill_all(app);
                 // FR-10: compact every idle session's on-disk transcript to
                 // its retention bound — best-effort, skips a session mid-turn.
                 session::compact_all_transcripts(app);

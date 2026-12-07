@@ -1,0 +1,16 @@
+{
+  "generatedAt": "2026-12-03T11:39:47.074Z",
+  "projectRoot": "/tmp/orbit/proj",
+  "checkouts": [
+    "/tmp/orbit/proj",
+    "/tmp/orbit/proj-add-login"
+  ],
+  "pricesUpdated": "2026-08-22",
+  "totals": {
+    "sessions": 0,
+    "runs": 0,
+    "cost": 0,
+    "agents": 0
+  },
+  "commands": []
+}

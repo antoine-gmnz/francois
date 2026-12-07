@@ -317,6 +317,7 @@ filtering relative PATH entries is right for extension spawns, it is right every
 - [ ] LOW · src/features/conversation/TranscriptSkeleton.tsx:247 · complexity · the three .conv-skel-rail__row blocks are hand-repeated identical JSX differing only by the --1/--2/--3 name-width modifier — map over [1,2,3] to emit the rail rows, same static output in fewer lines · deferred:session-switch-loader
 
 ## core
+- [ ] LOW · src-tauri/src/cohorte/confirm.rs:142 · quality · Route `cli::run` and `confirm::start` through the wsl-filesystem runtime for WSL roots and translate paths. · deferred:cohorte-native-v4
 - [ ] LOW · specs/reports/command-inspect.core.diff:1 · quality · Regenerate the per-surface diff against the correct base commit so it holds only command-inspect's hunks. · deferred:command-inspect
 - [ ] LOW · src-tauri/src/shell/commands.rs:536 · quality · section comment for project-owner target resolution sits above mod tests instead of above struct OwnerTarget — move or drop it · deferred:unbound-panes
 - [ ] LOW · src-tauri/src/shell/commands.rs:447-454 · complexity · shell_restart re-implements the is_wsl_unc_path runtime branch already in project_owner_target — extract a shared runtime_of_root helper · deferred:unbound-panes
@@ -396,3 +397,12 @@ filtering relative PATH entries is right for extension spawns, it is right every
 ## github linkage
 
 - [ ] HIGH · src/features/github/linkage.ts:14 · quality · Restrict session candidates to the current repository before matching branch names · deferred:gitlab-integration
+
+## deferred:cohorte-native-v4
+
+Parked during fix 2 (2026-12-03). Needs a contract change, so it waits for a later spec revision.
+
+- **[LOW]** `src/features/cohorte/confirm.ts` (`confirmOutcome`) — a confirmation timeout cannot be told
+  apart from a decline; it is inferred from elapsed time (~4m59s). Fix: add a `timedOut` flag to the
+  `confirm.exited` event (contract `contract/cohorte-native-v4.ts`) set by the core, then drop the
+  heuristic. Until then the assumption comment stays.

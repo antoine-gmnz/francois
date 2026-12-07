@@ -77,6 +77,13 @@ pub fn wsl_base_args(cwd: &str) -> Vec<String> {
     }
 }
 
+/// The script for `wsl.exe --exec bash -lc <WSL_EXEC> _ <program> <args…>`:
+/// the distro's login-shell PATH, plus nvm when present (a login shell alone
+/// does not source it), then execs the positional args — never re-parsed by a
+/// shell, so user text stays one argv element. (Moved from `lsp/servers.rs`,
+/// code-editor-lsp FR-8, so cohorte's WSL spawns share it.)
+pub(crate) const WSL_EXEC: &str = r#"nvm_sh="${NVM_DIR:-$HOME/.nvm}/nvm.sh"; [ -s "$nvm_sh" ] && . "$nvm_sh" >/dev/null 2>&1; exec "$@""#;
+
 /// Merge `entries` into an existing `WSLENV` value. A variable set on the
 /// Windows side does NOT cross `wsl.exe`'s boundary on its own; `WSLENV` is
 /// what names the ones that do (`/u` = pass it in, `/p` = translate its

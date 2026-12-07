@@ -1,0 +1,66 @@
+{
+  "generatedAt": "2026-12-03T00:00:00.000Z",
+  "projectRoot": "/tmp/orbit/proj",
+  "checkouts": [],
+  "pricesUpdated": "2026-08-22",
+  "totals": {
+    "sessions": 3,
+    "runs": 3,
+    "cost": 3.5,
+    "agents": 4
+  },
+  "commands": [
+    {
+      "command": "/cohorte-lead",
+      "runs": 2,
+      "continuations": 0,
+      "cost": {
+        "total": 2.5,
+        "perRun": 1.25
+      },
+      "wallS": {
+        "p50": 60,
+        "p90": 80,
+        "total": 120
+      },
+      "activeS": {
+        "p50": 50,
+        "p90": 70
+      },
+      "agents": {
+        "perRunP50": 1,
+        "total": 2,
+        "serialWallP50S": 10
+      },
+      "turnsP50": 5,
+      "models": {},
+      "unpriced": []
+    },
+    {
+      "command": "(chat)",
+      "runs": 1,
+      "continuations": 0,
+      "cost": {
+        "total": 1,
+        "perRun": 1
+      },
+      "wallS": {
+        "p50": 30,
+        "p90": 30,
+        "total": 30
+      },
+      "activeS": {
+        "p50": 20,
+        "p90": 20
+      },
+      "agents": {
+        "perRunP50": 0,
+        "total": 0,
+        "serialWallP50S": 0
+      },
+      "turnsP50": 2,
+      "models": {},
+      "unpriced": []
+    }
+  ]
+}
