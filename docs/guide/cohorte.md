@@ -134,10 +134,16 @@ remove it with `francois ext remove cohorte` — Francois no longer hides it for
 
 - **The autopilot is not a Francois session.** Cohorte runs it in its own detached processes; Francois
   shows its phase, waiting state, cost and the last 20 lines of the drive's log — not its transcript.
-- **No pause, resume or cancel** of a drive: Cohorte 4.2 has no such verb. Abandon (a typed
+- **Pause, resume and cancel need Cohorte 4.3.** With a 4.3 CLI, a running autopilot shows **Pause**
+  (stops at CP2 when the stage in flight ends), **Cancel…** (stops the stage now — click twice) and,
+  while a pause is pending, **Resume**. With 4.2 there are no such buttons: Abandon (a typed
   confirmation) is the only way to stop a feature.
-- **Polling, not a stream.** A change shows up on the next poll (3 s for an active feature, 15 s for
-  the ticket list), not instantly.
+- **Questions only a terminal may answer.** A CP2 opened for a security, irreversible, cost or ship
+  question cannot be answered from the card: it shows the `cohorte autopilot <id> --project <root>`
+  command to copy and run in a terminal (Cohorte 4.3 marks it `answerAt: "terminal"`; with 4.2 the
+  card recognises Cohorte's wording).
+- **Polling, unless the CLI streams.** With `cohorte watch` (4.3) a change triggers a poll at once;
+  otherwise it shows up on the next poll (3 s for an active feature, 15 s for the ticket list).
 - **A confirmation timeout cannot yet be told apart from a decline** by the exit alone; the UI infers
   it from the elapsed time (backlog item in `specs/refactor-backlog.md`).
 - **The full ticket board, new-project and founding flows** stay in `cohorte ui`.
