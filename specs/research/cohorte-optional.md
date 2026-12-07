@@ -114,3 +114,8 @@ For Antoine's decision — **nothing here has been done**.
   and on the core run against the real CLI. A 5-minute manual confirmation: start the debug
   build with `cohorte` off the PATH, open a project without `PIPELINE.md`, create a session,
   send a message, and check `ps -ax | grep cohorte` stays empty and no Cohorte tab appears.
+
+## 5. Decisions — 2026-12-07
+
+- The actions menu, its shortcut and the Settings · Cohorte entry **stay visible in every project**: they are how a project starts using Cohorte (`/cohorte-init-pipeline`, FR-37/FR-38). Proposals 1 and 2 of §1 are dropped.
+- The isolation refactor of §3 is **not done now**: worth it only when a second optional integration arrives (a Hameau panel, if that is ever decided). Until then the coupling is documented here.
