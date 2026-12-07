@@ -254,7 +254,7 @@ fn ticket_of(action: &Action) -> Option<&str> {
 /// flow now rests (done / checkpoint / parked question); 4 and 5 are refusals;
 /// 1 with a *failed feature* document is the document winning; anything else is
 /// `COHORTE_CLI_FAILED {exitCode, stderr}`.
-fn classify_exit(
+pub(super) fn classify_exit(
     exit: i32,
     stderr: &str,
     argv: &[String],

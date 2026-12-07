@@ -20,6 +20,8 @@ mod commands;
 mod confirm;
 mod detect;
 mod documents;
+#[cfg(all(test, unix))] // the live checks build fake `cohorte` shell scripts
+mod live_tests;
 mod poller;
 
 pub use commands::*;

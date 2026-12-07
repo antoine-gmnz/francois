@@ -2,7 +2,7 @@
 id: cohorte-native-v4
 feature_id: cohorte-native-v4
 title: Cohorte 4 — native integration over the company-flow CLI
-status: shipped
+status: in-review
 branch: feat/cohorte-native-v4
 created: 2026-12-03
 depends_on: [projects, multi-account, multiple-shells, notifications, command-palette, app-shell, sessions-sidebar]
@@ -487,16 +487,27 @@ page `124:2`); redraw only where adaptation fails. New or changed surfaces:
 ## 9. Acceptance criteria
 
 - [ ] Opening a Cohorte 4.2.0 project (main checkout and a linked worktree) shows `detected` with the CLI version (FR-4, FR-5).
+  — 2026-12-07: core verified live against cohorte 4.2.0 (main + worktree); the screen was not observed (validation 2026-12-07: `specs/research/cohorte-native-v4-validation.md`)
 - [ ] With `cohorte` absent / 3.0.0 / 5.0.0 the Settings page shows the matching state and no CLI poll runs (FR-5, FR-7).
+  — 2026-12-07: states verified at core level (fake 3.0.0 / 5.0.0 binaries, missing); Settings page not observed (validation 2026-12-07: `specs/research/cohorte-native-v4-validation.md`)
 - [ ] A feature reaching CP2 with a question appears under WAITING ON YOU and notifies within 3 s of the CLI reporting it (FR-7, FR-35, FR-36).
+  — 2026-12-07: CP2 read on the next status poll (core, live) and notify logic unit-tested; roster/notification not observed. A CP2 parked for a security question cannot be answered from the card (defect D1) (validation 2026-12-07: `specs/research/cohorte-native-v4-validation.md`)
 - [ ] Continue / Correct / Reply / Approve (CP1) / Take / Autopilot / New ticket each run exactly one argv-only `cohorte` call, visible in the debug log, and the view updates on the next poll (FR-11, FR-31).
-- [ ] Every person-only decision completes inside the waiting card: Cohorte's prompt is shown, the user types `yes`, Cohorte accepts it (exit 0); with nothing typed, nothing reaches the PTY (FR-14…16, FR-32) — core test on the PTY input log + frontend test on the single caller.
+  — 2026-12-07: live ✓ for New ticket, Take, Approve, Continue; Reply only on the exit-4 path; Correct and Autopilot not run live; Reframe (not in this list) fails, defect D2 (validation 2026-12-07: `specs/research/cohorte-native-v4-validation.md`)
+- [x] Every person-only decision completes inside the waiting card: Cohorte's prompt is shown, the user types `yes`, Cohorte accepts it (exit 0); with nothing typed, nothing reaches the PTY (FR-14…16, FR-32) — core test on the PTY input log + frontend test on the single caller.
+  — 2026-12-07: live against cohorte 4.2.0, CP0 empty → exit 5 / `yes` → exit 0 through `confirm::start`; CP3, merge, CP4 by hand at a PTY (validation 2026-12-07: `specs/research/cohorte-native-v4-validation.md`)
 - [ ] Exit 4 renders the read-only "Driven by" card (FR-13).
-- [ ] Spawns never carry `COHORTE_RUN_ID` and carry the session account's `CLAUDE_CONFIG_DIR` (FR-2, FR-9) — unit-tested on the built `Command`.
+  — 2026-12-07: exit 4 → `COHORTE_DRIVEN_ELSEWHERE {by, pid}` and status → `elsewhere` verified live; the card was not observed (validation 2026-12-07: `specs/research/cohorte-native-v4-validation.md`)
+- [x] Spawns never carry `COHORTE_RUN_ID` and carry the session account's `CLAUDE_CONFIG_DIR` (FR-2, FR-9) — unit-tested on the built `Command`.
+  — 2026-12-07: `cli.rs` tests green (validation 2026-12-07: `specs/research/cohorte-native-v4-validation.md`)
 - [ ] Each actions-menu item starts a session whose first message is the slash command (FR-37).
+  — 2026-12-07: unit-tested (`actions.test.ts`); not observed in the app (validation 2026-12-07: `specs/research/cohorte-native-v4-validation.md`)
 - [ ] Settings · Cohorte shows doctor's non-ok checks with their fix and the 30-day cost (FR-38).
+  — 2026-12-07: real `doctor --json` (exit 1) and `metrics --json` parse; page not observed (validation 2026-12-07: `specs/research/cohorte-native-v4-validation.md`)
 - [ ] With the native integration detected, the plugin's panels are hidden for that project (FR-40).
-- [ ] Parsers pass on every phase-0 fixture, and ignore an added unknown field (FR-3).
+  — 2026-12-07: unit-tested (`plugin.test.ts`); not observed in the app (validation 2026-12-07: `specs/research/cohorte-native-v4-validation.md`)
+- [x] Parsers pass on every phase-0 fixture, and ignore an added unknown field (FR-3).
+  — 2026-12-07: fixture tests green, and every real 4.2.0 document of the live run parsed (validation 2026-12-07: `specs/research/cohorte-native-v4-validation.md`)
 
 ## 10. Reuse from `591f29ce^` (retired integration)
 
@@ -564,3 +575,8 @@ have to match Cohorte's wording to know Continue cannot get past it.
 ### Decision — 2026-12-07
 
 - 2026-12-07 — relayed CP1 approve / CP2 continue no longer send `--note=approved from Francois (no comment)` when nothing was typed: the note is required (card and core). Cohorte records a relayed `--note` as the developer's own validation, so the host must not write it. Branch `fix/cohorte-relay-own-words`.
+
+### Validation run — 2026-12-07
+
+- 2026-12-07 — first run against cohorte 4.2.0 (core live checks + suites): 3 of 11 criteria ticked, the rest annotated; 2 defects (D1 CP2 security question loops, D2 Reframe relayed but person-only), fixes on `fix/cohorte-cp2-terminal-question` and `fix/cohorte-cp2-reframe-person-only`. The two WSL follow-ups above are **not testable on macOS**; the code paths they ask for exist and are unit-tested. Details: `specs/research/cohorte-native-v4-validation.md`.
+- 2026-12-07 — status `shipped` → `in-review`: 3 of 11 acceptance criteria are proven and the live window has not been checked yet; back to `shipped` once the manual pass of `specs/research/cohorte-native-v4-validation.md` is done and D1/D2 are merged.
