@@ -354,7 +354,7 @@ fn live_flow_relays_confirmations_and_waiting_states() {
             ticket: t.clone(),
             cp: "cp1".into(),
             action: "approve".into(),
-            note: None,
+            note: Some("Looks right, go".into()),
         },
     );
     assert!(ok.is_ok());

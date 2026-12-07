@@ -53,7 +53,7 @@ LIVE | CP0 empty answer | cohorte ticket move export-appointments-as-csv backlog
 LIVE | CP0 typed yes | cohorte ticket move export-appointments-as-csv backlog | pty exit 0 | inputs ["yes"] | last line: export-appointments-as-csv: validate → backlog
 LIVE | take | cohorte take export-appointments-as-csv --detach --json --no-interactive --project <sandbox> | exit 0 | classified Ok(())
 LIVE | until CP1 | after 2326 ms | waiting Checkpoint word "cp1" reason Some("the plan is ready")
-LIVE | approve CP1 | cohorte checkpoint export-appointments-as-csv approve --note=approved from Francois (no comment) --detach --json --no-interactive --project <sandbox> | exit 0 | classified Ok(())
+LIVE | approve CP1 | cohorte checkpoint export-appointments-as-csv approve --note=approved from Francois (no comment) [before fix/cohorte-relay-own-words] --detach --json --no-interactive --project <sandbox> | exit 0 | classified Ok(())
 LIVE | until CP2 | after 7648 ms | waiting Checkpoint word "cp2" reason Some("fix asks: Should the export require the admin role? — a security question is answered only at the terminal that runs it: run `cohorte autopilot export-appointments-as-csv` in a terminal")
 LIVE | CP2 document | questions None
 LIVE | reframe CP2 (relayed) | cohorte checkpoint export-appointments-as-csv reframe --note=narrow it --detach --json --no-interactive --project <sandbox> | exit 5 | classified Err("CohortePersonOnly")

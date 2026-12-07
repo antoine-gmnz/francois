@@ -2,7 +2,7 @@
 id: cohorte-native-v4
 feature_id: cohorte-native-v4
 title: Cohorte 4 — native integration over the company-flow CLI
-status: shipped
+status: in-review
 branch: feat/cohorte-native-v4
 created: 2026-12-03
 depends_on: [projects, multi-account, multiple-shells, notifications, command-palette, app-shell, sessions-sidebar]
@@ -579,3 +579,4 @@ have to match Cohorte's wording to know Continue cannot get past it.
 ### Validation run — 2026-12-07
 
 - 2026-12-07 — first run against cohorte 4.2.0 (core live checks + suites): 3 of 11 criteria ticked, the rest annotated; 2 defects (D1 CP2 security question loops, D2 Reframe relayed but person-only), fixes on `fix/cohorte-cp2-terminal-question` and `fix/cohorte-cp2-reframe-person-only`. The two WSL follow-ups above are **not testable on macOS**; the code paths they ask for exist and are unit-tested. Details: `specs/research/cohorte-native-v4-validation.md`.
+- 2026-12-07 — status `shipped` → `in-review`: 3 of 11 acceptance criteria are proven and the live window has not been checked yet; back to `shipped` once the manual pass of `specs/research/cohorte-native-v4-validation.md` is done and D1/D2 are merged.
