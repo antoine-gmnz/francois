@@ -35,6 +35,8 @@ project. Nothing ran against a real Cohorte project or a real `~/.claude*`.
 
 ## Journal
 
+Recorded on `origin/main` before the fixes. On top of the fix stack (Reframe confirmed, note required) the live run still passes 3/3: CP1 is approved with a typed note, and a relayed reframe is refused before any spawn.
+
 ```
 LIVE | detect main | Detected root Some("<sandbox>") worktree None cli Some(CliInfo { version: "4.2.0", path: "~/.nvm/versions/node/v24.21.0/bin/cohorte" })
 LIVE | detect worktree | Detected root Some("<sandbox>") worktree Some(true)
