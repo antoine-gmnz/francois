@@ -142,7 +142,11 @@ pub fn cohorte_refresh(
         .iter()
         .map(|(k, d)| (k.clone(), d.root.clone()))
         .collect();
-    state.lock().cli_probes.clear();
+    {
+        let mut inner = state.lock();
+        inner.cli_probes.clear();
+        inner.watch_unsupported.clear();
+    }
     for (dir, r) in dirs {
         if root.as_ref().is_none_or(|want| r.as_ref() == Some(want)) {
             let d = resolve(&app, &state, &dir);
