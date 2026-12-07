@@ -5,8 +5,8 @@
 // — and loading it must never strand a pane or a panel on something that does not
 // exist. What v4 owns again: the `cohorte` session-panel tab (shown only in a
 // detected project), the `cohorte` Settings page and `cohorte:<absolute root>
-// [/<ticket>]` main tabs. The francois-plugin-cohorte EXTENSION (`ext:cohorte`, a
-// pinned `cohorte` id) is a separate thing and is covered by plugin.test.ts.
+// [/<ticket>]` main tabs. The francois-plugin-cohorte EXTENSION (`ext:cohorte`) is
+// retired (2026-12-07); an installed copy is an ordinary extension, removed by hand.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runtimeCapabilities } from '../../contract/multi-provider-seam';
 import { isAppScopedTab, mainPaneBranch } from '../app/appShell';

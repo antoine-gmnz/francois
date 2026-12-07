@@ -124,14 +124,11 @@ prompt and an empty field, *"Type yes to confirm"*. You type the answer and pres
 If a feature is being driven by `cohorte ui` or another terminal, its card turns read-only —
 *"Driven by … (pid N)"* — with only **Take over…**, itself a typed confirmation.
 
-## Relation to the plugin
+## The old plugin
 
-Before this integration, Cohorte reached Francois only through the
-[`francois-plugin-cohorte`](https://github.com/TheBidouilleAgency/francois-plugin-cohorte)
-[extension](/guide/extensions). The two never show the same project twice: in a project where the
-native integration is `detected`, the plugin's tab and pin are hidden and its row reads *"Replaced by
-the built-in Cohorte integration"*. In every other project — or when the CLI is missing or
-unsupported — the plugin is left as it was.
+The `francois-plugin-cohorte` [extension](/guide/extensions) that used to show Cohorte's health,
+specs and metrics is **retired**: this integration is the only path. If it is still installed,
+remove it with `francois ext remove cohorte` — Francois no longer hides it for you.
 
 ## Known limitations
 

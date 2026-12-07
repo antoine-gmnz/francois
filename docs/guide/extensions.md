@@ -19,7 +19,6 @@ extension.
 
 ```sh
 francois ext install ./my-plugin                    # a local directory
-francois ext install TheBidouilleAgency/cohorte     # → github.com/TheBidouilleAgency/francois-plugin-cohorte
 francois ext install someone/thing                  # → github.com/someone/francois-plugin-thing
 francois ext install git@github.com:you/repo.git    # any git URL
 ```
@@ -31,20 +30,10 @@ name always wins over the remote.
 The extension's **id is its directory name** (`my-plugin`), never something the manifest declares —
 so nothing can impersonate an id you already trust.
 
-::: warning A bare name looks under one fixed owner
-`francois ext install <name>` (no `owner/`) resolves to `github.com/antoine-gmnz/francois-plugin-<name>`.
-The Cohorte plugin is not published there — it lives at
-[`TheBidouilleAgency/francois-plugin-cohorte`](https://github.com/TheBidouilleAgency/francois-plugin-cohorte),
-so install it with the `owner/name` form above (or its full git URL). Either way it lands under the
-id `cohorte`.
-:::
-
-::: tip The Cohorte plugin steps aside for the built-in integration
-Francois now integrates Cohorte 4 natively (see [Cohorte](/guide/cohorte)). In a project where that
-integration detects Cohorte 4 — the project's markers are there and a supported `cohorte` CLI
-answers — the plugin's tab and pin are hidden for that project and its row reads *"Replaced by the
-built-in Cohorte integration"*, so the same project never shows two Cohorte views. In any other
-project, or when the CLI is missing or unsupported, the plugin behaves as before.
+::: info Cohorte is built in
+The `francois-plugin-cohorte` extension is **retired** (December 2026): Cohorte 4 is integrated
+natively (see [Cohorte](/guide/cohorte)). If you installed the plugin, remove it with
+`francois ext remove cohorte`.
 :::
 
 To try the bundled example:
