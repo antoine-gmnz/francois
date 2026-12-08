@@ -4,7 +4,7 @@
 
 use super::actions::{self, Action, Decision};
 use super::documents;
-use super::{cli, confirm, detect, emit, poller};
+use super::{cli, confirm, detect, emit, poller, run_log};
 use super::{
     CohorteState, ControlReply, DetectState, Detection, Event, FeatureState, Health, Metrics,
     Ticket,
@@ -237,6 +237,36 @@ pub fn cohorte_metrics(
     }
     let (_, dir) = account(&app, &root, &session_id);
     poller::fetch_metrics(&app, &root, dir).into()
+}
+
+// ---------- run (agent output) ----------
+
+/// francois:cohorte:run — one agent run's record (its words, its questions, the
+/// replies), read from the account's `cohorte-ui/runs/`. `None` when there is
+/// none to read (not written yet, or a WSL project whose record lives inside
+/// the distro and no account dir points there).
+#[tauri::command(async)]
+pub fn cohorte_run(
+    app: AppHandle,
+    state: State<'_, CohorteState>,
+    root: String,
+    project_id: String,
+    run_id: String,
+    session_id: Option<String>,
+) -> IpcResult<Option<run_log::Run>> {
+    if let Err(e) = require_detected(&state, &root) {
+        return e.into();
+    }
+    let (_, dir) = account(&app, &root, &session_id);
+    let base = match dir {
+        Some(d) => std::path::PathBuf::from(d),
+        None if crate::wsl::is_wsl_unc_path(&root) => return ok(None),
+        None => match dirs::home_dir() {
+            Some(h) => h.join(".claude"),
+            None => return ok(None),
+        },
+    };
+    run_log::read_run(&base, &project_id, &run_id).into()
 }
 
 // ---------- act ----------

@@ -12,6 +12,8 @@ import type {
   CohorteMetrics,
   CohorteRefreshPayload,
   CohorteRootPayload,
+  CohorteRun,
+  CohorteRunPayload,
   CohorteTicketsData,
   CohorteTicketsPayload,
 } from '../../contract/cohorte-native-v4';
@@ -752,6 +754,7 @@ export const cohorteRefresh = (p: CohorteRefreshPayload = {}) => ipc<Result<void
 export const cohorteTickets = (p: CohorteTicketsPayload) => ipc<Result<CohorteTicketsData>>('cohorte_tickets', p);
 export const cohorteHealth = (p: CohorteRootPayload) => ipc<Result<CohorteHealth>>('cohorte_health', p);
 export const cohorteMetrics = (p: CohorteRootPayload) => ipc<Result<CohorteMetrics>>('cohorte_metrics', p);
+export const cohorteRun = (p: CohorteRunPayload) => ipc<Result<CohorteRun | null>>('cohorte_run', p);
 export const cohorteAct = (p: CohorteActPayload) => ipc<Result<CohorteActData>>('cohorte_act', p);
 export const cohorteConfirmStart = (p: CohorteConfirmStartPayload) => ipc<Result<CohorteConfirmStartData>>('cohorte_confirm_start', p);
 /** FR-15/FR-16: the ONLY write path to a confirmation PTY — one caller, the card's typed-answer field. */

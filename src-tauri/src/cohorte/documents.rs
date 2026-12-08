@@ -10,8 +10,9 @@
 
 use super::schema::{control_reply, error_message, has_controls, pending_control};
 use super::{
-    Checkpoint, CommandCost, ControlReply, Drive, Driver, Feature, FeatureState, Health,
-    HealthCheck, HealthSummary, Metrics, Ticket, Waiting, WaitingCode,
+    Checkpoint, CommandCost, ControlReply, Decision, Drive, Driver, Feature, FeatureState, Health,
+    HealthCheck, HealthSummary, Metrics, Plan, PlanCriterion, PlanSurface, Stage, Ticket, Waiting,
+    WaitingCode,
 };
 use crate::ipc::{AppError, ErrorCode};
 use serde_json::Value;
@@ -96,8 +97,93 @@ pub fn parse_feature(v: &Value) -> Result<Feature, AppError> {
         error: s(v, "error"),
         warning: s(v, "warning"),
         updated_at: s_or(v, "updatedAt", ""),
+        created_at: s(v, "createdAt"),
+        project_id: s(v, "projectId"),
+        lead_run_id: s(v, "leadRunId"),
+        current_run_id: s(v, "currentRunId"),
+        plan: v.get("plan").filter(|p| p.is_object()).map(parse_plan),
+        stages: objects(v, "stages").map(parse_stage).collect(),
+        decisions: objects(v, "decisions").map(parse_decision).collect(),
         id,
     })
+}
+
+fn objects<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    v.get(key)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|x| x.is_object())
+}
+
+/// An array of strings; non-string entries are dropped, or read through their
+/// `text`/`question` field when they are objects (Cohorte's shapes are not pinned).
+fn strings(v: &Value, key: &str) -> Vec<String> {
+    v.get(key)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|x| {
+            x.as_str()
+                .map(str::to_owned)
+                .or_else(|| s(x, "text"))
+                .or_else(|| s(x, "question"))
+        })
+        .collect()
+}
+
+fn parse_plan(p: &Value) -> Plan {
+    Plan {
+        summary: s_or(p, "summary", ""),
+        criteria: p
+            .get("criteria")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .filter_map(|(i, c)| {
+                let text = c.as_str().map(str::to_owned).or_else(|| s(c, "text"))?;
+                Some(PlanCriterion {
+                    id: s(c, "id").unwrap_or_else(|| format!("C{}", i + 1)),
+                    text,
+                })
+            })
+            .collect(),
+        surfaces: objects(p, "surfaces")
+            .map(|x| PlanSurface {
+                key: s_or(x, "key", ""),
+                tasks: strings(x, "tasks"),
+            })
+            .collect(),
+        risks: strings(p, "risks"),
+        assumptions: strings(p, "assumptions"),
+        questions: strings(p, "questions"),
+        size: s(p, "size"),
+    }
+}
+
+fn parse_stage(x: &Value) -> Stage {
+    Stage {
+        stage: s_or(x, "stage", ""),
+        run_id: s(x, "runId").filter(|r| !r.is_empty()),
+        model: s(x, "model"),
+        status: s_or(x, "status", ""),
+        cost_usd: x.get("costUsd").and_then(Value::as_f64),
+        started_at: s(x, "startedAt"),
+        ended_at: s(x, "endedAt"),
+        note: s(x, "note"),
+    }
+}
+
+fn parse_decision(x: &Value) -> Decision {
+    Decision {
+        stage: s_or(x, "stage", ""),
+        question: s_or(x, "question", ""),
+        chosen: s_or(x, "chosen", ""),
+        by: s_or(x, "by", ""),
+        rationale: s(x, "rationale").filter(|r| !r.is_empty()),
+        at: s_or(x, "at", ""),
+    }
 }
 
 /// Cohorte's `driver` → the contract's `{by, pid}` (`cli` = another terminal).
@@ -151,7 +237,8 @@ fn answer_at(rest: Option<&Value>, checkpoint: Option<&Value>) -> Option<String>
 ///
 ///  1. `rest.code` 4 / 5 (action documents) → `elsewhere` / `person`;
 ///  2. a parked question (`waiting[]` non-empty, or `rest.code` 3) → `question`;
-///  3. an open checkpoint, or the lead waiting → `checkpoint` / `lead`;
+///  3. an open checkpoint, or the lead waiting → `checkpoint` / `lead` — except a
+///     lead wait while our own drive still runs (a reply is being worked on) → `none`;
 ///  4. phase `failed` (or `rest.code` 1) → `error`;
 ///  5. a foreign `driver` that no detached drive of ours explains → `elsewhere`;
 ///  6. otherwise `none`.
@@ -212,6 +299,11 @@ pub fn derive_waiting(
         && feature.get("currentRunId").is_none_or(Value::is_null);
     if checkpoint.is_some() || rest_code == Some(2) || lead_word || lead_by_phase {
         if lead_word || (checkpoint.is_none() && (lead_by_phase || phase == "framing")) {
+            // Our own drive is still running the lead's turn (a reply was just
+            // sent): the lead is working, not waiting — no reply box yet.
+            if checkpoint.is_none() && drive.is_some_and(|d| d.running) {
+                return mk(WaitingCode::None, phase, None);
+            }
             return mk(
                 WaitingCode::Lead,
                 "lead".into(),
@@ -256,6 +348,7 @@ fn parse_drive(v: &Value) -> Option<Drive> {
         log: s_or(d, "log", ""),
         running: d.get("running").and_then(Value::as_bool).unwrap_or(false),
         tail: tail.into_iter().skip(skip).collect(),
+        started_at: s(d, "startedAt"),
     })
 }
 
@@ -380,6 +473,7 @@ pub fn parse_action(
                     log: s_or(d, "log", ""),
                     running: true,
                     tail: Vec::new(),
+                    started_at: s(d, "startedAt"),
                 });
             Some(FeatureState {
                 waiting: derive_waiting(doc.get("rest"), &[], raw, drive.as_ref()),
@@ -710,11 +804,90 @@ mod tests {
             log: String::new(),
             running: true,
             tail: vec![],
+            started_at: None,
         };
         assert_eq!(
             derive_waiting(None, &[], &f, Some(&running)).code,
             WaitingCode::None
         );
+    }
+
+    #[test]
+    fn a_lead_wait_while_our_drive_runs_is_the_lead_working() {
+        let f = serde_json::json!({"id":"a","phase":"framing","currentRunId":null});
+        let rest = serde_json::json!({"code":2,"waiting":"lead","reason":"reply"});
+        let running = Drive {
+            pid: 9,
+            log: String::new(),
+            running: true,
+            tail: vec![],
+            started_at: None,
+        };
+        assert_eq!(
+            derive_waiting(Some(&rest), &[], &f, Some(&running)).code,
+            WaitingCode::None
+        );
+        let stopped = Drive {
+            running: false,
+            ..running
+        };
+        assert_eq!(
+            derive_waiting(Some(&rest), &[], &f, Some(&stopped)).code,
+            WaitingCode::Lead
+        );
+    }
+
+    #[test]
+    fn a_real_abandoned_status_carries_its_plan_runs_and_decisions() {
+        // Captured live from cohorte 4.2.0 (`autopilot <id> --status --json`).
+        let d = parse_status(
+            include_str!("fixtures/v4.2.0/status-abandoned-with-plan.json"),
+            None,
+            0,
+        )
+        .unwrap();
+        let f = &d.state.feature;
+        assert_eq!(f.phase, "abandoned");
+        let plan = f.plan.as_ref().unwrap();
+        assert!(plan.summary.starts_with("The '/' command popup"));
+        assert_eq!(plan.criteria.len(), 6);
+        assert_eq!(plan.surfaces[0].key, "frontend");
+        assert_eq!(plan.size.as_deref(), Some("S"));
+        assert_eq!(f.stages[0].stage, "learn");
+        assert_eq!(f.stages[0].run_id.as_deref(), Some("f2d0b904"));
+        assert_eq!(f.lead_run_id.as_deref(), Some("2be2c3ec"));
+        assert_eq!(f.project_id.as_deref(), Some("a0fcf91677"));
+        assert_eq!(f.stages[0].status, "running");
+        assert_eq!(f.decisions[0].chosen, "abandon");
+        assert!(f.created_at.is_some());
+        assert_eq!(d.state.waiting.code, WaitingCode::None);
+    }
+
+    #[test]
+    fn plan_stages_and_decisions_are_read_tolerantly() {
+        let f = serde_json::json!({
+            "id":"a","phase":"abandoned","createdAt":"2026-12-07T16:20:59Z",
+            "plan":{"summary":"s","criteria":[{"id":"C1","text":"one"},"two",3],
+                    "surfaces":[{"key":"frontend","tasks":["t1",{"x":1}]}],
+                    "risks":["r"],"assumptions":[],"questions":[{"question":"q?"}],"size":"S"},
+            "stages":[{"stage":"learn","model":"sonnet","status":"running","costUsd":null,
+                       "startedAt":"2026-12-07T16:54:48Z","endedAt":null,"note":"abandoned"}, 7],
+            "decisions":[{"stage":"cp1","question":"Abandon","chosen":"abandon","by":"human",
+                          "rationale":"","at":"2026-12-07T16:54:48Z"}]
+        });
+        let feat = parse_feature(&f).unwrap();
+        let plan = feat.plan.unwrap();
+        assert_eq!(plan.criteria.len(), 2);
+        assert_eq!(plan.criteria[1].id, "C2");
+        assert_eq!(plan.surfaces[0].tasks, vec!["t1"]);
+        assert_eq!(plan.questions, vec!["q?"]);
+        assert_eq!(feat.stages.len(), 1);
+        assert_eq!(feat.stages[0].cost_usd, None);
+        assert_eq!(feat.decisions[0].rationale, None);
+        assert_eq!(feat.created_at.as_deref(), Some("2026-12-07T16:20:59Z"));
+        let bare =
+            parse_feature(&serde_json::json!({"id":"b","phase":"framing","plan":null})).unwrap();
+        assert!(bare.plan.is_none() && bare.stages.is_empty() && bare.decisions.is_empty());
     }
 
     #[test]
