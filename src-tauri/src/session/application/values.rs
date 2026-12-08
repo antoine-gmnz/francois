@@ -41,6 +41,10 @@ pub struct TurnContext {
     /// the rest. No adapter re-reads the session mid-turn, which is what makes
     /// FR-4's next-turn semantics uniform across runtimes.
     pub(crate) response_mode: crate::session::ResponseMode,
+    /// orchestrator-session FR-3: the core-owned prompt appended to every
+    /// turn of an orchestrator; `None` for every other session. Built by
+    /// `begin_turn` (it needs the project registry) and never serialized.
+    pub(crate) orchestrator_prompt: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]

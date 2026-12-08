@@ -284,6 +284,20 @@ pub enum ErrorCode {
     CohorteConfirmBusy,
     /// cohorte-native-v4
     CohorteConfirmGone,
+    /// orchestrator-session FR-14: direct spawn while askBeforeSpawn
+    OrchestratorPlanRequired,
+    /// orchestrator-session: maxParallel/maxSessions hit (detail: OrchestratorLimitDetail)
+    OrchestratorLimit,
+    /// orchestrator-session FR-17 (detail: OrchestratorBudgetDetail)
+    OrchestratorBudgetReached,
+    /// orchestrator-session: project not in scope (detail: OrchestratorScopeDetail)
+    OrchestratorOutOfScope,
+    /// orchestrator-session FR-15: grandchild spawn with allowNested false
+    OrchestratorNestingOff,
+    /// orchestrator-session FR-16: an orchestrator deciding its own child's ask
+    OrchestratorCannotDecide,
+    /// orchestrator-session: decide on a plan that is not 'proposed' (detail: PlanNotPendingDetail)
+    PlanNotPending,
 }
 
 impl ErrorCode {
@@ -426,6 +440,13 @@ impl ErrorCode {
         ErrorCode::CohortePersonOnly,
         ErrorCode::CohorteConfirmBusy,
         ErrorCode::CohorteConfirmGone,
+        ErrorCode::OrchestratorPlanRequired,
+        ErrorCode::OrchestratorLimit,
+        ErrorCode::OrchestratorBudgetReached,
+        ErrorCode::OrchestratorOutOfScope,
+        ErrorCode::OrchestratorNestingOff,
+        ErrorCode::OrchestratorCannotDecide,
+        ErrorCode::PlanNotPending,
     ];
 
     /// The wire spelling — identical to what `Serialize` produces (pinned by
@@ -568,6 +589,13 @@ impl ErrorCode {
             ErrorCode::CohortePersonOnly => "COHORTE_PERSON_ONLY",
             ErrorCode::CohorteConfirmBusy => "COHORTE_CONFIRM_BUSY",
             ErrorCode::CohorteConfirmGone => "COHORTE_CONFIRM_GONE",
+            ErrorCode::OrchestratorPlanRequired => "ORCHESTRATOR_PLAN_REQUIRED",
+            ErrorCode::OrchestratorLimit => "ORCHESTRATOR_LIMIT",
+            ErrorCode::OrchestratorBudgetReached => "ORCHESTRATOR_BUDGET_REACHED",
+            ErrorCode::OrchestratorOutOfScope => "ORCHESTRATOR_OUT_OF_SCOPE",
+            ErrorCode::OrchestratorNestingOff => "ORCHESTRATOR_NESTING_OFF",
+            ErrorCode::OrchestratorCannotDecide => "ORCHESTRATOR_CANNOT_DECIDE",
+            ErrorCode::PlanNotPending => "PLAN_NOT_PENDING",
         }
     }
 }

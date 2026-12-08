@@ -744,6 +744,9 @@ const SESSION_EVENT_HANDLERS: { [T in SessionEvent['type']]: SessionEventHandler
     dispatch({ t: 'permissionResolved', blockId: e.blockId, state: e.state, rule: e.rule }),
   // slash-menu FR-10: idempotent replace — an open popup refilters in place
   'session.commands': (_dispatch, setters, e) => setters.setCommands(e.commands),
+  // orchestrator-session §6: the Fleet reads it from orchestratorStore (fed by
+  // the fleet-wide router consumer); the Conductor's transcript does not.
+  'orchestrator.update': ignoreEvent,
   // pi-transcript-events §5: the transcript-block kinds of RuntimeEventPayload
   // (TranscriptRuntimePayload) forward to the same reducer actions their
   // plain-Claude counterparts use; run.state/capabilities/failure stay

@@ -26,6 +26,7 @@ function eventSessionId(e: SessionEvent): SessionId | null {
   if (e.type === 'session.meta') return e.meta.id;
   if (e.type === 'agent.update') return e.agent.sessionId;
   if (e.type === 'workflow.update') return e.run.sessionId;
+  if (e.type === 'orchestrator.update') return e.state.sessionId; // orchestrator-session: id inside the payload
   if ('sessionId' in e) return e.sessionId;
   return null;
 }

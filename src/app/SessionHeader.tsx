@@ -25,6 +25,7 @@ import type { ExtensionId } from '../../contract/extensions';
 import { CloudChip } from '../features/cloud-sessions/CloudChip';
 import ExtensionsBarMenu from '../features/extensions/ExtensionsBarMenu';
 import { RemoteControlBadge } from '../features/remote/RemoteControlBadge';
+import { OrchestratorActions, OrchestratorBadges } from '../features/orchestrator/OrchestratorHeader';
 import { activeRetry, retryLabel } from '../features/sessions/retry-status';
 import { worktreeChipLabel } from '../features/sessions/worktree';
 import { agentTabLabel, tabIdFor, type AgentTabRef } from '../lib/agent-tab';
@@ -119,7 +120,10 @@ export default function SessionHeader({
           >
             {active.name}
           </button>
-          {retry ? (
+          {active.orchestrator ? (
+            // orchestrator-session: the Orchestrator tag + the fleet's state chip
+            <OrchestratorBadges session={active} />
+          ) : retry ? (
             // audit C4: a turn waiting out a provider retry reads as such, not "Running"
             <span className="session-header__state session-header__state--retrying" title={`Turn running ${formatElapsed(elapsedMs)}`}>
               <StateIcon kind={kind} size={11} />
@@ -181,7 +185,9 @@ export default function SessionHeader({
         </div>
       )}
 
-      {busy && (
+      {active.orchestrator && <OrchestratorActions session={active} />}
+
+      {busy && !active.orchestrator && (
         <Button className="session-header__stop" title="interrupt this turn · ⌃C" onClick={() => void sessionInterrupt(active.id)}>
           <Icon name="stop" size={12} className="session-header__stop-glyph" />
           Stop

@@ -501,4 +501,24 @@ mod tests {
         assert!(events.iter().any(|e| matches!(e,
             RuntimeEvent::ModelUsageReported { models } if models.len() == 1)));
     }
+
+    // ---------- orchestrator-session FR-17 ----------
+
+    #[test]
+    fn every_result_line_publishes_its_own_turn_tokens() {
+        let env = replay(&[
+            json!({ "type": "result", "subtype": "success",
+                "usage": { "input_tokens": 7, "cache_read_input_tokens": 900, "output_tokens": 3 } }),
+            json!({ "type": "result", "subtype": "success" }),
+        ]);
+        let events = env.events.lock().unwrap();
+        let tokens: Vec<Option<u64>> = events
+            .iter()
+            .filter_map(|e| match e {
+                RuntimeEvent::TurnTokens { tokens } => Some(*tokens),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tokens, vec![Some(10), None]);
+    }
 }

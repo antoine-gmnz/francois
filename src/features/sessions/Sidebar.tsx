@@ -30,6 +30,8 @@ import { openFeature } from '../cohorte/actions';
 import { isCohorteTab } from '../cohorte/tab';
 import { useCohorteRoster } from '../cohorte/useCohorteRoster';
 import { StateRosterBody } from './StateRosterBody';
+import { nestStateNodes, rosterNesting } from './roster-nesting';
+import { useRosterFamily } from './useRosterFamily';
 import { useRosterPulls } from './useRosterPulls';
 import { useRowCursorClamp } from './useRowCursorClamp';
 import { useSessionFleetSync } from './useSessionFleetSync';
@@ -122,7 +124,13 @@ export default function Sidebar({ home }: { home: string }) {
   const unseenTurns = useStore((s) => s.unseenTurns);
   // cohorte-native-v4 FR-35: a session linked to a waiting Cohorte feature joins WAITING ON YOU.
   const cohorte = useCohorteRoster(inScope, projects.find((p) => p.id === activeProjectId)?.root ?? null);
-  const forceAttention = useMemo(() => new Set(cohorte.bySession.keys()), [cohorte]);
+  // orchestrator-session FR-23: an orchestrator with a proposed plan or a reached
+  // budget joins WAITING ON YOU too, whatever its own status.
+  const family = useRosterFamily(inScope, sessions);
+  const forceAttention = useMemo(
+    () => new Set([...cohorte.bySession.keys(), ...family.attentionIds]),
+    [cohorte, family.attentionIds],
+  );
   const stateNodes = useMemo(
     () => groupSessionsByState(inScope, unseenTurns, forceAttention),
     [inScope, unseenTurns, forceAttention],
@@ -131,10 +139,13 @@ export default function Sidebar({ home }: { home: string }) {
 
   // roster-group-tier: the innermost tier, nested inside every state band —
   // paint only, derived per render from the already-registered projects/groups.
+  // cli-companion FR-38–40 (built here, see roster-nesting.ts): children follow
+  // their parent inside each painted list — the cursor walks the same order.
   const groupedStateNodes = useMemo(
-    () => withGroupTiers(stateNodes, projects, groupRegistry),
+    () => nestStateNodes(withGroupTiers(stateNodes, projects, groupRegistry)),
     [stateNodes, projects, groupRegistry],
   );
+  const nesting = useMemo(() => rosterNesting(groupedStateNodes, sessions), [groupedStateNodes, sessions]);
   const [collapsedTiers, setCollapsedTiers] = useState<ReadonlySet<string>>(loadCollapsedTiers);
 
   // The FLAT painted order — what the keyboard cursor indexes, so ↑/↓ always
@@ -402,6 +413,8 @@ export default function Sidebar({ home }: { home: string }) {
           home={home}
           now={now}
           cohorte={cohorte}
+          family={family}
+          nesting={nesting}
           cursorIndex={focused ? rowCursor : -1}
           activeSessionId={activeSessionId}
           derived={derived}

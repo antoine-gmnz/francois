@@ -139,4 +139,11 @@ export type ErrorCode =
   | 'COHORTE_DRIVEN_ELSEWHERE' // cohorte-native-v4: exit 4: another driver holds the feature (detail: { by, pid })
   | 'COHORTE_PERSON_ONLY' // cohorte-native-v4: exit 5: the verb needs a person-typed confirmation
   | 'COHORTE_CONFIRM_BUSY' // cohorte-native-v4: a confirmation PTY is already open for this root
-  | 'COHORTE_CONFIRM_GONE'; // cohorte-native-v4: the confirmation PTY is no longer alive
+  | 'COHORTE_CONFIRM_GONE' // cohorte-native-v4: the confirmation PTY is no longer alive
+  | 'ORCHESTRATOR_PLAN_REQUIRED' // orchestrator-session FR-14: direct spawn while askBeforeSpawn
+  | 'ORCHESTRATOR_LIMIT' // orchestrator-session: maxParallel/maxSessions hit (detail: OrchestratorLimitDetail)
+  | 'ORCHESTRATOR_BUDGET_REACHED' // orchestrator-session FR-17 (detail: OrchestratorBudgetDetail)
+  | 'ORCHESTRATOR_OUT_OF_SCOPE' // orchestrator-session: project not in scope (detail: OrchestratorScopeDetail)
+  | 'ORCHESTRATOR_NESTING_OFF' // orchestrator-session FR-15: grandchild spawn with allowNested false
+  | 'ORCHESTRATOR_CANNOT_DECIDE' // orchestrator-session FR-16: an orchestrator deciding its own child's ask (detail: { session })
+  | 'PLAN_NOT_PENDING'; // orchestrator-session: decide on a plan that is not 'proposed' (detail: PlanNotPendingDetail)

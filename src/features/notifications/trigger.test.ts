@@ -4,6 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionEvent, SessionMeta, SessionStatus } from '../../../contract/common';
+import type { OrchestratorState } from '../../../contract/orchestrator-session';
 import { deriveTrigger, type DeriveState } from './trigger';
 
 const { listenMock } = vi.hoisted(() => ({ listenMock: vi.fn() }));
@@ -14,7 +15,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: listenMock }));
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 function freshState(): DeriveState {
-  return { lastStatus: new Map(), seenAsks: new Set() };
+  return { lastStatus: new Map(), seenAsks: new Set(), seenPlans: new Set(), budgetReached: new Map() };
 }
 
 const permissionAsked = (sessionId: string, blockId: string, toolName = 'Bash'): SessionEvent => ({
@@ -183,6 +184,41 @@ describe('deriveTrigger (FR-1, moved verbatim from notifications.test.ts)', () =
     deriveTrigger(status('s1', 'running'), state);
     deriveTrigger(status('s1', 'idle'), state);
     expect(state.lastStatus.get('s1')).toBe('idle');
+  });
+});
+
+describe('deriveTrigger — orchestrator-session FR-24 (blocked-on-you class)', () => {
+  const update = (over: Partial<OrchestratorState>): SessionEvent => ({
+    type: 'orchestrator.update',
+    state: { sessionId: 'o1', plan: null, paused: false, tokensUsed: 0, tokensPartial: false, budgetReached: false, spawnedTotal: 0, liveChildren: 0, ...over },
+  });
+  const plan = (id: string, state: 'proposed' | 'approved', n = 2): OrchestratorState['plan'] => ({
+    id,
+    state,
+    proposedAt: 0,
+    steps: Array.from({ length: n }, (_, i) => ({ index: i + 1, name: `s${i}`, projectId: 'p', brief: 'b', dependsOn: [], state: 'draft', argvPreview: '' })),
+  });
+
+  it('a newly proposed plan fires once as attention', () => {
+    const st = freshState();
+    expect(deriveTrigger(update({ plan: plan('p1', 'proposed', 3) }), st)).toEqual({
+      class: 'attention',
+      kind: 'approval',
+      sessionId: 'o1',
+      toolName: 'spawn 3 sessions',
+    });
+    expect(deriveTrigger(update({ plan: plan('p1', 'proposed', 3), tokensUsed: 10 }), st)).toBeNull();
+    expect(deriveTrigger(update({ plan: plan('p1', 'approved', 3) }), st)).toBeNull();
+    expect(deriveTrigger(update({ plan: plan('p2', 'proposed', 1) }), st)).toMatchObject({ toolName: 'spawn 1 session' });
+  });
+
+  it('budget reached fires on the rising edge only', () => {
+    const st = freshState();
+    expect(deriveTrigger(update({ budgetReached: false }), st)).toBeNull();
+    expect(deriveTrigger(update({ budgetReached: true }), st)).toMatchObject({ class: 'attention', sessionId: 'o1', toolName: 'token budget reached' });
+    expect(deriveTrigger(update({ budgetReached: true, tokensUsed: 5 }), st)).toBeNull();
+    expect(deriveTrigger(update({ budgetReached: false }), st)).toBeNull();
+    expect(deriveTrigger(update({ budgetReached: true }), st)).not.toBeNull();
   });
 });
 

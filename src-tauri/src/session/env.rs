@@ -44,6 +44,10 @@ pub trait SessionEnv: Send + Sync {
     /// summary. Named for the effect, not the call, so a test double can be a
     /// no-op without pretending to understand the diff domain.
     fn note_file_diff(&self, session_id: &str, cwd: &str);
+    /// orchestrator-session FR-17: a claude-code turn completed with this
+    /// input + output usage (`None` = reported none). Default: nothing — a
+    /// test double has no orchestrator to charge.
+    fn note_turn_tokens(&self, _session_id: &str, _tokens: Option<u64>) {}
     /// The installed-skills/commands inventory for `cwd` (slash-menu FR-3/4),
     /// injected rather than read straight off disk — the parse path's own
     /// review finding: `discover_skills` walks the LIVE `~/.claude/skills`,
@@ -92,6 +96,9 @@ impl SessionEnv for AppHandle {
     }
     fn persist(&self) {
         crate::session::persist(self, self.state::<Engine>().inner());
+    }
+    fn note_turn_tokens(&self, session_id: &str, tokens: Option<u64>) {
+        crate::session::orchestration::note_turn_tokens(self, session_id, tokens);
     }
     fn append_transcript(&self, session_id: &str, block: &BufBlock) {
         crate::session::append_transcript(self, session_id, block);

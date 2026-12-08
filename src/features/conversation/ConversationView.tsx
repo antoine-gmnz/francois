@@ -69,6 +69,14 @@ export interface ConversationViewProps {
    * mounts one view at a time (`SplitPane`).
    */
   visible?: boolean;
+  /**
+   * orchestrator-session FR-22: what the Conductor appends after the last turn,
+   * inside the scrolling column — the spawn group, the routed-to-you notice and
+   * the plan approval card. Absent ⇒ nothing.
+   */
+  transcriptTail?: ReactNode;
+  /** orchestrator-session: the composer's resting placeholder. */
+  idlePlaceholder?: string;
 }
 
 export default function ConversationView({
@@ -78,6 +86,8 @@ export default function ConversationView({
   inertFooter,
   onOpenShell,
   visible = true,
+  transcriptTail,
+  idlePlaceholder,
 }: ConversationViewProps) {
   const meta = useSessionMeta(sessionId);
   const {
@@ -250,6 +260,7 @@ export default function ConversationView({
                 ))}
               </>
             )}
+            {transcriptTail && !hydrationError && !showSkeleton && <div className="conv-item">{transcriptTail}</div>}
           </div>
 
           {!isPinned && <JumpToLatestChip onClick={jumpToLatest} />}
@@ -275,6 +286,7 @@ export default function ConversationView({
           dispatch={dispatch}
           setPinned={setPinned}
           showSkeleton={showSkeleton}
+          idlePlaceholder={idlePlaceholder}
         />}
       </div>
     </TranscriptSession.Provider>

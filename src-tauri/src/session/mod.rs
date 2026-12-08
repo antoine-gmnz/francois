@@ -44,6 +44,10 @@ mod interactive;
 mod mcp;
 mod mcp_approval;
 pub(crate) mod models;
+/// orchestrator-session: the config/parent value types a session stores, and
+/// the hook seam through which the `orchestrator` domain is told about
+/// creates, status changes, removals and turn usage (see the module doc).
+pub(crate) mod orchestration;
 mod persistence;
 // claude-project-health: folder trust as `-p` reads it + Cohorte guard checks.
 mod project_health;
@@ -234,6 +238,10 @@ pub use models::{
     model_cache, refresh_models, refresh_models_for, resolve_context_tokens, resolve_model_display,
     resolve_model_display_from_catalog, session_models, warm_model_cache, ModelInfo,
     DEFAULT_CONTEXT_LIMIT,
+};
+pub use orchestration::{
+    publish_session_meta, register_orchestration, ChildView, OrchestrationHooks,
+    OrchestratorChildDefaults, OrchestratorConfig, OrchestratorLimits,
 };
 pub use project_health::{
     __cmd__session_project_health, __cmd__session_trust_folder,
@@ -496,6 +504,13 @@ pub struct SessionMeta {
     /// Live only — never persisted; cleared by the turn's next progress.
     #[serde(skip_serializing_if = "Option::is_none")]
     retry: Option<events::SessionRetry>,
+    /// cli-companion FR-28 (mirrored by orchestrator-session): the session
+    /// that created this one. Absent ⇔ no parent; never re-validated.
+    #[serde(rename = "parentSessionId", skip_serializing_if = "Option::is_none")]
+    parent_session_id: Option<String>,
+    /// orchestrator-session FR-2: present ⇔ this session is an orchestrator.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    orchestrator: Option<OrchestratorConfig>,
 }
 
 #[derive(Serialize, Clone)]
@@ -1027,6 +1042,13 @@ pub struct Session {
     /// (`SessionMeta.retry`). In-memory only — set by the projection's
     /// `Retry` arm, cleared by the turn's next progress event.
     retry: Option<events::SessionRetry>,
+    /// cli-companion FR-28 (mirrored): set at creation only, persisted, never
+    /// re-validated. NOT a `Session::new` parameter — `session_create` is the
+    /// single writer.
+    parent_session_id: Option<String>,
+    /// orchestrator-session FR-2: set at creation only; only `limits` ever
+    /// changes afterwards (`Engine::set_orchestrator_limits`).
+    orchestrator: Option<OrchestratorConfig>,
 }
 
 impl Session {
@@ -1148,6 +1170,8 @@ impl Session {
             metrics: None,
             model_efforts: Vec::new(),
             retry: None,
+            parent_session_id: None,
+            orchestrator: None,
         }
     }
 
@@ -1244,6 +1268,8 @@ impl Session {
             metrics: self.metrics.clone(),
             resource_policy: self.resource_policy,
             retry: self.retry.clone(),
+            parent_session_id: self.parent_session_id.clone(),
+            orchestrator: self.orchestrator.clone(),
         }
     }
 

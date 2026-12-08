@@ -381,6 +381,7 @@ mod tests {
             extra_args: Vec::new(),
             session_env: Default::default(),
             response_mode: crate::session::ResponseMode::Default,
+            orchestrator_prompt: None,
         };
         assert_eq!(ctx.session_id, "s1");
         assert!(ctx.mode == TurnMode::Normal);

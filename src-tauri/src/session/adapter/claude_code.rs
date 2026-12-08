@@ -48,6 +48,35 @@ pub fn turn_args(
     extra_args: &[String],
     response_mode: crate::session::ResponseMode,
 ) -> Vec<String> {
+    turn_args_with(
+        model_id,
+        resume,
+        effort,
+        advisor,
+        permission_mode,
+        system_prompt,
+        extra_args,
+        response_mode,
+        None,
+    )
+}
+
+/// `turn_args` plus orchestrator-session FR-3's core-owned prompt, which is
+/// APPENDED on every orchestrator turn. It shares ONE `--append-system-prompt`
+/// with the response-mode directive (prompt first, then how to write) rather
+/// than relying on the CLI accepting the flag twice.
+#[allow(clippy::too_many_arguments)]
+pub fn turn_args_with(
+    model_id: &str,
+    resume: Option<&str>,
+    effort: Option<&str>,
+    advisor: Option<&str>,
+    permission_mode: &str,
+    system_prompt: Option<&str>,
+    extra_args: &[String],
+    response_mode: crate::session::ResponseMode,
+    appended_prompt: Option<&str>,
+) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "-p".into(),
         "--output-format".into(),
@@ -87,8 +116,14 @@ pub fn turn_args(
     // included, and is APPENDED AFTER a profile's replace-mode prompt — the
     // profile says who the model is, the mode says how it writes. 'default'
     // omits the flag entirely rather than appending an empty instruction.
-    if let Some(directive) = response_mode.directive() {
-        args.extend(["--append-system-prompt".into(), directive.into()]);
+    let appended = match (appended_prompt, response_mode.directive()) {
+        (Some(prompt), Some(directive)) => Some(format!("{prompt}\n\n{directive}")),
+        (Some(prompt), None) => Some(prompt.to_string()),
+        (None, Some(directive)) => Some(directive.to_string()),
+        (None, None) => None,
+    };
+    if let Some(text) = appended {
+        args.extend(["--append-system-prompt".into(), text]);
     }
     if let Some(r) = resume {
         args.extend(["--resume".into(), r.into()]);
@@ -438,7 +473,7 @@ pub(super) fn begin_native_turn(
     sink: Arc<dyn RuntimeEventSink>,
     launch: impl FnOnce(String, Vec<String>) -> (String, Vec<String>),
 ) -> Result<Arc<dyn TurnControl>, AppError> {
-    let args = turn_args(
+    let args = turn_args_with(
         &ctx.model_id,
         ctx.resume.as_deref(),
         ctx.effort.as_deref(),
@@ -447,6 +482,7 @@ pub(super) fn begin_native_turn(
         ctx.system_prompt.as_deref(),
         &ctx.extra_args,
         ctx.response_mode,
+        ctx.orchestrator_prompt.as_deref(),
     );
     let (program, argv) =
         claude_invocation(&ctx.runtime, &ctx.cwd, args, ctx.worktree_distro.as_deref());
@@ -595,6 +631,55 @@ mod tests {
     }
 
     // ---------- response-mode FR-7 (claude-code) ----------
+
+    #[test]
+    fn turn_args_append_the_orchestrator_prompt_alone_or_ahead_of_the_directive() {
+        let alone = turn_args_with(
+            "sonnet",
+            None,
+            None,
+            None,
+            "default",
+            None,
+            &[],
+            ResponseMode::Default,
+            Some("you are an orchestrator"),
+        );
+        let flags = alone
+            .iter()
+            .filter(|a| *a == "--append-system-prompt")
+            .count();
+        assert_eq!(flags, 1);
+        let at = alone
+            .iter()
+            .position(|a| a == "--append-system-prompt")
+            .unwrap();
+        assert_eq!(alone[at + 1], "you are an orchestrator");
+
+        let both = turn_args_with(
+            "sonnet",
+            None,
+            None,
+            None,
+            "default",
+            None,
+            &[],
+            ResponseMode::Concise,
+            Some("you are an orchestrator"),
+        );
+        let at = both
+            .iter()
+            .position(|a| a == "--append-system-prompt")
+            .unwrap();
+        assert!(both[at + 1].starts_with("you are an orchestrator\n\n"));
+        assert!(both[at + 1].ends_with(ResponseMode::Concise.directive().unwrap()));
+        assert_eq!(
+            both.iter()
+                .filter(|a| *a == "--append-system-prompt")
+                .count(),
+            1
+        );
+    }
 
     #[test]
     fn turn_args_omit_the_append_system_prompt_on_the_default_response_mode() {

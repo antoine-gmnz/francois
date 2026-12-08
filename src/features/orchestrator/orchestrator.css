@@ -1,0 +1,654 @@
+/* orchestrator-session — Conductor / Fleet (Figma 60 `330:30603`, 61 `334:30777`;
+   light L60 `335:31569`, L61 `335:31928`). Colour carries state only: cyan running,
+   violet blocked on you, green done, red failed, dashed queued or draft. */
+
+/* ---------- the split ---------- */
+.orch {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+}
+.orch__conductor {
+  width: 452px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-canvas);
+  border-right: 1px solid var(--line-subtle);
+}
+@media (max-width: 1079px) {
+  .orch__conductor {
+    width: 360px;
+  }
+}
+.orch__label-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: 40px;
+  padding: 0 var(--space-20);
+  border-bottom: 1px solid var(--line-subtle);
+  flex-shrink: 0;
+}
+.orch__label {
+  font: var(--type-small-medium);
+  font-size: 11px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-label);
+}
+.orch__model {
+  margin-left: auto;
+  font: var(--type-mono-small);
+  color: var(--text-muted);
+}
+.orch__conversation {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.orch__fleet {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-rail);
+}
+
+/* ---------- header pieces (session header) ---------- */
+.orch-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 20px;
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-4);
+  background: var(--bg-selected);
+  color: var(--text-secondary);
+  font: var(--type-small-medium);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.orch-header__error {
+  max-width: 220px;
+  color: var(--state-danger-text);
+  font: var(--type-small);
+}
+
+/* ---------- Conductor tail ---------- */
+.orch-tail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+.orch-spawns {
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-6);
+  overflow: hidden;
+}
+.orch-spawns--denied {
+  opacity: 0.5;
+}
+.orch-spawns__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  font: var(--type-mono);
+  min-width: 0;
+}
+.orch-spawns__row + .orch-spawns__row {
+  border-top: 1px solid var(--line-subtle);
+}
+.orch-spawns__verb {
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+}
+.orch-spawns__name {
+  color: var(--text-primary);
+}
+.orch-spawns__where,
+.orch-spawns__state {
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+}
+.orch-tail__cli {
+  font: var(--type-mono-small);
+  color: var(--text-faint);
+}
+.orch-tail__note {
+  font: var(--type-small);
+  color: var(--text-muted);
+}
+.orch-routed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-12) var(--space-14);
+  border: 1px solid var(--tint-attention-line);
+  border-radius: var(--radius-6);
+  background: var(--tint-attention);
+}
+.orch-routed__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.orch-routed__name {
+  font: var(--type-ui-medium);
+  color: var(--state-attention-text);
+}
+.orch-routed__text {
+  font: var(--type-small);
+  color: var(--text-secondary);
+}
+
+/* ---------- plan approval card (frame 61) ---------- */
+.orch-approval {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  padding: var(--space-14);
+  border: 1px solid var(--tint-attention-line);
+  border-radius: var(--radius-6);
+  background: var(--tint-attention);
+}
+.orch-approval__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.orch-approval__title {
+  font: var(--type-ui-strong);
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.orch-approval__age {
+  font: var(--type-mono-small);
+  color: var(--state-attention-text);
+}
+.orch-approval__summary {
+  font: var(--type-small);
+  color: var(--text-secondary);
+}
+.orch-approval__chips,
+.orch-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+.orch-approval__argv {
+  margin: 0;
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-4);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font: var(--type-mono-small);
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-height: calc(2 * 14px + 2 * var(--space-8));
+}
+.orch-approval__problem {
+  font: var(--type-small);
+  color: var(--state-danger-text);
+}
+.orch-approval__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+/* ---------- chips ---------- */
+.orch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  height: 22px;
+  padding: 0 var(--space-8);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-4);
+  font: var(--type-small);
+  color: var(--text-primary);
+  background: transparent;
+}
+.orch-chip__label {
+  color: var(--text-muted);
+}
+.orch-chip--mono .orch-chip__value {
+  font: var(--type-mono-small);
+}
+.orch-chip--mono {
+  color: var(--text-muted);
+}
+.orch-chip--toggle {
+  cursor: pointer;
+}
+.orch-chip--on {
+  background: var(--bg-selected);
+  border-color: var(--line-default);
+}
+
+/* ---------- Fleet header ---------- */
+.orch-fleet__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-14);
+  height: 40px;
+  padding: 0 var(--space-24);
+  border-bottom: 1px solid var(--line-subtle);
+  flex-shrink: 0;
+  min-width: 0;
+}
+.orch-fleet__title {
+  font: var(--type-small-medium);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-label);
+  color: var(--text-muted);
+}
+.orch-fleet__meta {
+  font: var(--type-small);
+  color: var(--text-primary);
+}
+.orch-fleet__hint {
+  font: var(--type-small);
+  color: var(--text-muted);
+}
+.orch-count {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font: var(--type-small);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.orch-count--running {
+  color: var(--state-running);
+}
+.orch-count--attention {
+  color: var(--state-attention-text);
+}
+.orch-count--done {
+  color: var(--state-success-text);
+}
+.orch-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  font: var(--type-small);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.orch-meter__value {
+  font: var(--type-mono-small);
+  color: var(--text-primary);
+}
+.orch-meter--button {
+  padding: var(--space-2) var(--space-4);
+  border: none;
+  border-radius: var(--radius-4);
+  background: transparent;
+  cursor: pointer;
+}
+.orch-meter--button:hover {
+  background: var(--bg-raised);
+}
+.orch-meter--attention .orch-meter__value,
+.orch-meter--attention .orch-meter__label {
+  color: var(--state-attention-text);
+}
+.orch-meter-anchor {
+  position: relative;
+}
+
+/* ---------- limits popover ---------- */
+.orch-limits {
+  position: absolute;
+  top: calc(100% + var(--space-6));
+  right: 0;
+  z-index: 20;
+  width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  padding: var(--space-14);
+  border: 1px solid var(--line-default);
+  border-radius: var(--radius-8);
+  background: var(--bg-popover);
+  box-shadow: var(--shadow-popover);
+}
+.orch-limits__grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-8);
+}
+.orch-limits__note {
+  font: var(--type-small);
+  color: var(--text-muted);
+}
+.orch-limits__error {
+  font: var(--type-small);
+  color: var(--state-danger-text);
+}
+.orch-limits__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-8);
+}
+
+/* ---------- stepper (popover + New orchestrator) ---------- */
+.orch-stepper {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-10) var(--space-12);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-6);
+  background: var(--bg-input);
+  min-width: 0;
+}
+.orch-stepper__label {
+  font: var(--type-small);
+  color: var(--text-secondary);
+}
+.orch-stepper__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+.orch-stepper__value {
+  font: var(--type-mono-medium);
+  font-size: 15px;
+  color: var(--text-primary);
+}
+.orch-stepper__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 20px;
+  border: 1px solid var(--line-default);
+  border-radius: var(--radius-4);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.orch-stepper__btn:hover {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+
+/* ---------- banner, list ---------- */
+.orch-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin: var(--space-14) var(--space-24) 0;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--tint-attention-line);
+  border-radius: var(--radius-6);
+  background: var(--tint-attention);
+  font: var(--type-small);
+  color: var(--state-attention-text);
+}
+.orch-banner__link {
+  margin-left: auto;
+  border: none;
+  background: none;
+  color: var(--text-primary);
+  font: var(--type-small-medium);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.orch-fleet__empty {
+  padding: var(--space-32) var(--space-24);
+  font: var(--type-small);
+  color: var(--text-muted);
+}
+.orch-fleet__list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  padding: var(--space-20) var(--space-24);
+}
+.orch-fleet__list--denied .orch-card {
+  opacity: 0.5;
+}
+.orch-fleet__denied {
+  font: var(--type-small-medium);
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-label);
+  font-size: 11px;
+}
+.orch-fleet__item {
+  display: flex;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.orch-fleet__item--dragging {
+  opacity: 0.5;
+}
+.orch-fleet__index {
+  width: 20px;
+  flex-shrink: 0;
+  padding-top: 13px;
+  font: var(--type-mono-small);
+  color: var(--text-faint);
+}
+.orch-fleet__add {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  align-self: flex-start;
+  margin-left: 28px;
+  padding: var(--space-6) var(--space-8);
+  border: none;
+  background: none;
+  font: var(--type-small);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.orch-fleet__add:hover {
+  color: var(--text-primary);
+}
+.orch-fleet__plan-problem {
+  margin-left: 28px;
+}
+
+/* ---------- step cards ---------- */
+.orch-card {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-14);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-6);
+  background: var(--bg-card);
+  outline: none;
+}
+.orch-card:focus-visible {
+  box-shadow: 0 0 0 1px var(--border-focus);
+}
+.orch-card--needs-you {
+  background: var(--tint-attention);
+  border-color: var(--tint-attention-line);
+}
+.orch-card--dashed {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--line-default);
+}
+.orch-card--invalid {
+  border-color: var(--state-danger);
+}
+.orch-card--removed {
+  opacity: 0.6;
+}
+.orch-card[draggable='true'] {
+  cursor: grab;
+}
+.orch-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.orch-card__name {
+  font: var(--type-ui-strong);
+  color: var(--text-primary);
+}
+.orch-card__where {
+  font: var(--type-mono-small);
+  color: var(--text-muted);
+}
+.orch-card__after {
+  flex-shrink: 0;
+  padding: 1px var(--space-6);
+  border: 1px solid var(--line-default);
+  border-radius: var(--radius-3);
+  font: var(--type-mono-small);
+  color: var(--text-muted);
+}
+.orch-card__time {
+  flex-shrink: 0;
+  font: var(--type-mono-small);
+  color: var(--text-muted);
+}
+.orch-card__time--running {
+  color: var(--state-running);
+}
+.orch-card__time--needs-you {
+  color: var(--state-attention-text);
+}
+.orch-card__time--done {
+  color: var(--state-success-text);
+}
+.orch-card__time--errored {
+  color: var(--state-danger-text);
+}
+.orch-card__removed {
+  font: var(--type-small);
+  color: var(--text-faint);
+}
+.orch-card__brief {
+  font: var(--type-small);
+  color: var(--text-secondary);
+}
+.orch-card__placeholder {
+  color: var(--text-faint);
+}
+.orch-card__activity {
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-4);
+  background: var(--bg-input);
+  font: var(--type-mono);
+  color: var(--text-primary);
+}
+.orch-card__activity--danger {
+  color: var(--state-danger-text);
+}
+.orch-card__clock {
+  font: var(--type-small);
+  color: var(--text-muted);
+}
+.orch-card__danger {
+  font: var(--type-small);
+  color: var(--state-danger-text);
+}
+.orch-card__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  font: var(--type-small);
+  color: var(--text-muted);
+}
+.orch-card__add {
+  font: var(--type-mono-small);
+  color: var(--diff-add-text);
+}
+.orch-card__del {
+  font: var(--type-mono-small);
+  color: var(--diff-remove-text);
+}
+.orch-card__context {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  font: var(--type-mono-small);
+}
+.orch-card__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: var(--radius-4);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.orch-card__icon:hover,
+.orch-card__icon[aria-pressed='true'] {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+
+/* ---------- inline draft editor ---------- */
+.orch-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.orch-edit__row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-8);
+}
+.orch-edit__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.orch-edit__label {
+  font: var(--type-small);
+  color: var(--text-muted);
+}
+.orch-edit__input {
+  padding: var(--space-6) var(--space-8);
+  border: 1px solid var(--line-default);
+  border-radius: var(--radius-4);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: var(--type-small);
+  min-width: 0;
+}
+.orch-edit__input--mono {
+  font: var(--type-mono-small);
+}
+.orch-edit__textarea {
+  min-height: 56px;
+  resize: vertical;
+}
+.orch-edit__deps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+.orch-edit__actions {
+  display: flex;
+  justify-content: flex-end;
+}

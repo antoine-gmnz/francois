@@ -63,6 +63,9 @@ pub(crate) fn build_turn_context(
             // response-mode FR-5: snapshotted at spawn like everything else
             // here — a switch mid-turn cannot reach the running turn (FR-4).
             response_mode: s.response_mode,
+            // orchestrator-session FR-3: filled by `begin_turn`, which has
+            // the AppHandle the prompt's project lookup needs.
+            orchestrator_prompt: None,
         }
     })
 }
@@ -110,9 +113,11 @@ pub fn begin_turn(
             AgentRuntime::from_account_kind(crate::account::kind_of(app, &account_id))
         };
     let adapter = adapter_for(agent_runtime);
-    let Some(ctx) = build_turn_context(&engine, session_id, block_id, text, mode) else {
+    let Some(mut ctx) = build_turn_context(&engine, session_id, block_id, text, mode) else {
         return;
     };
+    // orchestrator-session FR-3: every orchestrator turn carries the prompt.
+    ctx.orchestrator_prompt = orchestration::orchestrator_system_prompt(app, session_id);
 
     if let Err(e) = adapter.preflight(app, &ctx) {
         fail_session_error(app, session_id, e);

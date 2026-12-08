@@ -484,6 +484,12 @@ pub struct PersistedMeta {
     extra_args: Vec<String>,
     /// session-env FR-4: empty on every pre-feature record (no `env` key).
     session_env: crate::session::child_env::SessionEnvVars,
+    /// cli-companion FR-28 (mirrored): None on every pre-feature record and
+    /// on every unparented session. Never re-validated — a dangling id loads.
+    parent_session_id: Option<String>,
+    /// orchestrator-session FR-2: None on every pre-feature record and every
+    /// non-orchestrator. A malformed value loads as "not an orchestrator".
+    orchestrator: Option<OrchestratorConfig>,
     /// session-profiles FR-16/FR-19: None on every pre-feature record, and
     /// on every session not created from a profile. A malformed value loads
     /// as "no profile" rather than costing the session its whole record —
@@ -710,6 +716,15 @@ pub fn parse_session_record(rec: &Value, now: u64) -> Option<PersistedMeta> {
             .map(String::from),
         // session-env FR-5: re-validated on load; a bad entry costs only itself.
         session_env: crate::session::child_env::sanitize_persisted(rec.get("env")),
+        parent_session_id: rec
+            .get("parentSessionId")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(String::from),
+        orchestrator: rec
+            .get("orchestrator")
+            .filter(|v| !v.is_null())
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
         extra_args: rec
             .get("extraArgs")
             .and_then(|v| v.as_array())
@@ -2747,6 +2762,15 @@ fn persisted_session_records(engine: &Engine) -> Vec<Value> {
             if !s.session_env.is_empty() {
                 rec["env"] = serde_json::to_value(&s.session_env).unwrap_or(Value::Null);
             }
+            // cli-companion FR-28 / orchestrator-session FR-2: same
+            // omit-not-null convention — no key for an unparented session or
+            // a non-orchestrator.
+            if let Some(parent) = &s.parent_session_id {
+                rec["parentSessionId"] = Value::String(parent.clone());
+            }
+            if let Some(config) = &s.orchestrator {
+                rec["orchestrator"] = serde_json::to_value(config).unwrap_or(Value::Null);
+            }
             if let Some(p) = &s.profile {
                 rec["profile"] = serde_json::to_value(p).unwrap_or(Value::Null);
             }
@@ -3016,6 +3040,10 @@ fn load_session_records(
                 model_efforts: Vec::new(),
                 // audit C4: a retry is the live turn's — none survives a restart.
                 retry: None,
+                // cli-companion FR-28 / orchestrator-session FR-2: both load
+                // verbatim; a pre-feature record has neither key.
+                parent_session_id: m.parent_session_id,
+                orchestrator: m.orchestrator,
             },
         );
     }

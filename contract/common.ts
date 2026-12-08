@@ -1,5 +1,6 @@
 import type { RuntimeToolCall } from './runtime-tool-call';
 import type { ErrorCode } from './error-code';
+import type { OrchestratorConfig, OrchestratorState } from './orchestrator-session';
 // contract/common.ts — shared vocabulary for all Francois feature contracts.
 // Feature contracts (contract/<feature-id>.ts) import from this file and never redefine these types.
 // Specs reference these names verbatim.
@@ -511,6 +512,13 @@ export interface SessionMeta {
   allowGit: boolean;
   /** audit C4: present ⇔ the current turn is waiting out a provider retry. */
   retry?: SessionRetry;
+  /** cli-companion FR-28 (mirrored here by orchestrator-session, identical shape): the session that
+   *  created this one. Set only at creation, persisted, never re-validated — a dangling id reads as
+   *  no parent. Absent ⇔ no parent. */
+  parentSessionId?: SessionId;
+  /** orchestrator-session FR-2: present ⇔ this session is an orchestrator. Set only at creation;
+   *  only `limits` changes afterwards (orchestrator_updateLimits). */
+  orchestrator?: OrchestratorConfig;
 }
 
 /** The id of a Claude Code on the web session — `'session_…'` or `'cse_…'`. */
@@ -979,4 +987,5 @@ export type SessionEvent =
   | { type: 'session.resumeFailed'; sessionId: SessionId } // a --resume turn was rejected; the turn fails and the anchor is kept, never replayed on a fresh thread (process-session-continuity FR-5)
   | { type: 'file.touched'; sessionId: SessionId; blockId: BlockId; path: string; kind: FileTouchKind; at: number } // code-editor-agents FR-1: path absolute + normalised (FR-2); live only — not persisted, not replayed
   | { type: 'session.cleared'; sessionId: SessionId } // /clear: transcript wiped + context reset (full reset)
+  | { type: 'orchestrator.update'; state: OrchestratorState } // orchestrator-session: plan, steps, pause, tokens, budget or live count changed
   | { type: 'session.error'; sessionId: SessionId; error: AppError };

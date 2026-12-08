@@ -630,3 +630,38 @@
   color: var(--text-muted);
   flex-shrink: 0;
 }
+
+/* ---------- families — cli-companion FR-38–40 (built here) + orchestrator-session FR-23 ---------- */
+/* A same-band child sits one level in, behind a 1px rail under its parent. */
+.roster-row-wrap--nested {
+  margin-left: var(--space-18);
+  padding-left: var(--space-6);
+  border-left: 1px solid var(--line-default);
+}
+.roster-row__flow {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.roster-row__flow--running {
+  color: var(--state-running);
+}
+.roster-row__flow--attention {
+  color: var(--state-attention);
+}
+.roster-row__needs {
+  color: var(--state-attention-text);
+}
+.roster-row__via {
+  padding-left: 22px;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.roster-row__subs {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font: var(--type-small);
+}

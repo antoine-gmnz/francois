@@ -77,7 +77,7 @@ Code retrieval: Serena (`mcp__serena`). Feature branches: `feat/<id>`, fixes `fi
   - request `francois:<domain>:<verb>` → Tauri command `<domain>_<verb>` (snake_case), called via `invoke('<domain>_<verb>', payload)` → `Promise<Result<T>>` (`Result` from `contract/common.ts`). Commands never reject for domain failures — every fallible call resolves to `Result`.
   - event stream `francois:<domain>:event` → Tauri event `francois://<domain>/event`, subscribed via `listen(...)`; payload is a tagged union with a `type` discriminator (e.g. `SessionEvent` in `contract/common.ts`).
   - Any spec text mentioning Electron/`ipcRenderer.invoke`/"main process" predates this binding and reads as: the Tauri mapping above / "Rust core".
-- **Domains**: `app` · `session` · `conversation` · `diff` · `shell` · `agents` · `workflows` · `mcp` · `skills` · `palette` · `cli` · `project` · `standards` · `profiles` · `permissions` · `remote` · `account` · `cloud` · `extensions` · `github` · `editor` · `cohorte`
+- **Domains**: `app` · `session` · `conversation` · `diff` · `shell` · `agents` · `workflows` · `mcp` · `skills` · `palette` · `cli` · `project` · `standards` · `profiles` · `permissions` · `remote` · `account` · `cloud` · `extensions` · `github` · `editor` · `cohorte` · `orchestrator`
 - **IDs**: uuid-v4 strings. **Timestamps**: epoch milliseconds (`number`).
 - **Feature ids**: kebab-case. Specs live in `specs/<id>.md` (template `specs/_template.md`, statuses: `draft` → `frozen` → `in-review`).
 - **Naming**: types PascalCase, IPC verbs camelCase, files kebab-case.
@@ -92,7 +92,7 @@ that owns the feature — never in a new top-level file.
   pure helpers, its tests, **and its stylesheet** together (`accounts`, `agents`,
   `cloud-sessions`, `code`, `cohorte`, `commands`, `context`, `conversation`, `diff`,
   `extensions`, `github`, `mcp`,
-  `notifications`, `overview`, `palette`, `permissions`, `profiles`, `projects`,
+  `notifications`, `orchestrator`, `overview`, `palette`, `permissions`, `profiles`, `projects`,
   `questions`, `remote`, `sessions`, `shell`, `skills`, `update`, `usage`,
   `workflows`).
   - **Styling is per-feature CSS + classNames, never inline `style={{}}`.** Each feature
@@ -117,7 +117,7 @@ that owns the feature — never in a new top-level file.
     wrappers), the zustand stores split per domain (`sessionsStore`, `projectsStore`,
     `profilesStore`, `overviewStore`, `remoteStore`, `usageStore`, `accountsStore`,
     `extensionsStore`, `notificationsStore`, `updateStore`, `panelCountsStore`,
-    `layoutStore`, `agentTabStore`, plus `store.ts`), shared helpers, and
+    `layoutStore`, `agentTabStore`, `orchestratorStore`, plus `store.ts`), shared helpers, and
     `src/lib/hooks/` for cross-feature hooks
     (`useDismiss`, `useTimedError`, `useElapsedClock`, …). Reach for an existing hook
     before writing a new one.
@@ -125,7 +125,7 @@ that owns the feature — never in a new top-level file.
     files anywhere — import the module directly.
 - **core** (`src-tauri/src/`): each large domain is a module directory (`session/`,
   `diff/`, `permissions/`, `project/`, `profiles/`, `extensions/`, `account/`,
-  `shell/`, `editor/`, `update/`, `github/`, `lsp/`, `vsx/`, `cohorte/`). Its `mod.rs` owns the **shared data model** — the types whose
+  `shell/`, `editor/`, `update/`, `github/`, `lsp/`, `vsx/`, `cohorte/`, `orchestrator/`). Its `mod.rs` owns the **shared data model** — the types whose
   fields the whole domain touches — and declares the child modules; each child owns one
   concern plus its own `#[cfg(test)] mod tests`. Keeping the model in `mod.rs` is
   deliberate: Rust lets a child read an ancestor's private fields, so children need no
@@ -281,3 +281,4 @@ that owns the feature — never in a new top-level file.
 | `code-editor-agents` | agent-aware editor: send selections to a session, see what an agent touched, stay out of its way | code-editor, session-engine, conversation-view, multi-provider-codex, open-in-vscode, wsl-filesystem, audio-cues |
 | `pi-retirement-data-compatibility` | Pi execution is retired (with `pi-rollback-inventory`, `pi-selective-rollback`); saved Pi sessions, accounts and profiles stay readable as raw, read-only compatibility data. The other `pi-*` specs are superseded | session-engine, multi-account, durable-sessions, session-profiles |
 | `session-env` *(draft)* | optional `env` on `session_create`, allow-listed key prefixes only (`HAMEAU_`; else `SESSION_ENV_DENIED`), persisted and added to every turn child of every runtime; `HAMEAU_CONTROL=observed` automatically when `hameau` resolves on the login-shell PATH (never executed) — byte-identical spawn otherwise | session-engine, durable-sessions, multi-account, multi-provider-seam, multi-provider-codex, multi-provider-grok, wsl-filesystem, ext-path-resolution |
+| `orchestrator-session` | an orchestrator session that proposes a plan of child sessions over the `francois` CLI; the core spawns approved steps, schedules dependencies and enforces cooperative guardrails (limits, scope, ask-before-spawn, approvals always to the user); Conductor/Fleet main pane | cli-companion, session-engine, session-worktree, projects, durable-sessions, sessions-sidebar, notifications, permission-guardrails |

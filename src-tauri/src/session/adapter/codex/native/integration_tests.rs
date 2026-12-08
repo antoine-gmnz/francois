@@ -88,6 +88,7 @@ pub(super) fn context(generation: u64, resume: Option<&str>) -> TurnContext {
         extra_args: vec![],
         session_env: Default::default(),
         response_mode: crate::session::ResponseMode::Default,
+        orchestrator_prompt: None,
     }
 }
 pub(super) fn runtime(scenario: &str) -> (NativeRuntime, Arc<AtomicUsize>) {

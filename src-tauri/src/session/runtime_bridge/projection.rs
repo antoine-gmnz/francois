@@ -283,6 +283,11 @@ fn apply_projected(
             });
             env.publish_meta(id);
         }
+        RuntimeEvent::TurnTokens { tokens } => {
+            // orchestrator-session FR-17: no session state changes here — the
+            // orchestrator domain owns the budget, reached through the env.
+            env.note_turn_tokens(id, tokens);
+        }
         RuntimeEvent::ModelUsageReported { models } => {
             // audit C2: each model's entry is that model's THREAD total, so a
             // report REPLACES it (same semantics as `CostReported`). A model

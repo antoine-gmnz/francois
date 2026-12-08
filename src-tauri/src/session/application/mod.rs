@@ -286,6 +286,12 @@ pub(crate) enum RuntimeEvent {
     CostReported {
         thread_total_usd: f64,
     },
+    /// orchestrator-session FR-17: one completed claude-code turn's own
+    /// input + output tokens (the `result` line's `usage`); `None` when the
+    /// turn reported none. Feeds the orchestrator budget only.
+    TurnTokens {
+        tokens: Option<u64>,
+    },
     /// audit C2: the runtime's per-model split of the THREAD's running totals
     /// (Claude's `result.modelUsage`) — REPLACES each model's entry, never adds.
     ModelUsageReported {

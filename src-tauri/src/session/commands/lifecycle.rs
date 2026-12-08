@@ -413,6 +413,11 @@ pub fn session_create(
     // session-env FR-1/FR-4: allow-listed variables for every turn child.
     // Validated FIRST — a refused key creates, probes and spawns nothing.
     env: Option<crate::session::child_env::SessionEnvVars>,
+    // cli-companion FR-28 (mirrored by orchestrator-session): the creating
+    // session. Unknown ⇒ SESSION_NOT_FOUND; stored verbatim, never re-validated.
+    parent_session_id: Option<String>,
+    // orchestrator-session FR-1: present ⇒ create an orchestrator.
+    orchestrator: Option<OrchestratorConfig>,
 ) -> IpcResult<Value> {
     let session_env = env.unwrap_or_default();
     if let Err(e) = crate::session::child_env::validate_session_env(&session_env) {
@@ -423,6 +428,22 @@ pub fn session_create(
         Ok(id) => id,
         Err(e) => return e.into(),
     };
+    // orchestrator-session FR-1 / cli-companion FR-28: both decided before
+    // anything is probed, spawned or created.
+    let parent_session_id = parent_session_id.filter(|p| !p.trim().is_empty());
+    if let Some(config) = &orchestrator {
+        if let Err(e) = orchestration::validate_orchestrator_create(
+            &app,
+            config,
+            &account_id,
+            parent_session_id.is_some(),
+        ) {
+            return e.into();
+        }
+    } else if let Err(e) = orchestration::check_parent(&engine, parent_session_id.as_deref()) {
+        return e.into();
+    }
+    let is_orchestrator = orchestrator.is_some();
     if pi_profile.is_some() {
         return crate::ipc::retired_pi_error().into();
     }
@@ -676,6 +697,8 @@ pub fn session_create(
             // session-env FR-5/FR-6: snapshotted once, persisted below.
             let session = Session {
                 session_env,
+                parent_session_id,
+                orchestrator,
                 ..session
             };
             let meta_before = session.meta(&app);
@@ -711,6 +734,10 @@ pub fn session_create(
             }
             emit(&app, SessionEvent::Meta { meta: meta.clone() });
             crate::diff::watch_session(&app, &id, &cwd); // FR-15: watch the session's cwd
+            if is_orchestrator {
+                // orchestrator-session §6: the plan record + sidecar start here.
+                orchestration::orchestrator_created(&app, &id);
+            }
             ok(serde_json::to_value(meta).unwrap())
         },
     )

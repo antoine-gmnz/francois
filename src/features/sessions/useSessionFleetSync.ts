@@ -5,6 +5,7 @@ import { statusTransitionKind, type ActivityKind } from '../../../contract/overv
 import { diffGetSummary, onDiffEvent, sessionList } from '../../lib/api';
 import { captureSessionHydration, subscribeSessionEvents } from '../../lib/session-events';
 import { useStore } from '../../lib/store';
+import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { clearDraft } from '../../lib/composer-draft';
 import { clearChips } from '../../lib/context-chips';
 import { clearPending, resolvePrompt } from '../../lib/pending-queue';
@@ -332,7 +333,11 @@ export function useSessionFleetSync(): SessionFleetSync {
         clearRosterSignals(sessionId);
         clearQueueOnSessionCleared(sessionId); // transcript-perf FR-14
       },
+      // orchestrator-session §6: the store's live feed — this hook is the one
+      // fleet-wide consumer of the router, so no second subscription exists.
+      onOrchestratorUpdate: (state) => useOrchestratorStore.getState().apply(state),
       onRemoved: (sessionId) => {
+        useOrchestratorStore.getState().drop(sessionId);
         const gone = useStore.getState().sessions.find((session) => session.id === sessionId);
         if (gone) logActivity(gone, 'session.removed', '');
         handleRemovedEvent(sessionId);

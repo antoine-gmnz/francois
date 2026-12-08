@@ -9,6 +9,7 @@
 // switch only decides WHICH callback fires for which event, never how the
 // store is touched.
 
+import type { OrchestratorState } from '../../../contract/orchestrator-session';
 import type { AgentInfo, BlockId, PermissionAsk, RuntimeEventEnvelope, SessionEvent, SessionId, SessionStatus } from '../../../contract/common';
 
 export interface SessionEventContext {
@@ -36,6 +37,8 @@ export interface SessionEventContext {
   onPermissionResolved: (sessionId: SessionId, blockId: BlockId) => void;
   /** /clear wiped the transcript: every signal above refers to a turn that is gone. */
   onCleared: (sessionId: SessionId) => void;
+  /** orchestrator-session §6: plan, steps, pause, tokens, budget or live count changed. */
+  onOrchestratorUpdate: (state: OrchestratorState) => void;
 }
 
 /** Routes one SessionEvent to its `ctx` callback. Unhandled types are a documented no-op. */
@@ -77,6 +80,9 @@ export function handleSessionEvent(e: SessionEvent, ctx: SessionEventContext): v
       break;
     case 'session.cleared':
       ctx.onCleared(e.sessionId);
+      break;
+    case 'orchestrator.update':
+      ctx.onOrchestratorUpdate(e.state);
       break;
     // Not sidebar-relevant — listed explicitly (rather than a catch-all) so a
     // new SessionEvent member fails the `default` exhaustiveness check below

@@ -19,6 +19,7 @@ function makeCtx(): MockContext {
     onPermissionAsked: vi.fn(),
     onPermissionResolved: vi.fn(),
     onCleared: vi.fn(),
+    onOrchestratorUpdate: vi.fn(),
   };
 }
 
@@ -149,6 +150,14 @@ describe('handleSessionEvent', () => {
       expect(ctx.onPermissionResolved).toHaveBeenCalledWith('s1', 'b1');
       expect(calledCount(ctx)).toBe(1);
     }
+  });
+
+  it('routes orchestrator.update to onOrchestratorUpdate with the whole state (orchestrator-session §6)', () => {
+    const ctx = makeCtx();
+    const state = { sessionId: 'o1', plan: null, paused: true, tokensUsed: 3, tokensPartial: false, budgetReached: false, spawnedTotal: 0, liveChildren: 0 };
+    handleSessionEvent({ type: 'orchestrator.update', state }, ctx);
+    expect(ctx.onOrchestratorUpdate).toHaveBeenCalledWith(state);
+    expect(calledCount(ctx)).toBe(1);
   });
 
   it('routes session.cleared to onCleared', () => {

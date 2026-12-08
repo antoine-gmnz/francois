@@ -25,7 +25,7 @@ import type { AppError, ClaudeRuntime, PermissionMode, ResponseMode, SessionMeta
 import { DEFAULT_ACCOUNT_ID } from '../../../contract/multi-account';
 import { isWslUncPath } from '../../../contract/wsl-filesystem';
 import { accountIdForSessionCreate, modelPickerProviderHeading } from '../../lib/account-selection';
-import { sessionCreate, sessionSend } from '../../lib/api';
+import { sessionCreate } from '../../lib/api';
 import { useModelCatalog } from '../../lib/hooks/useModelCatalog';
 import { useMounted } from '../../lib/hooks/useMounted';
 import { IS_WINDOWS } from '../../lib/platform';
@@ -37,9 +37,7 @@ import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { Modal } from '../../ui/Modal';
 import { Radio } from '../../ui/Radio';
-import { recordSent } from '../../lib/message-history';
-import { parkPrompt, resolvePrompt } from '../../lib/pending-queue';
-import { setDraft } from '../../lib/composer-draft';
+import { sendFirstPrompt } from './first-prompt';
 import { PROJECT_ROOT_MISSING_LINE, abbreviateRoot, newSessionProjectOptions } from '../projects/projects';
 import { AccountField } from './AccountField';
 import { DirectoryField } from './DirectoryField';
@@ -56,26 +54,11 @@ import { useProjectList } from './useProjectList';
 import { useWorktreeGroup } from './useWorktreeGroup';
 import { submitErrorBanner, worktreeBranchInUsePath } from './worktree';
 import { WorktreeAttachPicker } from './WorktreeAttachPicker';
+import { NewOrchestratorForm } from './NewOrchestratorForm';
+import type { NewTaskKind } from './new-orchestrator';
+import { Workflow } from 'lucide-react';
 import './new-task.css';
 import './session-settings-sheet.css';
-
-/**
- * Send the task's prompt as the new session's first message. Parked in the
- * pending queue first — the core mints the transcript block when the turn
- * begins, and message.user resolves the entry — so it is visible at once. A
- * failed send hands the text to the composer's draft instead of losing it.
- */
-async function sendFirstPrompt(sessionId: string, text: string): Promise<void> {
-  const blockId = crypto.randomUUID();
-  parkPrompt(sessionId, blockId, text);
-  const res = await sessionSend(sessionId, blockId, text).catch(() => null);
-  if (res?.ok) {
-    recordSent(sessionId, text);
-    return;
-  }
-  resolvePrompt(sessionId, blockId);
-  setDraft(sessionId, text);
-}
 
 /** The user's home dir, for `~/code/orbit`; '' until resolved (or with no Tauri runtime). */
 function useHomeDir(): string {
@@ -105,6 +88,8 @@ export function NewTaskDialog({
   onClose: () => void;
   onCreated: (meta: SessionMeta) => void;
 }) {
+  // orchestrator-session FR-25: the head's `Session | Orchestrator` segment.
+  const [kind, setKind] = useState<NewTaskKind>('session');
   const [prompt, setPrompt] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [cwd, setCwd] = useState(seed?.projectId ? '' : (seed?.cwd ?? ''));
@@ -310,6 +295,7 @@ export function NewTaskDialog({
   };
 
   useEffect(() => {
+    if (kind !== 'session') return; // the orchestrator form owns the keyboard in its mode
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
@@ -335,10 +321,37 @@ export function NewTaskDialog({
       <div className="new-task">
         <div className="new-task__head">
           <h2 className="new-task__title">New task</h2>
+          <div className="new-orch__segment" role="tablist" aria-label="Kind of session">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={kind === 'session'}
+              className={kind === 'session' ? 'new-orch__segment-btn new-orch__segment-btn--on' : 'new-orch__segment-btn'}
+              onClick={() => setKind('session')}
+            >
+              Session
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={kind === 'orchestrator'}
+              className={kind === 'orchestrator' ? 'new-orch__segment-btn new-orch__segment-btn--on' : 'new-orch__segment-btn'}
+              onClick={() => setKind('orchestrator')}
+            >
+              <Workflow size={12} aria-hidden />
+              Orchestrator
+            </button>
+          </div>
+          <span className="app-flex-spacer" />
           <IconButton title="Close" onClick={onClose}>
             <Icon name="x" size={14} />
           </IconButton>
         </div>
+
+        {kind === 'orchestrator' ? (
+          <NewOrchestratorForm onClose={onClose} onCreated={onCreated} />
+        ) : (
+          <>
 
         <div className="new-task__body">
           <label className="new-task__field">
@@ -593,6 +606,8 @@ export function NewTaskDialog({
             Start task
           </Button>
         </div>
+          </>
+        )}
       </div>
     </Modal>
   );

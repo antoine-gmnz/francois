@@ -32,6 +32,7 @@ import type {
 import type { WorktreeCreateOptions } from './session-worktree';
 import type { PiProfileSettings } from './session-profiles';
 import type { SessionEnvVars } from './session-env';
+import type { OrchestratorConfig } from './orchestrator-session';
 
 // ---------- francois:session:create ----------
 
@@ -98,6 +99,10 @@ export interface SessionCreateInput {
    * Omit (or `{}`) for none. Never echoed back in SessionMeta.
    */
   env?: SessionEnvVars;
+  /** cli-companion FR-28 (identical shape): the creating session; unknown id ⇒ SESSION_NOT_FOUND. */
+  parentSessionId?: SessionId;
+  /** orchestrator-session FR-1: present ⇒ create an orchestrator (claude-code only, no parent). */
+  orchestrator?: OrchestratorConfig;
 }
 // invoke('session_create', req: SessionCreateInput): Promise<Result<SessionMeta>>
 // Added error code for session-env: 'SESSION_ENV_DENIED'.

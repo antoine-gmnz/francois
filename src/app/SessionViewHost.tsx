@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from 'react';
 import type { SessionId } from '../../contract/common';
 import ConversationView from '../features/conversation/ConversationView';
+import OrchestratorView from '../features/orchestrator/OrchestratorView';
 import { useStore } from '../lib/store';
 import type { HostedTab } from './appShell';
 import { MRU_CAP, mruAdvance, mruPrune } from './session-mru';
@@ -109,10 +110,18 @@ const HeldConversation = memo(function HeldConversation({
   visible: boolean;
   onOpenShell: () => void;
 }) {
+  // orchestrator-session FR-22: an orchestrator's SESSION body is the Conductor /
+  // Fleet split. A boolean selector — the config is fixed at creation (FR-2), so
+  // this never flips and never re-renders on the session's own churn.
+  const orchestrator = useStore((s) => s.sessions.some((session) => session.id === sessionId && session.orchestrator !== undefined));
   return (
     // eslint-disable-next-line no-restricted-syntax -- runtime-computed visibility (see the host above)
     <div className="session-host__slot" style={{ display: visible ? undefined : 'none' }}>
-      <ConversationView sessionId={sessionId} visible={visible} onOpenShell={onOpenShell} />
+      {orchestrator ? (
+        <OrchestratorView sessionId={sessionId} visible={visible} onOpenShell={onOpenShell} />
+      ) : (
+        <ConversationView sessionId={sessionId} visible={visible} onOpenShell={onOpenShell} />
+      )}
     </div>
   );
 });

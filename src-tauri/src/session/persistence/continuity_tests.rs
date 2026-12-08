@@ -218,3 +218,51 @@ fn session_env_round_trips_and_old_records_load_without_one() {
         vec![("HAMEAU_OK".to_string(), "1".to_string())]
     );
 }
+
+/// orchestrator-session FR-2 + cli-companion FR-28 (mirrored): the config and
+/// the parent survive quit/reopen verbatim; a pre-feature record loads with
+/// neither and writes neither back; a malformed config loads as "not an
+/// orchestrator" instead of costing the session its record.
+#[test]
+fn orchestrator_config_and_parent_round_trip_and_old_records_load_without_them() {
+    let config = json!({
+        "goal": "ship 0.47", "scope": ["p1", "p2"],
+        "limits": { "maxParallel": 4, "maxSessions": 8, "tokenBudget": null },
+        "childDefaults": { "model": "opus", "worktree": true, "allowGit": false },
+        "askBeforeSpawn": true, "allowNested": false
+    });
+    let engine = Engine::default();
+    load_session_records(
+        &engine,
+        vec![
+            json!({"id":"o", "name":"orch", "cwd":"/repo", "orchestrator": config}),
+            json!({"id":"c", "name":"child", "cwd":"/repo", "parentSessionId": "o"}),
+            json!({"id":"d", "name":"dangling", "cwd":"/repo", "parentSessionId": "gone"}),
+        ],
+        &HashSet::new(),
+        &HashSet::new(),
+    );
+    assert_eq!(engine.orchestrator_config("o").unwrap().scope, ["p1", "p2"]);
+    assert_eq!(engine.parent_of("c").as_deref(), Some("o"));
+    assert_eq!(engine.parent_of("d").as_deref(), Some("gone"));
+    let saved = persisted_session_records(&engine);
+    let by_id = |id: &str| saved.iter().find(|r| r["id"] == id).unwrap().clone();
+    assert_eq!(by_id("o")["orchestrator"], config);
+    assert!(by_id("o").get("parentSessionId").is_none());
+    assert_eq!(by_id("c")["parentSessionId"], json!("o"));
+    assert!(by_id("c").get("orchestrator").is_none());
+
+    let old = Engine::default();
+    load_session_records(
+        &old,
+        vec![
+            json!({"id":"x", "name":"n", "cwd":"/repo"}),
+            json!({"id":"y", "name":"n", "cwd":"/repo", "orchestrator": {"goal": 3}}),
+        ],
+        &HashSet::new(),
+        &HashSet::new(),
+    );
+    assert_eq!(old.orchestrator_lookup("x"), Some(None));
+    assert_eq!(old.orchestrator_lookup("y"), Some(None));
+    assert_eq!(old.parent_of("x"), None);
+}

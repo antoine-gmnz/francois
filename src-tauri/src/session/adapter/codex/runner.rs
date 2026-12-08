@@ -179,6 +179,7 @@ mod tests {
             extra_args: vec![],
             session_env: Default::default(),
             response_mode: crate::session::response_mode::ResponseMode::Default,
+            orchestrator_prompt: None,
             scope: scope.clone(),
             execution: ExecutionConfig::default(),
         };

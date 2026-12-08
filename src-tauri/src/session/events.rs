@@ -284,6 +284,12 @@ pub enum SessionEvent {
         #[serde(rename = "sessionId")]
         session_id: String,
     },
+    /// orchestrator-session: plan, steps, pause, tokens, budget or live count
+    /// changed. `state` is the serialized `OrchestratorState` — carried as a
+    /// `Value` because that type belongs to the `orchestrator` domain, which
+    /// depends on this one and must not be named back (domain-cycle rule).
+    #[serde(rename = "orchestrator.update")]
+    OrchestratorUpdate { state: Value },
     #[serde(rename = "session.error")]
     Error {
         #[serde(rename = "sessionId")]
@@ -313,6 +319,10 @@ pub enum SessionEvent {
 }
 
 pub(crate) fn emit(app: &AppHandle, ev: SessionEvent) {
+    // orchestrator-session FR-10/FR-19: a status change or a removal re-runs
+    // the owning orchestrator's scheduler. Observed at THE chokepoint so no
+    // status write can bypass it; the hook only queues work, never blocks.
+    orchestration::observe_event(app, &ev);
     let _ = app.emit(EVENT_CHANNEL, ev);
 }
 
@@ -322,6 +332,18 @@ mod tests {
     use crate::ipc::RuntimeFailure;
     use crate::session::testutil::*;
     use serde_json::json;
+
+    #[test]
+    fn orchestrator_update_serializes_to_contract_shape() {
+        let ev = serde_json::to_value(SessionEvent::OrchestratorUpdate {
+            state: json!({ "sessionId": "o1", "paused": true }),
+        })
+        .unwrap();
+        assert_eq!(
+            ev,
+            json!({ "type": "orchestrator.update", "state": { "sessionId": "o1", "paused": true } })
+        );
+    }
 
     #[test]
     fn file_touched_event_serializes_to_contract_shape() {

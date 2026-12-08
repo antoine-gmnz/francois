@@ -201,6 +201,22 @@ describe('subscribeSessionEvents (transcript-scale FR-17..20)', () => {
     expect(s2Events).toHaveLength(1);
   });
 
+  it('orchestrator.update routes by state.sessionId (orchestrator-session §6)', async () => {
+    const { subscribeSessionEvents } = await import('./session-events');
+    const update: SessionEvent = {
+      type: 'orchestrator.update',
+      state: { sessionId: 's2', plan: null, paused: false, tokensUsed: 0, tokensPartial: false, budgetReached: false, spawnedTotal: 0, liveChildren: 0 },
+    };
+    const s1Events: SessionEvent[] = [];
+    const s2Events: SessionEvent[] = [];
+    void subscribeSessionEvents('s1', (e) => s1Events.push(e));
+    void subscribeSessionEvents('s2', (e) => s2Events.push(e));
+    await tick();
+    sessionHandler?.({ payload: update });
+    expect(s1Events).toHaveLength(0);
+    expect(s2Events).toHaveLength(1);
+  });
+
   it('a handler that throws is caught and never blocks a later handler (FR-20)', async () => {
     const { subscribeSessionEvents } = await import('./session-events');
     const calls: string[] = [];

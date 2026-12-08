@@ -208,6 +208,8 @@ pub fn test_session() -> Session {
         metrics: None,
         model_efforts: Vec::new(),
         retry: None,
+        parent_session_id: None,
+        orchestrator: None,
     }
 }
 
@@ -381,4 +383,34 @@ pub fn emitted_updates(ems: &[AgentEmission]) -> Vec<AgentInfo> {
             _ => None,
         })
         .collect()
+}
+
+// ---------- orchestrator-session ----------
+
+/// A session for the orchestrator domain's tests, which (living outside this
+/// module) cannot set `Session`'s private fields themselves.
+pub fn orchestration_session(
+    id: &str,
+    status: &str,
+    parent: Option<&str>,
+    orchestrator: Option<OrchestratorConfig>,
+) -> Session {
+    let mut s = test_session();
+    s.id = id.into();
+    s.status = status.into();
+    s.parent_session_id = parent.map(String::from);
+    s.orchestrator = orchestrator;
+    s
+}
+
+/// An engine holding exactly `sessions`.
+pub fn engine_with_sessions(sessions: Vec<Session>) -> Engine {
+    let engine = Engine::default();
+    {
+        let mut map = engine.sessions_guard();
+        for s in sessions {
+            map.insert(s.id.clone(), s);
+        }
+    }
+    engine
 }

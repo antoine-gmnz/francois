@@ -20,6 +20,13 @@ import type { SessionProjectHealthResponse, SessionTrustFolderResponse } from '.
 import type { ContextBreakdownResponse } from '../../contract/token-viewer';
 import { invalidateRequestReplies } from './request-replies';
 import type { SessionModelsInput, SessionModelsResponse } from '../../contract/session-engine';
+import type {
+  OrchestratorLimits,
+  OrchestratorState,
+  OrchestratorStopAllResult,
+  PlanId,
+  PlanStepEdit,
+} from '../../contract/orchestrator-session';
 // Typed wrappers over the Tauri session commands + the session event stream.
 // Each command resolves a Result<T> (never rejects) per the contract.
 
@@ -288,7 +295,7 @@ export const sessionModels = (input: SessionModelsInput = {}) =>
 export const sessionCreate = (
   req: Omit<NewSessionRequest, 'modelId'> & { modelId?: string } &
     Pick<ProjectAwareSessionCreateRequest, 'projectId'> &
-    Pick<SessionCreateInput, 'worktree' | 'systemPrompt' | 'extraArgs' | 'profileId' | 'responseMode' | 'resourcePolicy' | 'piProfile' | 'runtimeModel' | 'env'>,
+    Pick<SessionCreateInput, 'worktree' | 'systemPrompt' | 'extraArgs' | 'profileId' | 'responseMode' | 'resourcePolicy' | 'piProfile' | 'runtimeModel' | 'env' | 'orchestrator' | 'parentSessionId'>,
 ) => ipc<Result<SessionMeta>>('session_create', req);
 export const sessionRemove = (sessionId: SessionId) => ipc<Result<null>>('session_remove', { sessionId });
 // session-rename §5: mutate a session's display name. The core validates/cleans it
@@ -797,3 +804,24 @@ export const githubRerunFailed = (req: GithubRerunFailedRequest) =>
   ipc<GithubRerunFailedResponse>('github_rerun_failed', { req });
 
 export const editorOpenTarget = (req: OpenTargetRequest) => ipc<OpenTargetResponse>('editor_open_target', { req });
+
+// orchestrator-session §5 — domain `orchestrator`. Every command resolves a
+// Result (never rejects). Bound snake_case like every other command here
+// (`session_update_settings`, `cohorte_confirm_start`); state changes also ride
+// the session stream as `orchestrator.update`, which is the store's live path.
+export const orchestratorGet = (sessionId: SessionId) =>
+  ipc<Result<OrchestratorState>>('orchestrator_get', { sessionId });
+export const orchestratorDecidePlan = (req: {
+  sessionId: SessionId;
+  planId: PlanId;
+  decision: 'approve' | 'deny';
+  steps?: PlanStepEdit[];
+}) => ipc<Result<OrchestratorState>>('orchestrator_decide_plan', req);
+export const orchestratorStartStep = (sessionId: SessionId, index: number) =>
+  ipc<Result<OrchestratorState>>('orchestrator_start_step', { sessionId, index });
+export const orchestratorSetPaused = (sessionId: SessionId, paused: boolean) =>
+  ipc<Result<OrchestratorState>>('orchestrator_set_paused', { sessionId, paused });
+export const orchestratorUpdateLimits = (sessionId: SessionId, limits: OrchestratorLimits) =>
+  ipc<Result<OrchestratorState>>('orchestrator_update_limits', { sessionId, limits });
+export const orchestratorStopAll = (sessionId: SessionId) =>
+  ipc<Result<OrchestratorStopAllResult>>('orchestrator_stop_all', { sessionId });

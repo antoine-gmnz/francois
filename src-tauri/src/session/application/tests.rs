@@ -258,6 +258,7 @@ fn context(id: &str) -> TurnContext {
         extra_args: vec![],
         session_env: Default::default(),
         response_mode: ResponseMode::Default,
+        orchestrator_prompt: None,
         scope: RuntimeScope::default(),
         execution: ExecutionConfig::default(),
     }

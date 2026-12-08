@@ -6,8 +6,8 @@
 // crate relative to it.
 
 use francois::{
-    account, cohorte, diagnostics, diff, dnd, editor, extensions, github, lsp, permissions,
-    profiles, project, session, shell, update, usage, vsx, window,
+    account, cohorte, diagnostics, diff, dnd, editor, extensions, github, lsp, orchestrator,
+    permissions, profiles, project, session, shell, update, usage, vsx, window,
 };
 
 use tauri::RunEvent;
@@ -62,6 +62,11 @@ fn main() {
         // every detect/refresh (`resolve`, `cohorte_refresh`), and in each
         // poller on a kick and at most every 5 s — not on every 500 ms tick.
         .manage(cohorte::CohorteState::default())
+        // orchestrator-session: every orchestrator's plan record + pending
+        // proposal. Lock order: its scheduling lock is OUTERMOST (taken before
+        // Engine.sessions); its entries lock is innermost and never held across
+        // the engine lock, a file write, an emit or a spawn.
+        .manage(orchestrator::Orchestrators::default())
         .setup(|app| {
             diagnostics::install_panic_log(app.handle());
             // core-architecture-wave3 FR-9: the crate root is the one place that
@@ -73,6 +78,10 @@ fn main() {
                 Box::new(shell::ShellTeardown),
                 Box::new(editor::EditorTeardown),
             ]);
+            // orchestrator-session: same inversion — `session` tells the
+            // orchestrator domain about creates, status changes, removals and
+            // turn usage through a hook it declares, never by name.
+            session::register_orchestration(Box::new(orchestrator::OrchestratorHooks));
             session::start_keep_awake(app.handle().clone());
             // tool-images: reopened transcripts reference images decoded in an
             // earlier run, so the read grant covers the dir, not each file.
@@ -116,6 +125,9 @@ fn main() {
             // available synchronously, before the first session exists.
             session::load_model_cache(app.handle());
             session::load_persisted(app.handle());
+            // orchestrator-session §6: AFTER the sessions — every orchestrator
+            // comes back paused, a pending plan withdrawn.
+            orchestrator::load_all(app.handle());
             // FR-9: transcripts hydrate off the main thread, one session at a
             // time, each landing via its own `session.meta` — `.setup()`
             // itself performs no transcript read, so the window paints first.
@@ -162,6 +174,12 @@ fn main() {
             session::session_list,
             session::session_create,
             session::session_remove,
+            orchestrator::orchestrator_get,
+            orchestrator::orchestrator_decide_plan,
+            orchestrator::orchestrator_start_step,
+            orchestrator::orchestrator_set_paused,
+            orchestrator::orchestrator_update_limits,
+            orchestrator::orchestrator_stop_all,
             session::session_send,
             session::session_unqueue,
             session::session_interrupt,

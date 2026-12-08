@@ -14,7 +14,7 @@
 // as per heading. What the redesign took off the rows (cwd, branch, model,
 // context) lives in the row's hover title (rowTitle) — moved, not lost.
 
-import { GitPullRequest, GitPullRequestDraft } from 'lucide-react';
+import { GitPullRequest, GitPullRequestDraft, Workflow } from 'lucide-react';
 import { useState } from 'react';
 import type { PermissionDecision, SessionMeta } from '../../../contract/common';
 import { formatRelativeTime, type SessionDerived } from '../../../contract/fleet-board';
@@ -37,6 +37,8 @@ import { activeRetry, retrySubLine } from './retry-status';
 import { askLine, formatLineCount, rowTitle, workLine } from './roster-row';
 import './sidebar.css';
 import type { RosterStateNode, SessionState } from './state-groups';
+import { subSessionsLabel, type RosterNesting } from './roster-nesting';
+import type { RosterFamily, OrchestratorRowLine } from './useRosterFamily';
 
 /** What every row shape needs, whatever its state. */
 export interface StateRowContext {
@@ -60,6 +62,10 @@ export interface StateRowContext {
   onContext: (id: string, x: number, y: number) => void;
   /** cohorte-native-v4 FR-35 — absent ⇒ no Cohorte change to the roster. */
   cohorte?: CohorteRosterModel;
+  /** orchestrator-session FR-23 — absent ⇒ no orchestrator lines. */
+  family?: RosterFamily;
+  /** cli-companion FR-38–40 (built in roster-nesting.ts) — absent ⇒ flat rows. */
+  nesting?: ReadonlyMap<string, RosterNesting>;
 }
 
 export interface StateRosterBodyProps extends StateRowContext {
@@ -209,18 +215,32 @@ function StateRow({ session, state, index, ...ctx }: { session: SessionMeta; sta
   if (selected || pane) classNames.push('roster-row--selected');
   if (index === ctx.cursorIndex) classNames.push('roster-row--cursor');
   if (pane?.focused) classNames.push('roster-row--pane-focus');
+  const nest = ctx.nesting?.get(session.id);
+  const orch = ctx.family?.orchestratorLine(session) ?? null;
+  if (orch) classNames.push('roster-row--orchestrator');
+  // `via <orchestrator> · step N` — skipped on a nested row, whose parent is the row right above.
+  const via = nest?.nested ? null : (ctx.family?.via(session) ?? null);
+  const family: RowFamily = {
+    orch,
+    via,
+    parentName: via === null ? (nest?.parentName ?? null) : null,
+    childCount: nest?.childCount ?? 0,
+  };
 
   const tags = (
-    <RowTags
-      session={session}
-      pane={pane}
-      projectLabel={ctx.projectLabelOf(session)}
-      pull={ctx.pulls.get(session.id) ?? null}
-    />
+    <>
+      {family.childCount > 0 && <span className="roster-row__subs">{subSessionsLabel(family.childCount)}</span>}
+      <RowTags
+        session={session}
+        pane={pane}
+        projectLabel={ctx.projectLabelOf(session)}
+        pull={ctx.pulls.get(session.id) ?? null}
+      />
+    </>
   );
 
   return (
-    <div className="roster-row-wrap">
+    <div className={nest?.nested ? 'roster-row-wrap roster-row-wrap--nested' : 'roster-row-wrap'}>
       <div
         className={classNames.join(' ')}
         title={rowTitle(session, ctx.home)}
@@ -231,13 +251,13 @@ function StateRow({ session, state, index, ...ctx }: { session: SessionMeta; sta
         }}
       >
         {card ? (
-          <AskCard session={session} parked={parked} tags={tags} now={ctx.now} onOpen={() => ctx.onSelect(session.id)} />
+          <AskCard session={session} parked={parked} tags={tags} now={ctx.now} onOpen={() => ctx.onSelect(session.id)} via={ctx.family?.via(session) ?? null} />
         ) : state === 'attention' ? (
-          <AttentionBody session={session} tags={tags} now={ctx.now} cohorteAsk={ctx.cohorte?.bySession.get(session.id)?.line ?? null} />
+          <AttentionBody session={session} tags={tags} now={ctx.now} cohorteAsk={ctx.cohorte?.bySession.get(session.id)?.line ?? orch?.text ?? null} family={family} />
         ) : state === 'running' ? (
-          <RunningBody session={session} tags={tags} now={ctx.now} />
+          <RunningBody session={session} tags={tags} now={ctx.now} family={family} />
         ) : (
-          <QuietBody session={session} state={state} tags={tags} now={ctx.now} derived={ctx.derived.get(session.id)} />
+          <QuietBody session={session} state={state} tags={tags} now={ctx.now} derived={ctx.derived.get(session.id)} family={family} />
         )}
       </div>
     </div>
@@ -284,18 +304,65 @@ function RowTags({
   );
 }
 
+/** What a row knows about its family: orchestrator line, `via`, `↳ parent`, sub-session count. */
+interface RowFamily {
+  orch: OrchestratorRowLine | null;
+  via: string | null;
+  parentName: string | null;
+  childCount: number;
+}
+
+/** The row's leading glyph — the `flow` glyph for an orchestrator (FR-23), cyan running, violet when it needs you. */
+function RowGlyph({ session, family, fallback }: { session: SessionMeta; family: RowFamily; fallback: JSX.Element }) {
+  if (!family.orch) return fallback;
+  const tone = family.orch.attention ? 'attention' : session.status === 'running' || session.status === 'starting' ? 'running' : 'idle';
+  return (
+    <span className={`roster-row__flow roster-row__flow--${tone}`} title="Orchestrator">
+      <Workflow size={14} aria-hidden />
+    </span>
+  );
+}
+
+/** The orchestrator meta line (`Conducting 5 sessions · 1 needs you`), or a child's `via …` / `↳ parent`. */
+function FamilyLine({ family }: { family: RowFamily }) {
+  if (family.orch && !family.orch.attention) {
+    return (
+      <div className="roster-row__sub truncate">
+        {family.orch.text}
+        {family.orch.needsYou > 0 && <span className="roster-row__needs"> · {family.orch.needsYou} needs you</span>}
+      </div>
+    );
+  }
+  if (family.via) return <div className="roster-row__via truncate">{family.via}</div>;
+  if (family.parentName) return <div className="roster-row__via truncate">↳ {family.parentName}</div>;
+  return null;
+}
+
 /** NEEDS YOU without an inline answer: a question or a failure says what happened. */
-function AttentionBody({ session, tags, now, cohorteAsk }: { session: SessionMeta; tags: JSX.Element; now: number; cohorteAsk: string | null }) {
+function AttentionBody({
+  session,
+  tags,
+  now,
+  cohorteAsk,
+  family,
+}: {
+  session: SessionMeta;
+  tags: JSX.Element;
+  now: number;
+  cohorteAsk: string | null;
+  family: RowFamily;
+}) {
   return (
     <>
       <div className="roster-row__head">
-        <StateIcon status={session.status} />
+        <RowGlyph session={session} family={family} fallback={<StateIcon status={session.status} />} />
         <span className="roster-row__name truncate">{session.name}</span>
         {tags}
         <span className="app-flex-spacer" />
         <span className="roster-row__age">{formatRelativeTime(session.lastActivityAt, now)}</span>
       </div>
-      <div className={session.status === 'error' ? 'roster-row__sub roster-row__sub--danger' : 'roster-row__sub'}>
+      {!family.orch && <FamilyLine family={family} />}
+      <div className={session.status === 'error' && !family.orch ? 'roster-row__sub roster-row__sub--danger' : 'roster-row__sub'}>
         {cohorteAsk ?? attentionNote(session)}
       </div>
     </>
@@ -320,12 +387,15 @@ function AskCard({
   tags,
   now,
   onOpen,
+  via,
 }: {
   session: SessionMeta;
   parked: RosterAsk;
   tags: JSX.Element;
   now: number;
   onOpen: () => void;
+  /** orchestrator-session FR-23: `via <orchestrator> · step N` under the head. */
+  via: string | null;
 }) {
   const [inFlight, setInFlight] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -359,6 +429,7 @@ function AskCard({
         <span className="roster-row__lead truncate">{line.lead.toLowerCase()}</span>
         <span className="roster-row__age">{formatRelativeTime(session.lastActivityAt, now)}</span>
       </div>
+      {via && <div className="roster-row__via truncate">{via}</div>}
       {line.code && (
         <div className="roster-row__command" title={parked.ask.summary || parked.ask.toolName}>
           <code className="truncate">{line.code}</code>
@@ -394,7 +465,7 @@ function AskCard({
 
 /** RUNNING. Live numbers — the only rows whose numbers move: elapsed since the
  *  turn began, and what it is doing right now. */
-function RunningBody({ session, tags, now }: { session: SessionMeta; tags: JSX.Element; now: number }) {
+function RunningBody({ session, tags, now, family }: { session: SessionMeta; tags: JSX.Element; now: number; family: RowFamily }) {
   const since = useStore((s) => s.runningSince.get(session.id));
   const activity = useStore((s) => s.sessionActivity.get(session.id));
   // audit C4: a turn waiting out a provider retry is not working — say so.
@@ -402,7 +473,7 @@ function RunningBody({ session, tags, now }: { session: SessionMeta; tags: JSX.E
   return (
     <>
       <div className="roster-row__head">
-        <StateIcon status={session.status} />
+        <RowGlyph session={session} family={family} fallback={<StateIcon status={session.status} />} />
         <span className="roster-row__name truncate">{session.name}</span>
         {tags}
         <span className="app-flex-spacer" />
@@ -410,9 +481,10 @@ function RunningBody({ session, tags, now }: { session: SessionMeta; tags: JSX.E
       </div>
       {retry ? (
         <div className="roster-row__sub roster-row__sub--retry truncate">{retrySubLine(retry, now)}</div>
-      ) : (
+      ) : family.orch ? null : (
         activity && <div className="roster-row__sub truncate">{activity}</div>
       )}
+      <FamilyLine family={family} />
     </>
   );
 }
@@ -426,19 +498,25 @@ function QuietBody({
   tags,
   now,
   derived,
+  family,
 }: {
   session: SessionMeta;
   state: SessionState;
   tags: JSX.Element;
   now: number;
   derived: SessionDerived | undefined;
+  family: RowFamily;
 }) {
   const work = workLine(derived);
   const unseen = useStore((s) => s.unseenTurns[session.id] === true);
   return (
     <>
       <div className="roster-row__head">
-        {unseen ? <StateIcon kind="done" title="Turn finished" /> : <StateIcon status={session.status} />}
+        <RowGlyph
+          session={session}
+          family={family}
+          fallback={unseen ? <StateIcon kind="done" title="Turn finished" /> : <StateIcon status={session.status} />}
+        />
         <span className={`roster-row__name truncate${unseen ? '' : ' roster-row__name--quiet'}`}>{session.name}</span>
         {tags}
         <span className="app-flex-spacer" />
@@ -447,6 +525,7 @@ function QuietBody({
           {formatRelativeTime(session.lastActivityAt, now)}
         </span>
       </div>
+      <FamilyLine family={family} />
       {work && (
         <div className="roster-row__work">
           <span className="roster-row__add">+{formatLineCount(work.added)}</span>

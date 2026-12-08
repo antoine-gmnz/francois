@@ -215,6 +215,10 @@ fn parse_frames(
             "result" => {
                 got_result = true;
                 handle_result_line(&v, &mut ctx_usage, &mut result_error, &mut result_text);
+                // orchestrator-session FR-17: this turn's own usage.
+                env.publish(RuntimeEvent::TurnTokens {
+                    tokens: crate::session::orchestration::turn_tokens_of(&v),
+                });
                 if let Some(thread_total_usd) = thread_cost_total(&v) {
                     env.publish(RuntimeEvent::CostReported { thread_total_usd });
                 }
