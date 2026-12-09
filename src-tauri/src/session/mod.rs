@@ -25,7 +25,7 @@ mod application;
 mod attachments;
 mod blocks;
 mod cli_view;
-pub use cli_view::CliSessionRow;
+pub use cli_view::{CliChangeSignal, CliSessionRow, CliSessionState};
 /// Inert saved Pi records and historical wire vocabulary.
 mod retired_pi;
 mod runtime_bridge;
@@ -1577,6 +1577,9 @@ pub struct Engine {
     /// `pending_permissions` map, keyed by the same blockId, and is still
     /// resolved by the existing commands under the existing exactly-once claim.
     workflow_asks: Mutex<HashMap<String, Vec<WorkflowPendingAsk>>>,
+    /// cli-companion FR-20: bumped on every session status/meta/removal so a
+    /// `francois session wait` wakes without polling or holding `sessions`.
+    cli_changes: cli_view::CliChangeSignal,
 }
 
 impl Engine {

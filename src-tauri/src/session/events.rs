@@ -313,7 +313,14 @@ pub enum SessionEvent {
 }
 
 pub(crate) fn emit(app: &AppHandle, ev: SessionEvent) {
+    // cli-companion FR-20: wake any `session.wait` after the event is out.
+    let moves_cli = super::cli_view::moves_cli_state(&ev);
     let _ = app.emit(EVENT_CHANNEL, ev);
+    if moves_cli {
+        if let Some(engine) = app.try_state::<super::Engine>() {
+            engine.cli_changes().bump();
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! cli-companion FR-8/FR-9 request parsing and dispatch, and the three read
 //! methods this build serves: `version` (FR-15), `sessions.list` (FR-16),
 //! `agents.status` (FR-17). Every request runs as a `Caller` (FR-13/FR-14).
+//! `session.status` / `session.wait` live in `wait.rs`.
 
 use super::resolve::{resolve_cwd, Resolution, Rules};
 use super::{Caller, CliResponse, Host, CLI_PROTOCOL_VERSION};
@@ -60,13 +61,15 @@ pub(crate) fn handle_request_with(
         "version" => Ok(version(host)),
         "sessions.list" => sessions_list(host, params),
         "agents.status" => agents_status(host, caller, params, rules),
+        "session.status" => super::wait::session_status(host, caller.session_id(), params),
+        "session.wait" => super::wait::session_wait(host, caller.session_id(), params),
         // FR-14: only a Francois session may spawn.
         "session.spawn" if caller.session_id().is_none() => Err(AppError::new(
             ErrorCode::CliCallerRequired,
             "session spawn must be run by a Francois session",
         )),
-        // session.status / session.wait / session.spawn are FRAN-13 / FRAN-14:
-        // until they land they are unknown to this build (FR-9).
+        // An authenticated session.spawn is FRAN-14: until it lands it is
+        // unknown to this build (FR-9).
         other => Err(AppError::new(
             ErrorCode::InvalidInput,
             format!("unknown method: {other}"),
@@ -285,17 +288,35 @@ mod tests {
     }
 
     #[test]
-    fn later_tickets_methods_are_unknown_for_now() {
+    fn an_authenticated_spawn_is_unknown_for_now() {
         let me = Caller::Session("s1".into());
-        for m in ["session.status", "session.wait", "session.spawn"] {
-            let r = call_as(&me, &format!(r#"{{"id":2,"method":"{m}"}}"#));
-            assert_eq!(r["error"]["message"], format!("unknown method: {m}"));
-            assert_eq!(r["id"], 2);
-        }
-        for m in ["session.status", "session.wait"] {
-            let r = call(&format!(r#"{{"id":2,"method":"{m}"}}"#));
-            assert_eq!(r["error"]["message"], format!("unknown method: {m}"));
-        }
+        let r = call_as(&me, r#"{"id":2,"method":"session.spawn"}"#);
+        assert_eq!(r["error"]["message"], "unknown method: session.spawn");
+        assert_eq!(r["id"], 2);
+    }
+
+    #[test]
+    fn session_status_and_wait_are_dispatched_as_the_caller() {
+        let r = call(r#"{"id":3,"method":"session.status","params":{"sessionId":"zz"}}"#);
+        assert_eq!(r["id"], 3);
+        assert_eq!(r["error"]["code"], "SESSION_NOT_FOUND");
+        let r = call(r#"{"id":4,"method":"session.wait","params":{"requestId":"r"}}"#);
+        assert_eq!(r["id"], 4);
+        assert_eq!(r["error"]["code"], "CLI_CALLER_REQUIRED");
+        // The caller's own session reaches session.status, and a request it
+        // does not own is CLI_CALLER_INVALID (FR-20).
+        let me = Caller::Session("s1".into());
+        let r = call_as(&me, r#"{"id":5,"method":"session.status"}"#);
+        assert_eq!(
+            r["error"]["code"], "SESSION_NOT_FOUND",
+            "s1 has no live state in this fake"
+        );
+        assert_eq!(r["error"]["message"], "no such session: s1");
+        let r = call_as(
+            &me,
+            r#"{"id":6,"method":"session.wait","params":{"requestId":"r"}}"#,
+        );
+        assert_eq!(r["error"]["code"], "CLI_CALLER_INVALID");
     }
 
     #[test]
