@@ -1,9 +1,13 @@
 name: ci
 
 # Test gate for pull requests. Pushes to main are tested by the release workflow,
-# which then versions, tags, builds and publishes them.
+# which then versions, tags, builds and publishes them. This workflow ALSO runs
+# on main, but only to seed the Rust cache (see `rust` below) — it gates nothing
+# there.
 on:
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -11,21 +15,60 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel on main: a cancelled run there saves no cache.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # No debuginfo in test builds: roughly halves compile + link time (the
+  # Windows linker most of all) and the size of the cached target dir. Tests
+  # still panic with messages; only backtrace line numbers are lost.
+  # MUST match release.yml's `gate` env — the two share one cache.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
 
 jobs:
-  test:
-    # Both halves of what ships: windows-latest matches the release target, and
-    # ubuntu-22.04 is EXACTLY the runner release.yml's `gate` job uses. Running
-    # only Windows here meant a Linux-only break could not fail a PR — it waited
-    # for the release gate, i.e. it turned a red PR into a red release on main.
-    # (Real instance: a `std::path::Path` ancestor walk, correct on Windows,
-    # returned no components on Linux; PR CI was green.) A green PR should mean a
-    # green gate, so this job is the gate's pre-image.
-    name: test (${{ matrix.os }})
+  # Both halves of what ships: windows-latest matches the release target, and
+  # ubuntu-22.04 is EXACTLY the runner release.yml's `gate` job uses. Running
+  # only Windows here meant a Linux-only break could not fail a PR — it waited
+  # for the release gate, i.e. it turned a red PR into a red release on main.
+  # (Real instance: a `std::path::Path` ancestor walk, correct on Windows,
+  # returned no components on Linux; PR CI was green.) A green PR should mean a
+  # green gate, so these jobs are the gate's pre-image.
+  #
+  # Frontend and Rust are separate jobs so they run side by side instead of
+  # back to back: the wall clock is the slower of the two, not their sum.
+  frontend:
+    name: frontend (${{ matrix.os }})
+    if: github.event_name != 'push' # nothing to warm on main
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false # one OS failing must not hide the other's result
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Frontend typecheck + build
+        run: npm run build # tsc --noEmit (strict) + vite build
+
+      - name: Frontend tests
+        run: npm test # vitest run
+
+  rust:
+    name: rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-22.04]
     steps:
@@ -40,28 +83,29 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
-      - name: Set up Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: 20
-          cache: npm
-
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
+      # Why the run used to start cold every time: the key carried the job id
+      # (`test`) and PR caches are scoped to their PR's ref, so nothing a PR
+      # saved was ever visible to the next PR, and main never saved a `test`
+      # key. Now: one shared key with release.yml's `gate`, saved ONLY from
+      # main (this workflow's push run + the gate), restored by every PR.
+      # PR saves stay off — they would be invisible to other PRs anyway and
+      # only push useful entries out of the 10 GB repo cache.
       - name: Cache Rust build (src-tauri/target)
         uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          shared-key: rust-test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Install frontend dependencies
-        run: npm ci
-
-      - name: Frontend typecheck + build
-        run: npm run build # tsc --noEmit (strict) + vite build
-
-      - name: Frontend tests
-        run: npm test # vitest run
+      # `tauri::generate_context!` requires `frontendDist` (../dist) to exist
+      # at compile time. The tests never serve it, so an empty dir is enough —
+      # and it is what lets this job skip Node and the Vite build entirely.
+      - name: Stub frontend dist
+        shell: bash
+        run: mkdir -p dist
 
       - name: Rust tests
         working-directory: src-tauri

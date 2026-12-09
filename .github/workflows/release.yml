@@ -38,6 +38,11 @@ jobs:
       (!contains(github.event.head_commit.message, '[skip release]') &&
        !startsWith(github.event.head_commit.message, 'chore(release):'))
     runs-on: ubuntu-22.04
+    # MUST match ci.yml's top-level env: the two share the `rust-test` cache,
+    # and a different debug level would rebuild every crate.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
     steps:
       - uses: actions/checkout@v7
       - name: Install Linux build deps
@@ -52,6 +57,7 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          shared-key: rust-test # shared with ci.yml's `rust` jobs
       - run: npm ci
       - name: Frontend typecheck + build
         run: npm run build
