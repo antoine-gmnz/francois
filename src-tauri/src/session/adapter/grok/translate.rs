@@ -1,10 +1,10 @@
 //! Grok's pure translation half: `GrokEvent` → `Effect`, plus the
 //! command-inspect capture a completed tool call states about itself.
 //!
-//! Split out of `runner.rs` (which keeps the `AppHandle` half — `apply`,
-//! `begin_turn`, `run_reader`) along the seam that file's own doc comment
-//! already named: nothing here needs a live `AppHandle`, which is why every
-//! test of this adapter lives in this module.
+//! Split out of `runner.rs` (the spawn/read/publish half), with
+//! `normalize.rs` turning each `Effect` into `RuntimeEvent`s: nothing here
+//! needs a session or an `AppHandle`, which is why the translation tests live
+//! in this module.
 
 use super::wire::GrokEvent;
 use crate::session::*;

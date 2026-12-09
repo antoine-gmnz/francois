@@ -190,15 +190,15 @@ function toolExecutorFindings(path, code) {
   return hit ? [finding('native-tool-executor', path, code, hit, 'Francois never executes provider tool calls; tools run in the native Claude/Codex process. Only the named Francois compatibility loop (adapter/openai/runner.rs) drives a local executor')] : [];
 }
 
-/** MP-1: Grok and Francois publish `RuntimeEvent`s through the sink the
- *  application layer hands to `begin_turn`, exactly as Claude and Codex do. They
- *  may READ the app (account, endpoint, thread file, skills) but never write the
+/** MP-1: every runtime under adapter/ publishes `RuntimeEvent`s through the sink
+ *  the application layer hands to `begin_turn`. An adapter may READ the app
+ *  (account, endpoint, thread file, skills) but never write the
  *  session: no `emit(` and no `with_session_mut` — the projection owns both. */
-const OUTER_ADAPTERS = [`${PREFIX}adapter/grok/`, `${OPENAI}`];
-const FORBID_SESSION_WRITES = [/\bemit\s*\(|\bwith_session_mut\b/, 'Grok and Francois publish RuntimeEvents through the sink; the projection is the only writer of the session (no emit( and no with_session_mut under adapter/)'];
+const ADAPTERS = `${PREFIX}adapter/`;
+const FORBID_SESSION_WRITES = [/\bemit\s*\(|\bwith_session_mut\b/, 'adapters publish RuntimeEvents through the sink; the projection is the only writer of the session (no emit( and no with_session_mut under adapter/)'];
 
 function outerAdapterFindings(path, code) {
-  if (!OUTER_ADAPTERS.some(prefix => path.startsWith(prefix))) return [];
+  if (!path.startsWith(ADAPTERS)) return [];
   const [pattern, message] = FORBID_SESSION_WRITES;
   const match = pattern.exec(code);
   return match ? [finding('native-adapter-boundary', path, code, match, message)] : [];

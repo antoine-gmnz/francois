@@ -29,7 +29,7 @@ test('session application imports values and explicit ports only', () => {
     assert.doesNotMatch(source, /use tauri|std::process|\bEngine\b|adapter::|legacy_bridge|runtime_bridge/);
   }
 });
-test('Grok and Francois write the session only through the projection (MP-1)', () => {
+test('no adapter writes the session; the projection is the only writer (MP-1)', () => {
   const at = (path, source) => nativeBoundaryFindings([{ path, source }]);
   const grok = 'src-tauri/src/session/adapter/grok/runner.rs';
   const openai = 'src-tauri/src/session/adapter/openai/runner.rs';
@@ -43,6 +43,7 @@ test('Grok and Francois write the session only through the projection (MP-1)', (
     assert.deepEqual(at(path, '#[cfg(test)]\nmod tests { fn t() { emit(app, ev); } }'), []);
   }
   assert.deepEqual(at('src-tauri/src/session/adapter/openai/product_tests.rs', 'fn t() { emit(a, b); }'), []);
-  // Only these two runtimes are in scope: the outer bridge legitimately emits.
+  // Every runtime under adapter/ is in scope; the outer bridge legitimately emits.
+  assert.equal(at('src-tauri/src/session/adapter/codex/native/x.rs', 'fn f() { emit(app, ev); }').length > 0, true);
   assert.deepEqual(at('src-tauri/src/session/turn.rs', 'fn f() { emit(app, ev); with_session_mut(); }'), []);
 });

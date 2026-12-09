@@ -851,4 +851,171 @@ mod tests {
         assert!(decision.is_none());
         assert_eq!(handle.pending_counts().permissions, 0);
     }
+
+    // ---------- the park through the real owner, reducer and projection ----------
+
+    use crate::session::application::{
+        self, apply_event, install_control, RuntimeEffectPort, RuntimeEventEnvelope, RuntimeOwner,
+        SessionStatePort,
+    };
+    use crate::session::runtime_bridge::{EngineState, Rules};
+    use crate::session::testenv::TestEnv;
+    use crate::session::testutil::{test_engine_with, test_session};
+
+    struct Projection(Arc<TestEnv>);
+    impl RuntimeEffectPort for Projection {
+        fn apply(&self, _: &RuntimeScope, event: RuntimeEvent) -> Result<(), AppError> {
+            crate::session::runtime_bridge::project_runtime_event(&*self.0, "s1", "/repo", event)
+        }
+    }
+    struct Direct {
+        owner: Arc<RuntimeOwner>,
+        env: Arc<TestEnv>,
+    }
+    impl RuntimeEventSink for Direct {
+        fn publish(&self, envelope: RuntimeEventEnvelope) -> Result<ApplyOutcome, AppError> {
+            apply_event(&self.owner, &Projection(self.env.clone()), envelope)
+        }
+    }
+
+    /// A running session whose turn is claimed and whose control is installed,
+    /// as `application::start` leaves it before the loop thread publishes.
+    fn running_turn() -> (Arc<TestEnv>, Arc<FrancoisTurnHandle>, Arc<SequencedSink>) {
+        let mut session = test_session();
+        session.status = "running".into();
+        let env = Arc::new(TestEnv {
+            engine: test_engine_with(session),
+            ..Default::default()
+        });
+        let ctx = crate::session::turn::build_turn_context(
+            &env.engine,
+            "s1",
+            "t".into(),
+            "hi".into(),
+            TurnMode::Normal,
+        )
+        .unwrap();
+        let state = EngineState(&env.engine);
+        let (ctx, owner) = state.claim_start(ctx).unwrap();
+        let handle = handle();
+        assert!(install_control(&owner, handle.clone()));
+        assert!(state.install(&ctx.scope, handle.clone()));
+        let sink = Arc::new(Direct {
+            owner,
+            env: env.clone(),
+        });
+        (env, handle, Arc::new(SequencedSink::new(ctx.scope, sink)))
+    }
+    fn kinds(env: &TestEnv) -> Vec<String> {
+        env.session_events
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|e| {
+                let v = serde_json::to_value(e).unwrap();
+                match v["state"].as_str().or(v["status"].as_str()) {
+                    Some(detail) => format!("{}:{detail}", v["type"].as_str().unwrap()),
+                    None => v["type"].as_str().unwrap().to_string(),
+                }
+            })
+            .collect()
+    }
+    fn asked_block(env: &TestEnv) -> String {
+        loop {
+            let found = env
+                .session_events
+                .lock()
+                .unwrap()
+                .iter()
+                .find_map(|e| match e {
+                    crate::session::SessionEvent::PermissionAsked { block_id, .. } => {
+                        Some(block_id.clone())
+                    }
+                    _ => None,
+                });
+            if let Some(id) = found {
+                return id;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_decision_resolves_the_parked_card_exactly_once_and_unparks_the_status() {
+        let (env, handle, out) = running_turn();
+        let parked = {
+            let (handle, out) = (handle.clone(), out.clone());
+            std::thread::spawn(move || {
+                handle.park(
+                    &out,
+                    "/repo",
+                    FrancoisTool::Bash,
+                    &json!({ "command": "ls" }),
+                )
+            })
+        };
+        let block_id = asked_block(&env);
+        application::decide_permission(
+            &EngineState(&env.engine),
+            &Projection(env.clone()),
+            &Rules(&env.engine),
+            "s1",
+            &block_id,
+            PermissionDecision::Allow,
+            false,
+            None,
+        )
+        .unwrap();
+        assert!(matches!(
+            parked.join().unwrap(),
+            Some(PermissionDecision::Allow)
+        ));
+        // The loop then settles the turn: nothing is left to resolve a second time.
+        assert!(out.send(RuntimeEvent::TurnFinished));
+        assert_eq!(
+            kinds(&env),
+            [
+                "permission.asked",
+                "session.status:awaiting_approval",
+                "permission.resolved:allowed",
+                "session.status:running",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_interrupt_while_parked_cancels_the_card_once_and_settles_the_turn() {
+        let (env, handle, out) = running_turn();
+        let parked = {
+            let (handle, out) = (handle.clone(), out.clone());
+            std::thread::spawn(move || {
+                handle.park(
+                    &out,
+                    "/repo",
+                    FrancoisTool::Bash,
+                    &json!({ "command": "ls" }),
+                )
+            })
+        };
+        asked_block(&env);
+        application::interrupt(&EngineState(&env.engine), "s1").unwrap();
+        assert!(parked.join().unwrap().is_none());
+        // What the loop does next: the cancelled tool step, then the turn ends.
+        assert!(out.send(normalize::tool_completed("t1", "Bash", "cancelled", None)));
+        assert!(out.send(RuntimeEvent::TurnFinished));
+        let kinds = kinds(&env);
+        assert_eq!(
+            kinds
+                .iter()
+                .filter(|k| k.starts_with("permission.resolved"))
+                .count(),
+            1,
+            "{kinds:?}"
+        );
+        assert!(
+            kinds.contains(&"permission.resolved:cancelled".to_string()),
+            "{kinds:?}"
+        );
+        assert!(!out.send(RuntimeEvent::TurnFinished), "the turn is closed");
+    }
 }

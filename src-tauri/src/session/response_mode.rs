@@ -132,9 +132,9 @@ pub(crate) fn prefixed_prompt(prefix: Option<&str>, text: &str) -> String {
 }
 
 /// FR-10, engine half: what THIS `codex`/`grok` turn must prefix, decided
-/// against the session's own `response_mode_sent`. Split from `mark_sent`
-/// because the spawn sits between the two — nothing is recorded until the
-/// prompt has actually reached the child.
+/// against the session's own `response_mode_sent`. The runtime records the
+/// mode (`RuntimeEvent::PromptDelivered`) only once the prompt has actually
+/// reached the child.
 pub(crate) fn pending_prefix(
     app: &AppHandle,
     session_id: &str,

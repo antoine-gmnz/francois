@@ -194,8 +194,9 @@ pub struct CapabilityState {
 
 pub type RuntimeCapabilities = BTreeMap<String, CapabilityState>;
 
-/// FR-1: the whole runner contract — turn start, the live control channel,
-/// pending-state introspection, and the runtime's model catalog.
+/// The outer face of a runtime: its pre-turn refusal and its model catalog.
+/// Turns start through `application::start` and `RuntimePort` (FR-1's turn
+/// start and live control moved there), for every runtime.
 pub(crate) trait SessionAdapter: Send + Sync {
     /// Part of the runner contract per FR-1, and what the dispatch tests
     /// assert `adapter_for` on — production code routes BY runtime
