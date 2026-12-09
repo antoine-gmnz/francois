@@ -159,25 +159,6 @@ impl SessionStatePort for EngineState<'_> {
     }
 }
 
-/// Outer compatibility infrastructure for the non-native Grok/Francois runners.
-/// Claude (task 08) and Codex (task 09) start through RuntimePort directly above.
-struct LegacyRuntimeBridge<'a> {
-    app: &'a AppHandle,
-    adapter: &'static dyn SessionAdapter,
-}
-impl RuntimePort for LegacyRuntimeBridge<'_> {
-    fn preflight(&self, ctx: &TurnContext) -> Result<(), AppError> {
-        self.adapter.preflight(self.app, ctx)
-    }
-    fn begin_turn(
-        &self,
-        ctx: TurnContext,
-        _sink: Arc<dyn RuntimeEventSink>,
-    ) -> Result<Arc<dyn TurnControl>, AppError> {
-        self.adapter.begin_turn(self.app, ctx)
-    }
-}
-
 /// The on-disk sign-in marker each vendor CLI leaves in its account home.
 fn signed_in(runtime: AgentRuntime, home: &str) -> bool {
     match runtime {
@@ -272,25 +253,46 @@ pub(crate) fn start_runtime(
         ctx.resume.is_none(),
     )
     .map(str::to_string);
-    if runtime == AgentRuntime::ClaudeCode {
-        return application::start(&state, &adapter::ClaudeCodeAdapter, effects, ctx).map(|_| ());
-    }
-    if runtime == AgentRuntime::Codex {
-        if let Some(home) = ctx.execution.identity.home.as_deref() {
-            crate::account::inherit_codex_resources(home)?;
+    let port = runtime_port(app, &state, runtime, &ctx)?;
+    application::start(&state, port.as_ref(), effects, ctx).map(|_| ())
+}
+
+/// The per-runtime hook: whatever a runtime needs resolved OUTSIDE its adapter
+/// (account resources, a session-owned native connection, a once-per-session
+/// notice claim — all session or account mutations an adapter must not make),
+/// then the port that starts its turn. `start_runtime` has one path after it.
+fn runtime_port(
+    app: &AppHandle,
+    state: &EngineState,
+    runtime: AgentRuntime,
+    ctx: &TurnContext,
+) -> Result<Arc<dyn RuntimePort>, AppError> {
+    match runtime {
+        AgentRuntime::ClaudeCode => Ok(Arc::new(adapter::ClaudeCodeAdapter)),
+        AgentRuntime::Codex => {
+            if let Some(home) = ctx.execution.identity.home.as_deref() {
+                crate::account::inherit_codex_resources(home)?;
+            }
+            let resource = state.session_runtime(
+                &ctx.session_id,
+                &ctx.execution.identity,
+                adapter::codex::session_runtime(),
+            )?;
+            Ok(resource)
         }
-        let resource = state.session_runtime(
-            &ctx.session_id,
-            &ctx.execution.identity,
-            adapter::codex::session_runtime(),
-        )?;
-        return application::start(&state, resource.as_ref(), effects, ctx).map(|_| ());
+        AgentRuntime::Grok => Ok(Arc::new(adapter::GrokPort {
+            app: app.clone(),
+            // FR-27: once per session, Windows only. The claim mutates the
+            // session, so it is made here and handed to the port as a flag.
+            sandbox_notice: cfg!(windows)
+                && state
+                    .0
+                    .with_session_mut(&ctx.session_id, |s| s.claim_grok_sandbox_notice())
+                    .unwrap_or(false),
+        })),
+        AgentRuntime::Francois => Ok(Arc::new(adapter::OpenAiPort { app: app.clone() })),
+        AgentRuntime::Pi => Err(crate::ipc::retired_pi_error()),
     }
-    let legacy = LegacyRuntimeBridge {
-        app,
-        adapter: adapter_for(runtime),
-    };
-    application::start(&state, &legacy, effects, ctx).map(|_| ())
 }
 
 // Catalog and old outer dispatch retain their existing shape, but no Tauri
@@ -308,23 +310,6 @@ impl SessionAdapter for adapter::codex::CodexAdapter {
             crate::account::mark_auth_failed(app, &ctx.account_id);
         }
         result
-    }
-    fn begin_turn(
-        &self,
-        app: &AppHandle,
-        ctx: TurnContext,
-    ) -> Result<Arc<dyn TurnControl>, AppError> {
-        let id = ctx.session_id.clone();
-        start_runtime(app, AgentRuntime::Codex, ctx)?;
-        app.state::<Engine>()
-            .with_session(&id, |s| s.current.clone())
-            .flatten()
-            .ok_or_else(|| {
-                AppError::new(
-                    ErrorCode::RuntimeUnavailable,
-                    "runtime ended during startup",
-                )
-            })
     }
     fn models(&self, app: &AppHandle, id: &str) -> Vec<ModelInfo> {
         adapter::codex::model_catalog(app, id, false)
@@ -348,23 +333,6 @@ impl SessionAdapter for adapter::ClaudeCodeAdapter {
             crate::account::mark_auth_failed(app, &ctx.account_id);
         }
         result
-    }
-    fn begin_turn(
-        &self,
-        app: &AppHandle,
-        ctx: TurnContext,
-    ) -> Result<Arc<dyn TurnControl>, AppError> {
-        let id = ctx.session_id.clone();
-        start_runtime(app, AgentRuntime::ClaudeCode, ctx)?;
-        app.state::<Engine>()
-            .with_session(&id, |s| s.current.clone())
-            .flatten()
-            .ok_or_else(|| {
-                AppError::new(
-                    ErrorCode::RuntimeUnavailable,
-                    "runtime ended during startup",
-                )
-            })
     }
     /// Live `/v1/models` fetch with static fallback; with the handle, a landed
     /// fetch also mirrors the catalog and reconciles every session's window.
@@ -407,17 +375,6 @@ impl RuntimeEffectPort for AppEffects {
     }
 }
 
-pub(crate) fn finish_legacy(app: &AppHandle, id: &str) {
-    let engine = app.state::<Engine>();
-    let _ = application::close(
-        &EngineState(&engine),
-        &AppEffects {
-            app: app.clone(),
-            cwd: String::new(),
-        },
-        id,
-    );
-}
 pub(crate) struct Rules<'a>(pub &'a Engine);
 impl PermissionRulePort for Rules<'_> {
     fn remember(

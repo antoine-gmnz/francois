@@ -190,6 +190,20 @@ function toolExecutorFindings(path, code) {
   return hit ? [finding('native-tool-executor', path, code, hit, 'Francois never executes provider tool calls; tools run in the native Claude/Codex process. Only the named Francois compatibility loop (adapter/openai/runner.rs) drives a local executor')] : [];
 }
 
+/** MP-1: Grok and Francois publish `RuntimeEvent`s through the sink the
+ *  application layer hands to `begin_turn`, exactly as Claude and Codex do. They
+ *  may READ the app (account, endpoint, thread file, skills) but never write the
+ *  session: no `emit(` and no `with_session_mut` — the projection owns both. */
+const OUTER_ADAPTERS = [`${PREFIX}adapter/grok/`, `${OPENAI}`];
+const FORBID_SESSION_WRITES = [/\bemit\s*\(|\bwith_session_mut\b/, 'Grok and Francois publish RuntimeEvents through the sink; the projection is the only writer of the session (no emit( and no with_session_mut under adapter/)'];
+
+function outerAdapterFindings(path, code) {
+  if (!OUTER_ADAPTERS.some(prefix => path.startsWith(prefix))) return [];
+  const [pattern, message] = FORBID_SESSION_WRITES;
+  const match = pattern.exec(code);
+  return match ? [finding('native-adapter-boundary', path, code, match, message)] : [];
+}
+
 /** FR-2: one session registry, one event model, one native turn-start port. */
 const HOMES = [
   [/\bstruct\s+Engine\b/, [`${PREFIX}mod.rs`], 'the session registry is Engine in session/mod.rs; do not add a second one'],
@@ -197,10 +211,10 @@ const HOMES = [
   [/\btrait\s+(?:RuntimePort|RuntimeEventSink)\b/, [`${PREFIX}application/mod.rs`], 'the native turn-start port and sink live in session/application/mod.rs only'],
   [/\btrait\s+TurnControl\b/, [`${PREFIX}application/values.rs`], 'TurnControl lives in session/application/values.rs only'],
   [/\btrait\s+SessionAdapter\b/, [`${PREFIX}adapter/mod.rs`], 'SessionAdapter is the outer dispatch trait in session/adapter/mod.rs only'],
-  // The outer bridge — Tauri-aware dispatch for the migrated runtimes, the
-  // Grok/Francois compatibility adapters and the retired Pi stub — by file name.
-  [/\bimpl\s+(?:\w+\s*::\s*)*SessionAdapter\s+for\b/, [`${PREFIX}runtime_bridge.rs`, `${PREFIX}adapter/mod.rs`, `${PREFIX}adapter/grok/mod.rs`, `${OPENAI}runner.rs`], 'native adapters implement RuntimePort; only the named outer bridge implements SessionAdapter'],
-  [/\bimpl\s+(?:\w+\s*::\s*)*RuntimePort\s+for\b/, [`${PREFIX}adapter/claude_code.rs`, `${PREFIX}adapter/codex/mod.rs`, `${PREFIX}adapter/codex/native/runtime.rs`, `${PREFIX}runtime_bridge.rs`], 'RuntimePort is implemented by the Claude/Codex adapters and the legacy bridge only'],
+  // The outer catalog/preflight face — Tauri-aware dispatch for the migrated
+  // runtimes, the Grok/Francois adapters and the retired Pi stub — by file name.
+  [/\bimpl\s+(?:\w+\s*::\s*)*SessionAdapter\s+for\b/, [`${PREFIX}runtime_bridge.rs`, `${PREFIX}adapter/mod.rs`, `${PREFIX}adapter/grok/mod.rs`, `${OPENAI}adapter.rs`], 'native adapters implement RuntimePort; only the named outer bridge implements SessionAdapter'],
+  [/\bimpl\s+(?:\w+\s*::\s*)*RuntimePort\s+for\b/, [`${PREFIX}adapter/claude_code.rs`, `${PREFIX}adapter/codex/mod.rs`, `${PREFIX}adapter/codex/native/runtime.rs`, `${PREFIX}adapter/grok/runner.rs`, `${OPENAI}runner.rs`], 'RuntimePort is implemented by the Claude, Codex, Grok and Francois runtimes only'],
   [/\bEventBus\b|\bbroadcast\s*::\s*channel\b/, [], 'no event bus: runtime events flow through RuntimeEventSink into the reducer'],
 ];
 
@@ -248,6 +262,7 @@ export function nativeBoundaryFindings(files) {
     const code = productionRust(source);
     return [
       ...(scope ? scopedFindings(path, source, code, scope) : []),
+      ...outerAdapterFindings(path, code),
       ...toolExecutorFindings(path, code),
       ...seamFindings(path, code),
     ];

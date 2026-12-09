@@ -148,14 +148,6 @@ pub(crate) fn pending_prefix(
     prefix_for(mode, sent, fresh_thread)
 }
 
-/// FR-10: record what the thread has now been told, AFTER the prompt reached
-/// the child. Called on every `codex`/`grok` turn, prefix or not: a turn that
-/// sent nothing still confirms the thread already carries this mode.
-pub(crate) fn mark_sent(app: &AppHandle, session_id: &str, mode: ResponseMode) {
-    app.state::<Engine>()
-        .with_session_mut(session_id, |s| s.response_mode_sent = Some(mode));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

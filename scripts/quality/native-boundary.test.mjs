@@ -29,3 +29,20 @@ test('session application imports values and explicit ports only', () => {
     assert.doesNotMatch(source, /use tauri|std::process|\bEngine\b|adapter::|legacy_bridge|runtime_bridge/);
   }
 });
+test('Grok and Francois write the session only through the projection (MP-1)', () => {
+  const at = (path, source) => nativeBoundaryFindings([{ path, source }]);
+  const grok = 'src-tauri/src/session/adapter/grok/runner.rs';
+  const openai = 'src-tauri/src/session/adapter/openai/runner.rs';
+  for (const path of [grok, openai]) {
+    assert.equal(at(path, 'fn f(app: &AppHandle) { emit(app, ev); }').length, 1, path);
+    assert.equal(at(path, 'fn f(app: &AppHandle) { app.state::<Engine>().with_session_mut(id, |s| s.x()); }').length, 1, path);
+    // Reads, the sink, comments and string literals are fine.
+    assert.deepEqual(at(path, 'fn f(app: &AppHandle) { let _ = e.with_session(id, |s| 1); out.send(ev); } // emit(app) is gone\n'), []);
+    assert.deepEqual(at(path, 'const N: &str = "call emit( for it";'), []);
+    // Inline test modules and test files are exempt.
+    assert.deepEqual(at(path, '#[cfg(test)]\nmod tests { fn t() { emit(app, ev); } }'), []);
+  }
+  assert.deepEqual(at('src-tauri/src/session/adapter/openai/product_tests.rs', 'fn t() { emit(a, b); }'), []);
+  // Only these two runtimes are in scope: the outer bridge legitimately emits.
+  assert.deepEqual(at('src-tauri/src/session/turn.rs', 'fn f() { emit(app, ev); with_session_mut(); }'), []);
+});

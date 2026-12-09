@@ -263,8 +263,8 @@ pub(crate) use remote_discovery::{blocking_prompt, extract_url_from_output};
 pub use remote_discovery::{
     feed, normalize_pty, project_slug, sanitize_name, scan_dir_for_url, tail_for_url, ReaderAction,
 };
-pub(crate) use response_mode::{mark_sent, pending_prefix, prefixed_prompt, ResponseMode};
-pub(crate) use runtime_bridge::{finalize_text_block, resolve_permission, resolve_question};
+pub(crate) use response_mode::{pending_prefix, prefixed_prompt, ResponseMode};
+pub(crate) use runtime_bridge::{resolve_permission, resolve_question};
 #[cfg(test)]
 pub(crate) use skills::skill_entry;
 pub use skills::{
@@ -312,8 +312,8 @@ pub use stream::parse_stream;
 pub(crate) use tools::{line_count, tool_meta, tool_summary, truncate};
 pub(crate) use transcript_cap::{trim_transcript, TRANSCRIPT_BUFFER_CAP};
 pub(crate) use turn::{
-    begin_turn, deliver_live, fail_session, finish_turn, is_resume_fail, live_turn_matches,
-    mark_stream_live, refresh_parked_status, resume_settled_turn, settle_turn, update_used,
+    begin_turn, deliver_live, fail_session, is_resume_fail, live_turn_matches, mark_stream_live,
+    refresh_parked_status, resume_settled_turn, settle_turn,
 };
 pub use usage_probe::start_usage_probe;
 pub use workflow_details::{

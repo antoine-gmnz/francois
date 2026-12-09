@@ -44,7 +44,8 @@
 
 mod args;
 mod models;
-mod runner;
+mod normalize;
+pub(crate) mod runner;
 mod translate;
 mod wire;
 
@@ -136,14 +137,6 @@ impl SessionAdapter for GrokAdapter {
             }
         }
         Ok(())
-    }
-
-    fn begin_turn(
-        &self,
-        app: &tauri::AppHandle,
-        ctx: TurnContext,
-    ) -> Result<Arc<dyn TurnControl>, AppError> {
-        runner::begin_turn(app, ctx)
     }
 
     /// FR-25: `$GROK_HOME/config.toml`'s `[models]`/`[model."<id>"]` catalog,

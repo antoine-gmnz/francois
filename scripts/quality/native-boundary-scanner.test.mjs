@@ -174,7 +174,11 @@ describe('one session registry, event model and native turn-start seam (FR-2)', 
     expect(at('session/events.rs', 'pub enum SessionEvent { A }')).toEqual([]);
     expect(at('session/application/mod.rs', 'pub(crate) trait RuntimePort { fn begin_turn(&self); }')).toEqual([]);
     expect(at('session/adapter/mod.rs', 'pub(crate) trait SessionAdapter { fn begin_turn(&self); } impl SessionAdapter for PiAdapter {}')).toEqual([]);
-    expect(at('session/runtime_bridge.rs', 'impl SessionAdapter for adapter::ClaudeCodeAdapter {} impl RuntimePort for LegacyRuntimeBridge<\'_> {}')).toEqual([]);
+    expect(at('session/runtime_bridge.rs', 'impl SessionAdapter for adapter::ClaudeCodeAdapter {}')).toEqual([]);
+    expect(at('session/runtime_bridge.rs', 'impl RuntimePort for Direct {}')).toHaveLength(1);
+    expect(at('session/adapter/grok/runner.rs', 'impl RuntimePort for GrokPort {}')).toEqual([]);
+    expect(at('session/adapter/openai/runner.rs', 'impl RuntimePort for OpenAiPort {}')).toEqual([]);
+    expect(at('session/adapter/openai/adapter.rs', 'impl SessionAdapter for OpenAiAdapter {}')).toEqual([]);
     expect(at('session/adapter/claude_code.rs', 'impl RuntimePort for ClaudeCodeAdapter {}')).toEqual([]);
     expect(at('session/adapter/codex/native/runtime.rs', 'impl RuntimePort for NativeRuntime {}')).toEqual([]);
     expect(at('session/adapter/grok/mod.rs', 'impl SessionAdapter for GrokAdapter {}')).toEqual([]);

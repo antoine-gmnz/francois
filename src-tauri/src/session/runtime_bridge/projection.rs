@@ -426,6 +426,9 @@ fn apply_projected(
             resolve_permission(env, id, &block_id, &outcome, rule.as_ref());
             refresh_parked_status(env, id);
         }
+        RuntimeEvent::ResumeDegraded => env.emit_session(SessionEvent::ResumeFailed {
+            session_id: id.clone(),
+        }),
         RuntimeEvent::ResumeRejected => {
             // process-session-continuity FR-5: the saved native reference is
             // invalid. Fail explicitly and keep it — never a silent fresh
