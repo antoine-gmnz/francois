@@ -407,7 +407,7 @@ fn glob_segment_match(pattern: &str, segment: &str) -> bool {
 /// and stderr — concatenated in that order, not truly interleaved (real
 /// interleaving would need pty-level capture, out of scope here). The
 /// COMBINED string is what FR-14's 30_000-character cap applies to.
-pub fn bash(cwd: &Path, args: &Value) -> String {
+pub fn bash(cwd: &Path, args: &Value, env: &[(String, String)]) -> String {
     let Some(command) = args.get("command").and_then(Value::as_str) else {
         return missing_arg("command");
     };
@@ -433,6 +433,8 @@ pub fn bash(cwd: &Path, args: &Value) -> String {
     };
     let cmd = cmd
         .current_dir(cwd)
+        // cli-companion FR-10: the session's caller identity.
+        .envs(env.iter().cloned())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
@@ -512,9 +514,10 @@ pub fn execute(
     resolved_path: Option<&Path>,
     cwd: &Path,
     args: &Value,
+    env: &[(String, String)],
 ) -> String {
     match tool {
-        FrancoisTool::Bash => bash(cwd, args),
+        FrancoisTool::Bash => bash(cwd, args, env),
         FrancoisTool::Read => resolved_path.map_or_else(missing_path, |p| read(p, args)),
         FrancoisTool::Write => resolved_path.map_or_else(missing_path, |p| write(p, args)),
         FrancoisTool::Edit => resolved_path.map_or_else(missing_path, |p| edit(p, args)),
@@ -676,8 +679,25 @@ mod tests {
     fn bash_runs_a_command_and_captures_output() {
         let dir = tmp_dir("bash-echo");
         fs::create_dir_all(&dir).unwrap();
-        let out = bash(&dir, &json!({ "command": "echo hi" }));
+        let out = bash(&dir, &json!({ "command": "echo hi" }), &[]);
         assert!(out.contains("hi"), "{out}");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    // cli-companion FR-10: the OpenAI loop's tool processes are turn children
+    // too — they see the session's caller identity.
+    #[test]
+    fn bash_hands_the_caller_identity_to_the_tool_process() {
+        let dir = tmp_dir("bash-caller-env");
+        fs::create_dir_all(&dir).unwrap();
+        let cmd = if cfg!(windows) {
+            "echo %FRANCOIS_SESSION_ID%"
+        } else {
+            "printf '%s' \"$FRANCOIS_SESSION_ID\""
+        };
+        let env = vec![("FRANCOIS_SESSION_ID".to_string(), "s-42".to_string())];
+        let out = bash(&dir, &json!({ "command": cmd }), &env);
+        assert!(out.contains("s-42"), "{out}");
         fs::remove_dir_all(&dir).ok();
     }
 
@@ -691,7 +711,7 @@ mod tests {
     fn bash_spawns_with_the_login_shell_path_when_it_resolves() {
         let dir = tmp_dir("bash-path-env");
         fs::create_dir_all(&dir).unwrap();
-        let out = bash(&dir, &json!({ "command": "printf '%s' \"$PATH\"" }));
+        let out = bash(&dir, &json!({ "command": "printf '%s' \"$PATH\"" }), &[]);
         let expected = crate::process_util::login_shell_path_env()
             .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
         assert_eq!(out.trim(), expected.trim());
@@ -707,7 +727,7 @@ mod tests {
         } else {
             "sleep 30"
         };
-        let out = bash(&dir, &json!({ "command": cmd, "timeout": 1 }));
+        let out = bash(&dir, &json!({ "command": cmd, "timeout": 1 }), &[]);
         assert!(out.contains("timed out"), "{out}");
         fs::remove_dir_all(&dir).ok();
     }
@@ -720,7 +740,11 @@ mod tests {
         // which is what distinguishes "clamped" from "ignored".
         let dir = tmp_dir("bash-clamp");
         fs::create_dir_all(&dir).unwrap();
-        let out = bash(&dir, &json!({ "command": "echo ok", "timeout": 999_999 }));
+        let out = bash(
+            &dir,
+            &json!({ "command": "echo ok", "timeout": 999_999 }),
+            &[],
+        );
         assert!(out.contains("ok"), "{out}");
         assert!(!out.contains("timed out"), "{out}");
         fs::remove_dir_all(&dir).ok();
@@ -736,7 +760,7 @@ mod tests {
         } else {
             format!("yes x | head -c {target}")
         };
-        let out = bash(&dir, &json!({ "command": cmd }));
+        let out = bash(&dir, &json!({ "command": cmd }), &[]);
         assert!(out.contains("truncated"), "{out}");
         assert!(
             out.chars().count() <= BASH_OUTPUT_CAP_CHARS + 100,
@@ -757,7 +781,7 @@ mod tests {
         assert!(!edit(&missing, &json!({})).is_empty()); // missing old_string/new_string
         assert!(!grep(&missing, &json!({})).is_empty()); // missing "pattern"
         assert!(!glob(&missing, &json!({})).is_empty()); // missing "pattern"
-        assert!(!bash(&dir, &json!({})).is_empty()); // missing "command"
+        assert!(!bash(&dir, &json!({}), &[]).is_empty()); // missing "command"
     }
 
     // ---------- Grep / Glob ----------
@@ -922,6 +946,7 @@ mod tests {
             None,
             &dir,
             &json!({ "command": "echo hi" }),
+            &[],
         );
         assert!(out.contains("hi"), "{out}");
         fs::remove_dir_all(&dir).ok();
@@ -933,7 +958,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("a.txt");
         fs::write(&file, "hi").unwrap();
-        let out = execute(FrancoisTool::Read, Some(&file), &dir, &json!({}));
+        let out = execute(FrancoisTool::Read, Some(&file), &dir, &json!({}), &[]);
         assert_eq!(out, "hi");
         fs::remove_dir_all(&dir).ok();
     }
@@ -942,7 +967,7 @@ mod tests {
     fn execute_without_a_resolved_path_for_a_path_tool_is_a_defensive_error_not_a_panic() {
         let dir = tmp_dir("execute-missing-path");
         fs::create_dir_all(&dir).unwrap();
-        let out = execute(FrancoisTool::Read, None, &dir, &json!({}));
+        let out = execute(FrancoisTool::Read, None, &dir, &json!({}), &[]);
         assert!(out.contains("Internal error"), "{out}");
         fs::remove_dir_all(&dir).ok();
     }

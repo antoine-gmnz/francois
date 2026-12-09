@@ -10,9 +10,14 @@
 //!  * `methods.rs`  — dispatch + `version` / `sessions.list` / `agents.status`.
 //!  * `resolve.rs`  — cwd -> session resolution (FR-18).
 //!
-//! Not here yet: caller tokens (FR-10..14, FRAN-12), `session.status` /
-//! `session.wait` (FRAN-13), `session.spawn` + the spawn gate (FRAN-14). Those
-//! method names get the FR-9 `unknown method` answer until then.
+//! Caller tokens and the turn-child environment (FR-10..14, FRAN-12) live in
+//! the top-level `caller_identity` module: both this server and the session
+//! engine read them, and neither may depend on the other.
+//!
+//! Not here yet: `session.status` / `session.wait` (FRAN-13), `session.spawn`
+//! + the spawn gate (FRAN-14). Those method names get the FR-9
+//! `unknown method` answer until then (an anonymous `session.spawn` is already
+//! `CLI_CALLER_REQUIRED`, FR-14).
 
 mod methods;
 mod resolve;
@@ -32,14 +37,51 @@ use tauri::{AppHandle, Manager};
 /// method semantics (`contract/cli-companion.ts` `CLI_PROTOCOL_VERSION`).
 pub const CLI_PROTOCOL_VERSION: u64 = 1;
 
-/// `CliHello`. `caller` is parsed so a newer client's hello is accepted, and
-/// ignored: until FRAN-12 lands every caller is anonymous.
-#[derive(Deserialize, Debug)]
+/// `CliHello`. `caller` is kept raw so a present-but-malformed caller can be
+/// refused (FR-13) instead of failing the hello or downgrading to anonymous.
+/// No `Debug`: it may carry a token.
+#[derive(Deserialize)]
 pub(crate) struct CliHello {
     pub protocol: serde_json::Number,
-    #[allow(dead_code)] // reason: read by FRAN-12 (FR-13 authentication); parsed now so the wire is stable
     #[serde(default)]
     pub caller: Option<Value>,
+}
+
+/// Who a request runs as (FR-13). `Invalid` refuses every request of the
+/// connection with `CLI_CALLER_INVALID` — never a silent downgrade.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum Caller {
+    Anonymous,
+    Session(String),
+    Invalid,
+}
+
+impl Caller {
+    /// Authenticate a hello's `caller`: absent (or `null`) → anonymous; a
+    /// `{ sessionId, token }` whose token is that session's live one → the
+    /// session; anything else present → invalid.
+    pub fn authenticate(raw: Option<&Value>, host: &dyn Host) -> Self {
+        let Some(raw) = raw.filter(|v| !v.is_null()) else {
+            return Caller::Anonymous;
+        };
+        let (Some(id), Some(token)) = (
+            raw.get("sessionId").and_then(Value::as_str),
+            raw.get("token").and_then(Value::as_str),
+        ) else {
+            return Caller::Invalid;
+        };
+        if host.verify_caller(id, token) {
+            Caller::Session(id.to_string())
+        } else {
+            Caller::Invalid
+        }
+    }
+    pub fn session_id(&self) -> Option<&str> {
+        match self {
+            Caller::Session(id) => Some(id),
+            _ => None,
+        }
+    }
 }
 
 /// `CliResponse`. `id` echoes the request's, `-1` for hello/malformed/busy.
@@ -84,6 +126,8 @@ pub(crate) trait Host: Send + Sync {
     fn sessions(&self) -> Vec<SessionRow>;
     /// A session's agents in dispatch order; `None` when it does not exist.
     fn agents(&self, session_id: &str) -> Option<Vec<Value>>;
+    /// FR-13: is `token` the live token of `session_id`? Constant time.
+    fn verify_caller(&self, session_id: &str, token: &str) -> bool;
 }
 
 struct AppHost(AppHandle);
@@ -99,6 +143,9 @@ impl Host for AppHost {
         self.0
             .state::<crate::session::Engine>()
             .cli_agents(session_id)
+    }
+    fn verify_caller(&self, session_id: &str, token: &str) -> bool {
+        crate::caller_identity::registry().verify(session_id, token)
     }
 }
 
@@ -120,6 +167,9 @@ pub fn start(app: &AppHandle) {
             return;
         }
     };
+    // FR-10: turn children carry this build's address whether or not this
+    // instance ends up serving it.
+    crate::caller_identity::set_address(address.clone());
     let listener = match transport::bind(&address) {
         Ok(transport::Bind::Bound(l)) => l,
         Ok(transport::Bind::AlreadyServed) => {
@@ -172,6 +222,8 @@ pub(crate) mod testutil {
     pub struct FakeHost {
         pub rows: Vec<SessionRow>,
         pub agents: Vec<(String, Vec<Value>)>,
+        /// `(sessionId, token)` pairs `verify_caller` accepts.
+        pub tokens: Vec<(String, String)>,
     }
 
     impl FakeHost {
@@ -209,6 +261,11 @@ pub(crate) mod testutil {
                     .map(|(_, a)| a.clone())
                     .unwrap_or_default(),
             )
+        }
+        fn verify_caller(&self, session_id: &str, token: &str) -> bool {
+            self.tokens
+                .iter()
+                .any(|(id, t)| id == session_id && t == token)
         }
     }
 }

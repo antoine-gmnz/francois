@@ -160,6 +160,7 @@ pub fn run_compact(
     extra_args: &[String],
     response_mode: crate::session::ResponseMode,
     session_env: &crate::session::child_env::SessionEnvVars,
+    caller_env: &[(String, String)],
     limit: u64,
 ) -> Option<u64> {
     let args = turn_args(
@@ -180,6 +181,7 @@ pub fn run_compact(
             advisor,
             runtime,
             session_env,
+            caller_env,
             crate::session::child_env::hameau_detected(),
         ))
         .stdin(Stdio::piped())
@@ -207,12 +209,14 @@ pub fn run_compact(
 
 /// `/compact`'s spawn environment: the same as a turn's — account home, then
 /// the session's own variables and the Hameau marker (session-env FR-8), then
-/// the advisor switch. Pure; unit-tested.
+/// the caller identity (cli-companion FR-10, `caller_env` as built by
+/// `caller_identity`), then the advisor switch. Pure; unit-tested.
 pub(super) fn compact_env(
     account_config_dir: Option<&str>,
     advisor: Option<&str>,
     runtime: &str,
     session_env: &crate::session::child_env::SessionEnvVars,
+    caller_env: &[(String, String)],
     hameau_detected: bool,
 ) -> Vec<(String, String)> {
     let env = crate::session::child_env::with_session_env(
@@ -221,6 +225,7 @@ pub(super) fn compact_env(
         hameau_detected,
         runtime,
     );
+    let env = crate::caller_identity::with_caller_vars(env, caller_env.to_vec(), runtime);
     advisor_env(env, advisor, runtime)
 }
 
