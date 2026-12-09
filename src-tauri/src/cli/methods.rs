@@ -1,9 +1,9 @@
 //! cli-companion FR-8/FR-9 request parsing and dispatch, and the three read
 //! methods this build serves: `version` (FR-15), `sessions.list` (FR-16),
-//! `agents.status` (FR-17).
+//! `agents.status` (FR-17). Every request runs as a `Caller` (FR-13/FR-14).
 
 use super::resolve::{resolve_cwd, Resolution, Rules};
-use super::{CliResponse, Host, CLI_PROTOCOL_VERSION};
+use super::{Caller, CliResponse, Host, CLI_PROTOCOL_VERSION};
 use crate::ipc::{AppError, ErrorCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -26,11 +26,16 @@ fn malformed() -> CliResponse {
 }
 
 /// Parse one request line and answer it. Always returns a response.
-pub(crate) fn handle_request(host: &dyn Host, line: &str) -> CliResponse {
-    handle_request_with(host, line, Rules::host())
+pub(crate) fn handle_request(host: &dyn Host, caller: &Caller, line: &str) -> CliResponse {
+    handle_request_with(host, caller, line, Rules::host())
 }
 
-pub(crate) fn handle_request_with(host: &dyn Host, line: &str, rules: Rules) -> CliResponse {
+pub(crate) fn handle_request_with(
+    host: &dyn Host,
+    caller: &Caller,
+    line: &str,
+    rules: Rules,
+) -> CliResponse {
     let Ok(Value::Object(req)) = serde_json::from_str::<Value>(line) else {
         return malformed();
     };
@@ -40,11 +45,26 @@ pub(crate) fn handle_request_with(host: &dyn Host, line: &str, rules: Rules) -> 
     ) else {
         return malformed();
     };
+    // FR-13: a caller that presented a bad token gets nothing at all.
+    if *caller == Caller::Invalid {
+        return CliResponse::err(
+            id,
+            AppError::new(
+                ErrorCode::CliCallerInvalid,
+                "invalid caller token — this session's token is wrong or no longer live",
+            ),
+        );
+    }
     let params = req.get("params").cloned().unwrap_or(Value::Null);
     let outcome = match method {
         "version" => Ok(version(host)),
         "sessions.list" => sessions_list(host, params),
-        "agents.status" => agents_status(host, params, rules),
+        "agents.status" => agents_status(host, caller, params, rules),
+        // FR-14: only a Francois session may spawn.
+        "session.spawn" if caller.session_id().is_none() => Err(AppError::new(
+            ErrorCode::CliCallerRequired,
+            "session spawn must be run by a Francois session",
+        )),
         // session.status / session.wait / session.spawn are FRAN-13 / FRAN-14:
         // until they land they are unknown to this build (FR-9).
         other => Err(AppError::new(
@@ -84,12 +104,19 @@ fn sessions_list(host: &dyn Host, params: Value) -> Result<Value, AppError> {
     Ok(json!({ "sessions": sessions }))
 }
 
-fn agents_status(host: &dyn Host, params: Value, rules: Rules) -> Result<Value, AppError> {
+fn agents_status(
+    host: &dyn Host,
+    caller: &Caller,
+    params: Value,
+    rules: Rules,
+) -> Result<Value, AppError> {
     let p: AgentsStatusParams = parse_params(params)?;
-    // FR-17 order: sessionId (exact) -> [authenticated caller's own session,
-    // FRAN-12] -> cwd (FR-18).
+    // FR-17 order: sessionId (exact) -> the authenticated caller's own
+    // session -> cwd (FR-18).
     let session_id = if let Some(id) = p.session_id {
         id
+    } else if let Some(own) = caller.session_id() {
+        own.to_string()
     } else if let Some(cwd) = p.cwd {
         match resolve_cwd(&host.sessions(), &cwd, rules) {
             Resolution::One(id) => id,
@@ -139,15 +166,21 @@ mod tests {
                 "s1".into(),
                 vec![json!({ "id": "a1" }), json!({ "id": "a2" })],
             )],
+            ..Default::default()
         }
     }
 
+    const CS: Rules = Rules {
+        case_insensitive: false,
+        translate_mnt: false,
+    };
+
     fn call(line: &str) -> Value {
-        const CS: Rules = Rules {
-            case_insensitive: false,
-            translate_mnt: false,
-        };
-        serde_json::to_value(handle_request_with(&host(), line, CS)).unwrap()
+        call_as(&Caller::Anonymous, line)
+    }
+
+    fn call_as(caller: &Caller, line: &str) -> Value {
+        serde_json::to_value(handle_request_with(&host(), caller, line, CS)).unwrap()
     }
 
     #[test]
@@ -253,11 +286,53 @@ mod tests {
 
     #[test]
     fn later_tickets_methods_are_unknown_for_now() {
+        let me = Caller::Session("s1".into());
         for m in ["session.status", "session.wait", "session.spawn"] {
-            let r = call(&format!(r#"{{"id":2,"method":"{m}"}}"#));
+            let r = call_as(&me, &format!(r#"{{"id":2,"method":"{m}"}}"#));
             assert_eq!(r["error"]["message"], format!("unknown method: {m}"));
             assert_eq!(r["id"], 2);
         }
+        for m in ["session.status", "session.wait"] {
+            let r = call(&format!(r#"{{"id":2,"method":"{m}"}}"#));
+            assert_eq!(r["error"]["message"], format!("unknown method: {m}"));
+        }
+    }
+
+    #[test]
+    fn an_anonymous_spawn_is_caller_required() {
+        let r = call(r#"{"id":3,"method":"session.spawn","params":{}}"#);
+        assert_eq!(r["id"], 3);
+        assert_eq!(r["error"]["code"], "CLI_CALLER_REQUIRED");
+    }
+
+    #[test]
+    fn an_invalid_caller_is_refused_on_every_method_with_its_id() {
+        for m in ["version", "sessions.list", "agents.status", "session.spawn"] {
+            let r = call_as(&Caller::Invalid, &format!(r#"{{"id":5,"method":"{m}"}}"#));
+            assert_eq!(r["id"], 5, "{m}");
+            assert_eq!(r["error"]["code"], "CLI_CALLER_INVALID", "{m}");
+        }
+    }
+
+    #[test]
+    fn an_invalid_caller_with_a_malformed_request_is_still_malformed() {
+        let r = call_as(&Caller::Invalid, "not json");
+        assert_eq!(r["id"], -1);
+        assert_eq!(r["error"]["code"], "INVALID_INPUT");
+    }
+
+    #[test]
+    fn agents_status_without_selector_reads_the_callers_own_session() {
+        let r = call_as(
+            &Caller::Session("s1".into()),
+            r#"{"id":1,"method":"agents.status","params":{"cwd":"/work/web"}}"#,
+        );
+        assert_eq!(r["result"]["sessionId"], "s1", "caller wins over cwd");
+        let r = call_as(
+            &Caller::Session("s1".into()),
+            r#"{"id":1,"method":"agents.status","params":{"sessionId":"s2"}}"#,
+        );
+        assert_eq!(r["result"]["sessionId"], "s2", "an explicit id wins");
     }
 
     #[test]

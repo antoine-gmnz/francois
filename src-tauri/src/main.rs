@@ -6,8 +6,8 @@
 // crate relative to it.
 
 use francois::{
-    account, cli, cohorte, diagnostics, diff, dnd, editor, extensions, github, lsp, permissions,
-    profiles, project, session, shell, update, usage, vsx, window,
+    account, caller_identity, cli, cohorte, diagnostics, diff, dnd, editor, extensions, github,
+    lsp, permissions, profiles, project, session, shell, update, usage, vsx, window,
 };
 
 use tauri::RunEvent;
@@ -20,6 +20,10 @@ use tauri::Manager;
 fn main() {
     // Before any child — PTY, `claude`, git — inherits the launch directory.
     update::leave_launch_dir();
+    // cli-companion FR-10: an app launched from inside a Francois session
+    // (`npm run dev:app` in a turn) must not hand that session's identity to
+    // its own SHELL PTYs and probes. Still single-threaded here.
+    caller_identity::scrub_inherited();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())

@@ -226,6 +226,7 @@ fn the_compact_side_run_carries_the_same_session_env() {
             None,
             "native",
             &SessionEnvVars::new(),
+            &[],
             false
         ),
         vec![("CLAUDE_CONFIG_DIR".to_string(), "/homes/work".to_string())],
@@ -237,6 +238,7 @@ fn the_compact_side_run_carries_the_same_session_env() {
             Some("off"),
             "native",
             &vars(&[("HAMEAU_MISSION", "m")]),
+            &[],
             true
         ),
         vec![
@@ -248,4 +250,36 @@ fn the_compact_side_run_carries_the_same_session_env() {
             ),
         ]
     );
+}
+
+#[test]
+fn the_compact_side_run_carries_the_caller_identity() {
+    let caller = vec![
+        ("FRANCOIS_SOCKET".to_string(), "/sock".to_string()),
+        ("FRANCOIS_SESSION_ID".to_string(), "s1".to_string()),
+        ("FRANCOIS_SESSION_TOKEN".to_string(), "t".to_string()),
+    ];
+    let env = compact_env(
+        Some("/homes/work"),
+        None,
+        "native",
+        &SessionEnvVars::new(),
+        &caller,
+        false,
+    );
+    let mut expected = vec![("CLAUDE_CONFIG_DIR".to_string(), "/homes/work".to_string())];
+    expected.extend(caller.clone());
+    assert_eq!(env, expected);
+    let wsl = compact_env(
+        Some(r"C:\homes\work"),
+        None,
+        "wsl",
+        &SessionEnvVars::new(),
+        &caller,
+        false,
+    );
+    let wslenv: Vec<_> = wsl.iter().filter(|(k, _)| k == "WSLENV").collect();
+    assert_eq!(wslenv.len(), 1, "merged into the one WSLENV entry");
+    assert!(wslenv[0].1.contains("FRANCOIS_SESSION_TOKEN/u"));
+    assert!(wslenv[0].1.contains("CLAUDE_CONFIG_DIR/up"));
 }

@@ -20,6 +20,8 @@ export type ErrorCode =
   | 'APP_NOT_RUNNING' // CLI companion: no app instance to talk to
   | 'SESSION_AMBIGUOUS' // cli-companion FR-18: a cwd resolves to several sessions (detail: { candidates: { id, name }[] })
   | 'CLI_BUSY' // cli-companion FR-4: over 16 concurrent CLI connections
+  | 'CLI_CALLER_REQUIRED' // cli-companion FR-14: session.spawn from an anonymous caller
+  | 'CLI_CALLER_INVALID' // cli-companion FR-13: caller token wrong / revoked / unknown session
   | 'USAGE_UNAVAILABLE' // usage bar: the CLI ran but returned no parseable meters
   | 'QUESTION_NOT_PENDING' // session-questions: answer arrived for a question that is not pending
   | 'PERMISSION_NOT_PENDING' // permission-guardrails: decision arrived for an ask that is not pending

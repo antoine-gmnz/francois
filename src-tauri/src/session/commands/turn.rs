@@ -427,6 +427,8 @@ pub fn session_compact(
         &extra_args,
         turn_response_mode,
         &session_env,
+        // cli-companion FR-10: /compact is a turn child of this session.
+        &crate::caller_identity::session_vars(&session_id),
         limit,
     );
     {

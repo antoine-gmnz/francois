@@ -41,6 +41,10 @@ pub enum ErrorCode {
     SessionAmbiguous,
     /// cli-companion FR-4: over 16 concurrent CLI connections
     CliBusy,
+    /// cli-companion FR-14: `session.spawn` from an anonymous caller
+    CliCallerRequired,
+    /// cli-companion FR-13: caller token wrong / revoked / unknown session
+    CliCallerInvalid,
     /// usage bar: the CLI ran but returned no parseable meters
     UsageUnavailable,
     /// session-questions: answer arrived for a question that is not pending
@@ -310,6 +314,8 @@ impl ErrorCode {
         ErrorCode::AppNotRunning,
         ErrorCode::SessionAmbiguous,
         ErrorCode::CliBusy,
+        ErrorCode::CliCallerRequired,
+        ErrorCode::CliCallerInvalid,
         ErrorCode::UsageUnavailable,
         ErrorCode::QuestionNotPending,
         ErrorCode::PermissionNotPending,
@@ -454,6 +460,8 @@ impl ErrorCode {
             ErrorCode::AppNotRunning => "APP_NOT_RUNNING",
             ErrorCode::SessionAmbiguous => "SESSION_AMBIGUOUS",
             ErrorCode::CliBusy => "CLI_BUSY",
+            ErrorCode::CliCallerRequired => "CLI_CALLER_REQUIRED",
+            ErrorCode::CliCallerInvalid => "CLI_CALLER_INVALID",
             ErrorCode::UsageUnavailable => "USAGE_UNAVAILABLE",
             ErrorCode::QuestionNotPending => "QUESTION_NOT_PENDING",
             ErrorCode::PermissionNotPending => "PERMISSION_NOT_PENDING",

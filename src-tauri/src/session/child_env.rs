@@ -79,6 +79,13 @@ fn valid_name(key: &str) -> bool {
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || *b == b'_')
 }
 
+/// cli-companion FR-12: `FRANCOIS_` belongs to the core (the caller identity
+/// it injects). Refused before the allow-list is even consulted, so widening
+/// `SESSION_ENV_KEY_PREFIXES` can never let a session forge it.
+fn reserved_prefix(key: &str) -> bool {
+    key.starts_with(crate::caller_identity::RESERVED_PREFIX)
+}
+
 fn allowed_prefix(key: &str) -> bool {
     SESSION_ENV_KEY_PREFIXES
         .iter()
@@ -91,7 +98,7 @@ pub fn check_entry(key: &str, value: &str) -> Result<(), Denial> {
     if !valid_name(key) {
         return Err(Denial::Name);
     }
-    if !allowed_prefix(key) {
+    if reserved_prefix(key) || !allowed_prefix(key) {
         return Err(Denial::Prefix);
     }
     if value.len() > MAX_SESSION_ENV_VALUE_LENGTH {
@@ -233,6 +240,22 @@ pub fn hameau_detected() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn francois_keys_are_reserved_whatever_the_allow_list() {
+        for key in [
+            "FRANCOIS_SESSION_TOKEN",
+            "FRANCOIS_SESSION_ID",
+            "FRANCOIS_SOCKET",
+            "FRANCOIS_X",
+        ] {
+            assert!(reserved_prefix(key), "{key}");
+            assert_eq!(check_entry(key, "x"), Err(Denial::Prefix), "{key}");
+            let e = validate_session_env(&env(&[(key, "x")])).unwrap_err();
+            assert_eq!(e.detail.as_ref().unwrap()["reason"], "prefix");
+        }
+        assert!(!reserved_prefix("HAMEAU_FRANCOIS_X"));
+    }
 
     fn env(pairs: &[(&str, &str)]) -> SessionEnvVars {
         pairs

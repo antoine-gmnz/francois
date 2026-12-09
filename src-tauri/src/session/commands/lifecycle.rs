@@ -736,6 +736,8 @@ pub fn session_remove(
     match removed {
         None => err(ErrorCode::SessionNotFound, "no such session"),
         Some(session) => {
+            // cli-companion FR-11: its token dies with it, immediately.
+            crate::caller_identity::registry().revoke(&session_id);
             if let Some(turn) = session.current {
                 // multi-provider-seam FR-8: reached only through TurnControl.
                 turn.interrupt();
