@@ -320,6 +320,7 @@ fn main() {
             cohorte::cohorte_tickets,
             cohorte::cohorte_health,
             cohorte::cohorte_metrics,
+            cohorte::cohorte_run,
             cohorte::cohorte_act,
             cohorte::cohorte_confirm_start,
             cohorte::cohorte_confirm_input,

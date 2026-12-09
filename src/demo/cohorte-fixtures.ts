@@ -8,6 +8,7 @@ import type {
   CohorteFeatureState,
   CohorteHealth,
   CohorteMetrics,
+  CohorteRun,
   CohorteTicket,
   CohorteTicketsData,
   CohorteWaiting,
@@ -43,12 +44,54 @@ const cp = (kind: 'cp0' | 'cp1' | 'cp2' | 'cp3' | 'cp4', reason: string) => ({ k
 
 export function demoCohorteData(): CohorteTicketsData {
   const features: Record<string, CohorteFeatureState> = {
-    'T-41': feature('T-41', 'Retry failed webhooks', 'framing', { code: 'lead', word: 'lead', reason: 'Should retries back off per endpoint or globally?' }),
+    'T-41': feature('T-41', 'Retry failed webhooks', 'framing', { code: 'lead', word: 'lead', reason: 'the lead waits for your reply' }, {
+      projectId: 'demo',
+      leadRunId: 'lead-41',
+      createdAt: iso(30),
+      stages: [{ stage: 'lead', runId: 'lead-41', model: 'opus', status: 'done', costUsd: 1.84, startedAt: iso(29), endedAt: iso(26), note: null }],
+    }),
     'T-42': {
       ...feature('T-42', 'Rate-limit the public API', 'checkpoint', { code: 'question', word: 'question', reason: 'The lead needs two decisions before it freezes the plan.', questions: ['Which store backs the counters: Redis or Postgres?', { question: 'Should 429s carry a Retry-After header?' }] }, { checkpoint: cp('cp2', 'Open questions'), worktree: '~/code/orbit-rate-limit' }),
       drive: { pid: 4121, log: '/tmp/cohorte/T-42.log', running: false, tail: ['framing: reading the spec', 'autopilot: build round 1', 'autopilot: parked a question for you'] },
     },
-    'T-43': feature('T-43', 'Audit log export', 'checkpoint', { code: 'checkpoint', word: 'cp1', reason: 'Frame is ready for your approval.' }, { checkpoint: cp('cp1', 'Frame is ready for your approval.') }),
+    'T-43': feature('T-43', 'Audit log export', 'checkpoint', { code: 'checkpoint', word: 'cp1', reason: 'Frame is ready for your approval.' }, {
+      checkpoint: cp('cp1', 'Frame is ready for your approval.'),
+      worktree: '~/code/orbit-audit-log-export',
+      createdAt: iso(40),
+      plan: {
+        summary: 'Admins export the audit log as CSV or NDJSON for a date range, streamed so a year of events never sits in memory.',
+        criteria: [
+          { id: 'C1', text: 'An admin picks a range and a format and gets a download' },
+          { id: 'C2', text: 'Exports over 100k rows stream without buffering' },
+          { id: 'C3', text: 'Non-admins get a 403' },
+        ],
+        surfaces: [
+          { key: 'api', tasks: ['GET /audit/export with range + format, streamed', 'Role check on the route'] },
+          { key: 'web', tasks: ['Export dialog on the audit page'] },
+        ],
+        risks: ['Large ranges hold a read transaction open for minutes'],
+        assumptions: ['Timestamps are exported in UTC'],
+        questions: [],
+        size: 'M',
+      },
+      projectId: 'demo',
+      leadRunId: 'lead-43',
+      stages: [{ stage: 'lead', runId: 'lead-43', model: 'opus', status: 'done', costUsd: 0.62, startedAt: iso(38), endedAt: iso(31), note: null }],
+      decisions: [],
+    }),
+    'T-50': {
+      ...feature('T-50', 'Fix the command menu', 'framing', { code: 'none', word: 'framing' }, {
+        worktree: '~/code/orbit-fix-command-menu',
+        createdAt: iso(12),
+        costUsd: 0.18,
+        projectId: 'demo',
+        leadRunId: 'lead-50',
+        currentRunId: 'lead-50',
+        stages: [{ stage: 'lead', runId: 'lead-50', model: 'opus', status: 'running', costUsd: null, startedAt: iso(2), endedAt: null, note: null }],
+        decisions: [{ stage: 'lead', question: 'Reply to the lead', chosen: 'reply', by: 'human', rationale: 'Do as you think is better', at: iso(2) }],
+      }),
+      drive: { pid: 5120, log: '/tmp/cohorte/T-50.log', running: true, startedAt: iso(2), tail: ['# cohorte lead T-50 --note=Do as you think is better --no-interactive', 'lead: reading src/features/commands', 'lead: drafting the plan'] },
+    },
     'T-44': feature('T-44', 'Dark mode for the dashboard', 'pr', { code: 'person', word: 'cp3', reason: 'Reviewed and verified — ready to ship.' }, { checkpoint: cp('cp3', 'Reviewed and verified — ready to ship.'), pr: 'https://github.com/acme/orbit/pull/812' }),
     'T-45': feature('T-45', 'Migrate sessions to Postgres', 'building', { code: 'elsewhere', word: 'elsewhere', reason: null, driver: { by: 'ui', pid: 812 } }),
     'T-46': feature('T-46', 'SSO login', 'failed', { code: 'error', word: 'failed', reason: 'Verification failed: 3 tests red.' }, { error: 'Verification failed: 3 tests red.' }),
@@ -60,15 +103,113 @@ export function demoCohorteData(): CohorteTicketsData {
     ticket('T-47', 'Slow-query dashboard', 'backlog', { priority: 'high', type: 'tech' }),
     ticket('T-41', 'Retry failed webhooks', 'framing'),
     ticket('T-42', 'Rate-limit the public API', 'checkpoint', { priority: 'high' }),
-    ticket('T-43', 'Audit log export', 'checkpoint'),
+    ticket('T-43', 'Audit log export', 'checkpoint', { need: 'Compliance asks for the audit log as a file every quarter.', criteria: ['CSV and NDJSON', 'Any date range'] }),
     ticket('T-44', 'Dark mode for the dashboard', 'pr', { pr: 'https://github.com/acme/orbit/pull/812' }),
     ticket('T-45', 'Migrate sessions to Postgres', 'building', { type: 'tech' }),
     ticket('T-46', 'SSO login', 'building', { type: 'bug' }),
     ticket('T-48', 'Billing page', 'acceptance'),
     ticket('T-49', 'Webhook signing', 'pr'),
+    ticket('T-50', 'Fix the command menu', 'framing', { type: 'bug', need: 'Clicking a command sends it at once — there is no way to type its arguments first.', criteria: ['A click inserts the command and lets me type'] }),
     ticket('T-30', 'Healthcheck endpoint', 'done'),
   ];
   return { tickets, features };
+}
+
+const at = (minutesAgo: number) => T - minutesAgo * 60_000;
+const tools = (m: number, ...calls: [string, string][]) => calls.map(([name, summary]) => ({ kind: 'tool' as const, at: at(m), name, summary }));
+
+/** The agents' run records (`cohorte_run`): what the lead said and asked. */
+export function demoCohorteRun(runId: string): CohorteRun | null {
+  const base = { model: 'opus', dropped: 0, endedAt: null };
+  switch (runId) {
+    case 'lead-41':
+      return {
+        ...base,
+        id: runId,
+        command: '/cohorte-lead T-41',
+        status: 'done',
+        startedAt: iso(29),
+        entries: [
+          ...tools(29, ['Grep', 'src/webhooks'], ['Read', 'src/webhooks/deliver.ts'], ['Read', 'src/webhooks/queue.ts'], ['Grep', 'retry']),
+          { kind: 'text', at: at(28), text: 'Deliveries already retry three times with a fixed 30 s delay, all from one global queue. Before I write the plan I need two decisions from you.' },
+          ...tools(27, ['Read', 'specs/webhooks.md']),
+          {
+            kind: 'question',
+            at: at(26),
+            questions: [
+              {
+                question: 'Should retries back off per endpoint, or globally for the whole queue?',
+                header: 'Backoff',
+                multiSelect: false,
+                options: [
+                  { label: 'Per endpoint (Recommended)', description: 'A slow customer endpoint does not delay everybody else.' },
+                  { label: 'Global', description: 'Simpler: one schedule for the whole queue.' },
+                ],
+              },
+              {
+                question: 'How many attempts before a delivery is marked failed?',
+                header: 'Attempts',
+                multiSelect: false,
+                options: [
+                  { label: '5 over ~1 hour (Recommended)', description: 'Exponential: 1m, 2m, 4m, 8m, 16m.' },
+                  { label: '8 over ~24 hours', description: 'Covers a customer outage overnight.' },
+                ],
+              },
+              {
+                question: 'What should happen once it finally fails?',
+                header: 'On failure',
+                multiSelect: true,
+                options: [
+                  { label: 'Email the endpoint owner', description: null },
+                  { label: 'Show it in the dashboard', description: null },
+                  { label: 'Disable the endpoint', description: 'After 3 failed deliveries in a row.' },
+                ],
+              },
+            ],
+          },
+          { kind: 'result', at: at(26), ok: false, costUsd: 1.84 },
+        ],
+      };
+    case 'lead-50':
+      return {
+        ...base,
+        id: runId,
+        command: '/cohorte-lead T-50',
+        status: 'running',
+        startedAt: iso(12),
+        entries: [
+          ...tools(12, ['Grep', 'src/features/commands'], ['Read', 'SlashMenu.tsx']),
+          { kind: 'text', at: at(11), text: 'There is no "command menu" by that name; I take it to mean the "/" popup above the composer.' },
+          {
+            kind: 'question',
+            at: at(10),
+            questions: [
+              { question: 'Is the menu the "/" autocomplete popup above the composer?', header: 'Surface', multiSelect: false, options: [{ label: 'Yes, the / popup (Recommended)', description: null }, { label: 'Skills pane', description: null }] },
+            ],
+          },
+          { kind: 'result', at: at(10), ok: false, costUsd: 0.18 },
+          { kind: 'reply', at: at(2), text: 'Surface: Yes, the / popup (Recommended)\nDo as you think is better for the rest.' },
+          ...tools(1, ['Read', 'ComposerPane.tsx'], ['Read', 'slash-menu.ts'], ['Read', 'styles.css']),
+          { kind: 'text', at: at(1), text: 'Drafting the plan: a click will insert "/name " like Tab does, and the popup moves to the Graphite & Signal tokens.' },
+        ],
+      };
+    case 'lead-43':
+      return {
+        ...base,
+        id: runId,
+        command: '/cohorte-lead T-43',
+        status: 'done',
+        startedAt: iso(38),
+        endedAt: iso(31),
+        entries: [
+          ...tools(38, ['Grep', 'audit'], ['Read', 'src/audit/log.ts'], ['Read', 'src/api/routes.ts']),
+          { kind: 'text', at: at(31), text: 'The plan is ready: a streamed export endpoint plus a dialog on the audit page. Approve it to start the build, or correct it in the card above.' },
+          { kind: 'result', at: at(31), ok: true, costUsd: 0.62 },
+        ],
+      };
+    default:
+      return null;
+  }
 }
 
 export function demoCohorteHealth(): CohorteHealth {

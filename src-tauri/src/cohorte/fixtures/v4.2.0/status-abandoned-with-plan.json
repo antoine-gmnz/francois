@@ -1,0 +1,143 @@
+{
+  "ticket": {
+    "id": "fix-cohorte-menu",
+    "title": "Fix cohorte menu",
+    "type": "bug",
+    "status": "backlog",
+    "requester": "",
+    "priority": "medium",
+    "size": "?",
+    "created": "2026-12-07",
+    "updated": "2026-12-07T16:54:48.173Z",
+    "parent": null,
+    "pr": null,
+    "conversation": null,
+    "need": "The cohorte menu needs to be fixed. The design is not right and when you click on something it directly send a message without letting you type what's needed",
+    "value": "",
+    "criteria": [],
+    "outOfScope": [],
+    "notes": "",
+    "acceptance": null,
+    "feedback": []
+  },
+  "feature": {
+    "v": 1,
+    "id": "fix-cohorte-menu",
+    "projectId": "a0fcf91677",
+    "ticketId": "fix-cohorte-menu",
+    "title": "Fix cohorte menu",
+    "worktree": "D:/francois-fix-cohorte-menu",
+    "branch": "feat/fix-cohorte-menu",
+    "phase": "abandoned",
+    "checkpoint": null,
+    "leadRunId": "2be2c3ec",
+    "currentRunId": "f2d0b904",
+    "stages": [
+      {
+        "stage": "learn",
+        "runId": "f2d0b904",
+        "model": "sonnet",
+        "status": "running",
+        "costUsd": null,
+        "startedAt": "2026-12-07T16:54:48.176Z",
+        "endedAt": null,
+        "note": "abandoned"
+      }
+    ],
+    "rounds": 0,
+    "decisions": [
+      {
+        "id": "ea9d62",
+        "runId": "",
+        "stage": "cp1",
+        "question": "Abandon the feature",
+        "header": "checkpoint",
+        "options": [],
+        "chosen": "abandon",
+        "by": "human",
+        "agreement": null,
+        "category": null,
+        "source": null,
+        "rationale": "typed at a terminal",
+        "at": "2026-12-07T16:54:48.164Z",
+        "contested": null,
+        "confirmed": false
+      }
+    ],
+    "corrections": [],
+    "pr": null,
+    "plan": {
+      "summary": "The '/' command popup in the composer (where /cohorte-* skills are picked) sends a command the moment you click it. Clicking a row will instead insert '/name ' into the composer, exactly as Tab does, so the user can type arguments and send with Enter. Enter keeps running a command directly. The popup is restyled to the Graphite & Signal tokens in both themes, and its CSS moves from src/styles.css to src/features/commands/commands.css. This amends slash-menu FR-8.",
+      "criteria": [
+        {
+          "id": "C1",
+          "text": "Clicking a popup row inserts '/<name> ' (or the row's invocation + space) into the composer and sends nothing"
+        },
+        {
+          "id": "C2",
+          "text": "Click and Tab produce byte-identical composer text; Enter/Tab/Esc/↑/↓ behaviour unchanged"
+        },
+        {
+          "id": "C3",
+          "text": "After a click the composer stays focused with the caret at the end; typing args + Enter sends one message"
+        },
+        {
+          "id": "C4",
+          "text": "No .slash- rule left in src/styles.css; commands.css uses only Graphite & Signal tokens (no --bg-deep/--bg-elevated/--accent, no raw hex)"
+        },
+        {
+          "id": "C5",
+          "text": "Popup renders per the §8 brief in dark and light themes"
+        },
+        {
+          "id": "C6",
+          "text": "npm test, tsc --noEmit and eslint green"
+        }
+      ],
+      "contract": "none — frontend only; SlashCommandInfo and all IPC untouched",
+      "surfaces": [
+        {
+          "key": "frontend",
+          "tasks": [
+            "Add a pure click→'complete' mapping in slash-menu.ts with vitest coverage (incl. click/Tab parity and '/clear ' still clearing)",
+            "Route SlashMenu row clicks through the shared complete handler in ComposerPane (rename onRun→onPick), keep focus + caret at end + autoGrow",
+            "Move .slash-* CSS to commands.css with BEM-lite names and §8 tokens; import it from SlashMenu.tsx"
+          ]
+        }
+      ],
+      "risks": [
+        "The restyle is my reading of Graphite & Signal; there's no dedicated Figma frame for the popup, so the result may need one visual pass",
+        "Argument-less commands (/clear, /compact) now need click + Enter"
+      ],
+      "assumptions": [
+        "'Cohorte menu' = the composer '/' autocomplete popup, not the Skills pane (which already asks for args) or the cohorte extension tab",
+        "Click inserts for every row; telling apart commands that take arguments is out of scope (it would need a contract field)",
+        "Enter keeps running the selected command immediately"
+      ],
+      "questions": [],
+      "size": "S"
+    },
+    "error": null,
+    "warning": null,
+    "createdAt": "2026-12-07T16:20:59.467Z",
+    "updatedAt": "2026-12-07T16:54:48.189Z",
+    "costUsd": 0,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {},
+    "sessionLead": false,
+    "driver": {
+      "pid": 32312,
+      "start": 1796662484,
+      "by": "cli",
+      "at": "2026-12-07T16:54:48.189Z"
+    },
+    "integrity": null
+  },
+  "waiting": [],
+  "drive": null,
+  "rest": {
+    "code": 0,
+    "waiting": "abandoned"
+  }
+}

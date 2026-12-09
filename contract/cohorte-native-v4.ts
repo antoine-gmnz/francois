@@ -57,6 +57,49 @@ export interface CohorteFeature {
   error: string | null;
   warning: string | null;
   updatedAt: string;
+  // feature-detail amendment (FR-34): what the ticket screen shows of the feature's history.
+  // Optional — an older document or a list entry may not carry them.
+  createdAt?: string | null;
+  /** Cohorte's ids for the agents' run records (`cohorte_run`). */
+  projectId?: string | null;
+  leadRunId?: string | null;
+  currentRunId?: string | null;
+  plan?: CohortePlan | null;
+  stages?: CohorteStage[];
+  decisions?: CohorteDecision[];
+}
+
+/** The lead's plan (CP1). Cohorte's shape is not pinned; the core reads it tolerantly. */
+export interface CohortePlan {
+  summary: string;
+  criteria: { id: string; text: string }[];
+  surfaces: { key: string; tasks: string[] }[];
+  risks: string[];
+  assumptions: string[];
+  questions: string[];
+  size: string | null;
+}
+
+/** One agent run of the feature (`learn`, `build`, `review`, …) — not a phase name. */
+export interface CohorteStage {
+  stage: string;
+  runId?: string | null;         // the run record behind it (`cohorte_run`)
+  model: string | null;
+  status: string;                // 'running' | 'done' | 'failed' | … as Cohorte writes it
+  costUsd: number | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  note: string | null;
+}
+
+/** One decision taken on the feature (a checkpoint answer, a parked question). */
+export interface CohorteDecision {
+  stage: string;
+  question: string;
+  chosen: string;
+  by: string;                    // 'human' | 'remote' | 'agent' | …
+  rationale: string | null;
+  at: string;
 }
 
 export type CohorteWaitingCode = 'none' | 'lead' | 'checkpoint' | 'question' | 'elsewhere' | 'person' | 'error';
@@ -78,6 +121,7 @@ export interface CohorteDrive {
   log: string;                   // path of the drive's log
   running: boolean;
   tail: string[];                // last lines, oldest first, ≤ 20 kept
+  startedAt?: string | null;     // ISO, when the drive started
 }
 
 export interface CohorteFeatureState {
@@ -133,6 +177,35 @@ export interface CohorteRootPayload { root: string; sessionId?: SessionId }
 // invoke('cohorte_health', p): Promise<Result<CohorteHealth>>    — spawns doctor --json
 // invoke('cohorte_metrics', p): Promise<Result<CohorteMetrics>>  — spawns metrics --json --days 30
 // errors: COHORTE_NOT_DETECTED, COHORTE_CLI_FAILED, COHORTE_CLI_TIMEOUT, COHORTE_OUTPUT_INVALID
+
+// ---------- francois:cohorte:run (agent output) ----------
+// One agent run as Cohorte records it (`<config dir>/cohorte-ui/runs/<projectId>/<runId>.json`):
+// what the agent said, the questions it asked (AskUserQuestion — ONLY recorded here), the replies.
+export interface CohorteRunPayload { root: string; projectId: string; runId: string; sessionId?: SessionId }
+export interface CohorteQuestion {
+  question: string;
+  header: string | null;
+  multiSelect: boolean;
+  options: { label: string; description: string | null }[];
+}
+export type CohorteRunEntry =
+  | { kind: 'text'; at: number; text: string }               // the agent's words (markdown)
+  | { kind: 'question'; at: number; questions: CohorteQuestion[] }
+  | { kind: 'reply'; at: number; text: string }              // what the developer answered
+  | { kind: 'tool'; at: number; name: string; summary: string | null }
+  | { kind: 'result'; at: number; ok: boolean; costUsd: number | null };
+export interface CohorteRun {
+  id: string;
+  command: string;
+  model: string | null;
+  status: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  dropped: number;               // older entries cut to keep the last 200
+  entries: CohorteRunEntry[];
+}
+// invoke('cohorte_run', p): Promise<Result<CohorteRun | null>>   — null: no record to read
+// errors: COHORTE_NOT_DETECTED, COHORTE_OUTPUT_INVALID
 
 // ---------- francois:cohorte:act ----------
 export type CohorteAction =

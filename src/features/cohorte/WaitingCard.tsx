@@ -12,10 +12,16 @@ import { Button } from '../../ui/Button';
 import { Tag } from '../../ui/Tag';
 import { runRelay, startConfirm } from './actions';
 import ConfirmStrip from './ConfirmStrip';
+import { pendingQuestions } from './agent-output';
 import { cardKey } from './feature-view';
+import RunQuestions from './RunQuestions';
+import { useCohorteRun } from './useCohorteRun';
 import TerminalAnswer from './TerminalAnswer';
 import { actErrorMessage, answeredAtTerminal, canRun, cardActions, cardBody, cardKind, cardLabel, decisionFor, drivenByLine, takesNote, type CardAction } from './waiting-card';
 import './cohorte.css';
+import './feature-view.css';
+
+const GENERIC_WAIT = /^the (lead|agent) waits for your (reply|answer)\.?$/i;
 
 export interface WaitingCardProps {
   root: string;
@@ -37,6 +43,20 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
   const stripOpen = useCohorteStore((s) => s.confirms[root]?.ticket === ticket);
   const [error, setError] = useState<string | null>(null);
   const hasConfirm = actions.some((a) => a.run.mode === 'confirm');
+  // The agent's own questions live only in its run record (AskUserQuestion): read it
+  // for the kinds that answer in words, so the reply box never comes without the ask.
+  const asksInWords = kind === 'lead' || kind === 'cp1' || kind === 'cp2';
+  const f = state.feature;
+  const agentRun = useCohorteRun({
+    root,
+    projectId: asksInWords ? f.projectId : null,
+    runId: kind === 'lead' || kind === 'cp1' ? (f.leadRunId ?? f.currentRunId) : (f.currentRunId ?? f.leadRunId),
+    sessionId,
+    stamp: f.updatedAt,
+    live: false,
+  });
+  const asked = asksInWords ? pendingQuestions(agentRun) : null;
+  const setNote = (v: string) => useCohorteStore.getState().setDraft(key, v);
 
   const run = (a: CardAction) => {
     if (busy || !canRun(a, note)) return;
@@ -60,7 +80,8 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
     }
   };
 
-  const body = cardBody(state);
+  // Cohorte's generic "waits for your reply" says nothing once the agent's own questions show.
+  const body = cardBody(state).filter((line) => !(asked && GENERIC_WAIT.test(line)));
   const cls = `cohorte-card cohorte-card--${kind}${compact ? ' cohorte-card--compact' : ''}`;
   return (
     <section className={cls} tabIndex={0} aria-label={`Cohorte · ${ticket}`} aria-busy={busy} onKeyDown={onKeyDown}>
@@ -74,6 +95,13 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
           {line}
         </p>
       ))}
+      {asked && (
+        <div className="cohorte-card__asked">
+          <p className="cohorte-card__asked-label">{kind === 'lead' ? 'The lead asks' : 'The agent asks'}</p>
+          <RunQuestions questions={asked} draft={note} onDraft={setNote} disabled={busy} />
+          {takesNote(actions) && <p className="cohorte-card__hint">Pick an option to fill the reply, edit it if you want, then send.</p>}
+        </div>
+      )}
       {atTerminal && <TerminalAnswer root={root} ticket={ticket} />}
       {kind === 'cp3' && state.feature.pr && (
         <button type="button" className="cohorte-card__pr" title="Open the pull request" onClick={() => void githubOpenUrl({ cwd: root, url: state.feature.pr as string })}>
@@ -88,7 +116,7 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
           rows={compact ? 2 : 3}
           value={note}
           disabled={busy}
-          onChange={(e) => useCohorteStore.getState().setDraft(key, e.target.value)}
+          onChange={(e) => setNote(e.target.value)}
         />
       )}
       {actions.length > 0 && (

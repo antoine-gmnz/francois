@@ -184,7 +184,7 @@
   color: var(--text-faint);
 }
 
-/* ---------- phase strip, stages, drive tail ---------- */
+/* ---------- phase strip (session panel), drive tail ---------- */
 
 .cohorte-strip {
   display: flex;
@@ -201,45 +201,6 @@
 }
 .cohorte-strip__seg--live {
   background: var(--state-running);
-}
-.cohorte-stages {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4) var(--space-14);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font: var(--type-small);
-  color: var(--text-faint);
-}
-.cohorte-stages__item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-}
-.cohorte-stages__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--bg-strong);
-}
-.cohorte-stages__item--done {
-  color: var(--text-muted);
-}
-.cohorte-stages__item--done .cohorte-stages__dot {
-  background: var(--text-faint);
-}
-.cohorte-stages__item--live {
-  color: var(--text-primary);
-}
-.cohorte-stages__item--live .cohorte-stages__dot {
-  background: var(--state-running);
-}
-.cohorte-stages__item--failed {
-  color: var(--state-danger-text);
-}
-.cohorte-stages__item--failed .cohorte-stages__dot {
-  background: var(--state-danger);
 }
 .cohorte-tail {
   margin: 0;

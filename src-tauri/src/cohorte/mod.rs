@@ -25,6 +25,7 @@ mod documents;
 #[cfg(all(test, unix))] // the live checks build fake `cohorte` shell scripts
 mod live_tests;
 mod poller;
+mod run_log;
 mod schema;
 mod watch;
 
@@ -112,6 +113,66 @@ pub struct Feature {
     pub error: Option<String>,
     pub warning: Option<String>,
     pub updated_at: String,
+    /// What the screen shows of the feature's history (feature-detail amendment).
+    /// Empty / `None` when the CLI did not send them.
+    pub created_at: Option<String>,
+    /// Cohorte's ids for reading the agents' run records (`cohorte_run`).
+    pub project_id: Option<String>,
+    pub lead_run_id: Option<String>,
+    pub current_run_id: Option<String>,
+    pub plan: Option<Plan>,
+    pub stages: Vec<Stage>,
+    pub decisions: Vec<Decision>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct PlanCriterion {
+    pub id: String,
+    pub text: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct PlanSurface {
+    pub key: String,
+    pub tasks: Vec<String>,
+}
+
+/// The lead's plan (CP1), as far as Francois shows it.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Plan {
+    pub summary: String,
+    pub criteria: Vec<PlanCriterion>,
+    pub surfaces: Vec<PlanSurface>,
+    pub risks: Vec<String>,
+    pub assumptions: Vec<String>,
+    pub questions: Vec<String>,
+    pub size: Option<String>,
+}
+
+/// One agent run of the feature (`learn`, `build`, `review`, …).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Stage {
+    pub stage: String,
+    /// the run record behind this stage (`cohorte_run`)
+    pub run_id: Option<String>,
+    pub model: Option<String>,
+    pub status: String,
+    pub cost_usd: Option<f64>,
+    pub started_at: Option<String>,
+    pub ended_at: Option<String>,
+    pub note: Option<String>,
+}
+
+/// One decision taken on the feature (a checkpoint answer, a parked question).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Decision {
+    pub stage: String,
+    pub question: String,
+    pub chosen: String,
+    pub by: String,
+    pub rationale: Option<String>,
+    pub at: String,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,11 +210,14 @@ pub struct Waiting {
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Drive {
     pub pid: u64,
     pub log: String,
     pub running: bool,
     pub tail: Vec<String>,
+    /// when the drive started (ISO), if the CLI said
+    pub started_at: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

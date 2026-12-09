@@ -10,7 +10,7 @@
 // agent steps, a rising context meter — so a recording started at any moment
 // catches something happening, and loops rather than settling into a still.
 
-import { demoCohorteData, demoCohorteDetection, demoCohorteHealth, demoCohorteMetrics } from './cohorte-fixtures';
+import { demoCohorteData, demoCohorteDetection, demoCohorteHealth, demoCohorteMetrics, demoCohorteRun } from './cohorte-fixtures';
 import { gitlabChecks, gitlabCommit, gitlabJob, gitlabLog, gitlabPull, gitlabRepo } from './gitlab-fixtures';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import type { AgentInfo, AgentStep, Result, SessionEvent, SessionMeta } from '../../contract/common';
@@ -229,6 +229,8 @@ function route(cmd: string, a: Args): unknown {
       return ok(demoCohorteHealth());
     case 'cohorte_metrics':
       return ok(demoCohorteMetrics());
+    case 'cohorte_run':
+      return ok(demoCohorteRun(String(g?.runId ?? a?.runId ?? '')));
     case 'cohorte_act':
       return ok({ exitCode: 0, feature: null, ticket: null });
     case 'cohorte_confirm_start': {

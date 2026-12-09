@@ -226,9 +226,18 @@ action, `Esc` = blur (gate-keys reuse); `n` in the Tickets list = New ticket.
   done`, `discussion`/`rejected` collapsed), each with id, title, type, priority, feature phase and
   a waiting badge. Row actions: **Take** (backlog), **Open** (feature view). **New ticket** opens a
   sheet (title, need, type, criteria) → `ticket create --status validate`.
-- **FR-34 [front] Feature view** (`cohorte:<root>/<ticket>`): header (title, branch, worktree, PR,
-  cost), phase strip, stages list, waiting card, drive tail (from `autopilot --status`, refreshed by
-  the poller).
+- **FR-34 [front] Feature view** (`cohorte:<root>/<ticket>`), layout from Figma `26 · Cohorte / Run
+  view` (156:15293): header (title, ticket, a **status pill** — Waiting on you · Lead is working ·
+  Autopilot is running · Driven elsewhere · Failed · Abandoned · Done · Nothing running — with how
+  long, cost); a **five-step track** (Frame · Build · Review · Ship · Close, folding Cohorte's ten
+  phases; an open checkpoint sits on its own step; a failed/abandoned feature shows the step it
+  stopped in) whose labels share a grid column with their segment; then the waiting card or a
+  **Now** line, the **ticket** (need, criteria), the lead's **plan** (summary, open questions,
+  criteria, tasks per surface, assumptions, risks), the **runs** (stage, model, duration, cost,
+  state — a run still marked running on a finished feature reads *stopped*), the **decisions**
+  (who chose what, when), and an aside with the drive's log and the facts (phase, branch, worktree,
+  PR, cost, started, updated). Sections without data are not drawn. Amended 2026-12-07
+  (`feat/cohorte-ticket-screen`).
 - **FR-35 [front] Roster**: a session linked to a waiting feature goes under WAITING ON YOU with the
   ask ("T-42 · CP2 question"); waiting features with no linked session appear as a project-level row
   in the same group. No inline Allow/Deny for Cohorte rows (answers need text or a typed confirmation).
@@ -591,3 +600,9 @@ have to match Cohorte's wording to know Continue cannot get past it.
 ### 2026-12-07 — `answerAt` marker (cohorte 4.3.0)
 
 - 2026-12-07 — cohorte 4.3.0 ships the structured marker requested above (§11, `cohorte-watch-stream` §5): `rest.answerAt: "terminal"` and `feature.checkpoint.answerAt: "terminal"`. Branch `feat/cohorte-answer-at`: `CohorteWaiting.answerAt?: 'terminal'` (contract), set by `documents::derive_waiting` (rest first, then the checkpoint; any other value ignored), and `answeredAtTerminal()` reads it before the prose match, which stays for 4.2.0. Fixture `fixtures/v4.3.0/status-cp2-answer-at-terminal.json`; the 4.2.0 fixture parses with the field absent.
+
+### 2026-12-07 — ticket screen rework (`feat/cohorte-ticket-screen`)
+
+- The feature view showed no plan, no runs and no decisions, and its phase labels were laid out apart from their segments. `CohorteFeature` gains optional `createdAt`, `plan`, `stages`, `decisions` (read tolerantly — Cohorte's shapes are not pinned) and `CohorteDrive` an optional `startedAt`; FR-34 is rewritten above.
+- A lead wait while **our own drive is running** (a reply was just relayed) is now `none`, not `lead`: the screen said "waiting on you · lead" with a reply box while the lead was still working on the previous reply.
+- **Agent output.** A lead's `AskUserQuestion` is recorded **only** in Cohorte's run record (`<config dir>/cohorte-ui/runs/<projectId>/<runId>.json`) — neither `autopilot --status` nor the drive log carries it, so the card offered a reply box with no question. New request `francois:cohorte:run` (`cohorte_run` → `CohorteRun | null`) reads that record tolerantly (last 200 entries, 8 000 chars per text, ids checked before they become a path; a WSL root with no account dir → `null`). `CohorteFeature` gains `projectId`/`leadRunId`/`currentRunId`, `CohorteStage` a `runId`. The waiting card (lead, CP1, CP2) shows the pending questions with their options — a pick only writes `Header: label` into the reply box, nothing is sent until the person presses the button — and the feature view gains an **Agent output** section (the agent's words, its questions, your replies, tool calls folded per burst), one run at a time. The record's shape is Cohorte-internal and unpinned: worth an upstream `--json` verb.
