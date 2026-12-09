@@ -18,6 +18,8 @@ export type ErrorCode =
   | 'SKILL_ERROR'
   | 'AGENT_NOT_FOUND'
   | 'APP_NOT_RUNNING' // CLI companion: no app instance to talk to
+  | 'SESSION_AMBIGUOUS' // cli-companion FR-18: a cwd resolves to several sessions (detail: { candidates: { id, name }[] })
+  | 'CLI_BUSY' // cli-companion FR-4: over 16 concurrent CLI connections
   | 'USAGE_UNAVAILABLE' // usage bar: the CLI ran but returned no parseable meters
   | 'QUESTION_NOT_PENDING' // session-questions: answer arrived for a question that is not pending
   | 'PERMISSION_NOT_PENDING' // permission-guardrails: decision arrived for an ask that is not pending
