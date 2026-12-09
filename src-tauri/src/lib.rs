@@ -20,6 +20,7 @@
 //    the panic log.
 
 pub mod account;
+pub mod cli;
 pub mod cohorte;
 pub mod diagnostics;
 pub mod diff;

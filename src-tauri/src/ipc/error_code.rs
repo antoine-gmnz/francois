@@ -37,6 +37,10 @@ pub enum ErrorCode {
     AgentNotFound,
     /// CLI companion: no app instance to talk to
     AppNotRunning,
+    /// cli-companion FR-18: a cwd resolves to several sessions (detail: { candidates: { id, name }[] })
+    SessionAmbiguous,
+    /// cli-companion FR-4: over 16 concurrent CLI connections
+    CliBusy,
     /// usage bar: the CLI ran but returned no parseable meters
     UsageUnavailable,
     /// session-questions: answer arrived for a question that is not pending
@@ -304,6 +308,8 @@ impl ErrorCode {
         ErrorCode::SkillError,
         ErrorCode::AgentNotFound,
         ErrorCode::AppNotRunning,
+        ErrorCode::SessionAmbiguous,
+        ErrorCode::CliBusy,
         ErrorCode::UsageUnavailable,
         ErrorCode::QuestionNotPending,
         ErrorCode::PermissionNotPending,
@@ -446,6 +452,8 @@ impl ErrorCode {
             ErrorCode::SkillError => "SKILL_ERROR",
             ErrorCode::AgentNotFound => "AGENT_NOT_FOUND",
             ErrorCode::AppNotRunning => "APP_NOT_RUNNING",
+            ErrorCode::SessionAmbiguous => "SESSION_AMBIGUOUS",
+            ErrorCode::CliBusy => "CLI_BUSY",
             ErrorCode::UsageUnavailable => "USAGE_UNAVAILABLE",
             ErrorCode::QuestionNotPending => "QUESTION_NOT_PENDING",
             ErrorCode::PermissionNotPending => "PERMISSION_NOT_PENDING",

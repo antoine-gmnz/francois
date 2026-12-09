@@ -1,0 +1,96 @@
+# DESIGN BRIEF — Orchestrator (`orchestrator`)
+
+**Goal:** give one session a goal, approve the plan it proposes, then watch and steer the sessions
+it spawns, without ever losing sight of what needs *you*.
+
+**Design system:** Graphite & Signal (Figma `YEY4c6AiWq1bKYuaju9qdV`). The frames are
+authoritative: `60` `330:30603` / `L60` `335:31569`, `61` `334:30777` / `L61` `335:31928`, `62`
+`335:30944` / `L62` `335:32207`, and the note `335:32369`. Compose from `src/ui/` (Button, Chip,
+Switch, StatusDot, Modal, ListRow); no new primitive unless two features need it. Desktop app with
+a minimum window of 720px. There is no mobile layout.
+
+## Screens / views
+
+- **New task modal (62)**: the existing new-session modal, titled **New task**, with a
+  `Session | Orchestrator` segment in its header. The Orchestrator body:
+  - Elements:
+    - *What is the goal?* (multiline, required) and *Name*.
+    - *Scope — projects it may spawn into*: chips with ×, `+ add` opens the project picker.
+    - *Orchestrator model* (Claude Code models only).
+    - *Sessions it spawns*: three steppers (*Max in parallel* 1–8 · *Max sessions* 1–32 ·
+      *Token budget*, shown as `3M`).
+    - A chip row of child defaults: *Model · Permissions (no bypass) · Where (own worktree each
+      | project checkout) · Git (ask | allow) · Base*. Each chip opens a small menu.
+    - The line *Each spawned session shows up in your roster under <name>, like any other.*
+    - Three switch rows: *Ask before spawning* (on by default); *Approvals come to you* (on,
+      **locked**); *Let sessions spawn sessions* (**disabled**, subtitle *Not yet: only <name>
+      can spawn. Keeps the tree one level deep.*).
+    - Footer: *Every spawn goes through the francois CLI* · Cancel · **Start orchestrator ⌘⏎**
+      (ivory primary).
+  - States: invalid field (inline message under it, nothing sent); submitting (button busy);
+    error (inline above the footer). WSL runtime: the Start button is disabled with *An
+    orchestrator cannot run under WSL yet*.
+- **Orchestrator session: pending plan (61)**
+  - Header: name · *Orchestrator* tag · violet pill *Waiting on you · plan of N* · second line
+    `orchestrator / <scope project names>` · **Stop**.
+  - **Conductor** (left, 452px): the transcript, then an inline violet **Spawn N sessions?** card
+    in place of the spawn tool row. It holds a summary, resolved chips (*Model · Permissions ·
+    Parallel · Budget · Git*), the argv in a mono block, **Approve & spawn ⌘⏎**, **Edit plan**
+    and **Deny**. Deny reveals an optional reason field and Confirm. The composer placeholder
+    reads *Change the plan…*, and its run chip shows the real mode (`default`).
+  - **PROPOSED PLAN** (right): the header reads *N sessions · P projects · draft* and *Drag to
+    reorder · ⌫ drops a step*. Each step is a dashed card: index, circle, name, task, chips
+    *Project · ⑂ branch · Model*, and `after i · j` when set. Pencil + × show in edit mode.
+    *+ Add a session to the plan* sits last.
+  - States: read-only until *Edit plan*; while editing, a validation error from the core sits
+    inline on the offending card (`detail.step/field`), and Approve is disabled until the draft
+    is saved or reverted.
+- **Orchestrator session: conducting (60)**
+  - Header pill: cyan *Conducting · N sessions · mm:ss*. Controls: **Pause fleet** (→ *Resume*)
+    and **Stop all** (red square), in place of Stop.
+  - Conductor: spawn log rows (*Spawn <name> <project> · <branch>* + state glyph and
+    elapsed/`done`/`queued`), the argv line, an inline violet *<child> needs you · Open* notice,
+    and a live footer *Watching N sessions · k of N done*. Placeholder: *Steer the
+    orchestrator…*.
+  - **Fleet** (right): a meter strip (*N running · N needs you · N done · N queued*, then
+    *Parallel* bar `a / b`, *Tokens* bar `used / budget`, prefixed `~` when partial). One card per
+    step, in plan order:
+    - **active** (cyan glyph and elapsed): the tool in flight in a recessed block,
+      `+a −d · n files · context` and **Open**;
+    - **needs you** (violet border): the pending command block plus inline **Allow / Deny**;
+    - **done** (green): the last message line and **Review** (opens its DIFF);
+    - **failed** (red): the error and **Drop**;
+    - **queued** (dashed, neutral): `after i · j`, *Starts when <names> finish* and **Start now**.
+- **Roster (60)**: the orchestrator row shows *Conducting N sessions · k needs you*. Children that
+  share its state band nest under it with a 1px rail, and queued steps nest as muted dashed rows
+  (*Waits on …*). A child in another band shows in that band with a second line `via <name> ·
+  step n`; in NEEDS YOU it carries its inline Allow / Deny. An orchestrator with a pending plan
+  sits in NEEDS YOU: *Wants to spawn N sessions*.
+
+## Flows
+
+Create (62) → the first turn plans → the card parks (61) → edit / approve or deny → conducting
+(60) → a child asks → answer it from the roster or the Fleet card → dependents start → Pause /
+Stop all / Start now as needed.
+
+## Responsive
+
+The Conductor is fixed at 452px and the Fleet takes the rest. Below 1120px the session panel stays
+closed. Below 840px the Fleet cards drop their diff/context line and the meter strip keeps only
+the counts.
+
+## Data shown
+
+From `contract/orchestrator.ts`: `FleetState` (steps, meters, pending `SpawnPlan` with `argv`) and
+`OrchestratorConfig`. A child's live status, tool in flight, diff and context come from its own
+`SessionMeta` in the sessions store.
+
+## Notes / constraints
+
+- Colour is state only: cyan = active, violet = needs you (the plan card included), green =
+  done, red = failed, a dashed neutral outline = queued. The one ivory action per view is **Start
+  orchestrator** (62); in 61 the strong action is the violet **Approve & spawn**.
+- The mocks' step 5 (`orbit-web`, outside scope) and the `plan` mode chip are illustrative
+  errors. The gate refuses the first, and the chip shows `default`.
+- Copy is in English. Font weight is capped at 600. Every control is keyboard-reachable, and
+  Approve is `⌘⏎` when the card or plan has focus.

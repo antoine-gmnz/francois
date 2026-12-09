@@ -1,0 +1,569 @@
+---
+id: orchestrator
+feature_id: orchestrator
+title: Orchestrator — a session that spawns and steers other sessions
+status: frozen
+migrations: true
+branch: feat/orchestrator
+created: 2026-12-09
+depends_on: [cli-companion, session-engine, session-worktree, projects, durable-sessions, permission-guardrails, sessions-sidebar, notifications, session-brake, session-settings-sheet, multi-account, wsl-filesystem]
+reviewed_base:
+reviewed_digest:
+design_files:
+  - "https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV/?node-id=335-32369 — Note · Orchestrator session"
+  - "https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV/?node-id=330-30603 (light L60 335-31569) — 60 · Orchestrator / Conducting"
+  - "https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV/?node-id=334-30777 (light L61 335-31928) — 61 · Orchestrator / Spawn plan — approval"
+  - "https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV/?node-id=335-30944 (light L62 335-32207) — 62 · Orchestrator / New orchestrator"
+---
+
+# Orchestrator — a session that spawns and steers other sessions
+
+> **Status: frozen (2026-12-09)**, from Jira FRAN-15 (epic FRAN-10). It builds on
+> `cli-companion` (frozen the same day): this spec replaces that spec's `DenyAllGate` and imports
+> its wire types. Settled with Antoine: **one spec** (no fleet split), **no merge path**, **a step
+> is done when its first turn ends clean**, **the orchestrator runs in `default` mode with
+> `francois` calls auto-allowed**. §10 records the rest, decided at the freeze.
+
+## 1. Summary
+
+An **orchestrator** is a Claude Code session whose job is to split a goal into child sessions and
+watch them. It never edits code itself: it reads the projects in its scope, proposes a plan by
+running `francois session spawn --plan …` from its Bash tool, and waits on the result with
+`francois session wait`. Every spawn arrives at the core through `cli-companion`'s socket with the
+caller's identity, and **this spec's `OrchestratorGate` decides**: scope, limits, token budget,
+child defaults, and approval by default ("Ask before spawning", Figma 61). Children are ordinary
+sessions with a `parentId`. They nest under their orchestrator in the roster, and when one is
+blocked its approval goes to *Needs you* like any other session's. **The orchestrator can never
+answer one.** The orchestrator's main pane splits into the **Conductor** (its own transcript and
+composer) and the **Fleet** (one card per step, in plan order, with live state, dependencies,
+`Start now`, `Pause fleet` and `Stop all`).
+
+## 2. Goals & non-goals
+
+- **Goals**
+  - The **Orchestrator** session kind, created from a **New task** modal with a `Session |
+    Orchestrator` toggle (Figma 62). The modal sets the goal, name, scope, model, limits, child
+    defaults and three toggles.
+  - `OrchestratorGate`, the real `SpawnGate` (cli-companion §5.2): policy, approval, queueing with
+    `after`, and child creation. *Let sessions spawn sessions* ships as a disabled switch
+    marked *not yet*, so the tree stays one level deep (§10.3).
+  - A plan approval card with the canonical argv. **Approve / Edit plan / Deny**, where Edit plan
+    lets you edit, reorder, drop and add steps (Figma 61).
+  - `SessionMeta.parentId`, roster nesting, and the `via <orchestrator> · step N` line (Figma 60).
+  - The Conductor + Fleet main pane, with meters for parallel slots and tokens (Figma 60).
+  - Refusing a WSL-runtime orchestrator, worded as *not yet*.
+- **Non-goals**
+  - **Merging.** No verb, gate step or button merges anything. Children commit in their own
+    worktrees. Pushing and merging are ordinary `git`/`gh` tool calls, and with the default
+    *Git ask* they wait for you. Merging stays in the Changes/GitHub views.
+  - **Answering approvals or questions from the orchestrator.** cli-companion §2 already forbids
+    it on the wire, and this spec adds no other path.
+  - Orchestrators on a non–Claude Code runtime (Codex, Grok, the OpenAI loop). They can be
+    **children**, but not orchestrators *yet*.
+  - Cross-orchestrator scheduling, saved plan templates, re-planning a step after it fails
+    automatically, and a fleet view outside the orchestrator's own pane (Overview is unchanged).
+
+## 3. User stories / flows
+
+1. **Create.** `n` / `+` opens the modal, now titled **New task**, and you flip the header
+   segment to **Orchestrator**. You type the goal, a name (`release-0.47`), pick scope chips (orbit, docs, infra) and keep the
+   defaults (4 parallel · 8 sessions · 3M tokens · Sonnet 5 · accept edits · own worktree each ·
+   Git ask · base main). Then you press **Start orchestrator** or `⌘⏎`. The session appears in RUNNING,
+   tagged *Orchestrator*, and its goal is sent as the first turn.
+2. **Plan.** The orchestrator reads the code and pipes a JSON plan through a quoted heredoc
+   (`francois session spawn --plan - <<'PLAN' … PLAN`, FR-5b), with no approval needed for the call itself. With
+   *Ask before spawning* on, the core parks the request. The roster row moves to NEEDS YOU
+   (*Wants to spawn 5 sessions*), a notification fires, and the main pane shows the plan card in
+   the Conductor plus PROPOSED PLAN on the right.
+3. **Review.** You edit step 3's task, drop a step, drag step 5 up, add one, and click
+   **Approve & spawn** (`⌘⏎`). Or you click **Deny**, which asks for an optional reason. The
+   orchestrator's `session wait --request` returns `accepted` or `denied`.
+4. **Conduct.** The steps without `after` start, up to *Max in parallel*. The rest show as dashed
+   `queued` cards (`after 1 · 2`). Children appear nested under the orchestrator. When a child
+   asks to `git push`, it goes to NEEDS YOU with *via release-0.47 · step 2*. You answer it inline
+   from the roster or its Fleet card. When steps 1 and 2 finish their first turns, step 5 starts.
+5. **Steer.** You type into the Conductor's composer (*Steer the orchestrator…*). **Start now**
+   on a queued card starts it ignoring `after`. **Pause fleet** holds the queue, and **Stop
+   all** brakes every running turn in the tree and pauses.
+
+## 4. Functional requirements
+
+**Session kind & creation**
+
+- **FR-1 Kind.** A session is an orchestrator iff `SessionMeta.orchestrator` (a small marker: scope ids only) is present; the full `OrchestratorConfig` is fetched by id (`orchestrator_config`), never inlined in `SessionMeta` or an event (decision 2026-08-25). It is
+  set at creation and never added, removed or edited afterwards, except for the three limits
+  (FR-27).
+- **FR-2 `orchestrator_create`.** It validates every field before writing anything. `goal` must
+  be 1–32 KiB, `name` must be non-empty and unique among live sessions, and `scope` must hold
+  1–16 known project ids. Limits are `maxParallel` 1–8, `maxSessions` 1–32 with
+  `maxSessions ≥ maxParallel`, and `tokenBudget` 100 000–50 000 000. The account must be a
+  Claude Code account. `childDefaults.permissionMode` must not be `bypassPermissions`.
+  `runtime: 'wsl'` returns `INVALID_INPUT 'an orchestrator cannot run under WSL yet'`. Any
+  failure returns `INVALID_INPUT` with `detail: { field }`.
+- **FR-3 Where it runs.** Its `cwd` is a scratch directory the core creates,
+  `<appDataDir>/orchestrators/<sessionId>/`, which is empty and outside every repository. Each
+  turn gets `--add-dir <root>` for every scope project's root, so it can read code. It has no
+  profile, no `systemPrompt` replace, and `allowGit: false`. Each turn passes
+  **`--permission-mode default` explicitly**, so the user's `defaultMode` (for example
+  `acceptEdits`) never applies. It also passes `--disallowedTools Edit MultiEdit Write
+  NotebookEdit PowerShell`, so the orchestrator has **no file-editing tool at all**, and
+  Bash is its only shell. The FR-5 grammar is Bash-only. Bash calls other than
+  FR-5's still follow the user's own allow rules. That is the honest limit of *never edits*:
+  it cannot edit through a tool, and every other shell command asks unless the user pre-allowed
+  it.
+- **FR-4 Orchestrator prompt.** Every turn gets `--append-system-prompt` with a core-authored text
+  covering the goal, the scope (names and roots), the limits, the CLI verbs and the rule
+  *propose a plan, wait, report — never edit*. The text lives in the core only, and no IPC
+  payload or event carries it. The goal is then sent as the first user turn.
+- **FR-5 `francois` auto-allow.** For orchestrator sessions only, the permission control channel
+  auto-approves a `Bash` request in exactly two shapes:
+  - **(a) a single companion invocation.** The trimmed command's first word is `francois` and
+    its second word is one of `version`, `sessions`, `agents` or `session`. The command
+    contains no `;`, `&`, `|`, `` ` ``, `$(`, `>`, `<` or newline, and it is tokenized with
+    POSIX shell-word rules.
+  - **(b) the plan heredoc.** The first line is exactly
+    `francois session spawn --plan - [--parent <word>] [--json] <<'<TAG>'` with a **quoted**
+    tag, so the shell expands nothing. The last line is exactly `<TAG>`, and the body between
+    them is anything.
+
+  Every other `francois` verb (`ext install`, anything forwarded to the app) and every other
+  tool request follows the normal flow. Auto-approved calls appear in the transcript like any
+  tool row.
+
+**The gate (replaces `DenyAllGate`)**
+
+- **FR-6 Who may spawn.** Only an orchestrator may spawn. A caller with a `parentId` (any
+  orchestrator's child) gets `CLI_CAPABILITY_DENIED` with `detail.reason: 'nested'`. Any other
+  session gets `detail.reason: 'notOrchestrator'`. The tree is one level deep in v1.
+- **FR-7 Policy checks.** The gate checks the whole request before parking or creating anything.
+  The first failure refuses the entire request with `CLI_CAPABILITY_DENIED`,
+  `detail: { reason, step? }`. The checks are:
+  - **`scope`**: `step.project` must resolve to a scope project, by id or by name
+    (case-insensitive). An omitted `project` is allowed only when the scope holds exactly one
+    project.
+  - **`escalation`**: no step may ask for `permissionMode: 'bypassPermissions'`.
+  - **`model`**: `step.model` must not be unknown to the child's account catalog.
+  - **`limit`**: live steps plus the new ones must not exceed `maxSessions`. Live steps are
+    started, done or queued; dropped and failed steps don't count.
+  - **`budget`**: `tokensUsed` must be below `tokenBudget`.
+  - **`pending`**: no other request from the same orchestrator may already be `awaitingApproval`.
+  - **`paused`**: the fleet must not be paused.
+- **FR-8 Resolution.** Each accepted step resolves against `childDefaults`: `model ?? defaults.modelId ??
+  project default`, `permissionMode ?? defaults.permissionMode`,
+  `worktree ?? defaults.worktree`, `baseRef ?? defaults.baseRef ?? project default branch`, and
+  `branch ?? orch/<orchestrator name>/<step name>`. The resolved values are what the
+  card shows and what FR-12 creates.
+- **FR-9 Approval.** With `askBeforeSpawning: true`, the request is parked as
+  `awaitingApproval` and the gate emits `plan.update`. With it off, the request goes straight to
+  FR-12.
+- **FR-10 Edit plan.** `orchestrator_editPlan` replaces the pending plan's steps wholesale. The
+  core runs cli-companion FR-22's shape checks and FR-7's policy checks on **every** step before
+  writing, and any failure rejects the whole edit. `after` holds indexes into the **new** order.
+  The frontend remaps them on reorder and strips a dropped step from its dependents. The core
+  rejects a dangling or forward reference. An edited plan re-renders its argv (FR-11).
+- **FR-11 Canonical argv.** The card shows the plan as a `francois` command line. It is rendered
+  by the core from the **resolved** request, never echoed from what the agent typed:
+  `francois session spawn --parent <name>` followed by the flags whose value is identical across
+  all steps (`--worktree`, `--model <m>`, `--permission <p>` or `--accept-edits`,
+  `--base-ref <r>`), then `×N` when N > 1. Values that differ per step appear only on the step
+  cards.
+- **FR-12 Accept.** On approval, or right away when FR-9 doesn't park, the request becomes
+  `accepted`. Steps with no unmet `after` start, up to `maxParallel` active steps. The others are
+  `queued: true`. A step starts by creating its child through session-engine's own create path,
+  with:
+  - name = step name;
+  - `parentId` = the caller;
+  - `projectId`;
+  - `cwd` = the project root, or a worktree (`WorktreeCreateOptions { branch, baseRef }`);
+  - the resolved model and mode;
+  - `allowGit = childDefaults.allowGit`;
+  - the account = the project's default.
+
+  The task is then sent as its first turn. If creation fails (for example
+  `WORKTREE_BRANCH_IN_USE`), that step becomes `failed` with the error, and the other steps are
+  unaffected.
+- **FR-13 Deny.** `orchestrator_decide { decision: 'deny', reason? }` sets the request to
+  `denied` with that reason. Nothing is created. The CLI then exits 3 (cli-companion FR-29).
+- **FR-14 Active, done, failed.** A started step is *active* while its child's **first turn**
+  is in flight (`isBusyStatus`, including the parked approval and question states). The step is
+  **done** when that turn settles with the child in `idle` or `done`. It is **failed** when the
+  turn settles in `error`, or when the child is removed first. Later turns on the same child, the
+  user continuing the conversation, never change the step's state.
+- **FR-15 Queue.** Whenever a step becomes done, the fleet resumes, or a slot frees up, the core
+  starts queued steps in plan order. A step starts only when all of its `after` steps are done,
+  fewer than `maxParallel` steps are active, the fleet isn't paused, and the budget isn't
+  exhausted. A failed dependency leaves its dependents queued and never auto-drops them.
+- **FR-16 Start now.** `orchestrator_startNow { orchestratorId, stepKey }` starts a queued step
+  and ignores its `after`. It still respects `maxParallel` and the budget. When either is reached
+  it returns `ORCH_LIMIT_REACHED`, `detail: { limit: 'parallel' | 'budget' }`, and the step stays
+  queued. `orchestrator_dropStep` drops a queued step.
+- **FR-17 Token budget.** `tokensUsed` is the sum, over every child in the tree, of cumulative
+  `RuntimeMetrics.inputTokens + outputTokens`. Cache reads and writes don't count: they would
+  swamp a budget the user reads as "work done". A `null` counter counts as 0 and sets
+  `tokensPartial: true`. Once the budget is reached, new requests are refused (FR-7 `budget`) and
+  queued steps don't start. **Running children are never stopped** by the budget.
+- **FR-18 Pause / Stop all.** `orchestrator_setPaused` holds or releases the queue, and running
+  children continue either way. `orchestrator_stopAll` brakes the orchestrator's turn and every
+  busy child's turn through `session-brake`, then pauses the fleet.
+
+**Children, roster, attention**
+
+- **FR-19 `parentId`.** `SessionMeta.parentId` is set at creation by FR-12 only and persisted. It
+  makes `francois sessions --parent` work (cli-companion FR-16).
+- **FR-20 Roster placement.** A child stays in **its own state band** (decision 2026-08-20). It
+  renders nested under its orchestrator's row, indented with a 1px rail, when both share a band.
+  Otherwise it renders in its own band with a second line `via <orchestrator> · step <n>`.
+  Queued steps render as dashed placeholder rows nested under the orchestrator (`queued`, `Waits
+  on <names>`). A child whose orchestrator was removed renders as an ordinary top-level row.
+- **FR-21 Orchestrator attention.** An orchestrator with a pending plan counts as **needs you**.
+  It sits in NEEDS YOU with *Wants to spawn N sessions*, and notifications and audio cues fire
+  through the one trigger source (decision 2026-08-17). That source also consumes
+  `fleet.update` and derives "a plan became pending" there, so no component opens a listener of
+  its own. Its status pill reads
+  *Waiting on you · plan of N*. While steps are active the pill reads *Conducting · N sessions ·
+  elapsed*. A child's own approval never changes the orchestrator's band.
+- **FR-22 Approvals come to you.** A child's approvals and questions use permission-guardrails and
+  session-questions unchanged. The Fleet card and the roster row offer the same inline
+  **Allow / Deny** as any NEEDS YOU row. The modal shows this toggle **on and locked**, and no
+  field stores it.
+
+**Persistence & lifecycle**
+
+- **FR-23 Persisted.** The orchestrator config, `parentId` and the fleet's accepted steps (with
+  their states and session ids) persist with the orchestrator session (durable-sessions). A
+  **pending** request is live-only and simply vanishes on restart (decision 2026-09-21
+  *requests*). The orchestrator's in-flight `session wait` loses its connection, and its next
+  CLI call with the old token gets `CLI_CALLER_INVALID` (cli-companion §7.3). Its next turn
+  re-plans.
+- **FR-24 Restart.** A fleet with queued steps loads **paused**, and nothing auto-starts after a
+  restart. Active steps whose child's turn didn't survive the restart become `failed`.
+- **FR-25 Removing.** Removing an orchestrator drops its queued steps and denies its pending
+  request. Its children are kept, with `parentId` left dangling (FR-20). Removing a child fails
+  its step (FR-14).
+- **FR-26 Header & pane.** For an orchestrator the session header shows the *Orchestrator* tag,
+  the pill (FR-21), and **Pause fleet / Resume** plus **Stop all** in place of `Stop`. The
+  SESSION tab renders Conductor + Fleet (§8), and the right-hand session panel defaults to
+  closed for this session.
+- **FR-27 Limits mid-run.** `orchestrator_setLimits` may raise or lower the three limits. It
+  re-validates them per FR-2, and a lower limit never stops anything already running. No other
+  config field is editable after creation. The orchestrator's own `permissionMode`, `allowGit`
+  and `responseMode` are also fixed: its run chip and its settings sheet show them read-only,
+  and `session_updateSettings` on an orchestrator rejects those keys with `INVALID_INPUT`.
+- **FR-28 Project filter.** An orchestrator has no `projectId`. It is listed under every
+  project in its marker's `scope` and under *All projects*. A child is filtered by its own
+  `projectId`, like any session.
+
+## 5. API contract
+
+New domain **`orchestrator`** (to be added to CONVENTIONS' domain list). Commands resolve to
+`Result<T>` and never reject. Event: `francois://orchestrator/event`.
+
+```ts
+// contract/orchestrator.ts
+import type { AppError, OrchestratorMarker, PermissionMode, ProjectId, SessionId } from './common';
+import type { SessionCreateInput } from './session-engine';
+import type { SpawnRequestId, SpawnRequestState } from './cli-companion';
+
+export interface OrchestratorLimits {
+  maxParallel: number; // 1..8, default 4
+  maxSessions: number; // 1..32, >= maxParallel, default 8
+  tokenBudget: number; // 100_000..50_000_000, default 3_000_000
+}
+
+export interface ChildDefaults {
+  modelId?: string; // omitted ⇒ each project's default
+  permissionMode: Exclude<PermissionMode, 'bypassPermissions'>; // default 'acceptEdits'
+  worktree: boolean; // default true ("own worktree each")
+  allowGit: boolean; // default false ("Git ask")
+  baseRef?: string; // omitted ⇒ each project's default branch
+}
+
+// OrchestratorMarker lives in common.ts (below), next to the SessionMeta that carries it.
+
+/** Persisted on the orchestrator's durable record; fetched by id (orchestrator_config). */
+export interface OrchestratorConfig {
+  goal: string;
+  scope: ProjectId[];
+  limits: OrchestratorLimits;
+  childDefaults: ChildDefaults;
+  askBeforeSpawning: boolean; // default true
+}
+
+export interface OrchestratorCreateInput {
+  name: string;
+  /** Only these keys of SessionCreateInput are accepted; cwd/permissionMode/profile/systemPrompt
+   *  are the core's (FR-3) and sending them is INVALID_INPUT. */
+  session: Pick<SessionCreateInput, 'modelId' | 'accountId' | 'effort' | 'runtime'>;
+  config: OrchestratorConfig;
+}
+
+export interface PlanStep {
+  name: string;
+  task: string;
+  projectId: ProjectId;
+  projectName: string;
+  modelId: string;
+  modelLabel: string;
+  permissionMode: PermissionMode;
+  worktree: boolean;
+  branch?: string; // present iff worktree
+  baseRef?: string; // present iff worktree
+  after: number[]; // 1-based, earlier steps only
+}
+
+export interface SpawnPlan {
+  requestId: SpawnRequestId;
+  orchestratorId: SessionId;
+  createdAt: number;
+  steps: PlanStep[];
+  argv: string; // FR-11
+}
+
+export type FleetStepState = 'queued' | 'active' | 'done' | 'failed' | 'dropped';
+
+export interface FleetStep {
+  key: string; // `${requestId}:${index}` — stable across reorder-free lifetimes
+  requestId: SpawnRequestId;
+  index: number; // 1-based position in its accepted plan
+  step: PlanStep;
+  state: FleetStepState;
+  sessionId?: SessionId; // present once started
+  afterKeys: string[];
+  error?: AppError; // failed only
+}
+
+export interface FleetMeters {
+  active: number;
+  maxParallel: number;
+  sessions: number; // live steps (FR-7 limit)
+  maxSessions: number;
+  tokensUsed: number;
+  tokensPartial: boolean; // some child's counters were null (FR-17)
+  tokenBudget: number;
+}
+
+export interface FleetState {
+  orchestratorId: SessionId;
+  paused: boolean;
+  pending?: SpawnPlan; // at most one (FR-7 pending)
+  steps: FleetStep[]; // plan order, requests in acceptance order
+  meters: FleetMeters;
+}
+
+// ---- requests ----
+export interface OrchestratorIdInput { orchestratorId: SessionId }
+export interface EditPlanInput {
+  requestId: SpawnRequestId;
+  steps: Omit<PlanStep, 'projectName' | 'modelLabel'>[]; // 1..16
+}
+export interface DecideInput {
+  requestId: SpawnRequestId;
+  decision: 'approve' | 'deny';
+  reason?: string; // deny only, ≤ 500 chars
+}
+export interface StepInput { orchestratorId: SessionId; stepKey: string }
+export interface SetPausedInput { orchestratorId: SessionId; paused: boolean }
+export interface SetLimitsInput { orchestratorId: SessionId; limits: OrchestratorLimits }
+
+// ---- events ----
+export type OrchestratorEvent = { type: 'fleet.update'; fleet: FleetState };
+
+export type GateDeniedReason =
+  | 'notOrchestrator' | 'nested' | 'scope' | 'escalation' | 'model'
+  | 'limit' | 'budget' | 'pending' | 'paused';
+
+export type OrchestratorErrorCode =
+  | 'ORCH_NOT_ORCHESTRATOR' // the id is not an orchestrator session
+  | 'ORCH_REQUEST_NOT_PENDING' // edit/decide on a request that left awaitingApproval
+  | 'ORCH_STEP_NOT_QUEUED' // startNow/drop on a non-queued step
+  | 'ORCH_LIMIT_REACHED'; // FR-16; detail: { limit: 'parallel' | 'budget' }
+
+export type { SpawnRequestState };
+```
+
+| Channel | Tauri command | Payload → data | Errors |
+|---|---|---|---|
+| `francois:orchestrator:create` | `orchestrator_create` | `OrchestratorCreateInput` → `SessionMeta` | `INVALID_INPUT`, `PROJECT_NOT_FOUND`, `ACCOUNT_NOT_FOUND`, `INTERNAL` |
+| `francois:orchestrator:config` | `orchestrator_config` | `OrchestratorIdInput` → `OrchestratorConfig` | `SESSION_NOT_FOUND`, `ORCH_NOT_ORCHESTRATOR` |
+| `francois:orchestrator:fleet` | `orchestrator_fleet` | `OrchestratorIdInput` → `FleetState` | `SESSION_NOT_FOUND`, `ORCH_NOT_ORCHESTRATOR` |
+| `francois:orchestrator:editPlan` | `orchestrator_editPlan` | `EditPlanInput` → `SpawnPlan` | `INVALID_INPUT` (`detail: { step, field }`), `CLI_CAPABILITY_DENIED` (`detail: { reason, step }`), `ORCH_REQUEST_NOT_PENDING` |
+| `francois:orchestrator:decide` | `orchestrator_decide` | `DecideInput` → `SpawnRequestState` | `ORCH_REQUEST_NOT_PENDING`, `INVALID_INPUT` |
+| `francois:orchestrator:startNow` | `orchestrator_startNow` | `StepInput` → `FleetState` | `ORCH_STEP_NOT_QUEUED`, `ORCH_LIMIT_REACHED` |
+| `francois:orchestrator:dropStep` | `orchestrator_dropStep` | `StepInput` → `FleetState` | `ORCH_STEP_NOT_QUEUED` |
+| `francois:orchestrator:setPaused` | `orchestrator_setPaused` | `SetPausedInput` → `FleetState` | `ORCH_NOT_ORCHESTRATOR` |
+| `francois:orchestrator:stopAll` | `orchestrator_stopAll` | `OrchestratorIdInput` → `FleetState` | `ORCH_NOT_ORCHESTRATOR` |
+| `francois:orchestrator:setLimits` | `orchestrator_setLimits` | `SetLimitsInput` → `FleetState` | `INVALID_INPUT`, `ORCH_NOT_ORCHESTRATOR` |
+| `francois:orchestrator:event` | `francois://orchestrator/event` | `OrchestratorEvent`, emitted on every `FleetState` change | — |
+
+**Edits in place, never redefined**: `contract/common.ts` defines
+
+```ts
+/** orchestrator FR-1: presence on SessionMeta = the session kind. Kept tiny, because SessionMeta
+ *  rides every session.meta event and sessions.list row (decision 2026-08-25). */
+export interface OrchestratorMarker {
+  scope: ProjectId[]; // the header's `orchestrator / orbit · docs · infra`, and FR-28
+}
+```
+
+and `SessionMeta` gains `parentId?: SessionId` and `orchestrator?: OrchestratorMarker`. `OrchestratorErrorCode` joins the `ErrorCode` union in
+`contract/error-code.ts`. The gate's policy refusals keep cli-companion's `CLI_CAPABILITY_DENIED`
+and add `detail: { reason: GateDeniedReason, step?: number }`, which is a detail shape and not a
+new code. `SpawnRequestId` and `SpawnRequestState` are imported from `cli-companion.ts`
+unchanged, and `PlanStep` is the gate's *resolved* view of a `SpawnStep`, not a redefinition.
+
+**Core**: `src-tauri/src/orchestrator/` holds `mod.rs` (the config, `FleetState` model and
+persistence), `gate.rs` (`OrchestratorGate: SpawnGate`), `queue.rs` (FR-14–FR-18), `argv.rs`
+(FR-11), `prompt.rs` (FR-4) and `commands.rs`. The FR-5 auto-allow is one predicate in the
+permission control channel, with a unit test for each forbidden character.
+
+## 6. Data & state
+
+- **Core** — persisted on the orchestrator's durable record: `OrchestratorConfig`, `paused`, the
+  accepted `FleetStep[]`; on its `SessionMeta`: the `OrchestratorMarker`. Persisted on every child: `parentId`. **Memory-only**: the pending
+  `SpawnPlan` (FR-23), `FleetMeters` (recomputed from children's `RuntimeMetrics` on every
+  `session.meta`/usage change), the scratch `cwd` contents.
+- **Frontend** — an `orchestratorStore` (zustand) keyed by orchestrator id, holding the latest
+  `FleetState` (and the config, fetched once). It hydrates with `orchestrator_fleet` on session switch and is updated by
+  `fleet.update`. The plan editor keeps a local draft and only `editPlan` writes it. Child live
+  state (status, diff, context, tool in flight) is read from the sessions store, never
+  duplicated into `FleetState`.
+- **Derived**: roster placement (FR-20) and orchestrator attention (FR-21) are selectors over the
+  sessions and orchestrator stores.
+
+## 7. Edge cases & errors
+
+1. **Plan references a project outside scope**, as Figma 61's step 5 (`orbit-web`) does → the
+   whole request gets `CLI_CAPABILITY_DENIED`, `detail: { reason: 'scope', step: 5 }`. The
+   orchestrator reads the error and re-plans. The mock is illustrative, not a rule.
+2. **A second plan while one is pending** → `reason: 'pending'`. The agent should be waiting on
+   the first one anyway.
+3. **Edit races the agent**: the orchestrator's `wait --request` times out and it submits again
+   → `pending`. Editing a request that was decided in the meantime → `ORCH_REQUEST_NOT_PENDING`.
+   The UI reloads the fleet.
+4. **Branch already used** by another worktree → that step is `failed` with
+   `WORKTREE_BRANCH_IN_USE`, and the card offers *Drop*. Its dependents stay queued.
+5. **Budget unknown** (Codex/Grok counters `null`) → those children count as 0, and the meter
+   shows a `~` prefix with the tooltip *some sessions don't report usage*.
+6. **Account limits / rate limit on a child** → that's the child's own error. The step fails only
+   if the first turn ends in `error`.
+7. **The orchestrator's turn ends while the fleet still runs** → that's fine: the fleet is core
+   state and doesn't depend on its turn. The pill keeps *Conducting*. Steering it later starts a
+   new turn.
+8. **A child cannot become an orchestrator.** Kinds are fixed at creation (FR-1).
+9. **WSL**: creating a WSL orchestrator is refused (FR-2). Children in a WSL project are allowed.
+   They never call the CLI, because children cannot spawn (FR-6).
+10. **The orchestrator is removed mid-approval** → the request is denied
+    (`reason: 'orchestrator removed'`), and its waiting CLI call returns.
+
+## 8. Design brief
+
+Figma 60/61/62 and the note `335:32369` are authoritative, with their light twins (`L60`–`L62`).
+The full brief will be authored to `specs/design/orchestrator.md` on freeze.
+
+> full brief: specs/design/orchestrator.md
+
+- **62 · New task modal**: the existing new-session modal gets a `Session | Orchestrator`
+  segment in its header (title *New task*). The Orchestrator body has these fields:
+  - goal (multiline);
+  - name;
+  - scope chips with `+ add`;
+  - orchestrator model;
+  - three steppers (*Max in parallel · Max sessions · Token budget*);
+  - a chip row of child defaults (*Model · Permissions · Where · Git · Base*);
+  - the line *Each spawned session shows up in your roster under <name>*;
+  - three switch rows, with *Approvals come to you* on and locked;
+  - the footer *Every spawn goes through the francois CLI*;
+  - **Start orchestrator ⌘⏎**.
+- **61 · Pending plan**: the Conductor (452px) holds the transcript and an inline **Spawn N
+  sessions?** card with the attention icon. It carries a summary sentence, the resolved chips,
+  the FR-11 argv in a mono block, **Approve & spawn ⌘⏎** (violet/attention), **Edit plan** and
+  **Deny**. On the right is **PROPOSED PLAN · N sessions · P projects · draft**: dashed draft
+  cards (index, name, task, chips *Project · branch · Model*, pencil + ×), *Drag to reorder ·
+  ⌫ drops a step*, and *+ Add a session to the plan*. The composer placeholder reads *Change the
+  plan…*.
+- **60 · Conducting**: the Conductor shows spawn log rows (*Spawn name project · branch* +
+  state), the FR-11 argv, an inline *<child> needs you* notice and *Watching N sessions · k of N
+  done*. The Fleet has a meter strip (*N running · N needs you · N done · N queued · Parallel
+  a / b · Tokens used / budget*) and one card per step. Each card shows its state glyph, name,
+  project · branch, elapsed, task, the tool in flight, `+a −d · n files · context`, and *Open /
+  Review / Allow·Deny*. A queued card has a dashed outline with `after 1 · 2`, *Starts when …*
+  and **Start now**.
+- **Colour is state only**: cyan = active, violet = needs you (the plan card included), green =
+  done, dashed neutral = queued. The plan card is anchored in place of the Bash tool row whose
+  output names its `requestId`. If no row matches, it is pinned above the composer.
+- **Corrections to the mocks**: the Conductor composer chip shows the real mode (`default`), not
+  `plan` (FR-3/FR-5).
+
+## 9. Acceptance criteria
+
+- [ ] `orchestrator_create` with valid input returns a `SessionMeta` with `orchestrator` set,
+  `cwd` under `orchestrators/<id>/`, `permissionMode: 'default'`, and a first turn = the goal;
+  every invalid field → `INVALID_INPUT { field }` and nothing created. (FR-1–FR-3)
+- [ ] `runtime: 'wsl'` → `INVALID_INPUT` with the *yet* message. (FR-2)
+- [ ] The appended prompt text appears in no IPC payload, event or persisted file. (FR-4)
+- [ ] `francois sessions` and the quoted-heredoc plan run without an approval in an orchestrator;
+  `francois sessions; rm -rf .`, `echo | francois …`, an unquoted heredoc and `francois ext install x`
+  still ask; Edit/Write are unavailable to it even when the user's defaultMode is acceptEdits. (FR-3, FR-5)
+- [ ] A non-orchestrator caller's spawn → `CLI_CAPABILITY_DENIED { reason: 'notOrchestrator' }`;
+  a child's spawn → `{ reason: 'nested' }`. (FR-6)
+- [ ] Each FR-7 check refuses the whole request with its `reason` and creates nothing. (FR-7)
+- [ ] With *Ask before spawning* on, a plan parks as `awaitingApproval`; the orchestrator appears
+  in NEEDS YOU and a notification fires; with it off, steps start at once. (FR-9, FR-21)
+- [ ] An edit with a forward `after` or an out-of-scope step is rejected whole and the pending plan
+  is unchanged. (FR-10)
+- [ ] The argv shows shared flags + `×N` and matches the resolved steps, not the agent's text. (FR-11)
+- [ ] Approve creates ≤ `maxParallel` children with `parentId`, their worktrees/branches, and
+  `allowGit: false` by default; deny creates nothing and the CLI exits 3. (FR-12, FR-13)
+- [ ] A dependent step starts only after every `after` step's first turn ends idle; an errored
+  dependency leaves it queued; Start now starts it, bounded by parallel/budget. (FR-14–FR-16)
+- [ ] Reaching the token budget refuses new plans and holds the queue without stopping running
+  children; `null` usage shows as partial. (FR-17)
+- [ ] Pause holds the queue; Stop all brakes every busy turn in the tree and pauses. (FR-18)
+- [ ] A child sharing its orchestrator's band nests under it; a child needing you shows in NEEDS
+  YOU with `via <name> · step n`; queued steps render dashed under the orchestrator. (FR-20)
+- [ ] A child's approval is answered inline from its Fleet card; no orchestrator-side path exists. (FR-22)
+- [ ] After a restart: a pending plan is gone (no card, old token → `CLI_CALLER_INVALID`), the fleet loads paused,
+  children keep `parentId`. (FR-23, FR-24) · runtime
+- [ ] No code path merges a branch or runs `git merge`/`gh pr merge` outside a child's own gated
+  tool call. (§2)
+
+## 10. Decisions (settled 2026-12-09, at the freeze)
+
+1. **cli-companion is frozen**, with its gate seam made synchronous (`std::sync::mpsc`, no
+   `tokio`), and its decision 4 (one `--plan` request) is what FR-9 to FR-11 build on.
+2. **Scratch cwd + `--add-dir`** (FR-3), not the first scope project's checkout. An orchestrator
+   spans projects, and a checkout of its own would be one it could edit by accident.
+3. **No nested spawning in v1.** The switch in the modal is shown disabled, with *Not yet: only
+   <name> can spawn. Keeps the tree one level deep.*, and `OrchestratorConfig` carries no field
+   for it. A child's plan would have no Conductor to approve it in, and `GateDeniedReason
+   'nested'` keeps the refusal explicit.
+4. **The plan card is anchored** to the Bash tool row whose output names its `requestId`, and
+   otherwise pinned above the composer (§8). It never depends on the agent's wording.
+5. **The modal is titled *New task* in both modes**: the segment names the kind, and the title
+   names the act.
+6. **Approve is `⌘⏎` while the plan card or PROPOSED PLAN has focus.** *Edit plan* puts the
+   PROPOSED PLAN pane into edit mode (pencil, ×, drag, *+ Add*). Until then the cards are
+   read-only.
+
+## Rollback
+
+`migrations: true` because the contract changes what is persisted. There is no database: the
+durable-sessions JSON records gain optional fields.
+
+- **What is added**: `SessionMeta.parentId` and `SessionMeta.orchestrator` (marker) on session
+  records, plus the orchestrator's `OrchestratorConfig`, `paused` and `FleetStep[]` on its own
+  durable record. Scratch directories are added under `<appDataDir>/orchestrators/`.
+- **Revert**: revert the feature's merge commit. Every added field is optional, and the session
+  records are read with serde's default of ignoring unknown fields, so a previous build loads
+  them. Orchestrators then open as plain sessions and children as top-level sessions. Nothing
+  fails to load.
+- **What is lost**: the fleet state (steps, queue, limits) and the parent links become invisible
+  to the older build, and are dropped the first time it re-writes those records. Children,
+  their worktrees, branches and transcripts are untouched.
+- **Down step on a dev profile**: quit the app, delete `<appDataDir>/orchestrators/`, and remove
+  orchestrator sessions from the session list (or leave them as plain sessions). No schema step
+  exists to run.
+
+## Remediation
+
+(Empty until a review returns findings.)

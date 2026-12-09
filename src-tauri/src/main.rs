@@ -6,7 +6,7 @@
 // crate relative to it.
 
 use francois::{
-    account, cohorte, diagnostics, diff, dnd, editor, extensions, github, lsp, permissions,
+    account, cli, cohorte, diagnostics, diff, dnd, editor, extensions, github, lsp, permissions,
     profiles, project, session, shell, update, usage, vsx, window,
 };
 
@@ -125,6 +125,9 @@ fn main() {
             // ~/.francois/extensions/ once at startup — the other FR-13
             // trigger is an explicit `extensions_detect`.
             extensions::load_registry(app.handle());
+            // cli-companion FR-3/FR-4: bind the per-user pipe/socket and serve it
+            // on its own thread; no server (one log line) if another instance owns it.
+            cli::start(app.handle());
             // usage-bar FR-11/FR-12: probe once now, then every 5 minutes.
             usage::start_timers(app.handle().clone());
             // rework-topbar: Windows/Linux go frameless — this app bar draws
@@ -347,6 +350,7 @@ fn main() {
                 // `claude` mid-teleport — leaking one leaves a half-adopted
                 // session with nobody draining its master.
                 session::kill_all_cloud_adoptions(app);
+                cli::stop(app); // unlink our socket file (unix); no-op without a server
                 usage::kill_probe(app); // usage-bar §7 #9 — no orphan `claude`
                                         // multi-account FR-16: an in-flight login is a real `claude` on
                                         // a PTY plus a half-written config dir — both go on exit.

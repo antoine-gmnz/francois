@@ -13,6 +13,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const companion = require('../lib/companion.js');
 const desktop = require('../lib/desktop.js');
 const extensions = require('../lib/extensions.js');
 const {
@@ -35,6 +36,9 @@ Usage
   francois ext install <name>  install a plugin by name, local path, or git URL
   francois ext list            list installed plugins (works with the app closed)
   francois ext remove <id>     delete an installed plugin
+  francois version [--json]    ask the running app for its version
+  francois sessions [--parent <id>] [--json]   list the app's sessions
+  francois agents --status [--session <id>] [--json]   list a session's agents
   francois --help              this message
 
 Anything else is forwarded to the app.
@@ -185,6 +189,18 @@ function main() {
     const manifest = readManifest();
     const pkg = require('../package.json');
     process.stdout.write(`francois ${manifest ? manifest.appVersion : 'unknown'} (npm ${pkg.version})\n`);
+    return;
+  }
+
+  // cli-companion FR-25: read verbs talk to the running app over its socket/pipe.
+  // Routed before any install-record / executable lookup — they need neither.
+  if (companion.VERBS.includes(argv[0])) {
+    companion.run(argv).then(
+      (code) => {
+        process.exitCode = code;
+      },
+      (error) => die(error && error.message ? error.message : String(error)),
+    );
     return;
   }
 

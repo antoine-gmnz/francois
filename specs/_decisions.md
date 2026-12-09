@@ -103,6 +103,9 @@
 - 2026-12-07 · surfaces · Integrate Cohorte 4 natively through its public `cohorte` CLI only (`>=4.2.0 <5.0.0`, `--json` + exit codes) and never read or write its state files — because the CLI is the contract Cohorte publishes and its state layout is not · supersedes 2026-11-17 surfaces · cohorte-native-v4
 - 2026-12-07 · security · A relayed Cohorte answer always carries the user's own typed words; Francois never fills `--note` with a default — because Cohorte records that note as the developer's validation · cohorte-native-v4
 - 2026-12-07 · surfaces · The francois-plugin-cohorte extension is retired: the native integration is the only Cohorte path and Francois no longer hides or special-cases the plugin (FR-40 removed) — because two ways to show Cohorte meant two to keep in step with its CLI · cohorte-native-v4
+- 2026-12-09 · security · A NEW tool call Francois auto-approves for an agent matches an EXACT grammar (closed verb list, no shell metacharacters, quoted heredoc only), never a first-word match — because a prefix allow on a shell is a shell escape (allowGit's first-token match predates this rule and is a known gap) · orchestrator
+- 2026-12-09 · ui · Tree-wide limits (parallel slots, token budget, pause) gate what STARTS and never stop work already running — because killing a turn mid-edit leaves a worktree half-written · orchestrator
+- 2026-12-09 · scope · An agent may plan and spawn sessions but never decides for the user: no approval, question, plan or merge is answered by another session — because "nothing merges without you" is only true if no agent holds the pen · orchestrator
 
 ## Superseded
 

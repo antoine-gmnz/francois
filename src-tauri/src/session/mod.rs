@@ -24,6 +24,8 @@ mod agents;
 mod application;
 mod attachments;
 mod blocks;
+mod cli_view;
+pub use cli_view::CliSessionRow;
 /// Inert saved Pi records and historical wire vocabulary.
 mod retired_pi;
 mod runtime_bridge;
