@@ -132,9 +132,9 @@ pub(crate) fn prefixed_prompt(prefix: Option<&str>, text: &str) -> String {
 }
 
 /// FR-10, engine half: what THIS `codex`/`grok` turn must prefix, decided
-/// against the session's own `response_mode_sent`. Split from `mark_sent`
-/// because the spawn sits between the two — nothing is recorded until the
-/// prompt has actually reached the child.
+/// against the session's own `response_mode_sent`. The runtime records the
+/// mode (`RuntimeEvent::PromptDelivered`) only once the prompt has actually
+/// reached the child.
 pub(crate) fn pending_prefix(
     app: &AppHandle,
     session_id: &str,
@@ -146,14 +146,6 @@ pub(crate) fn pending_prefix(
         .with_session(session_id, |s| s.response_mode_sent)
         .flatten();
     prefix_for(mode, sent, fresh_thread)
-}
-
-/// FR-10: record what the thread has now been told, AFTER the prompt reached
-/// the child. Called on every `codex`/`grok` turn, prefix or not: a turn that
-/// sent nothing still confirms the thread already carries this mode.
-pub(crate) fn mark_sent(app: &AppHandle, session_id: &str, mode: ResponseMode) {
-    app.state::<Engine>()
-        .with_session_mut(session_id, |s| s.response_mode_sent = Some(mode));
 }
 
 #[cfg(test)]

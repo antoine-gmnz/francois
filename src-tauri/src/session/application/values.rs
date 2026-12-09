@@ -34,8 +34,8 @@ pub struct TurnContext {
     pub(crate) extra_args: Vec<String>,
     /// session-env FR-6: the session's own variables, snapshotted with the
     /// rest. Execution resolution folds them (plus the Hameau marker) into
-    /// `execution.environment`; the legacy Grok runner and the `/compact`
-    /// side-run apply the same `child_env::with_session_env`.
+    /// `execution.environment`; the Grok runner reads it from there and the
+    /// `/compact` side-run applies the same `child_env::with_session_env`.
     pub(crate) session_env: crate::session::child_env::SessionEnvVars,
     /// response-mode FR-5: the mode this turn was SPAWNED with, snapshotted with
     /// the rest. No adapter re-reads the session mid-turn, which is what makes

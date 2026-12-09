@@ -8,11 +8,9 @@
 use super::thread;
 use super::wire;
 use super::FrancoisTool;
-use crate::session::*;
 
 use serde_json::{json, Value};
 use std::str::FromStr;
-use tauri::{AppHandle, Manager};
 
 // ---------- pure decision helpers (unit-tested below) ----------
 
@@ -86,115 +84,6 @@ pub(super) fn build_request_messages(
         out.push(serde_json::to_value(m).unwrap_or(Value::Null));
     }
     out
-}
-
-// ---------- transcript block helpers ----------
-
-pub(super) fn emit_tool_block(
-    app: &AppHandle,
-    session_id: &str,
-    block_id: &str,
-    tool: &str,
-    summary: &str,
-) {
-    let block = app
-        .state::<Engine>()
-        .with_session_mut(session_id, |s| {
-            s.buf_tool(block_id, tool.to_string(), summary.to_string(), false, None);
-            s.block_buffer.last().cloned()
-        })
-        .flatten();
-    if let Some(b) = &block {
-        append_transcript(app, session_id, b);
-    }
-    emit(
-        app,
-        SessionEvent::ToolStart {
-            session_id: session_id.to_string(),
-            block_id: block_id.to_string(),
-            tool: tool.to_string(),
-            summary: summary.to_string(),
-            model: None,
-            plan: None,
-        },
-    );
-}
-
-/// `has_detail` (command-inspect FR-1/FR-10): whether the caller already
-/// wrote a `StepDetail` sidecar record for this block — decided (and, if so,
-/// written) by the caller BEFORE this settles the block, so the flag is right
-/// on the first line ever persisted for it. `process_tool_call` is the only
-/// caller with the raw input/result this needs; the pre-execution
-/// error/cancelled paths pass `false` (no completion data exists to capture).
-pub(super) fn finish_tool_block(
-    app: &AppHandle,
-    session_id: &str,
-    block_id: &str,
-    cwd: &str,
-    tool: &str,
-    meta: &str,
-    has_detail: bool,
-) {
-    // transcript-scale CRITICAL fix: use the clone `buf_tool_done` returns
-    // (captured before its internal trim runs) instead of re-`find`ing by id
-    // — a re-find can miss a block that settling itself just evicted.
-    let block = app
-        .state::<Engine>()
-        .with_session_mut(session_id, |s| {
-            s.buf_tool_done(block_id, meta.to_string(), has_detail, None, None)
-        })
-        .flatten();
-    if let Some(b) = &block {
-        append_transcript(app, session_id, b);
-    }
-    // Same trigger tool_results.rs uses for the Claude path: a file-mutating
-    // tool finished, so the diff-view summary needs recomputing.
-    if matches!(tool, "Edit" | "Write") {
-        crate::diff::on_tool_done(app, session_id, cwd);
-    }
-    emit(
-        app,
-        SessionEvent::ToolDone {
-            session_id: session_id.to_string(),
-            block_id: block_id.to_string(),
-            meta: meta.to_string(),
-            has_detail: has_detail.then_some(true),
-            tone: None,
-            images: None,
-        },
-    );
-}
-
-pub(super) fn buf_assistant_delta(
-    app: &AppHandle,
-    session_id: &str,
-    block_id: &str,
-    chunk: &str,
-    accumulated: &str,
-) {
-    app.state::<Engine>().with_session_mut(session_id, |s| {
-        s.buf_assistant_streaming(block_id, chunk, accumulated);
-    });
-}
-
-/// Finalize whatever text was open when a round ended (`finish_reason:
-/// "stop"`, or text ahead of a tool call in the same response). Defensive
-/// fallback when no delta ever opened a block but the terminal text is
-/// non-empty regardless (not expected from the Chat Completions dialect,
-/// which always streams `delta.content` fragments, but never silently drops
-/// text from the transcript either way).
-pub(super) fn finalize_open_text(
-    app: &AppHandle,
-    session_id: &str,
-    block_id: &Option<String>,
-    text: &str,
-) {
-    if let Some(block_id) = block_id {
-        finalize_text_block(app, session_id, block_id, text.to_string());
-    } else if !text.is_empty() {
-        let block_id = uuid();
-        finalize_text_block(app, session_id, &block_id, text.to_string());
-    }
 }
 
 #[cfg(test)]

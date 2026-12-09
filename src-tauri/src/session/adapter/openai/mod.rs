@@ -20,15 +20,18 @@
 //! `ClaudeCodeAdapter::begin_turn` already uses for its NDJSON reader.
 //! (Decision logged 2026-08-16 in specs/_decisions.md.)
 
+mod adapter;
 mod blocks;
 pub(crate) mod gate;
+mod normalize;
 mod runner;
 pub(crate) mod skills;
 pub(crate) mod thread;
 pub(crate) mod tools;
 pub(crate) mod wire;
 
-pub(crate) use runner::OpenAiAdapter;
+pub(crate) use adapter::OpenAiAdapter;
+pub(crate) use runner::OpenAiPort;
 
 use std::fmt;
 use std::str::FromStr;

@@ -30,6 +30,7 @@ pub(crate) use claude_code::run_compact;
 /// multi-provider-codex FR-3: the `AgentRuntime::Codex` adapter.
 pub(crate) use codex::CodexAdapter;
 /// multi-provider-grok FR-3: the `AgentRuntime::Grok` adapter.
+pub(crate) use grok::runner::GrokPort;
 pub(crate) use grok::GrokAdapter;
 /// display-openai-model-name FR-5: the OpenAI-shaped context-window table is
 /// also the non-Anthropic id fallback `session::models::fallback_context`
@@ -38,7 +39,7 @@ pub(crate) use grok::GrokAdapter;
 pub(crate) use openai::wire::context_tokens_for as openai_context_tokens_for;
 /// multi-provider-openai FR-1: the real `AgentRuntime::Francois` adapter —
 /// `UnavailableAdapter` is gone, not kept alongside it.
-pub(crate) use openai::OpenAiAdapter;
+pub(crate) use openai::{OpenAiAdapter, OpenAiPort};
 
 use super::*;
 
@@ -193,8 +194,9 @@ pub struct CapabilityState {
 
 pub type RuntimeCapabilities = BTreeMap<String, CapabilityState>;
 
-/// FR-1: the whole runner contract — turn start, the live control channel,
-/// pending-state introspection, and the runtime's model catalog.
+/// The outer face of a runtime: its pre-turn refusal and its model catalog.
+/// Turns start through `application::start` and `RuntimePort` (FR-1's turn
+/// start and live control moved there), for every runtime.
 pub(crate) trait SessionAdapter: Send + Sync {
     /// Part of the runner contract per FR-1, and what the dispatch tests
     /// assert `adapter_for` on — production code routes BY runtime
@@ -204,14 +206,6 @@ pub(crate) trait SessionAdapter: Send + Sync {
     fn agent_runtime(&self) -> AgentRuntime;
     /// Refuse a turn before any I/O.
     fn preflight(&self, app: &AppHandle, ctx: &TurnContext) -> Result<(), AppError>;
-    /// Own spawning/connecting and starting the reader thread; the returned
-    /// `TurnControl` becomes `Session.current`.
-    fn begin_turn(
-        &self,
-        app: &AppHandle,
-        ctx: TurnContext,
-    ) -> Result<std::sync::Arc<dyn TurnControl>, AppError>;
-
     fn models(&self, app: &AppHandle, account_id: &str) -> Vec<ModelInfo>;
 }
 
@@ -220,13 +214,6 @@ impl SessionAdapter for PiAdapter {
         AgentRuntime::Pi
     }
     fn preflight(&self, _app: &AppHandle, _ctx: &TurnContext) -> Result<(), AppError> {
-        Err(crate::ipc::retired_pi_error())
-    }
-    fn begin_turn(
-        &self,
-        _app: &AppHandle,
-        _ctx: TurnContext,
-    ) -> Result<std::sync::Arc<dyn TurnControl>, AppError> {
         Err(crate::ipc::retired_pi_error())
     }
     fn models(&self, _app: &AppHandle, _account_id: &str) -> Vec<ModelInfo> {

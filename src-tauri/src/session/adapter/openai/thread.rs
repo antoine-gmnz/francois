@@ -131,29 +131,28 @@ pub fn read_thread_file(path: &Path) -> ThreadLoad {
 
 // ---------- the loop's entry points ----------
 
-/// FR-17 end to end: resolve the session's thread path, read it back, and —
-/// only when the file existed but failed to parse — emit the same
-/// `session.resumeFailed` degrade `--resume` rejection already takes (never a
-/// failure to open the session; the rendered transcript is untouched, only
-/// the wire array starts fresh). A session with no thread file yet (its very
-/// first turn) is silently `Fresh` — nothing to resume, nothing to report.
-pub fn load_thread(app: &AppHandle, session_id: &str) -> Vec<ThreadMessage> {
-    let Some(path) = thread_path(app, session_id) else {
-        return Vec::new();
+/// What `load_thread` found: the wire array to continue from, and whether the
+/// file existed but was unreadable.
+pub struct LoadedThread {
+    pub messages: Vec<ThreadMessage>,
+    /// FR-17: only a corrupt file is a degrade — a missing one is a first turn.
+    pub degraded: bool,
+}
+
+/// FR-17 end to end: resolve the session's thread path and read it back. A
+/// file that existed but failed to parse comes back `degraded` — the caller
+/// reports the same `session.resumeFailed` degrade `--resume` rejection already
+/// takes (never a failure to open the session; the rendered transcript is
+/// untouched, only the wire array starts fresh). A session with no thread file
+/// yet (its very first turn) is silently fresh — nothing to resume, nothing to
+/// report.
+pub fn load_thread(app: &AppHandle, session_id: &str) -> LoadedThread {
+    let (messages, degraded) = match thread_path(app, session_id).map(|p| read_thread_file(&p)) {
+        Some(ThreadLoad::Ok(messages)) => (messages, false),
+        Some(ThreadLoad::Corrupt) => (Vec::new(), true),
+        Some(ThreadLoad::Fresh) | None => (Vec::new(), false),
     };
-    match read_thread_file(&path) {
-        ThreadLoad::Ok(messages) => messages,
-        ThreadLoad::Fresh => Vec::new(),
-        ThreadLoad::Corrupt => {
-            emit(
-                app,
-                SessionEvent::ResumeFailed {
-                    session_id: session_id.to_string(),
-                },
-            );
-            Vec::new()
-        }
-    }
+    LoadedThread { messages, degraded }
 }
 
 /// FR-16: best-effort save, same discipline `append_transcript`/`persist`

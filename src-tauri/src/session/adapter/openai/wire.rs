@@ -17,6 +17,7 @@ use crate::ipc::ErrorCode;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{self, BufRead};
+use std::ops::ControlFlow;
 
 // ---------- FR-6: the loop cap ----------
 
@@ -403,10 +404,11 @@ impl ChatStreamDecoder {
 /// FR-4: drives a `ChatStreamDecoder` over a blocking `std::io::Read` — what
 /// the loop integrator hands this is `BufReader::new(response.into_reader())`
 /// from a `ureq` call, no async runtime required. Reads until EOF or
-/// `[DONE]`, calling `on_event` for each event as it completes.
+/// `[DONE]`, calling `on_event` for each event as it completes; the callback
+/// ends the read early by returning `ControlFlow::Break`.
 pub fn decode_sse(
     mut reader: impl BufRead,
-    mut on_event: impl FnMut(StreamEvent),
+    mut on_event: impl FnMut(StreamEvent) -> ControlFlow<()>,
 ) -> io::Result<()> {
     let mut decoder = ChatStreamDecoder::new();
     let mut buf = [0u8; 4096];
@@ -418,8 +420,7 @@ pub fn decode_sse(
         let chunk = String::from_utf8_lossy(&buf[..n]);
         for ev in decoder.push(&chunk) {
             let stream_done = matches!(ev, StreamEvent::StreamDone);
-            on_event(ev);
-            if stream_done {
+            if on_event(ev).is_break() || stream_done {
                 return Ok(());
             }
         }
@@ -809,7 +810,11 @@ mod tests {
     fn decode_sse_drives_the_decoder_over_a_plain_reader() {
         let cursor = io::Cursor::new(SSE_FIXTURE.as_bytes());
         let mut events = Vec::new();
-        decode_sse(std::io::BufReader::new(cursor), |ev| events.push(ev)).unwrap();
+        decode_sse(std::io::BufReader::new(cursor), |ev| {
+            events.push(ev);
+            ControlFlow::Continue(())
+        })
+        .unwrap();
         assert_events_match_the_fixture(&events);
     }
 

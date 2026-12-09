@@ -51,20 +51,10 @@ pub(super) struct Turn {
     pub failure: Option<String>,
     pub pending_finish: Option<RuntimeEvent>,
 }
-pub(super) struct Emitter {
-    context: TurnContext,
-    sink: Arc<dyn RuntimeEventSink>,
-    sequence: Mutex<u64>,
-}
+pub(super) struct Emitter(SequencedSink);
 impl Emitter {
     pub(super) fn publish(&self, event: RuntimeEvent) -> Result<ApplyOutcome, AppError> {
-        let mut sequence = self.sequence.lock().unwrap();
-        *sequence += 1;
-        self.sink.publish(RuntimeEventEnvelope {
-            scope: self.context.scope.clone(),
-            sequence: *sequence,
-            event,
-        })
+        self.0.publish(event)
     }
     fn require(&self, event: RuntimeEvent) -> Result<(), AppError> {
         match self.publish(event)? {
@@ -135,11 +125,7 @@ impl RuntimePort for NativeRuntime {
         sink: Arc<dyn RuntimeEventSink>,
     ) -> Result<Arc<dyn TurnControl>, AppError> {
         self.preflight(&ctx)?;
-        let emitter = Arc::new(Emitter {
-            context: ctx.clone(),
-            sink,
-            sequence: Mutex::new(0),
-        });
+        let emitter = Arc::new(Emitter(SequencedSink::new(ctx.scope.clone(), sink)));
         {
             let mut state = self.inner.state.lock().unwrap();
             if state.closed {

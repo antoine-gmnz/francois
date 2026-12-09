@@ -1,5 +1,6 @@
 //! Framework-free session commands and normalized runtime effects.
 mod commands;
+mod sequenced;
 mod values;
 use super::RuntimeCapabilities;
 use super::{
@@ -8,6 +9,7 @@ use super::{
 use crate::ipc::{AppError, ErrorCode};
 use crate::permissions::{PermissionAsk, PermissionRule};
 pub(crate) use commands::*;
+pub(crate) use sequenced::SequencedSink;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -242,6 +244,10 @@ pub(crate) enum RuntimeEvent {
     /// A `system` `task_started`/`task_notification` about a subagent.
     SubagentTask(super::agent_tasks::AgentTaskLine),
     ResumeRejected,
+    /// The runtime's own saved thread was unreadable and the turn starts fresh
+    /// from an empty one: the user is told (`session.resumeFailed`), the turn
+    /// goes on. Unlike `ResumeRejected` it is not terminal.
+    ResumeDegraded,
     Capabilities(RuntimeCapabilities),
     ConnectionClosed(AppError),
     ResumeAnchor(String),

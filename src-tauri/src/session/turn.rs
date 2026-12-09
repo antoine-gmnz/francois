@@ -354,11 +354,17 @@ pub fn refresh_parked_status(env: &dyn SessionEnv, session_id: &str) {
 /// Route turn completion (FR-20): drain the queue or go idle; or mark error —
 /// except for a transient (usage-limit) failure, which fails the turn but leaves
 /// the session idle and usable (see `end_status` below).
-pub fn finish_turn(app: &AppHandle, session_id: &str, errored: bool, error_msg: Option<String>) {
-    runtime_bridge::finish_legacy(app, session_id);
-    if let Some((block, text)) = finish_turn_effect(app, session_id, errored, error_msg) {
-        begin_turn(app, session_id, block, text, TurnMode::Normal);
-    }
+/// The Francois loop's failures carry the ENDPOINT's own text (an `HTTP 429`
+/// body may say "rate limit"): that is neither Claude's plan window rolling
+/// over nor a Claude credential, so such a failure always ends the session
+/// `error` and never flags the account from its wording.
+fn is_endpoint_failure(error: Option<&AppError>) -> bool {
+    error.is_some_and(|e| {
+        matches!(
+            e.code,
+            ErrorCode::ProviderRequestFailed | ErrorCode::ProviderContextExceeded
+        )
+    })
 }
 
 pub(crate) fn finish_turn_effect(
@@ -396,7 +402,9 @@ fn finish_turn_with_error(
     // disabled, placeholder still quoting the limit — long after the limit
     // cleared. The turn fails, the session goes back to `idle`, and the next
     // message just works.
+    let endpoint_failure = is_endpoint_failure(original_error.as_ref());
     let transient = errored
+        && !endpoint_failure
         && error_msg
             .as_deref()
             .is_some_and(status::is_transient_failure);
@@ -466,7 +474,7 @@ fn finish_turn_with_error(
         // multi-account FR-23: a turn that died on a credential failure flags its
         // account, so the Accounts modal offers `Re-login` on that row. Done with
         // no engine lock held — account state is a leaf (multi-account §6).
-        if crate::account::is_credential_failure(&msg) {
+        if !endpoint_failure && crate::account::is_credential_failure(&msg) {
             if let Some(account_id) = engine.account_of(session_id) {
                 crate::account::mark_auth_failed(app, &account_id);
             }
@@ -574,13 +582,6 @@ pub(crate) fn fail_session_error(app: &AppHandle, session_id: &str, error: AppEr
             status: "error".into(),
         },
     );
-}
-
-pub fn update_used(app: &AppHandle, session_id: &str, used: u64) {
-    app.state::<Engine>().with_session_mut(session_id, |s| {
-        s.context_used_tokens = used;
-        s.last_activity_at = now_ms();
-    });
 }
 
 #[cfg(test)]
@@ -847,5 +848,25 @@ mod tests {
         assert!(matches!(ems[0], AgentEmission::Step { .. }));
         assert!(matches!(ems[1], AgentEmission::Block { .. }));
         assert!(matches!(ems[2], AgentEmission::Update { .. }));
+    }
+
+    #[test]
+    fn an_endpoint_failure_never_reads_as_a_plan_window_or_a_credential() {
+        let endpoint = AppError::new(
+            ErrorCode::ProviderRequestFailed,
+            "HTTP 429: rate limit exceeded",
+        );
+        assert!(is_endpoint_failure(Some(&endpoint)));
+        assert!(is_endpoint_failure(Some(&AppError::new(
+            ErrorCode::ProviderContextExceeded,
+            "over the window"
+        ))));
+        // The same wording from any other runtime is the transient plan limit.
+        assert!(!is_endpoint_failure(Some(&AppError::new(
+            ErrorCode::UsageLimit,
+            "usage limit"
+        ))));
+        assert!(!is_endpoint_failure(None));
+        assert!(status::is_transient_failure(&endpoint.message));
     }
 }
