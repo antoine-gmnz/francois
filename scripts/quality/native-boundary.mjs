@@ -213,7 +213,10 @@ const RUNTIME_DISPATCH = [
   [`${PREFIX}adapter/mod.rs`, 'adapter_for', 'static adapter dispatch'],
   [`${PREFIX}runtime_bridge.rs`, 'runtime_port', 'builds each port from session/account state an adapter may not touch; moves behind the trait in MP-3'],
 ];
-const RUNTIME_ARM = /\bAgentRuntime\s*::\s*\w+\s*(?:\|\s*AgentRuntime\s*::\s*\w+\s*)*(?:\bif\b[^=]*?)?=>/g;
+// An arm whose pattern names a variant — bare or nested (`Some(AgentRuntime::Pi)`,
+// `(AgentRuntime::Codex, _)`), or-ed, or guarded — and `if let` / `let … else`.
+// A variant right after `=>` is an arm's BODY constructing a runtime, not a match.
+const RUNTIME_ARM = /(?<!=>[\s(]*)\bAgentRuntime\s*::\s*\w+[^=;{}]*?=>|\blet\s+[^=;]*\bAgentRuntime\s*::\s*\w+[^=;]*=(?![=>])/g;
 const RUNTIME_MATCHES = /\bmatches!\s*\((?:[^()]|\([^()]*\))*?\bAgentRuntime\s*::/g;
 
 function enclosingFn(code, index) {

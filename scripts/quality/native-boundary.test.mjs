@@ -55,6 +55,12 @@ test('AgentRuntime is matched on only in descriptor(), adapter_for() and runtime
   assert.equal(at(any, 'fn f(r: AgentRuntime) -> u8 { match r {\n  AgentRuntime::Codex\n  | AgentRuntime::Grok => 1,\n  _ => 0 } }').length, 1);
   assert.equal(at(any, 'fn f(r: AgentRuntime, b: bool) -> u8 { match r { AgentRuntime::Codex if b => 1, _ => 0 } }').length, 1);
   assert.equal(at(any, 'fn f(r: AgentRuntime) -> bool { matches!(r, AgentRuntime::ClaudeCode | AgentRuntime::Codex) }').length, 1);
+  assert.equal(at(any, 'fn f(r: Option<AgentRuntime>) -> u8 { match r { None => 0, Some(AgentRuntime::Pi) => 1, Some(_) => 2 } }').length, 1);
+  assert.equal(at(any, 'fn f(r: AgentRuntime, b: bool) -> u8 { match (r, b) { (AgentRuntime::Codex, true) => 1, _ => 0 } }').length, 1);
+  assert.equal(at(any, 'fn f(r: Option<AgentRuntime>) -> u8 { if let Some(AgentRuntime::Pi) = r { 1 } else { 0 } }').length, 1);
+  // Constructing a runtime (an arm's body, a binding) is not matching on one.
+  assert.deepEqual(at(any, 'fn f(k: Option<&str>) -> (AgentRuntime, u8) { match k { Some(_) => (AgentRuntime::Francois, 1), _ => (AgentRuntime::ClaudeCode, 0) } }'), []);
+  assert.deepEqual(at(any, 'fn f() { let r = AgentRuntime::Codex; let ok = r == AgentRuntime::Codex; }'), []);
   // == comparisons (MP-3), comments, strings and test modules do not.
   assert.deepEqual(at(any, 'fn f(r: AgentRuntime) -> bool { r == AgentRuntime::Codex } // AgentRuntime::Codex => x'), []);
   assert.deepEqual(at(any, 'const S: &str = "AgentRuntime::Codex => 1";'), []);

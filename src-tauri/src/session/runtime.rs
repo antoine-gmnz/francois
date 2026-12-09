@@ -23,7 +23,9 @@ impl Engine {
         }
         match self.with_session(id, |s| s.agent_runtime) {
             None => Err(AppError::new(ErrorCode::SessionNotFound, "no such session")),
-            Some(AgentRuntime::Pi) => Err(crate::ipc::retired_pi_error()),
+            Some(runtime) if super::adapter::descriptor::descriptor(runtime).retired => {
+                Err(crate::ipc::retired_pi_error())
+            }
             Some(_) => Ok(()),
         }
     }

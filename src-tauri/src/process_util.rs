@@ -34,7 +34,7 @@ pub(crate) fn no_window(_cmd: &mut Command) {}
 ///     only tell you by failing, which costs a spawn per probe and cannot
 ///     distinguish "missing" from "present but broken".
 ///  2. *Which file is it on Windows?* An npm-installed CLI is a `.cmd` shim, and
-///     `CreateProcessW` appends `.exe` only — see `codex_program`'s note, where
+///     `CreateProcessW` appends `.exe` only — see `cli_program`'s note, where
 ///     that difference made an installed `codex` report as missing.
 ///
 /// PATH is taken from `login_shell_path_env()` when it resolves, so a macOS app

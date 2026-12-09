@@ -56,7 +56,8 @@ use crate::session::*;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-/// The program to spawn for `grok` — MP-2: see `codex_program`.
+/// The program to spawn for `grok` — MP-2: the binary, its install hint and
+/// its login are the `vendor_cli::GROK` row.
 pub fn grok_program() -> String {
     crate::vendor_cli::GROK.program()
 }
@@ -151,7 +152,7 @@ mod tests {
         assert_eq!(GrokAdapter.agent_runtime(), AgentRuntime::Grok);
     }
 
-    /// Same regression `codex_program`'s test guards against: the resolver
+    /// Same regression Codex's resolver test guards against: the resolver
     /// must never hand back a bare, extensionless name on Windows when a shim
     /// exists.
     #[test]
