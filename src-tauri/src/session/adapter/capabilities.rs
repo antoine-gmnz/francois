@@ -16,14 +16,15 @@ pub(crate) const CAPABILITY_INVALID: &str = "runtime reported an invalid capabil
 /// Keys an implemented adapter supports only while its negotiated live
 /// transport exists: absent a snapshot they stay off (FR-1/FR-2).
 pub(crate) fn live_only(runtime: AgentRuntime, key: &str) -> bool {
-    runtime == AgentRuntime::Codex && matches!(key, "permissions" | "remoteControl")
+    super::descriptor::descriptor(runtime)
+        .live_only_keys
+        .contains(&key)
 }
 
 /// FR-1: the explicit supported-control matrix — legacy baseline plus the
 /// live-only keys. Pi supports nothing.
 pub(crate) fn capability_ceiling(runtime: AgentRuntime, key: &str) -> bool {
-    runtime != AgentRuntime::Pi
-        && (resolve_capability(runtime, None, key) || live_only(runtime, key))
+    resolve_capability(runtime, None, key) || live_only(runtime, key)
 }
 
 /// FR-4/FR-6: the one backend guard. `generation` is the live runtime child's

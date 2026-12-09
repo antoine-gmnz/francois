@@ -16,9 +16,6 @@
 //!   `-s` is sugar for, and the cwd comes from the spawned child's own working
 //!   directory rather than a flag.
 
-#[cfg(test)]
-use crate::session::adapter::codex::codex_program;
-
 /// FR-9: Codex's sandbox vocabulary. Mirrors `CodexSandbox` in
 /// contract/multi-provider-codex.ts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,7 +124,7 @@ pub(super) fn codex_invocation(
     permission_mode: &str,
 ) -> (String, Vec<String>) {
     (
-        codex_program(),
+        crate::vendor_cli::CODEX.program(),
         turn_args(model_id, resume, effort, permission_mode),
     )
 }
@@ -280,7 +277,7 @@ mod tests {
         assert!(!args.iter().any(|a| a.starts_with("model_reasoning_effort")));
     }
 
-    /// The program is whatever `codex_program()` resolved — a full path to
+    /// The program is whatever `crate::vendor_cli::CODEX.program()` resolved — a full path to
     /// `codex.exe`/`codex.cmd` on Windows, the bare name elsewhere. Asserting
     /// the resolver's output rather than a literal, because pinning `"codex"`
     /// here is exactly the assumption that produced a `NotFound` on a machine
@@ -288,7 +285,7 @@ mod tests {
     #[test]
     fn the_invocation_names_the_resolved_codex_binary() {
         let (program, args) = codex_invocation("m", None, None, "default");
-        assert_eq!(program, codex_program());
+        assert_eq!(program, crate::vendor_cli::CODEX.program());
         assert!(
             std::path::Path::new(&program)
                 .file_stem()

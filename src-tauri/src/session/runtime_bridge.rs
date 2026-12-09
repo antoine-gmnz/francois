@@ -159,13 +159,10 @@ impl SessionStatePort for EngineState<'_> {
     }
 }
 
-/// The on-disk sign-in marker each vendor CLI leaves in its account home.
+/// The on-disk sign-in marker each vendor CLI leaves in its account home —
+/// a field of the runtime's ProviderDescriptor (MP-2).
 fn signed_in(runtime: AgentRuntime, home: &str) -> bool {
-    match runtime {
-        AgentRuntime::Codex => crate::account::codex_auth_file_exists(home),
-        AgentRuntime::ClaudeCode => crate::account::identity_file_exists(home),
-        _ => true,
-    }
+    (adapter::descriptor::descriptor(runtime).signed_in)(home)
 }
 
 /// process-settings-and-metrics FR-1: fill the turn's immutable execution
@@ -197,7 +194,7 @@ pub(crate) fn resolve_execution_with(
     signed_in: impl Fn(AgentRuntime, &str) -> bool,
     hameau_detected: bool,
 ) -> Result<(), AppError> {
-    if AgentRuntime::from_account_kind(kind).0 != runtime {
+    if adapter::descriptor::descriptor(runtime).account_kind != kind {
         return Err(AppError::new(
             ErrorCode::AccountNotFound,
             "This session's saved account changed. Choose an account explicitly.",

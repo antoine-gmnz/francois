@@ -108,58 +108,49 @@ mod tests {
     }
 }
 
-// ---------- core-architecture-wave3 FR-9: the vendor-CLI program resolvers ----------
+// ---------- core-architecture-wave3 FR-9: the vendor-CLI program resolver ----------
 //
-// `codex_program` / `grok_program` used to live in their session adapters, which
-// meant `account/codex.rs` said `crate::session::codex_program()` to answer
-// "which file do I spawn to sign in?" — a question about a file on PATH, asked
-// of the session engine. Both were already thin wrappers over
-// `resolve_program` above; they live beside it now, and their adapters
-// re-export them, so nothing that calls them changed.
+// It lives beside `resolve_program` because "which file do I spawn?" is a
+// question about PATH, not about the session engine. MP-2 folded the per-CLI
+// `codex_program`/`grok_program` copies into one function keyed by the binary
+// name each provider's descriptor carries.
 
-/// `codex`'s executable base name, before any platform-specific extension.
-pub const CODEX_BIN: &str = "codex";
-
-/// `grok`'s, same.
-pub const GROK_BIN: &str = "grok";
-
-/// The program string to actually spawn for `codex` (multi-provider-codex §7).
+/// The program string to actually spawn for a vendor CLI (`codex`, `grok`) —
+/// the binary names live in the providers' `ProviderDescriptor`s (MP-2).
+/// Memoized per binary: a full path cannot be re-resolved differently between
+/// the login spawn and the turn spawn.
 ///
-/// **Why this is not just `CODEX_BIN`.** `claude` installs as a real native
-/// binary, so a bare name finds it on any platform. `codex` is normally
-/// installed by npm, which on Windows ships **shims, not an exe**: `codex` (sh),
-/// `codex.cmd`, `codex.ps1`. Rust resolves a bare name on Windows by appending
-/// `.exe` ONLY — so spawning `codex` fails with `NotFound` even though
-/// `codex --version` works in every terminal, and the user gets told to install
-/// something that is already installed.
+/// **Why this is not just `bin`.** `claude` installs as a real native
+/// binary, so a bare name finds it on any platform. `codex` and `grok` are
+/// normally installed by npm, which on Windows ships **shims, not an exe**:
+/// `codex` (sh), `codex.cmd`, `codex.ps1`. Rust resolves a bare name on Windows
+/// by appending `.exe` ONLY — so spawning `codex` fails with `NotFound` even
+/// though `codex --version` works in every terminal, and the user gets told to
+/// install something that is already installed.
 ///
 /// Verified on this platform: bare `codex` → `NotFound`; `codex.cmd` → runs.
 /// Rust executes `.cmd`/`.bat` targets fine once the extension is explicit (it
 /// applies its own batch-argument escaping, the CVE-2024-24576 fix), so naming
 /// the extension is the whole fix.
 ///
-/// Returns a full path when one is found — unambiguous, and it cannot be
-/// re-resolved differently between the login spawn and the turn spawn. Falls
-/// back to the bare name so a genuinely missing CLI still produces `NotFound`
-/// and the "install it" message that is then correct.
-pub fn codex_program() -> String {
-    static RESOLVED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    RESOLVED
-        .get_or_init(|| resolve_cli_program(CODEX_BIN))
+/// Returns a full path when one is found. Falls back to the bare name so a
+/// genuinely missing CLI still produces `NotFound` and the "install it"
+/// message that is then correct.
+pub fn cli_program(bin: &'static str) -> String {
+    static RESOLVED: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<&'static str, String>>,
+    > = std::sync::OnceLock::new();
+    let mut resolved = RESOLVED
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    resolved
+        .entry(bin)
+        .or_insert_with(|| resolve_cli_program(bin))
         .clone()
 }
 
-/// The same, for `grok` — `npm i -g @xai-official/grok` ships `grok.cmd` on
-/// Windows and hits the identical trap.
-pub fn grok_program() -> String {
-    static RESOLVED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    RESOLVED
-        .get_or_init(|| resolve_cli_program(GROK_BIN))
-        .clone()
-}
-
-/// One implementation for both, which is what moving them here bought: the
-/// second one used to be a copy of the first with the constant swapped.
+/// The uncached resolution behind `cli_program`.
 fn resolve_cli_program(bin: &str) -> String {
     // Non-Windows installs are a real binary (or a shebang script, which
     // `execvp` handles); the bare name is correct and PATH does the work.

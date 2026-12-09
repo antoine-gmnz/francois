@@ -41,6 +41,7 @@ pub mod shell;
 pub mod update;
 pub mod usage;
 pub mod usage_meter;
+pub(crate) mod vendor_cli;
 pub mod vsx;
 pub mod window;
 pub(crate) mod wsl;

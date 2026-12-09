@@ -70,7 +70,7 @@ impl Transport {
                 AppError::new(
                     ErrorCode::SpawnFailed,
                     if error.kind() == std::io::ErrorKind::NotFound {
-                        super::super::CODEX_MISSING_HINT
+                        crate::vendor_cli::CODEX.install_hint
                     } else {
                         "Could not start the Codex native process"
                     },
