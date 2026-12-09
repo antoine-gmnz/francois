@@ -1,8 +1,9 @@
 'use strict';
 
 /**
- * CLI companion client (specs/cli-companion.md FR-25..FR-32): `francois version |
- * sessions | agents --status` talk to the RUNNING app over its per-user socket /
+ * CLI companion client (specs/cli-companion.md FR-25..FR-34): `francois version |
+ * sessions | agents --status | session status | session wait` talk to the RUNNING
+ * app over its per-user socket /
  * named pipe. Plain CommonJS, node:* only — no dependency.
  *
  * The protocol constants below are mirrored BY HAND from contract/cli-companion.ts;
@@ -24,6 +25,8 @@ const METHODS = {
   version: 'version',
   sessionsList: 'sessions.list',
   agentsStatus: 'agents.status',
+  sessionStatus: 'session.status',
+  sessionWait: 'session.wait',
 };
 
 /** Production Tauri identifier (FR-1). The dev build is reached via FRANCOIS_SOCKET only. */
@@ -33,6 +36,11 @@ const CONNECT_TIMEOUT_MS = 250;
 const RETRY_DELAY_MS = 200;
 const RESPONSE_TIMEOUT_MS = 5000;
 const MAX_FRAME_BYTES = 1024 * 1024;
+/** FR-20: the server's session.wait default and clamp; FR-27 adds 5 s on top. */
+const WAIT_DEFAULT_MS = 110_000;
+const WAIT_MIN_MS = 1_000;
+const WAIT_MAX_MS = 540_000;
+const WAIT_MAX_SESSIONS = 16;
 
 const NOT_RUNNING_MESSAGE = 'francois is not running — start the app first';
 
@@ -40,10 +48,12 @@ const USAGE = {
   version: 'usage: francois version [--json]',
   sessions: 'usage: francois sessions [--parent <id>] [--json]',
   agents: 'usage: francois agents --status [--session <id>] [--json]',
+  session:
+    'usage: francois session status [<id>] [--json] | francois session wait (<id>… | --request <id>) [--timeout <s>] [--json]',
 };
 
-/** The verbs this module owns today. `session` is deliberately absent (later ticket). */
-const VERBS = ['version', 'sessions', 'agents'];
+/** The verbs this module owns. `session spawn` is a later ticket (FRAN-14). */
+const VERBS = ['version', 'sessions', 'agents', 'session'];
 
 // ---- address (FR-1) ---------------------------------------------------------
 
@@ -90,6 +100,7 @@ function xdgUsable(dir, deps) {
 function parseArgv(argv) {
   const verb = argv[0];
   if (!VERBS.includes(verb)) return { ok: false, usage: USAGE.version };
+  if (verb === 'session') return parseSession(argv.slice(1));
   const usage = USAGE[verb];
   const out = { ok: true, verb, json: false };
   let status = false;
@@ -116,9 +127,62 @@ function parseArgv(argv) {
   return out;
 }
 
+/**
+ * FR-33/FR-34: `session status [<id>]` and `session wait (<id>… | --request <id>)
+ * [--timeout <s>]`. `--timeout` is seconds.
+ */
+function parseSession(args) {
+  const usage = USAGE.session;
+  const sub = args[0];
+  if (sub !== 'status' && sub !== 'wait') return { ok: false, usage };
+  const out = { ok: true, verb: 'session', sub, json: false, ids: [] };
+  for (let i = 1; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--json') {
+      out.json = true;
+    } else if (sub === 'wait' && arg === '--request') {
+      const value = args[(i += 1)];
+      if (!value || value.startsWith('--') || out.request) return { ok: false, usage };
+      out.request = value;
+    } else if (sub === 'wait' && arg === '--timeout') {
+      const value = args[(i += 1)];
+      const seconds = Number(value);
+      if (!value || !Number.isFinite(seconds) || seconds <= 0) return { ok: false, usage };
+      out.timeoutMs = Math.round(seconds * 1000);
+    } else if (arg.startsWith('--')) {
+      return { ok: false, usage };
+    } else {
+      out.ids.push(arg);
+    }
+  }
+  if (sub === 'status' && out.ids.length > 1) return { ok: false, usage };
+  if (sub === 'wait') {
+    const forms = (out.ids.length > 0 ? 1 : 0) + (out.request ? 1 : 0);
+    if (forms !== 1 || out.ids.length > WAIT_MAX_SESSIONS) return { ok: false, usage };
+  }
+  return out;
+}
+
+/** FR-27: a wait's response timeout is its (clamped) wait plus 5 s. */
+function responseTimeoutFor(parsed) {
+  if (parsed.verb !== 'session' || parsed.sub !== 'wait') return RESPONSE_TIMEOUT_MS;
+  const wait = Math.min(WAIT_MAX_MS, Math.max(WAIT_MIN_MS, parsed.timeoutMs ?? WAIT_DEFAULT_MS));
+  return wait + RESPONSE_TIMEOUT_MS;
+}
+
 /** The request for a parsed verb. `agents` falls back to the cwd only when no --session. */
 function buildRequest(parsed, cwd) {
   if (parsed.verb === 'version') return { method: METHODS.version };
+  if (parsed.verb === 'session' && parsed.sub === 'status') {
+    return parsed.ids.length > 0
+      ? { method: METHODS.sessionStatus, params: { sessionId: parsed.ids[0] } }
+      : { method: METHODS.sessionStatus };
+  }
+  if (parsed.verb === 'session') {
+    const params = parsed.request ? { requestId: parsed.request } : { sessionIds: parsed.ids };
+    if (parsed.timeoutMs !== undefined) params.timeoutMs = parsed.timeoutMs;
+    return { method: METHODS.sessionWait, params };
+  }
   if (parsed.verb === 'sessions') {
     return parsed.parent
       ? { method: METHODS.sessionsList, params: { parentId: parsed.parent } }
@@ -196,10 +260,56 @@ function agentsTable(result, now) {
   );
 }
 
+/** `183k`, `1.2M`, or the bare number under 1000. */
+function formatTokens(n) {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return '?';
+  if (n >= 1_000_000) return `${Number((n / 1_000_000).toFixed(1))}M`;
+  if (n >= 1000) return `${Math.round(n / 1000)}k`;
+  return String(n);
+}
+
+/** FR-33: `name · status · model.label · context used/limit · waiting on you|—`. */
+function sessionStatusRow(status) {
+  const s = (status && status.session) || {};
+  return [
+    s.name,
+    s.status,
+    (s.model && s.model.label) || '',
+    `${formatTokens(s.contextUsedTokens)}/${formatTokens(s.contextLimitTokens)}`,
+    status && status.waitingOnUser ? 'waiting on you' : '—',
+  ];
+}
+
+/** FR-35 vocabulary, reused by `session wait --request`. */
+function requestLines(request) {
+  if (!request) return '';
+  const id = clean(request.requestId);
+  if (request.state === 'awaitingApproval') return `awaiting approval · request ${id}\n`;
+  if (request.state === 'denied') {
+    return `denied · request ${id}${request.reason ? ` · ${clean(request.reason)}` : ''}\n`;
+  }
+  return (request.steps || [])
+    .map((step) =>
+      step.queued || !step.sessionId
+        ? `queued · ${clean(step.name)}\n`
+        : `spawned · ${clean(step.name)} ${clean(step.sessionId)}\n`,
+    )
+    .join('');
+}
+
+function waitOutput(result) {
+  if (result.request) return requestLines(result.request);
+  const table = renderTable((result.sessions || []).map(sessionStatusRow));
+  const removed = (result.removed || []).map((id) => `removed · ${clean(id)}\n`).join('');
+  return table + removed;
+}
+
 function render(parsed, result, now) {
   if (parsed.json) return `${JSON.stringify(result, null, 2)}\n`;
   if (parsed.verb === 'version') return `francois ${clean(result.app)} (protocol ${clean(result.protocol)})\n`;
   if (parsed.verb === 'sessions') return sessionsTable(result);
+  if (parsed.verb === 'session' && parsed.sub === 'status') return renderTable([sessionStatusRow(result)]);
+  if (parsed.verb === 'session') return waitOutput(result || {});
   return agentsTable(result, now);
 }
 
@@ -330,7 +440,7 @@ async function run(argv, io = {}) {
     link.socket,
     buildHello(env),
     request,
-    io.responseTimeoutMs ?? RESPONSE_TIMEOUT_MS,
+    io.responseTimeoutMs ?? responseTimeoutFor(parsed),
   );
   if (outcome.error) {
     stderr(`francois: ${outcome.error}\n`);
@@ -354,6 +464,8 @@ async function run(argv, io = {}) {
   }
 
   stdout(render(parsed, response.result, now()));
+  // FR-34: a timed-out wait is still a success (exit 0) — the agent waits again.
+  if (parsed.verb === 'session' && response.result && response.result.timedOut) stderr('timed out\n');
   return 0;
 }
 
@@ -372,6 +484,8 @@ module.exports = {
   renderTable,
   formatElapsed,
   agentDetail,
+  formatTokens,
+  responseTimeoutFor,
   connect,
   run,
 };

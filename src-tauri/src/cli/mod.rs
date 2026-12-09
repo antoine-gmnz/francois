@@ -9,15 +9,16 @@
 //!    and the 16-connection cap (FR-4), the per-connection protocol (FR-5..9).
 //!  * `methods.rs`  — dispatch + `version` / `sessions.list` / `agents.status`.
 //!  * `resolve.rs`  — cwd -> session resolution (FR-18).
+//!  * `wait.rs`     — `session.status` (FR-19) and the `session.wait` long-poll
+//!    (FR-20, FRAN-13).
 //!
 //! Caller tokens and the turn-child environment (FR-10..14, FRAN-12) live in
 //! the top-level `caller_identity` module: both this server and the session
 //! engine read them, and neither may depend on the other.
 //!
-//! Not here yet: `session.status` / `session.wait` (FRAN-13), `session.spawn`
-//! + the spawn gate (FRAN-14). Those method names get the FR-9
-//! `unknown method` answer until then (an anonymous `session.spawn` is already
-//! `CLI_CALLER_REQUIRED`, FR-14).
+//! Not here yet: `session.spawn` + the spawn gate (FRAN-14). An authenticated
+//! `session.spawn` gets the FR-9 `unknown method` answer until then (an
+//! anonymous one is already `CLI_CALLER_REQUIRED`, FR-14).
 
 mod methods;
 mod resolve;
@@ -26,11 +27,13 @@ mod transport;
 mod transport_unix;
 #[cfg(windows)]
 mod transport_windows;
+mod wait;
 
 use crate::ipc::AppError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
 /// Bump only on a breaking change to the hello/request/response shapes or to
@@ -117,6 +120,8 @@ impl CliResponse {
 
 /// One tracked session as the methods see it.
 pub(crate) use crate::session::CliSessionRow as SessionRow;
+/// One session's `session.status` view (FR-19).
+pub(crate) use crate::session::CliSessionState as SessionState;
 
 /// What the methods read. Production: the live engine; tests: a fake.
 pub(crate) trait Host: Send + Sync {
@@ -128,6 +133,12 @@ pub(crate) trait Host: Send + Sync {
     fn agents(&self, session_id: &str) -> Option<Vec<Value>>;
     /// FR-13: is `token` the live token of `session_id`? Constant time.
     fn verify_caller(&self, session_id: &str, token: &str) -> bool;
+    /// A session's FR-19 state; `None` when it does not exist (or was removed).
+    fn session_state(&self, session_id: &str) -> Option<SessionState>;
+    /// The session-change generation (FR-20).
+    fn change_generation(&self) -> u64;
+    /// Sleep until the generation moves past `seen` or `timeout` passes.
+    fn wait_change(&self, seen: u64, timeout: Duration) -> u64;
 }
 
 struct AppHost(AppHandle);
@@ -146,6 +157,23 @@ impl Host for AppHost {
     }
     fn verify_caller(&self, session_id: &str, token: &str) -> bool {
         crate::caller_identity::registry().verify(session_id, token)
+    }
+    fn session_state(&self, session_id: &str) -> Option<SessionState> {
+        self.0
+            .state::<crate::session::Engine>()
+            .cli_session_state(session_id, &self.0)
+    }
+    fn change_generation(&self) -> u64 {
+        self.0
+            .state::<crate::session::Engine>()
+            .cli_changes()
+            .generation()
+    }
+    fn wait_change(&self, seen: u64, timeout: Duration) -> u64 {
+        self.0
+            .state::<crate::session::Engine>()
+            .cli_changes()
+            .wait_past(seen, timeout)
     }
 }
 
@@ -217,13 +245,17 @@ pub fn stop(app: &AppHandle) {
 pub(crate) mod testutil {
     use super::*;
 
-    /// A canned `Host`.
+    /// A canned `Host`. `states` is the live part `session.status` /
+    /// `session.wait` read; changing it through `set_state` / `remove` bumps
+    /// `signal` the way `session::emit` does.
     #[derive(Default)]
     pub struct FakeHost {
         pub rows: Vec<SessionRow>,
         pub agents: Vec<(String, Vec<Value>)>,
         /// `(sessionId, token)` pairs `verify_caller` accepts.
         pub tokens: Vec<(String, String)>,
+        pub states: Mutex<Vec<(String, String)>>,
+        pub signal: crate::session::CliChangeSignal,
     }
 
     impl FakeHost {
@@ -234,6 +266,25 @@ pub(crate) mod testutil {
                 cwd: cwd.into(),
                 meta: serde_json::json!({ "id": id, "name": name, "cwd": cwd }),
             }
+        }
+
+        /// Set (or add) a session's status without signalling a change.
+        pub fn set_state_silently(&self, id: &str, status: &str) {
+            let mut states = self.states.lock().unwrap();
+            match states.iter_mut().find(|(i, _)| i == id) {
+                Some(entry) => entry.1 = status.into(),
+                None => states.push((id.into(), status.into())),
+            }
+        }
+
+        pub fn set_state(&self, id: &str, status: &str) {
+            self.set_state_silently(id, status);
+            self.signal.bump();
+        }
+
+        pub fn remove(&self, id: &str) {
+            self.states.lock().unwrap().retain(|(i, _)| i != id);
+            self.signal.bump();
         }
     }
 
@@ -266,6 +317,23 @@ pub(crate) mod testutil {
             self.tokens
                 .iter()
                 .any(|(id, t)| id == session_id && t == token)
+        }
+        fn session_state(&self, session_id: &str) -> Option<SessionState> {
+            let states = self.states.lock().unwrap();
+            let (id, status) = states.iter().find(|(i, _)| i == session_id)?;
+            let waiting = matches!(status.as_str(), "awaiting_approval" | "awaiting_input");
+            Some(SessionState {
+                meta: serde_json::json!({ "id": id, "status": status }),
+                waiting_on_user: waiting,
+                settled: waiting || !matches!(status.as_str(), "starting" | "running"),
+                agents_running: 0,
+            })
+        }
+        fn change_generation(&self) -> u64 {
+            self.signal.generation()
+        }
+        fn wait_change(&self, seen: u64, timeout: Duration) -> u64 {
+            self.signal.wait_past(seen, timeout)
         }
     }
 }

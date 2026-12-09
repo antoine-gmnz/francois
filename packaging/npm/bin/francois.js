@@ -39,6 +39,8 @@ Usage
   francois version [--json]    ask the running app for its version
   francois sessions [--parent <id>] [--json]   list the app's sessions
   francois agents --status [--session <id>] [--json]   list a session's agents
+  francois session status [<id>] [--json]   one session's state
+  francois session wait <id>… [--timeout <s>] [--json]   wait until sessions stop or need you
   francois --help              this message
 
 Anything else is forwarded to the app.
