@@ -12,16 +12,17 @@
 //!  * `wait.rs`     — `session.status` (FR-19) and the `session.wait` long-poll
 //!    (FR-20, FRAN-13).
 //!
+//!  * `gate.rs`     — the `SpawnGate` seam, `session.spawn` types, `DenyAllGate` (FR-21).
+//!  * `spawn.rs`    — `session.spawn` handler + shape validation (FR-22).
+//!
 //! Caller tokens and the turn-child environment (FR-10..14, FRAN-12) live in
 //! the top-level `caller_identity` module: both this server and the session
 //! engine read them, and neither may depend on the other.
-//!
-//! Not here yet: `session.spawn` + the spawn gate (FRAN-14). An authenticated
-//! `session.spawn` gets the FR-9 `unknown method` answer until then (an
-//! anonymous one is already `CLI_CALLER_REQUIRED`, FR-14).
 
+mod gate;
 mod methods;
 mod resolve;
+mod spawn;
 mod transport;
 #[cfg(unix)]
 mod transport_unix;
@@ -139,6 +140,11 @@ pub(crate) trait Host: Send + Sync {
     fn change_generation(&self) -> u64;
     /// Sleep until the generation moves past `seen` or `timeout` passes.
     fn wait_change(&self, seen: u64, timeout: Duration) -> u64;
+    /// The spawn gate (FR-21). Default: refuses everything until `orchestrator`
+    /// supplies a real one.
+    fn spawn_gate(&self) -> &dyn gate::SpawnGate {
+        &gate::DenyAllGate
+    }
 }
 
 struct AppHost(AppHandle);

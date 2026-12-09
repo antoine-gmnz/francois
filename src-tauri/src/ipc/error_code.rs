@@ -45,6 +45,8 @@ pub enum ErrorCode {
     CliCallerRequired,
     /// cli-companion FR-13: caller token wrong / revoked / unknown session
     CliCallerInvalid,
+    /// cli-companion FR-21: the spawn gate refuses
+    CliCapabilityDenied,
     /// usage bar: the CLI ran but returned no parseable meters
     UsageUnavailable,
     /// session-questions: answer arrived for a question that is not pending
@@ -316,6 +318,7 @@ impl ErrorCode {
         ErrorCode::CliBusy,
         ErrorCode::CliCallerRequired,
         ErrorCode::CliCallerInvalid,
+        ErrorCode::CliCapabilityDenied,
         ErrorCode::UsageUnavailable,
         ErrorCode::QuestionNotPending,
         ErrorCode::PermissionNotPending,
@@ -462,6 +465,7 @@ impl ErrorCode {
             ErrorCode::CliBusy => "CLI_BUSY",
             ErrorCode::CliCallerRequired => "CLI_CALLER_REQUIRED",
             ErrorCode::CliCallerInvalid => "CLI_CALLER_INVALID",
+            ErrorCode::CliCapabilityDenied => "CLI_CAPABILITY_DENIED",
             ErrorCode::UsageUnavailable => "USAGE_UNAVAILABLE",
             ErrorCode::QuestionNotPending => "QUESTION_NOT_PENDING",
             ErrorCode::PermissionNotPending => "PERMISSION_NOT_PENDING",

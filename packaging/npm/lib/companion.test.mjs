@@ -32,6 +32,8 @@ describe('contract mirror', () => {
     const union = /export type CliMethod =([\s\S]*?);/.exec(contract)[1];
     const known = [...union.matchAll(/'([^']+)'/g)].map((m) => m[1]);
     for (const method of Object.values(companion.METHODS)) expect(known).toContain(method);
+    expect(companion.METHODS.sessionSpawn).toBe('session.spawn');
+    expect(known).toContain('session.spawn');
   });
 });
 

@@ -15,6 +15,8 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 
+const spawnVerb = require('./spawn.js');
+
 const CLI_PROTOCOL_VERSION = 1;
 const CLI_ENV = {
   socket: 'FRANCOIS_SOCKET',
@@ -27,6 +29,7 @@ const METHODS = {
   agentsStatus: 'agents.status',
   sessionStatus: 'session.status',
   sessionWait: 'session.wait',
+  sessionSpawn: 'session.spawn',
 };
 
 /** Production Tauri identifier (FR-1). The dev build is reached via FRANCOIS_SOCKET only. */
@@ -49,10 +52,10 @@ const USAGE = {
   sessions: 'usage: francois sessions [--parent <id>] [--json]',
   agents: 'usage: francois agents --status [--session <id>] [--json]',
   session:
-    'usage: francois session status [<id>] [--json] | francois session wait (<id>… | --request <id>) [--timeout <s>] [--json]',
+    'usage: francois session status [<id>] [--json] | francois session wait (<id>… | --request <id>) [--timeout <s>] [--json] | francois session spawn (--task <text|@file> ... | --plan <file|->) [--parent <name|id>] [--json]',
 };
 
-/** The verbs this module owns. `session spawn` is a later ticket (FRAN-14). */
+/** The verbs this module owns. */
 const VERBS = ['version', 'sessions', 'agents', 'session'];
 
 // ---- address (FR-1) ---------------------------------------------------------
@@ -417,6 +420,22 @@ async function run(argv, io = {}) {
   const cwd = io.cwd || process.cwd();
   const now = io.now || (() => Date.now());
   const address = io.address || resolveAddress(env, io.addressDeps);
+
+  // FR-35: `session spawn` has its own parser and output (lib/spawn.js);
+  // `session status|wait` go through parseArgv like the other verbs.
+  if (argv[0] === 'session' && argv[1] === 'spawn') {
+    return spawnVerb.runSpawn(argv.slice(2), { ...io, stdout, stderr, cwd }, {
+      connect,
+      exchange,
+      buildHello,
+      clean,
+      address,
+      env,
+      NOT_RUNNING_MESSAGE,
+      opts: io,
+      timeoutMs: io.responseTimeoutMs ?? RESPONSE_TIMEOUT_MS,
+    });
+  }
 
   const parsed = parseArgv(argv);
   if (!parsed.ok) {

@@ -1,10 +1,11 @@
-//! cli-companion FR-8/FR-9 request parsing and dispatch, and the three read
-//! methods this build serves: `version` (FR-15), `sessions.list` (FR-16),
-//! `agents.status` (FR-17). Every request runs as a `Caller` (FR-13/FR-14).
-//! `session.status` / `session.wait` live in `wait.rs`.
+//! cli-companion FR-8/FR-9 request parsing and dispatch, and the methods this
+//! build serves: `version` (FR-15), `sessions.list` (FR-16), `agents.status`
+//! (FR-17) and `session.spawn` (FR-21, via `spawn.rs`). Every request runs as
+//! a `Caller` (FR-13/FR-14). `session.status` / `session.wait` live in `wait.rs`.
 
+use super::gate::CallerSession;
 use super::resolve::{resolve_cwd, Resolution, Rules};
-use super::{Caller, CliResponse, Host, CLI_PROTOCOL_VERSION};
+use super::{spawn, Caller, CliResponse, Host, CLI_PROTOCOL_VERSION};
 use crate::ipc::{AppError, ErrorCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -63,13 +64,14 @@ pub(crate) fn handle_request_with(
         "agents.status" => agents_status(host, caller, params, rules),
         "session.status" => super::wait::session_status(host, caller.session_id(), params),
         "session.wait" => super::wait::session_wait(host, caller.session_id(), params),
-        // FR-14: only a Francois session may spawn.
-        "session.spawn" if caller.session_id().is_none() => Err(AppError::new(
-            ErrorCode::CliCallerRequired,
-            "session spawn must be run by a Francois session",
-        )),
-        // An authenticated session.spawn is FRAN-14: until it lands it is
-        // unknown to this build (FR-9).
+        // FR-14 (anonymous -> CLI_CALLER_REQUIRED) is enforced inside session_spawn,
+        // before shape validation and the gate.
+        "session.spawn" => {
+            let me = caller.session_id().map(|id| CallerSession {
+                session_id: id.to_string(),
+            });
+            spawn::session_spawn(host.spawn_gate(), me.as_ref(), params)
+        }
         other => Err(AppError::new(
             ErrorCode::InvalidInput,
             format!("unknown method: {other}"),
@@ -288,14 +290,6 @@ mod tests {
     }
 
     #[test]
-    fn an_authenticated_spawn_is_unknown_for_now() {
-        let me = Caller::Session("s1".into());
-        let r = call_as(&me, r#"{"id":2,"method":"session.spawn"}"#);
-        assert_eq!(r["error"]["message"], "unknown method: session.spawn");
-        assert_eq!(r["id"], 2);
-    }
-
-    #[test]
     fn session_status_and_wait_are_dispatched_as_the_caller() {
         let r = call(r#"{"id":3,"method":"session.status","params":{"sessionId":"zz"}}"#);
         assert_eq!(r["id"], 3);
@@ -317,6 +311,24 @@ mod tests {
             r#"{"id":6,"method":"session.wait","params":{"requestId":"r"}}"#,
         );
         assert_eq!(r["error"]["code"], "CLI_CALLER_INVALID");
+    }
+
+    #[test]
+    fn an_authenticated_spawn_is_validated_then_denied_by_the_v1_gate() {
+        let me = Caller::Session("s1".into());
+        let ok =
+            r#"{"id":3,"method":"session.spawn","params":{"steps":[{"name":"a","task":"t"}]}}"#;
+        let r = call_as(&me, ok);
+        assert_eq!(r["id"], 3);
+        assert_eq!(r["error"]["code"], "CLI_CAPABILITY_DENIED");
+        assert_eq!(
+            r["error"]["message"],
+            "session spawn is not enabled for this session"
+        );
+        // Shape is checked before the gate: a bad step never reaches it.
+        let bad =
+            r#"{"id":3,"method":"session.spawn","params":{"steps":[{"name":"A","task":"t"}]}}"#;
+        assert_eq!(call_as(&me, bad)["error"]["code"], "INVALID_INPUT");
     }
 
     #[test]
@@ -354,6 +366,34 @@ mod tests {
             r#"{"id":1,"method":"agents.status","params":{"sessionId":"s2"}}"#,
         );
         assert_eq!(r["result"]["sessionId"], "s2", "an explicit id wins");
+    }
+
+    #[test]
+    fn anonymous_spawn_needs_a_caller() {
+        let r = call(r#"{"id":2,"method":"session.spawn","params":{"steps":[]}}"#);
+        assert_eq!(r["error"]["code"], "CLI_CALLER_REQUIRED");
+    }
+
+    #[test]
+    fn the_dispatch_table_answers_only_four_methods() {
+        for m in ["version", "sessions.list", "agents.status", "session.spawn"] {
+            let r = call(&format!(r#"{{"id":1,"method":"{m}"}}"#));
+            assert_ne!(r["error"]["message"], format!("unknown method: {m}"), "{m}");
+        }
+        for m in [
+            "approval.answer",
+            "question.answer",
+            "permissions.decide",
+            "permission.decide",
+            "session.approve",
+            "session.answer",
+            "session.send",
+            "session.stop",
+            "",
+        ] {
+            let r = call(&format!(r#"{{"id":1,"method":"{m}"}}"#));
+            assert_eq!(r["error"]["message"], format!("unknown method: {m}"), "{m}");
+        }
     }
 
     #[test]
