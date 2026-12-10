@@ -9,6 +9,7 @@ import {
   formatClock,
   formatTurnDuration,
   groupTurns,
+  promptStampFor,
   isFreshPrompt,
   toolResultChips,
   turnIsStreaming,
@@ -336,5 +337,19 @@ describe('isFreshPrompt', () => {
   it('is false for an unstamped prompt — nothing proves it is new', () => {
     const [bare] = groupTurns([user('u2')]) as TranscriptTurn[];
     expect(isFreshPrompt(bare!, 10_000)).toBe(false);
+  });
+});
+
+describe('promptStampFor (FRAN-60: where a live reply\'s "Worked" starts)', () => {
+  it('is the stamp of the prompt right before an assistant turn', () => {
+    const items = groupTurns([user('u', 1000), tool('t'), assistant('a')]);
+    expect(promptStampFor(items, 1)).toBe(1000);
+  });
+  it('is undefined for a prompt, a reply with no prompt before it, and an unstamped prompt', () => {
+    const items = groupTurns([tool('t0'), user('u', 1000), tool('t'), permission('p'), tool('t2'), user('u2'), tool('t3')]);
+    expect(promptStampFor(items, 0)).toBeUndefined(); // reply opening the transcript
+    expect(promptStampFor(items, 1)).toBeUndefined(); // a prompt
+    expect(promptStampFor(items, 4)).toBeUndefined(); // after a card
+    expect(promptStampFor(items, 6)).toBeUndefined(); // unstamped prompt
   });
 });

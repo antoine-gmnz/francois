@@ -16,7 +16,7 @@ import EarlierBlocksRow from './EarlierBlocksRow';
 import JumpToLatestChip from './JumpToLatestChip';
 import ProjectHealthBanners from './ProjectHealthBanners';
 import ResumeFailBanner from './ResumeFailBanner';
-import { groupTurns, turnIsStreaming, type TranscriptItem } from './transcript-turns';
+import { groupTurns, promptStampFor, turnIsStreaming, type TranscriptItem } from './transcript-turns';
 import { latestPlanBlockId } from './plan-view';
 import TranscriptSkeleton from './TranscriptSkeleton';
 import Turn from './Turn';
@@ -286,7 +286,7 @@ export default function ConversationView({
                   <EarlierBlocksRow count={earlierRow.count} onActivate={activateEarlier} inert={inert} />
                 )}
                 <SubagentRunsContext.Provider value={subagentLines}>
-                {items.map((item) => (
+                {items.map((item, i) => (
                   // FRAN-42: a standalone card (approval, question, command
                   // output) arrives as a whole; a turn arrives piece by piece
                   // inside Turn, so its item opts out (`off`).
@@ -307,6 +307,7 @@ export default function ConversationView({
                         userInitials={userInitials}
                         speaker={speaker}
                         now={turnIsStreaming(item) ? transcriptClock : 0}
+                        promptAt={promptStampFor(items, i)}
                         sessionId={sessionId}
                         onOpenShell={onOpenShell}
                         planBlockId={

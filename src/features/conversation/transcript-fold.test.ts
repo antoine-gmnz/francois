@@ -145,6 +145,16 @@ describe('foldTurn — Focus folding rules', () => {
     expect(out.segments.filter((s) => s.kind === 'block').every((s) => s.kind === 'block' && s.failed)).toBe(true);
   });
 
+  it('never folds a Codex / Grok failure, which carries no tone', () => {
+    const blocks: TurnBlock[] = [
+      tool('c1', 'Bash', 'npm test', 'exit 1'),
+      tool('c2', 'Edit', 'a.ts', 'failed'),
+      tool('ok', 'Bash', 'ls', 'exit 0'),
+      tool('ok2', 'WebFetch', 'x', 'the build failed twice, then passed'),
+    ];
+    expect(shape(foldTurn(blocks, opts()).segments)).toEqual(['c1', 'c2', '[work:2]']);
+  });
+
   it('folds a cancelled runtime call (not an error)', () => {
     const out = foldTurn([tool('c', 'Bash', 'x', 'cancelled', { execution: runtime({ status: 'cancelled' }) })], opts());
     expect(shape(out.segments)).toEqual(['[work:1]']);

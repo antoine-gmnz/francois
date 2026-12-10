@@ -53,6 +53,7 @@ function TurnImpl({
   userInitials,
   speaker,
   density = DEFAULT_DENSITY,
+  promptAt,
 }: {
   turn: TranscriptTurn;
   /** The session's model, shown on a reply. Absent on an agent trail or before meta lands. */
@@ -74,6 +75,8 @@ function TurnImpl({
   speaker?: AssistantSpeaker | null;
   /** FRAN-60: Focus folds finished steps into one work line; Detailed is the full thread. FRAN-62 owns the switch. */
   density?: TranscriptDensity;
+  /** FRAN-60: the stamp of the prompt this reply answers — where "Worked" starts when the reply's own blocks carry none. */
+  promptAt?: number;
 }) {
   const startedAt = turnStartedAt(turn);
   // A reply states what it cost; a prompt states its clock, in its label.
@@ -107,8 +110,8 @@ function TurnImpl({
     () =>
       turn.role === 'user'
         ? null
-        : foldTurn(turn.blocks, { density, live, now, pinned, keep, startedAt: watched.start, endedAt: watched.end }),
-    [turn.role, turn.blocks, density, live, now, pinned, keep, watched.start, watched.end],
+        : foldTurn(turn.blocks, { density, live, now, pinned, keep, startedAt: promptAt ?? watched.start, endedAt: watched.end }),
+    [turn.role, turn.blocks, density, live, now, pinned, keep, promptAt, watched.start, watched.end],
   );
   const work = fold?.segments.find((s) => s.kind === 'work');
   const liveSteps = useMemo(
@@ -125,7 +128,8 @@ function TurnImpl({
           focus: density === 'focus',
           workOpen,
           toggleWork,
-          leaving,
+          // Open, the line already lists the settling step — no ghost beside it.
+          leaving: workOpen ? NO_LEAVING : leaving,
         });
 
   if (turn.role === 'user') {
@@ -182,6 +186,7 @@ export default memo(TurnImpl);
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
 const NO_STEPS: never[] = [];
+const NO_LEAVING: ToolConversationBlock[] = [];
 
 /** FRAN-60: when this turn was seen streaming, and when it was seen to stop. */
 function useWatchedSpan(live: boolean): { start: number | undefined; end: number | undefined } {

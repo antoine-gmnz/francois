@@ -61,13 +61,19 @@ export function toolRunLength(b: ToolConversationBlock): number {
 /**
  * FRAN-60: a step that FAILED — never folded, never merged. A Pi block answers
  * by its status; a Claude block by its explicit tone or, on older blocks, the
- * exact `error` meta (never words inside a free-form meta). `cancelled` and
- * `unknown` are not failures: they are amber, and fold like any other step.
+ * exact `error` meta. Codex and Grok carry no tone, so their own WHOLE metas
+ * count too: `failed` (an MCP call, a patch, a Grok card) and `exit N` with
+ * N ≠ 0 (a Codex command) — matched whole, never as words inside a free-form
+ * meta. `cancelled` and `unknown` are not failures: they are amber, and fold.
  */
 export function isFailedStep(b: ToolConversationBlock): boolean {
   if (b.execution !== undefined) return b.execution.status === 'failed';
-  return b.tone !== undefined || b.meta === 'error';
+  if (b.tone !== undefined) return true;
+  return b.meta === 'error' || b.meta === 'failed' || (b.meta !== undefined && FAILED_EXIT_META.test(b.meta));
 }
+
+/** Codex's non-zero exit meta (`exit 1`, `exit -9`); a clean command never says `exit 0`. */
+const FAILED_EXIT_META = /^exit -?(?!0$)\d+$/;
 
 /**
  * Whether this row must stay visible on its own. The two runtimes are read

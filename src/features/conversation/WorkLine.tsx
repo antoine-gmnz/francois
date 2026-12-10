@@ -12,6 +12,7 @@ import { stepDetail as fetchStepDetail } from '../../lib/api';
 import { useMounted } from '../../lib/hooks/useMounted';
 import { ToolRail, ToolRow } from './Block';
 import { ThinkingBody } from './ThinkingBlock';
+import { FoldPinContext } from './fold-pin';
 import { thinkingDurationMs } from './thinking-blocks';
 import { firstErrorLine, workedLabel, workSummaryParts, type FoldedStep, type WorkSummary } from './transcript-fold';
 import type { TurnBlock } from './transcript-turns';
@@ -57,7 +58,11 @@ function WorkLineImpl({
       </button>
       {open && (
         <div className="workline__steps">
-          <div className="workline__steps-inner">{renderSteps(steps, blocks, sessionId, onOpenShell)}</div>
+          {/* A step opened in here is already in the line: no pin, or opening
+              it would throw it out of the line and remount it closed. */}
+          <FoldPinContext.Provider value={null}>
+            <div className="workline__steps-inner">{renderSteps(steps, blocks, sessionId, onOpenShell)}</div>
+          </FoldPinContext.Provider>
         </div>
       )}
     </div>
