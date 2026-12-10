@@ -280,3 +280,202 @@ describe('firstErrorLine', () => {
     expect(firstErrorLine(undefined)).toBeNull();
   });
 });
+
+// ---------- FRAN-61 (TC-13): finished turns become one-line digests ----------
+
+import type { ConversationBlock, NoticeConversationBlock, UserConversationBlock } from '../../../contract/conversation-view';
+import { digestOutcome, foldTranscript, lastFigure, type TranscriptEntry } from './transcript-fold';
+import { formatClock, groupTurns, type TranscriptItem } from './transcript-turns';
+
+const ask = (blockId: string, text: string, at?: number): UserConversationBlock => ({
+  kind: 'user',
+  blockId,
+  isStreaming: false,
+  text,
+  ...(at !== undefined ? { at } : {}),
+} as UserConversationBlock);
+const card = (blockId: string, kind: 'permission' | 'question', state: string): ConversationBlock =>
+  ({ kind, blockId, isStreaming: false, state } as unknown as ConversationBlock);
+const notice = (blockId: string, tone: NoticeConversationBlock['tone']): NoticeConversationBlock => ({
+  kind: 'notice',
+  blockId,
+  isStreaming: false,
+  tone,
+  text: 'boom',
+});
+const failedBash = (id: string, summary: string) => tool(id, 'Bash', summary, 'error', { tone: 'error' });
+
+/** Two-plus exchanges: each `[prompt, ...reply]`. */
+function transcript(...exchanges: ConversationBlock[][]): TranscriptItem[] {
+  return groupTurns(exchanges.flat());
+}
+const kinds = (entries: TranscriptEntry[]) =>
+  entries.map((e) => (e.kind === 'item' ? (e.item.kind === 'turn' ? `${e.item.role}:${e.item.turnId}` : `card:${e.item.block.blockId}`) : e.kind === 'digest' ? `digest:${e.digest.promptId}${e.open ? ':open' : ''}` : `earlier:${e.count}`));
+const fold = (items: TranscriptItem[], opened: string[] = [], hold: string[] = []) =>
+  foldTranscript(items, { opened: new Set(opened), hold: new Set(hold) });
+
+describe('foldTranscript — which turns fold', () => {
+  it('folds every exchange a later prompt follows, under one EARLIER label; the last stays open', () => {
+    const items = transcript(
+      [ask('u1', 'one', 1000), prose('a1', 'done')],
+      [ask('u2', 'two', 2000), prose('a2', 'done')],
+      [ask('u3', 'three', 3000), prose('a3', 'done')],
+    );
+    expect(kinds(fold(items))).toEqual(['earlier:2', 'digest:u1', 'digest:u2', 'user:u3', 'assistant:a1'.replace('a1', 'a3')]);
+  });
+
+  it('a lone exchange never folds — nothing came after it', () => {
+    const items = transcript([ask('u1', 'one'), prose('a1')]);
+    expect(kinds(fold(items))).toEqual(['user:u1', 'assistant:a1']);
+  });
+
+  it('Detailed leaves the transcript as it is', () => {
+    const items = transcript([ask('u1', 'one'), prose('a1')], [ask('u2', 'two'), prose('a2')]);
+    expect(kinds(foldTranscript(items, { density: 'detailed', opened: new Set() }))).toEqual(['user:u1', 'assistant:a1', 'user:u2', 'assistant:a2']);
+  });
+
+  it('never folds an exchange with an unanswered approval or question — and it splits the group', () => {
+    const items = transcript(
+      [ask('u1', 'one'), prose('a1')],
+      [ask('u2', 'two'), prose('a2'), card('p2', 'permission', 'pending')],
+      [ask('u3', 'three'), prose('a3'), card('q3', 'question', 'pending')],
+      [ask('u4', 'four'), prose('a4'), card('p4', 'permission', 'allowed')],
+      [ask('u5', 'five'), prose('a5')],
+    );
+    expect(kinds(fold(items))).toEqual([
+      'earlier:1', 'digest:u1',
+      'user:u2', 'assistant:a2', 'card:p2',
+      'user:u3', 'assistant:a3', 'card:q3',
+      'earlier:1', 'digest:u4',
+      'user:u5', 'assistant:a5',
+    ]);
+  });
+
+  it('never folds an exchange that ends on an unresolved error; a later successful step resolves it', () => {
+    const items = transcript(
+      [ask('u1', 'one'), failedBash('t1', 'npm test'), prose('a1', 'tests fail')],
+      [ask('u2', 'two'), failedBash('t2', 'npm test'), tool('t2b', 'Bash', 'npm test', '12 lines'), prose('a2')],
+      [ask('u3', 'three'), prose('a3'), notice('n3', 'error')],
+      [ask('u4', 'four'), prose('a4')],
+    );
+    expect(kinds(fold(items))).toEqual([
+      'user:u1', 'assistant:t1',
+      'earlier:1', 'digest:u2',
+      'user:u3', 'assistant:a3', 'card:n3',
+      'user:u4', 'assistant:a4',
+    ]);
+  });
+
+  it('never folds while anything in the exchange still streams', () => {
+    const items = transcript([ask('u1', 'one'), live('t1', 'Bash', 'sleep 9')], [ask('u2', 'two')]);
+    expect(kinds(fold(items))).toEqual(['user:u1', 'assistant:t1', 'user:u2']);
+  });
+
+  it('never folds an exchange holding a block the host draws as something else', () => {
+    const items = transcript([ask('u1', 'one'), tool('t1', 'Bash', 'francois session spawn', '1 lines')], [ask('u2', 'two')]);
+    expect(kinds(fold(items, [], ['t1']))).toEqual(['user:u1', 'assistant:t1', 'user:u2']);
+  });
+
+  it('a window that opens mid-exchange leaves the headless fragment as it is; paged-in history arrives folded', () => {
+    const items = groupTurns([prose('a0'), ask('u1', 'one'), prose('a1'), ask('u2', 'two'), prose('a2')]);
+    expect(kinds(fold(items))).toEqual(['assistant:a0', 'earlier:1', 'digest:u1', 'user:u2', 'assistant:a2']);
+  });
+
+  it('an opened turn reopens in place, inside its group, behind its own header', () => {
+    const items = transcript(
+      [ask('u1', 'one'), prose('a1')],
+      [ask('u2', 'two'), prose('a2'), card('c2', 'permission', 'denied')],
+      [ask('u3', 'three'), prose('a3')],
+    );
+    expect(kinds(fold(items, ['u1']))).toEqual(['earlier:2', 'digest:u1:open', 'user:u1', 'assistant:a1', 'digest:u2', 'user:u3', 'assistant:a3']);
+  });
+
+  it('the label spans the first to the last folded prompt', () => {
+    const items = transcript([ask('u1', 'one', 1000), prose('a1')], [ask('u2', 'two', 9000), prose('a2')], [ask('u3', 'three')]);
+    const label = fold(items)[0]!;
+    expect(label).toMatchObject({ kind: 'earlier', count: 2, from: 1000, to: 9000 });
+    expect(formatClock(1000)).toMatch(/^\d\d:\d\d$/);
+  });
+
+  it('twenty finished turns fold into twenty one-line digests under one label', () => {
+    const exchanges = Array.from({ length: 21 }, (_, i) => [ask(`u${i}`, `ask ${i}`, i * 1000), tool(`t${i}`, 'Read', 'a.ts', '10 lines'), prose(`a${i}`)]);
+    const entries = fold(transcript(...exchanges));
+    expect(entries.filter((e) => e.kind === 'earlier')).toHaveLength(1);
+    expect(entries.filter((e) => e.kind === 'digest')).toHaveLength(20);
+  });
+});
+
+describe('foldTranscript — what a digest says', () => {
+  const digestOf = (...reply: ConversationBlock[]) => {
+    const entries = fold(transcript([ask('u1', '  Map every caller\nof withRetry  ', 5000), ...reply], [ask('u2', 'next')]));
+    const d = entries.find((e) => e.kind === 'digest');
+    if (d?.kind !== 'digest') throw new Error('expected a digest');
+    return d.digest;
+  };
+
+  it('the ask is the prompt\'s first line; the time is the prompt\'s stamp', () => {
+    const d = digestOf(prose('a1'));
+    expect(d.ask).toBe('Map every caller');
+    expect(d.at).toBe(5000);
+  });
+
+  it('the preview is the last thing the assistant said', () => {
+    expect(digestOf(prose('a1', 'first'), tool('t1', 'Read', 'a.ts', '3 lines'), prose('a2', '  last answer  ')).preview).toBe('last answer');
+    expect(digestOf(tool('t1', 'Read', 'a.ts', '3 lines')).preview).toBeNull();
+  });
+});
+
+describe('digestOutcome — the last telling figure of the turn', () => {
+  const blocks = (...b: ConversationBlock[]) => b;
+
+  it('lines changed, then tests pass, in green', () => {
+    expect(
+      digestOutcome(blocks(tool('e1', 'Edit', 'a.ts', '+40 −0'), tool('e2', 'Write', 'b.ts', '+8 −0'), tool('b1', 'Bash', 'npm test -- auth', '12 lines'), prose('a', 'All good.'))),
+    ).toEqual([
+      { tone: 'add', text: '+48' },
+      { tone: 'pass', text: 'tests pass' },
+    ]);
+  });
+
+  it('removals ride beside the additions', () => {
+    expect(digestOutcome(blocks(tool('e1', 'Edit', 'a.ts', '+5 −3')))).toEqual([
+      { tone: 'add', text: '+5' },
+      { tone: 'del', text: '−3' },
+    ]);
+  });
+
+  it('a pull request opened is the outcome when it came last', () => {
+    expect(digestOutcome(blocks(tool('b1', 'Bash', 'cargo test', '3 lines'), tool('b2', 'Bash', 'gh pr create --draft --title x', '1 lines')))).toEqual([
+      { tone: 'pass', text: 'PR opened' },
+    ]);
+  });
+
+  it('a failed test run is never "tests pass"', () => {
+    expect(digestOutcome(blocks(failedBash('b1', 'npm test'), prose('a', 'Gave up.')))).toEqual([]);
+  });
+
+  it('with no change and no check, the last figure the answer stated', () => {
+    expect(digestOutcome(blocks(tool('g', 'Grep', 'withRetry', '14 matches · 5 files'), prose('a', 'There are 14 call sites; see `v1.2` notes.')))).toEqual([
+      { tone: 'plain', text: '14 call sites' },
+    ]);
+  });
+
+  it('nothing to claim, nothing shown', () => {
+    expect(digestOutcome(blocks(prose('a', 'Sure, done.')))).toEqual([]);
+  });
+});
+
+describe('lastFigure', () => {
+  it.each([
+    ['Found 14 call sites across 5 files.', '5 files'],
+    ['There are 14 call sites; that is all.', '14 call sites'],
+    ['Updated 3 tests', '3 tests'],
+    ['See line 42 of foo.ts', null],
+    ['Took 10:31 and version 1.2.3', null],
+    ['```\n99 bottles\n```\nNo numbers here', null],
+    ['`7 items` inline code only', null],
+    ['1,204 rows migrated', '1,204 rows migrated'],
+  ])('%s → %s', (text, want) => {
+    expect(lastFigure(text)).toBe(want);
+  });
+});
