@@ -20,7 +20,10 @@
 .fleet__strip {
   display: flex;
   align-items: center;
-  gap: var(--space-16);
+  /* Wrap rather than clip: five counts plus both meters and Limits overrun ~600px of column,
+     and `.fleet__counts` hides its overflow — the meters drop to a second line instead. */
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-16);
   flex-shrink: 0;
   min-width: 0;
   padding: var(--space-12) var(--space-24);
@@ -285,7 +288,8 @@
 /* ── the Conductor's conducting block ── */
 .conducting-log {
   flex-shrink: 0;
-  max-height: 168px;
+  /* Five ~35px rows (Figma 60 shows five) fit without a scrollbar; a sixth scrolls. */
+  max-height: 180px;
   overflow-y: auto;
   margin: var(--space-12) var(--space-20) 0;
   border: 1px solid var(--line-subtle);

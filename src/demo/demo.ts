@@ -11,6 +11,13 @@
 // catches something happening, and loops rather than settling into a still.
 
 import { demoCohorteData, demoCohorteDetection, demoCohorteHealth, demoCohorteMetrics, demoCohorteRun } from './cohorte-fixtures';
+import {
+  orchestratorDemoState,
+  orchestratorSessions,
+  orchestratorSignals,
+  routeOrchestrator,
+  type OrchestratorDemoState,
+} from './orchestrator-fixtures';
 import { gitlabChecks, gitlabCommit, gitlabJob, gitlabLog, gitlabPull, gitlabRepo } from './gitlab-fixtures';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import type { AgentInfo, AgentStep, Result, SessionEvent, SessionMeta } from '../../contract/common';
@@ -103,6 +110,10 @@ export function demoListen<T>(channel: string, cb: (payload: T) => void): Promis
   const handler = cb as Handler;
   set.add(handler);
   start();
+  // orchestrator: the children's live signals (tool in flight, parked ask) only exist as
+  // events, and an event emitted before anyone listens is lost — so a new session-stream
+  // subscriber gets them replayed. Every setter they feed no-ops on a repeat.
+  if (channel === 'francois://session/event') setTimeout(seedOrchestratorSignals, 150);
   return Promise.resolve(() => {
     set!.delete(handler);
   });
@@ -117,6 +128,10 @@ function emit(channel: string, payload: unknown) {
 const session = (e: SessionEvent) => emit('francois://session/event', e);
 const agents = (e: AgentEvent) => emit('francois://agents/event', e);
 const shell = (e: ShellEvent) => emit('francois://shell/event', e);
+
+function seedOrchestratorSignals() {
+  if (orch) for (const e of orchestratorSignals(orch)) session(e);
+}
 
 // ---------- mutable demo state ----------
 
@@ -133,6 +148,8 @@ let liveSteps: Record<string, AgentStep[]> = {};
 // shell_ensure/shell_create so the capture always exercises the real flow.
 let demoShells: Record<string, ShellInfo[]> = {};
 let demoShellSeq = 0;
+// orchestrator: the two demo orchestrators' fleets and configs (orchestrator-fixtures.ts).
+let orch: OrchestratorDemoState | null = null;
 
 const find = (id: string) => sessions.find((s) => s.id === id);
 
@@ -196,6 +213,19 @@ export function demoInvoke<T>(cmd: string, args?: object): Promise<T> {
 
 function route(cmd: string, a: Args): unknown {
   const g = a?.req as Args;
+  if (orch) {
+    const mine = routeOrchestrator(
+      orch,
+      {
+        addSession: (meta) => sessions.push(meta),
+        emitSession: session,
+        emitOrchestrator: (e) => emit('francois://orchestrator/event', e),
+      },
+      cmd,
+      a,
+    );
+    if (mine !== undefined) return mine;
+  }
   switch (cmd) {
     // ---- app ----
     case 'app_set_window_theme':
@@ -644,7 +674,8 @@ function start() {
   started = true;
   stopped = false;
 
-  sessions = SESSIONS.map((s) => ({ ...s }));
+  sessions = [...SESSIONS.map((s) => ({ ...s })), ...orchestratorSessions()];
+  orch = orchestratorDemoState();
   liveAgents = AGENTS.map((a) => ({ ...a }));
   liveSteps = Object.fromEntries(Object.entries(AGENT_STEPS).map(([k, v]) => [k, v.map((s) => ({ ...s }))]));
   demoShells = {};
