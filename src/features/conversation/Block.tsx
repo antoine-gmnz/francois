@@ -10,9 +10,8 @@ import { TargetText } from '../../ui/TargetText';
 // agent trail keep saying the same thing the same way; only the container
 // around them differs.
 
-import { memo, useState, type KeyboardEvent } from 'react';
+import { memo, useEffect, useState, type KeyboardEvent } from 'react';
 import {
-  formatElapsed,
   toolBody,
   type ConversationBlock,
   type NoticeConversationBlock,
@@ -32,14 +31,16 @@ import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { useMounted } from '../../lib/hooks/useMounted';
 import { usePresence } from '../../lib/hooks/usePresence';
 import { useDelayedFlag } from '../../lib/hooks/useDelayedFlag';
-import { runtimeToolElapsedMs, runtimeToolStatusLabel } from './runtime-tool-blocks';
+import { runtimeToolStatusLabel } from './runtime-tool-blocks';
 import Markdown, { StreamingMarkdown } from './MarkdownView';
 import PermissionCard from '../permissions/PermissionCard';
 import QuestionCard from '../questions/QuestionCard';
 import StepDetailPanel from './StepDetailPanel';
 import { SubagentLine } from './SubagentLine';
-import { Caret, LOADER_DELAY_MS, LoaderCaret } from '../../ui/Loaders';
+import { LOADER_DELAY_MS, LoaderCaret } from '../../ui/Loaders';
 import { toolResultChips } from './transcript-turns';
+import { formatStepElapsed, stepVerb } from './tool-runs';
+import { stepRowTitle, stepTiming } from './step-detail';
 import { ToolTarget } from './CodeLinks';
 import { ThinkingBody } from './ThinkingBlock';
 import { arriveClass, arriveStyle, useArrive } from './useArrive';
@@ -197,12 +198,13 @@ function SubagentBannerImpl({ b, sessionId }: { b: SubagentConversationBlock; se
 export const SubagentBanner = memo(SubagentBannerImpl);
 
 /**
- * design 9a: one tool call, as a four-column row — glyph · tool name · target ·
- * result. The result stopped being a ` · 14 failed` tail on the end of a
- * sentence and became chips at the right edge, so a column of calls can be
- * scanned for the one that went wrong without reading any of them.
+ * FRAN-45 (TC-4, Figma "Step thread"): one tool call, as one step on the
+ * thread — dot · verb · path · caret … figure. No frame, no rule: the rail's
+ * 1px spine joins the dots. The figure (`176 lines`, `+11 −6`) stays at the
+ * right edge so a column of calls can still be scanned for the one that went
+ * wrong; errors and hook refusals keep their own chip colours.
  *
- * command-inspect (design 16a): a row with `hasDetail` also carries a chevron
+ * command-inspect (design 16a): a row with `hasDetail` also carries a caret
  * — the ONLY thing that makes it clickable (FR-12). Open/loading/fetched-detail
  * state lives here, local to the row: a settled step is fetched once per mount
  * and never re-fetched (FR-13), and unmounting (session switch, transcript
@@ -286,12 +288,33 @@ function ToolRowImpl({
     }
   }
 
+  // FRAN-45: a row that was seen in flight and has now settled plays the
+  // "Step settles" motion once — its dot cross-fades to grey (a transition on
+  // the always-mounted dot) and its figure slides in 4px. A row restored from
+  // history never saw itself live, so it never gets the class and never moves;
+  // and the class drops once the slide has played, so a hidden pane shown
+  // again cannot replay it (the same reason useArrive drops `.arrive`).
+  const [settle, setSettle] = useState<'idle' | 'live' | 'settling'>(b.isStreaming ? 'live' : 'idle');
+  if (b.isStreaming && settle !== 'live') setSettle('live');
+  else if (!b.isStreaming && settle === 'live') setSettle('settling');
+  useEffect(() => {
+    if (settle !== 'settling') return;
+    const t = setTimeout(() => setSettle('idle'), STEP_SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [settle]);
+  const settled = settle === 'settling';
+  // FRAN-46: the clock and duration the detail's header used to carry ride the
+  // row's tooltip. The duration is only what is already known — a fetched
+  // record or a settled runtime call — never a fetch on hover.
+  const timing = stepTiming(b.at, stepDurationMs(b, detail));
+
   return (
     <>
       <div
         className={
           'toolrow' +
           (b.isStreaming ? ' toolrow--live' : '') +
+          (settled ? ' toolrow--settled' : '') +
           (expandable ? ' toolrow--expandable' : '') +
           (open ? ' toolrow--open' : '') +
           arriveClass(arriving)
@@ -302,25 +325,26 @@ function ToolRowImpl({
         role={expandable ? 'button' : undefined}
         tabIndex={expandable ? 0 : undefined}
         aria-expanded={expandable ? open : undefined}
+        title={timing ?? undefined}
       >
-        <span className="toolrow__glyph" style={{ color: toneVar(b.glyphColor) }}>
-          {b.glyph}
-        </span>
-        <span className="toolrow__name">{b.tool}</span>
+        {/* FRAN-45: one dot per step on the thread's spine (.toolrail::before).
+            Its live halo and the label's sweep are pure CSS loops. */}
+        <span className="toolrow__dot" aria-hidden="true" />
+        <span className="toolrow__name">{stepVerb(b.tool, b.isStreaming)}</span>
         {/* The full call stays reachable on hover — the target column truncates,
             and a truncated path is exactly when you want the whole one. */}
-        <span className="toolrow__target" title={toolBody(b.tool, b.summary)}>
+        <span className="toolrow__target" title={stepRowTitle(toolBody(b.tool, b.summary), timing)}>
           <ToolTarget blockId={b.blockId}>{b.summary}</ToolTarget>
         </span>
-        {/* One cell for the whole right edge: the meta chips and, after them,
-            the disclosure. They have to share the grid's 4th column — as a 5th
-            child the chevron wrapped onto an implicit second row, which both
-            put it under the glyph and made an expandable row taller than an
-            inert one (design 16a: same height open, closed or inert). */}
+        {expandable && (
+          <span className="toolrow__caret" aria-hidden="true">
+            ▸
+          </span>
+        )}
         <span className="toolrow__meta">
           <span className="toolrow__chips">
             {b.isStreaming && chips.length === 0 ? (
-              <Caret />
+              <LiveElapsed at={b.at ?? b.execution?.startedAt} />
             ) : (
               chips.map((c) => (
                 <span key={`${c.tone}:${c.text}`} className={`toolrow__chip toolrow__chip--${c.tone}`} title={c.title}>
@@ -330,11 +354,6 @@ function ToolRowImpl({
             )}
           </span>
           {b.images !== undefined && b.images.length > 0 && <ToolImages images={b.images} />}
-          {expandable && (
-            <span className="toolrow__disclosure">
-              open <span className="toolrow__chevron">⌄</span>
-            </span>
-          )}
         </span>
       </div>
       {present && sessionId && b.hasDetail && phase && (
@@ -356,9 +375,37 @@ function ToolRowImpl({
 }
 export const ToolRow = memo(ToolRowImpl);
 
+/** How long `toolrow--settled` stays on a row — the 160ms "Step settles"
+ *  slide (conversation.css `step-figure-in`) plus a frame of slack. */
+const STEP_SETTLE_MS = 200;
+
+/**
+ * FRAN-45: the running step's elapsed clock, in its own leaf so the 1s tick
+ * re-renders this span alone — never the memoised row around it. Mounted only
+ * while the step is in flight, so a settled transcript schedules no interval.
+ *
+ * The start is the block's own stamp when it has one (`at`, a runtime call's
+ * `startedAt`). A live `tool.start` carries neither, so the fallback is the
+ * moment this leaf mounted — i.e. when the row first saw the step in flight,
+ * which for a step arriving live is its start.
+ */
+function LiveElapsed({ at }: { at: number | undefined }) {
+  const [mountedAt] = useState(() => Date.now());
+  const now = useElapsedClock(true);
+  return <span className="toolrow__elapsed">{formatStepElapsed(now - (at ?? mountedAt))}</span>;
+}
+
 /** How long a closed record stays mounted to play its exit — keep in step with
- *  `step-detail-close` in conversation.css. */
-const STEP_DETAIL_EXIT_MS = 160;
+ *  `.step-detail-wrap--closing` in conversation.css (FRAN-46: 240ms height). */
+const STEP_DETAIL_EXIT_MS = 240;
+
+/** The step's duration when something has already measured it, else undefined. */
+function stepDurationMs(b: ToolConversationBlock, detail: StepDetail | null): number | undefined {
+  if (detail?.endedAt !== undefined) return detail.endedAt - detail.startedAt;
+  const ex = b.execution;
+  if (ex?.startedAt !== undefined && ex.completedAt !== undefined) return ex.completedAt - ex.startedAt;
+  return undefined;
+}
 
 function stepDetailWrapClass(exiting: boolean): string {
   return exiting ? 'step-detail-wrap step-detail-wrap--closing' : 'step-detail-wrap';
@@ -366,39 +413,20 @@ function stepDetailWrapClass(exiting: boolean): string {
 
 /**
  * pi-transcript-events FR-3/FR-4/design brief: the sanitized input/output
- * preview for a Pi tool call, unfolded in place — reuses the existing
- * `.step-detail*` typography/geometry (StepDetailPanel) rather than a new
- * treatment. No raw input/output JSON is parsed/executed here — both fields
- * are already bounded, sanitized text (contract/common.ts RuntimeToolCall).
- *
- * FR-4/design brief §Data shown: timing rides the same right-aligned header
- * cell as the status word. The clock only ticks (`useElapsedClock`) while the
- * call is genuinely in flight and unsettled — a completed/failed/cancelled
- * call's duration is fixed, so no interval is scheduled for it.
+ * preview for a Pi tool call, unfolded in place on the same single surface as
+ * a command-inspect record (FRAN-46: no header, no output strip). No raw
+ * input/output JSON is parsed/executed here — both fields are already bounded,
+ * sanitized text (contract/common.ts RuntimeToolCall). Its timing rides the
+ * row's tooltip like every other step; only a status that is not a clean
+ * success (`failed`, `cancelled`, `unknown`) stays inline, in its state colour.
  */
 function RuntimeToolDetailImpl({ tool, exiting = false }: { tool: RuntimeToolCall; exiting?: boolean }) {
-  const unsettled = tool.completedAt === undefined;
-  const now = useElapsedClock(unsettled);
-  const elapsedMs = runtimeToolElapsedMs(tool, now);
   const statusLabel = runtimeToolStatusLabel(tool.status);
+  const notClean = statusLabel !== '' && statusLabel !== 'done';
   return (
     <div className={stepDetailWrapClass(exiting)}>
       <div className="step-detail-wrap__inner">
         <div className="step-detail">
-          <div className="step-detail__header">
-            <span className="step-detail__header-seg step-detail__header-seg--tool">{tool.name}</span>
-            <span className="step-detail__header-right">
-              {elapsedMs !== null && (
-                <span className="step-detail__header-seg">{formatElapsed(elapsedMs)}</span>
-              )}
-              {statusLabel && (
-                <>
-                  {elapsedMs !== null && <span className="step-detail__header-sep"> · </span>}
-                  <span className="step-detail__header-seg">{statusLabel}</span>
-                </>
-              )}
-            </span>
-          </div>
           {tool.inputText && (
             <div className="step-detail__json">
               {tool.inputText}
@@ -406,14 +434,12 @@ function RuntimeToolDetailImpl({ tool, exiting = false }: { tool: RuntimeToolCal
             </div>
           )}
           {tool.outputText && (
-            <div className="step-detail__output">
-              <div className="step-detail__output-strip">
-                <span className="step-detail__label">output</span>
-                {tool.outputTruncated && <span>truncated</span>}
-              </div>
-              <pre className="step-detail__output-body">{tool.outputText}</pre>
-            </div>
+            <pre className="step-detail__output-body">
+              {tool.outputText}
+              {tool.outputTruncated && '\n… truncated'}
+            </pre>
           )}
+          {notClean && <div className="step-detail__outcome">{statusLabel}</div>}
         </div>
       </div>
     </div>
@@ -422,10 +448,8 @@ function RuntimeToolDetailImpl({ tool, exiting = false }: { tool: RuntimeToolCal
 export const RuntimeToolDetail = memo(RuntimeToolDetailImpl);
 
 /**
- * design 9a: a run of consecutive tool calls hangs off a single vertical rail
- * inside the turn's content column. The rail replaces 7a's hairline-divided
- * card — under the flat treatment a card would be a second surface floating in
- * the turn, where the rail reads as "this is what that paragraph did".
+ * FRAN-45: a run of consecutive tool calls is one step thread — a 1px spine
+ * (`.toolrail::before`) behind a dot per step, with no card and no dividers.
  */
 function ToolRailImpl({
   blocks,
