@@ -199,6 +199,12 @@ describe('fixedAtSpawnLines (FR-12)', () => {
   const projects: ProjectMeta[] = [{ id: 'p1', name: 'francois', root: '/repo' } as ProjectMeta];
   const accounts: Account[] = [{ id: 'default', label: 'Default', isDefault: true } as Account];
 
+  it('leads with the ticket of a session working one (jira-tickets FR-25d)', () => {
+    const ticket = { id: '10042', key: 'ORB-412', url: 'u', summary: 'OAuth state lost', type: 'Bug' };
+    const lines = fixedAtSpawnLines(session({ ticket }), [], []);
+    expect(lines[0]).toEqual({ label: 'ticket', value: 'ORB-412 · OAuth state lost', title: 'ORB-412 · OAuth state lost' });
+  });
+
   it('renders path and runtime even when nothing else applies', () => {
     const lines = fixedAtSpawnLines(session(), [], []);
     expect(lines.map((l) => l.label)).toEqual(['path', 'runtime']);

@@ -1,3 +1,4 @@
+import { briefBlockId } from './brief-block';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ConversationBlock } from '../../../contract/conversation-view';
 import { isBusyStatus } from '../../../contract/fleet-board';
@@ -196,6 +197,13 @@ export default function ConversationView({
   // booleans actually flips, not on every streamed token.
   // plan-view: only the latest TodoWrite is drawn as a card (see ./plan-view).
   const planBlockId = useMemo(() => latestPlanBlockId(state.blocks), [state.blocks]);
+  // jira-tickets FR-25c: a ticket session's first user block renders as its BRIEF.
+  const ticketKey = meta?.ticket?.key;
+  const hasMoreOnDisk = earlierRow.visible && earlierRow.count === null;
+  const briefId = useMemo(
+    () => briefBlockId(state.blocks, ticketKey !== undefined, hasMoreOnDisk),
+    [state.blocks, ticketKey, hasMoreOnDisk],
+  );
   const hasPendingQuestion = useMemo(() => hasPendingQuestionBlock(state.blocks), [state.blocks]);
   const hasPendingPermission = useMemo(() => hasPendingPermissionBlock(state.blocks), [state.blocks]);
 
@@ -312,6 +320,11 @@ export default function ConversationView({
                         planBlockId={
                           planBlockId !== null && item.blocks.some((b) => b.blockId === planBlockId)
                             ? planBlockId
+                            : undefined
+                        }
+                        brief={
+                          briefId !== null && ticketKey !== undefined && item.blocks.some((b) => b.blockId === briefId)
+                            ? { blockId: briefId, ticketKey }
                             : undefined
                         }
                         // Like planBlockId: only the turn holding the row gets it,

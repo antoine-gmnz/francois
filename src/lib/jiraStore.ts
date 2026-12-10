@@ -4,7 +4,7 @@
 // last list's count. Memory only — `jira.json` in the core is the one persisted copy (FR-7).
 
 import { create } from 'zustand';
-import type { JiraConnection, JiraEvent, JiraSettings } from '../../contract/jira-tickets';
+import type { JiraConnection, JiraEvent, JiraSettings, TicketWork } from '../../contract/jira-tickets';
 import { jiraSettings, jiraStatus, onJiraEvent } from './api';
 
 export interface JiraStoreState {
@@ -16,6 +16,8 @@ export interface JiraStoreState {
    * picker), for the roster footer (JI-6). Memory only; null until a list arrived.
    */
   lastListCount: number | null;
+  /** FR-20: the ticket work records by issue id — hydrated by `jira_work`, updated by `work.update`. */
+  work: Readonly<Record<string, TicketWork>>;
   setConnection: (c: JiraConnection) => void;
   setSettings: (s: JiraSettings) => void;
   setLastListCount: (n: number) => void;
@@ -26,11 +28,13 @@ export const useJiraStore = create<JiraStoreState>((set) => ({
   connection: null,
   settings: null,
   lastListCount: null,
+  work: {},
   setConnection: (connection) => set({ connection }),
   setLastListCount: (lastListCount) => set({ lastListCount }),
   setSettings: (settings) => set({ settings }),
   applyEvent: (e) => {
     if (e.type === 'connection') set({ connection: e.connection });
+    else if (e.type === 'work.update') set((s) => ({ work: { ...s.work, [e.work.ticketId]: e.work } }));
   },
 }));
 

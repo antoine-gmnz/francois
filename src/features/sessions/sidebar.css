@@ -101,6 +101,43 @@
   flex-shrink: 0;
 }
 
+/* ── jira-tickets FR-25 (Figma 64): Pick up a ticket, above the strip ── */
+.sidebar__pickup {
+  padding: var(--space-8) var(--space-16);
+  border-top: 1px solid var(--line-subtle);
+  flex-shrink: 0;
+}
+.sidebar__pickup-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  height: 28px;
+  padding: 0 var(--space-10);
+  background: var(--bg-card);
+  border: none;
+  border-radius: var(--radius-6);
+  color: var(--text-primary);
+  font: var(--type-ui);
+  cursor: pointer;
+}
+.sidebar__pickup-btn:hover {
+  background: var(--bg-raised);
+}
+.sidebar__pickup-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+.sidebar__pickup-label {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.sidebar__pickup-count {
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+}
+
 /* ── the destinations strip at the foot of the roster ── */
 .sidebar__footer {
   display: flex;
@@ -680,4 +717,9 @@
 }
 .roster-row__orch-needs {
   flex-shrink: 0;
+}
+
+/* jira-tickets FR-25: a ticket row leads with its key chip (neutral, never state-coloured). */
+.roster-row__key {
+  margin-right: var(--space-2);
 }

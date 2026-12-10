@@ -954,3 +954,48 @@ already named (`jira_get`, FR-17).
     L63 and the two component frames were not fetched — light relies on tokens alone. The list
     pane shrinks to 260 px so the 720 px minimum window still fits (the panel clamps to the
     viewport).
+
+## Build notes — JI-6 (FRAN-33), 2026-12-10
+
+Frontend only: no Rust, no contract change.
+
+1. **"Unchanged when Jira is not connected" — the gate** (`rosterTicketMode`,
+   `features/jira/ticket-roster.ts`, unit-tested): the *No ticket* mention, the **Pick up a
+   ticket** footer and its palette command show only when Jira is on (FR-11b) **and** has at
+   least one mapping **and** no probe that ran says anything but `connected`. An unprobed
+   connection counts as connected (nothing probes at start, JI-3 note 7; a mapping exists only
+   because the user connected once). Settings default to `enabled: true` with no mapping, so a
+   fresh install's roster is pixel-identical to before. A session that **carries** `ticket`
+   still shows its key, header chip and brief whatever the gate says — the ticket is that
+   session's identity (FR-19), not a Jira surface.
+2. **Placement** (`features/sessions/ticket-placement.ts`, unit-tested) runs on the output of
+   the orchestrator placement and reads band/tier from node membership. The lead is the oldest
+   live session (`startedAt`, the core's own *oldest first* key in `ticket_session_ids`), else
+   the oldest; others nest under it (oldest first) only inside its painted list. A row already
+   nested under an orchestrator stays there. The lead is judged against the unfiltered list.
+   A ticket whose session waits on you is in NEEDS YOU as that session's own keyed row (its
+   Allow / Deny intact) — the group is never moved as a whole (decision 2026-08-20).
+3. **Row shapes**: a keyed row (lead, or a sibling in another band) reads `Ticket key` +
+   summary, second line `<session> · <activity>`; a **nested** sibling reads as a plain row
+   (name + activity, no chip), as frame 64 draws `regression-test`. The approval card keeps its
+   lines and adds the session name under a keyed head; it does **not** take a *No ticket* line
+   (its own lines already say what it asks). Orchestrator rows never say *No ticket* (an
+   orchestrator is not a task on a ticket).
+4. **Settled second line** (`ticketSecondLine`): reads `TicketWork` from `jiraStore.work`
+   (hydrated/updated from JI-7 on). *Handed back* needs JI-8's `lastWrites` and takes the status
+   name from Settings' hand-back status (the write targets exactly that name, FR-33); absent
+   data falls through to today's line. The header pill appends `· 1 h 05 active` only once
+   `activeMs > 0` (JI-8's FR-35); until then it is today's pill.
+5. **Footer**: a row above the existing strip (Agents · MCP · Skills · Flows · Profiles stays),
+   *+ Pick up a ticket* with `n for you` from `lastListCount` (absent until the picker ran,
+   §10.4). It and the palette command call `requestTicketTask()` (JI-5 note 15).
+6. **`'ticket'` joins `SESSION_PANEL_TABS` first** here (FR-29b) so the header chip can open
+   it; the section registers with JI-7. Until then the panel falls back to its first section.
+7. **FR-25c / FR-25d** (in §11's JI-6 row, not in the ticket's list) are done: the brief block is
+   positional (`briefBlockId`: the first user block of a ticket session, **only while the
+   transcript's start is held** — with older pages still on disk no block is called the brief);
+   the turn head reads `Brief · <KEY>`, body clamped to 3 lines with an expander. The settings
+   sheet's FIXED AT SPAWN leads with `ticket  ORB-412 · <summary>`, and *New session from these*
+   on a ticket session closes the sheet and calls `requestTicketTask(key)` (FR-21 path).
+8. **Not verified in a running app**: checked against the 64 screenshot only; light relies on
+   tokens.
