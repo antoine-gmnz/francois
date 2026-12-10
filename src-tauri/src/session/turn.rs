@@ -110,9 +110,15 @@ pub fn begin_turn(
             AgentRuntime::from_account_kind(crate::account::kind_of(app, &account_id))
         };
     let adapter = adapter_for(agent_runtime);
-    let Some(ctx) = build_turn_context(&engine, session_id, block_id, text, mode) else {
+    let Some(mut ctx) = build_turn_context(&engine, session_id, block_id, text, mode) else {
         return;
     };
+    // orchestrator FR-3/FR-4: appended per turn, NEVER stored on the session, so
+    // the prompt cannot reach a record, a payload or an event.
+    ctx.extra_args
+        .extend(crate::session::commands::turn_args_for(
+            app, &engine, session_id,
+        ));
 
     if let Err(e) = adapter.preflight(app, &ctx) {
         fail_session_error(app, session_id, e);

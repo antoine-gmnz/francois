@@ -121,3 +121,37 @@ fn after_a_restart_the_fleet_is_paused_active_steps_failed_children_keep_their_p
     let child = saved.iter().find(|r| r["id"] == "c1").unwrap();
     assert_eq!(child["parentId"], "orch");
 }
+
+/// orchestrator FR-4: the appended prompt text is argv-only — absent from the
+/// persisted record (the goal and limits are there, the prompt is not), and
+/// `extraArgs` never picks up the orchestrator's per-turn args.
+#[test]
+fn the_appended_prompt_and_turn_args_are_never_persisted() {
+    use crate::orchestrator::prompt::ScopeProject;
+    const SENTINEL: &str = "You are the Orchestrator of a Francois fleet";
+    let args = crate::orchestrator::turn::extra_args(
+        &config(),
+        &[ScopeProject {
+            name: "orbit".into(),
+            root: "/w/orbit".into(),
+        }],
+    );
+    assert!(
+        args.iter().any(|a| a.contains(SENTINEL)),
+        "positive control"
+    );
+    let engine = Engine::default();
+    let s = crate::session::testutil::test_session().into_orchestrator(
+        OrchestratorMarker {
+            scope: config().scope,
+        },
+        config(),
+    );
+    engine.sessions_guard().insert(s.id.clone(), s);
+    let saved = persisted_session_records(&engine);
+    let text = serde_json::to_string(&saved).unwrap();
+    assert!(text.contains("ship it"), "the config (goal) IS persisted");
+    assert!(!text.contains(SENTINEL) && !text.contains("Never edit"));
+    assert!(!text.contains("--append-system-prompt") && !text.contains("disallowedTools"));
+    assert!(saved[0].get("extraArgs").is_none());
+}

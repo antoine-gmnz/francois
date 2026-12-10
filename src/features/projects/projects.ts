@@ -23,10 +23,10 @@ import {
     ACTIVE_PROJECT_STORAGE_KEY,
     MAX_RULES,
     MAX_RULE_LENGTH,
-    filterSessionsByProject,
     type ProjectMeta,
 } from '../../../contract/projects';
 import { displayWslCwd } from '../../../contract/wsl-filesystem';
+import { filterSessionsInProject } from '../../lib/session-scope';
 import { accountIsRetired, profileIsRetired } from '../../lib/runtimeCapability';
 
 // ---------- activeProjectId persistence (FR-26) ----------
@@ -633,7 +633,7 @@ export function visibleSessions(
   activeProjectId: ProjectId | null,
   sidebarFilter: string | null,
 ): SessionMeta[] {
-  const inProject = filterSessionsByProject(sessions, activeProjectId);
+  const inProject = filterSessionsInProject(sessions, activeProjectId);
   if (sidebarFilter === null || sidebarFilter === '') return inProject;
   const q = sidebarFilter.toLowerCase();
   return inProject.filter((s) => s.name.toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q));
@@ -655,7 +655,7 @@ export function firstSessionInProject(
   sessions: SessionMeta[],
   projectId: ProjectId,
 ): SessionMeta | null {
-  return filterSessionsByProject(sessions, projectId)[0] ?? null;
+  return filterSessionsInProject(sessions, projectId)[0] ?? null;
 }
 
 // ---------- FR-34: the Identity commit guard ----------

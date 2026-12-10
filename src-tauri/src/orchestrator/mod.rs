@@ -5,18 +5,34 @@
 //!  * `mod.rs`     — the wire model (this file).
 //!  * `persist.rs` — `PersistedFleet`, the session-record read/write helpers
 //!    and the FR-24 restart normalisation.
+//!  * `prompt.rs` — FR-4's appended text, pure.
+//!  * `turn.rs` — the per-turn argv (FR-3/FR-4), pure.
 //!
-//! This module depends only on leaves (`ipc`, `cli::gate`); `session` depends
-//! on it, never the reverse.
+//! Everything here depends only on leaves (`ipc`, `cli::gate`); `session`
+//! depends on it, never the reverse. The commands that need the engine
+//! (`orchestrator_create`, `orchestrator_config`, the FR-2 validation ladder,
+//! the FR-27 guards) therefore live in `session/commands/orchestrator.rs` and
+//! `orchestrator_validate.rs` — the conventions gate forbids the cycle.
 // reason: OR-1 lands the model and persistence only; the commands, gate and
 // queue (FRAN-18+) are the first callers of most of these types.
 #![allow(dead_code)]
 
 pub(crate) mod persist;
+pub(crate) mod prompt;
+pub(crate) mod turn;
 
 use crate::cli::gate::SpawnRequestId;
 use crate::ipc::AppError;
 use serde::{Deserialize, Serialize};
+
+/// `INVALID_INPUT` carrying `detail: { field }` (FR-2).
+pub(crate) fn field_err(field: &str, message: &str) -> AppError {
+    AppError::with_detail(
+        crate::ipc::ErrorCode::InvalidInput,
+        message,
+        serde_json::json!({ "field": field }),
+    )
+}
 
 pub(crate) type SessionId = String;
 pub(crate) type ProjectId = String;

@@ -9,6 +9,7 @@
 // Pins are window chrome, like the extension pins: cosmetic, reversible, kept
 // in localStorage (src/lib/projectPinsStore.ts) — never written to the registry.
 
+import { sessionInProject } from '../../lib/session-scope';
 import type { SessionId, SessionMeta, SessionStatus } from '../../../contract/common';
 import type { ProjectGroup, ProjectId, ProjectMeta } from '../../../contract/projects';
 
@@ -102,7 +103,7 @@ export function projectScopeView(
   const rows = projects
     .filter((p) => matchesScopeQuery(p.name, query))
     .map((p): ScopeRow => {
-      const mine = sessions.filter((s) => s.projectId === p.id);
+      const mine = sessions.filter((s) => sessionInProject(s, p.id));
       return {
         id: p.id,
         name: p.name,

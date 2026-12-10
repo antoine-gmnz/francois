@@ -46,6 +46,8 @@ mod interactive;
 mod mcp;
 mod mcp_approval;
 pub(crate) mod models;
+#[cfg(test)]
+mod orchestrator_tests;
 mod persistence;
 // claude-project-health: folder trust as `-p` reads it + Cohorte guard checks.
 mod project_health;
@@ -160,18 +162,21 @@ pub use cloud::{
     __tauri_command_name_cloud_list, __tauri_command_name_cloud_resolve, cloud_adopt, cloud_list,
     cloud_resolve, kill_all_cloud_adoptions, CloudAdoptRegistry, CloudProvenance,
 };
+pub(crate) use commands::create_session_impl;
 #[cfg(test)]
 pub(crate) use commands::switch_permission_mode_in_engine;
 pub(crate) use commands::validate_catalog_selection;
 pub use commands::{
-    __cmd__conversation_get_transcript, __cmd__permissions_decide, __cmd__session_answer_question,
-    __cmd__session_clear, __cmd__session_compact, __cmd__session_create, __cmd__session_interrupt,
-    __cmd__session_list, __cmd__session_open_request_url, __cmd__session_pick_directory,
-    __cmd__session_remove, __cmd__session_rename, __cmd__session_send,
-    __cmd__session_switch_advisor, __cmd__session_switch_effort, __cmd__session_switch_model,
+    __cmd__conversation_get_transcript, __cmd__orchestrator_config, __cmd__orchestrator_create,
+    __cmd__permissions_decide, __cmd__session_answer_question, __cmd__session_clear,
+    __cmd__session_compact, __cmd__session_create, __cmd__session_interrupt, __cmd__session_list,
+    __cmd__session_open_request_url, __cmd__session_pick_directory, __cmd__session_remove,
+    __cmd__session_rename, __cmd__session_send, __cmd__session_switch_advisor,
+    __cmd__session_switch_effort, __cmd__session_switch_model,
     __cmd__session_switch_permission_mode, __cmd__session_switch_response_mode,
     __cmd__session_unqueue, __cmd__session_update_settings,
-    __tauri_command_name_conversation_get_transcript, __tauri_command_name_permissions_decide,
+    __tauri_command_name_conversation_get_transcript, __tauri_command_name_orchestrator_config,
+    __tauri_command_name_orchestrator_create, __tauri_command_name_permissions_decide,
     __tauri_command_name_session_answer_question, __tauri_command_name_session_clear,
     __tauri_command_name_session_compact, __tauri_command_name_session_create,
     __tauri_command_name_session_interrupt, __tauri_command_name_session_list,
@@ -182,12 +187,12 @@ pub use commands::{
     __tauri_command_name_session_switch_permission_mode,
     __tauri_command_name_session_switch_response_mode, __tauri_command_name_session_unqueue,
     __tauri_command_name_session_update_settings, apply_model_switch, conversation_get_transcript,
-    do_send, permissions_decide, session_answer_question, session_clear, session_compact,
-    session_create, session_interrupt, session_list, session_open_request_url,
-    session_pick_directory, session_remove, session_rename, session_send, session_switch_advisor,
-    session_switch_effort, session_switch_model, session_switch_permission_mode,
-    session_switch_response_mode, session_unqueue, session_update_settings, SendSource,
-    SessionSettingsPatch,
+    do_send, orchestrator_config, orchestrator_create, permissions_decide, session_answer_question,
+    session_clear, session_compact, session_create, session_interrupt, session_list,
+    session_open_request_url, session_pick_directory, session_remove, session_rename, session_send,
+    session_switch_advisor, session_switch_effort, session_switch_model,
+    session_switch_permission_mode, session_switch_response_mode, session_unqueue,
+    session_update_settings, SendSource, SessionSettingsPatch,
 };
 #[cfg(test)]
 pub(crate) use control::QuestionOption;
@@ -1042,6 +1047,47 @@ pub struct Session {
     /// orchestrator FR-23: config + paused + accepted steps. The pending plan and
     /// the meters are memory-only and live elsewhere.
     fleet: Option<crate::orchestrator::persist::PersistedFleet>,
+}
+
+impl Engine {
+    /// orchestrator FR-2: the names of the sessions that are not over, for the
+    /// create-time uniqueness check.
+    pub(crate) fn live_session_names(&self) -> Vec<String> {
+        self.sessions_guard()
+            .values()
+            .filter(|s| !status::is_terminal(&s.status))
+            .map(|s| s.name.clone())
+            .collect()
+    }
+}
+
+/// orchestrator FR-1/FR-23: the narrow `pub(crate)` seam over the two private
+/// fields, so `orchestrator::*` never reads `Session` internals directly.
+impl Session {
+    /// Stamp the kind at creation (never again, FR-1): the marker plus the
+    /// durable record carrying the config. No steps yet, not paused.
+    pub(crate) fn into_orchestrator(
+        mut self,
+        marker: crate::orchestrator::OrchestratorMarker,
+        config: crate::orchestrator::OrchestratorConfig,
+    ) -> Self {
+        self.orchestrator = Some(marker);
+        self.fleet = Some(crate::orchestrator::persist::PersistedFleet {
+            config,
+            paused: false,
+            steps: Vec::new(),
+        });
+        self
+    }
+
+    pub(crate) fn is_orchestrator(&self) -> bool {
+        self.orchestrator.is_some()
+    }
+
+    /// The persisted config of an orchestrator; `None` for a plain session.
+    pub(crate) fn orchestrator_config(&self) -> Option<&crate::orchestrator::OrchestratorConfig> {
+        self.fleet.as_ref().map(|f| &f.config)
+    }
 }
 
 impl Session {

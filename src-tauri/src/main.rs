@@ -168,6 +168,8 @@ fn main() {
             shell::commands::shell_dispose,
             session::session_list,
             session::session_create,
+            session::orchestrator_create,
+            session::orchestrator_config,
             session::session_remove,
             session::session_send,
             session::session_unqueue,

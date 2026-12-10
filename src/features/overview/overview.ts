@@ -2,7 +2,9 @@
 // aggregational lives in contract/overview.ts; what is here is purely how the
 // aggregate is WORDED. Both files are unit-tested in overview.test.ts.
 
-import type { FleetTotals, OverviewGroup } from '../../../contract/overview';
+import type { ProjectId, SessionMeta } from '../../../contract/common';
+import { countByStatus, type FleetTotals, type OverviewGroup } from '../../../contract/overview';
+import { sessionInProject } from '../../lib/session-scope';
 
 /**
  * A monotonically increasing id for an activity entry. `Date.now()` alone is not
@@ -64,4 +66,25 @@ export function formatGroupSubtitle(g: OverviewGroup): string {
   if (g.counts.error > 0) parts.push(`${g.counts.error} error`);
   if (g.counts.done > 0) parts.push(`${g.counts.done} done`);
   return parts.join(' · ');
+}
+
+/**
+ * orchestrator FR-28: `groupSessionsByProject` buckets by `projectId`, and an orchestrator has
+ * none — so scoped to a project it vanishes. Add the orchestrators whose marker scope names the
+ * active project to that project's group. All projects (null) is untouched: they already sit in
+ * the unlinked bucket there.
+ */
+export function withScopedOrchestrators(
+  groups: readonly OverviewGroup[],
+  sessions: readonly SessionMeta[],
+  activeProjectId: ProjectId | null,
+): OverviewGroup[] {
+  if (activeProjectId === null) return groups.slice();
+  const extra = sessions.filter((s) => s.orchestrator && sessionInProject(s, activeProjectId));
+  if (extra.length === 0) return groups.slice();
+  return groups.map((g) => {
+    if (g.projectId !== activeProjectId) return g;
+    const own = [...g.sessions, ...extra].sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+    return { ...g, sessions: own, counts: countByStatus(own) };
+  });
 }

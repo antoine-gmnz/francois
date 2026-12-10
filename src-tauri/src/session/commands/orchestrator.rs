@@ -1,0 +1,317 @@
+//! orchestrator FR-1..FR-3: `orchestrator_create` and `orchestrator_config`.
+//!
+//! The wire is flat (`ipc('orchestrator_create', { name, session, config })`), and
+//! each part arrives as raw JSON on purpose: a typed arg would make Tauri REJECT
+//! the invoke on `session.cwd` or a missing key, while the contract wants a
+//! resolved `INVALID_INPUT { field }`. Everything is parsed here, by hand.
+
+use super::orchestrator_validate::validate_create;
+use crate::ipc::{err, ok, AppError, ErrorCode, IpcResult};
+use crate::orchestrator::prompt::ScopeProject;
+use crate::orchestrator::{
+    field_err, OrchestratorConfig, OrchestratorCreateInput, OrchestratorMarker,
+    OrchestratorSessionPick,
+};
+use crate::session::{do_send, uuid, Engine, SendSource};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Manager, State};
+
+/// What `create_session_impl` needs on top of a plain create: the id the
+/// scratch directory is named after, and the kind (FR-1, FR-3).
+pub(crate) struct CreatePreset {
+    pub id: String,
+    pub marker: OrchestratorMarker,
+    pub config: OrchestratorConfig,
+}
+
+/// FR-2: `true` when a live session already carries `name`.
+pub(crate) fn name_taken<'a>(mut live: impl Iterator<Item = &'a str>, name: &str) -> bool {
+    live.any(|n| n == name)
+}
+
+fn parse_part<T: DeserializeOwned>(raw: Option<Value>, field: &str) -> Result<T, AppError> {
+    let raw = raw.ok_or_else(|| field_err(field, "missing"))?;
+    serde_json::from_value(raw).map_err(|e| field_err(field, &e.to_string()))
+}
+
+/// Names the offending key of `session` (FR-3: only four keys are accepted;
+/// `cwd`/`permissionMode`/`profile`/`systemPrompt` are the core's).
+fn parse_session(raw: Option<Value>) -> Result<OrchestratorSessionPick, AppError> {
+    if let Some(Value::Object(map)) = &raw {
+        const OK: [&str; 4] = ["modelId", "accountId", "effort", "runtime"];
+        if let Some(key) = map.keys().find(|k| !OK.contains(&k.as_str())) {
+            return Err(field_err(
+                &format!("session.{key}"),
+                "that key is the core's, not the caller's, for an orchestrator",
+            ));
+        }
+    }
+    parse_part(raw, "session")
+}
+
+pub(crate) fn parse_create(
+    name: Option<Value>,
+    session: Option<Value>,
+    config: Option<Value>,
+) -> Result<OrchestratorCreateInput, AppError> {
+    Ok(OrchestratorCreateInput {
+        name: parse_part(name, "name")?,
+        session: parse_session(session)?,
+        config: parse_part(config, "config")?,
+    })
+}
+
+/// FR-3: `<appDataDir>/orchestrators/<sessionId>/`, empty, outside every repo.
+pub(crate) fn scratch_dir(data_dir: &Path, session_id: &str) -> PathBuf {
+    data_dir.join("orchestrators").join(session_id)
+}
+
+#[tauri::command(async)]
+pub fn orchestrator_create(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    name: Option<Value>,
+    session: Option<Value>,
+    config: Option<Value>,
+) -> IpcResult<Value> {
+    // 1. Everything that can be refused without touching disk or the engine.
+    let input = match parse_create(name, session, config) {
+        Ok(i) => i,
+        Err(e) => return e.into(),
+    };
+    let known = crate::project::known_ids(&app);
+    let live = engine.live_session_names();
+    let live: Vec<&str> = live.iter().map(String::as_str).collect();
+    let name = match validate_create(&input, &|id| known.contains(id), &live) {
+        Ok(n) => n,
+        Err(e) => return e.into(),
+    };
+    // 2. The account: it must exist (ACCOUNT_NOT_FOUND) and speak Claude Code.
+    let account_id = match crate::account::resolve_new_session_account(
+        &app,
+        input.session.account_id.as_deref(),
+    ) {
+        Ok(id) => id,
+        Err(e) => return e.into(),
+    };
+    if crate::account::kind_of(&app, &account_id) != crate::account::AccountKind::ClaudeCodeOauth {
+        return field_err(
+            "session.accountId",
+            "an orchestrator needs a Claude Code account",
+        )
+        .into();
+    }
+    // 3. Only now the first write: the scratch directory.
+    let Ok(data_dir) = app.path().app_data_dir() else {
+        return err(ErrorCode::Internal, "no application data directory");
+    };
+    let id = uuid();
+    let dir = scratch_dir(&data_dir, &id);
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return err(
+            ErrorCode::Internal,
+            format!("could not create the orchestrator's directory: {e}"),
+        );
+    }
+    let goal = input.config.goal.clone();
+    let preset = CreatePreset {
+        id: id.clone(),
+        marker: OrchestratorMarker {
+            scope: input.config.scope.clone(),
+        },
+        config: input.config,
+    };
+    let created = crate::session::create_session_impl(
+        app.clone(),
+        &engine,
+        dir.to_string_lossy().into_owned(),
+        Some(name),
+        input.session.model_id,
+        input.session.effort,
+        Some("default".into()),
+        input.session.runtime,
+        Some(false),
+        None, // no projectId: it is listed under every project of its scope (FR-28)
+        Some(account_id),
+        None,
+        None, // no systemPrompt
+        None,
+        None, // no profile
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(preset),
+    );
+    if matches!(created, IpcResult::Err { .. }) {
+        let _ = std::fs::remove_dir_all(&dir); // nothing created
+        return created;
+    }
+    // FR-4: the goal is the first user turn. `Skill` sends it raw — a goal
+    // starting with `/` must not be taken for a slash command.
+    let _ = do_send(&app, &id, goal, uuid(), SendSource::Skill);
+    created
+}
+
+/// FR-1/§5: `SESSION_NOT_FOUND` for an unknown id, `ORCH_NOT_ORCHESTRATOR` for
+/// a plain session.
+pub(crate) fn config_in_engine(
+    engine: &Engine,
+    orchestrator_id: &str,
+) -> Result<OrchestratorConfig, AppError> {
+    match engine.with_session(orchestrator_id, |s| s.orchestrator_config().cloned()) {
+        None => Err(AppError::new(ErrorCode::SessionNotFound, "no such session")),
+        Some(None) => Err(AppError::new(
+            ErrorCode::OrchNotOrchestrator,
+            "that session is not an orchestrator",
+        )),
+        Some(Some(config)) => Ok(config),
+    }
+}
+
+/// FR-27: the refusal every verb answers with for a fixed key.
+pub(crate) fn fixed_setting(key: &str) -> AppError {
+    field_err(
+        key,
+        "an orchestrator's permission mode, git switch and response mode are fixed",
+    )
+}
+
+/// FR-27: an orchestrator's `permissionMode`, `allowGit` and `responseMode` are
+/// fixed at creation; `session_updateSettings` naming any of them is refused.
+pub(crate) fn refuse_fixed_settings(
+    patch: &crate::session::SessionSettingsPatch,
+) -> Result<(), AppError> {
+    for (present, key) in [
+        (patch.permission_mode.is_some(), "permissionMode"),
+        (patch.allow_git.is_some(), "allowGit"),
+        (patch.response_mode.is_some(), "responseMode"),
+    ] {
+        if present {
+            return Err(fixed_setting(key));
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn orchestrator_config(engine: State<'_, Engine>, orchestrator_id: String) -> IpcResult<Value> {
+    match config_in_engine(&engine, &orchestrator_id) {
+        Ok(c) => ok(serde_json::to_value(c).unwrap_or(Value::Null)),
+        Err(e) => e.into(),
+    }
+}
+
+/// The args to add to the turn of `session_id`: empty for a plain session. A
+/// scope project that left the registry since creation is simply not offered.
+pub(crate) fn turn_args_for(app: &AppHandle, engine: &Engine, session_id: &str) -> Vec<String> {
+    let Some(Some(config)) = engine.with_session(session_id, |s| s.orchestrator_config().cloned())
+    else {
+        return Vec::new();
+    };
+    let scope: Vec<ScopeProject> = config
+        .scope
+        .iter()
+        .filter_map(|id| crate::project::name_and_root(app, id).ok())
+        .map(|(name, root)| ScopeProject { name, root })
+        .collect();
+    crate::orchestrator::turn::extra_args(&config, &scope)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::orchestrator::testutil::config;
+    use crate::session::testutil::{test_engine_with, test_session};
+    use serde_json::json;
+
+    fn parts() -> (Option<Value>, Option<Value>, Option<Value>) {
+        (
+            Some(json!("conductor")),
+            Some(json!({"modelId": "m", "effort": "high"})),
+            Some(serde_json::to_value(config()).unwrap()),
+        )
+    }
+
+    fn field_of(e: AppError) -> String {
+        assert_eq!(e.code, ErrorCode::InvalidInput);
+        e.detail.unwrap()["field"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn parse_create_accepts_the_contract_shape() {
+        let (n, s, c) = parts();
+        let i = parse_create(n, s, c).unwrap();
+        assert_eq!(i.name, "conductor");
+        assert_eq!(i.session.model_id.as_deref(), Some("m"));
+        assert_eq!(i.config, config());
+    }
+
+    #[test]
+    fn the_cores_own_session_keys_are_invalid_input_naming_the_key() {
+        for key in [
+            "cwd",
+            "permissionMode",
+            "profile",
+            "systemPrompt",
+            "allowGit",
+        ] {
+            let (n, _, c) = parts();
+            let s = Some(json!({ key: "x" }));
+            let e = parse_create(n, s, c).unwrap_err();
+            assert_eq!(field_of(e), format!("session.{key}"));
+        }
+    }
+
+    #[test]
+    fn a_malformed_or_missing_part_resolves_to_invalid_input_with_its_field() {
+        let (_, s, c) = parts();
+        assert_eq!(
+            field_of(parse_create(Some(json!(3)), s, c).unwrap_err()),
+            "name"
+        );
+        let (n, s, _) = parts();
+        assert_eq!(field_of(parse_create(n, s, None).unwrap_err()), "config");
+        let (n, s, _) = parts();
+        let bad = Some(json!({"goal": "g"}));
+        assert_eq!(field_of(parse_create(n, s, bad).unwrap_err()), "config");
+        let (n, _, c) = parts();
+        assert_eq!(field_of(parse_create(n, None, c).unwrap_err()), "session");
+    }
+
+    #[test]
+    fn scratch_dir_is_orchestrators_slash_the_session_id_under_app_data() {
+        let d = scratch_dir(Path::new("/data"), "abc");
+        assert_eq!(d, Path::new("/data").join("orchestrators").join("abc"));
+    }
+
+    #[test]
+    fn name_taken_is_an_exact_match() {
+        assert!(name_taken(["a", "b"].into_iter(), "b"));
+        assert!(!name_taken(["a", "b"].into_iter(), "c"));
+    }
+
+    #[test]
+    fn config_is_fetched_by_id_and_refused_for_plain_or_unknown_sessions() {
+        let orch = test_session().into_orchestrator(
+            OrchestratorMarker {
+                scope: config().scope,
+            },
+            config(),
+        );
+        let engine = test_engine_with(orch);
+        assert_eq!(config_in_engine(&engine, "s1").unwrap(), config());
+        assert_eq!(
+            config_in_engine(&engine, "nope").unwrap_err().code,
+            ErrorCode::SessionNotFound
+        );
+        let plain = test_engine_with(test_session());
+        assert_eq!(
+            config_in_engine(&plain, "s1").unwrap_err().code,
+            ErrorCode::OrchNotOrchestrator
+        );
+    }
+}

@@ -11,6 +11,7 @@ import { agentsKill, sessionClearAttachments, sessionCompact, skillsRun } from '
 import { canOpenShellPane, paneCount, shellPaneEligibleProjects } from '../../lib/layoutStore';
 import { useNotificationsStore } from '../../lib/notificationsStore';
 import { permissionRulesCapability, sessionCapability, sessionIsRetired } from '../../lib/runtimeCapability';
+import { filterSessionsInProject } from '../../lib/session-scope';
 import { useStore } from '../../lib/store';
 import { statusNeedsAttention } from '../../../contract/fleet-board';
 import { focusedSessionId } from '../../lib/layoutStore';
@@ -265,7 +266,7 @@ export function registerBuiltinCommands(): void {
     name: 'Overview',
     hint: () => {
       const st = useStore.getState();
-      const scoped = st.activeProjectId === null ? st.sessions : st.sessions.filter((s) => s.projectId === st.activeProjectId);
+      const scoped = filterSessionsInProject(st.sessions, st.activeProjectId);
       // Figma 136:5274: the reason to go there, when there is one.
       const waiting = scoped.filter((s) => statusNeedsAttention(s.status)).length;
       if (waiting > 0) return `${waiting} session${waiting === 1 ? '' : 's'} need${waiting === 1 ? 's' : ''} you`;

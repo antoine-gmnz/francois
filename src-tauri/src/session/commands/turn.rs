@@ -381,6 +381,14 @@ pub fn session_compact(
             s.session_env.clone(),
         )
     };
+    // orchestrator FR-3: /compact is a claude spawn too — same mode, tool
+    // denials and scope as the turns, so it never runs with the user's defaultMode.
+    let mut extra_args = extra_args;
+    extra_args.extend(crate::session::commands::turn_args_for(
+        &app,
+        &engine,
+        &session_id,
+    ));
     // multi-account FR-21: a /compact turn is a claude spawn on behalf of the
     // session, so it runs under the session's account like any other.
     let account_config_dir = crate::account::config_dir_of(&app, &account_id);

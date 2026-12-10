@@ -3,6 +3,7 @@
 // "Scope chips cap at 3 + overflow": All, then up to `max` projects, then the
 // overflow chip that opens the full project menu. Pure — ScopeChips.tsx renders it.
 
+import { sessionInProject } from '../../lib/session-scope';
 import type { SessionMeta } from '../../../contract/common';
 import { statusNeedsAttention } from '../../../contract/fleet-board';
 import type { ProjectId, ProjectMeta } from '../../../contract/projects';
@@ -38,7 +39,7 @@ export function scopeChips(
   pinnedIds: readonly ProjectId[] = [],
 ): ScopeChipsView {
   const all: ScopeChip[] = projects.map((project) => {
-    const mine = sessions.filter((s) => s.projectId === project.id);
+    const mine = sessions.filter((s) => sessionInProject(s, project.id));
     return {
       id: project.id,
       name: project.name,
