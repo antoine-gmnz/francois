@@ -112,9 +112,7 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
   };
 
   const handBack = () => {
-    if (!requestHandBack({ ticketId: ticket.id, key: ticket.key, sessionId: session.id })) {
-      showToast('Hand back is not available in this build yet.', 'info');
-    }
+    requestHandBack({ ticketId: ticket.id, key: ticket.key, sessionId: session.id });
   };
 
   const notice = reportNotice(report, session.name);

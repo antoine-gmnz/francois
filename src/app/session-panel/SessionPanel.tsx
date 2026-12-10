@@ -9,10 +9,8 @@
 
 import { useEffect } from 'react';
 import type { SessionMeta } from '../../../contract/common';
-import { openHandBack } from '../../features/jira/hand-back-request';
 import { takeTicketDefault } from '../../features/jira/ticket-tab';
 import { useCohorteStore } from '../../lib/cohorteStore';
-import { jiraEnabled, useJiraStore } from '../../lib/jiraStore';
 import { useStore } from '../../lib/store';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
@@ -40,7 +38,6 @@ export default function SessionPanel({ session }: { session: SessionMeta | null 
       setTab('ticket');
     }
   }, [sessionId, hasTicket, setTab]);
-  const jiraOn = useJiraStore(jiraEnabled);
 
   return (
     <aside className="session-panel" aria-label="session panel">
@@ -59,16 +56,6 @@ export default function SessionPanel({ session }: { session: SessionMeta | null 
           <Icon name="x" size={12} />
         </IconButton>
       </div>
-      {/* jira-tickets JI-8: the interim way into Hand back until the Ticket tab (JI-7) carries
-          its own **Hand back <KEY>…** footer — both call requestHandBack(). Opening writes nothing. */}
-      {session?.ticket && jiraOn && (
-        <div className="session-panel__ticket-bar">
-          <span className="session-panel__ticket-key">{session.ticket.key}</span>
-          <button type="button" className="session-panel__ticket-action" onClick={() => openHandBack(session.id)}>
-            Hand back {session.ticket.key}…
-          </button>
-        </div>
-      )}
       {session && current ? (
         <current.Body key={`${current.id}:${session.id}`} session={session} context={panelContext(session)} />
       ) : (

@@ -1122,3 +1122,14 @@ Frontend only: no Rust, no contract change.
     dismissed mid-run sends no Jira line. A closed, unmerged PR does not count as existing. Only a
     comment Jira accepted is shown as posted; before the click, a PR line that will run shows
     *+ Pull request: <url> — appended once the PR exists* under the field.
+
+## Build notes — stacking JI-7 and JI-8 (FRAN-34 + FRAN-35), 2026-12-10
+
+JI-7 and JI-8 were built side by side off JI-5; the stack puts JI-8 on top of JI-7 and wires the
+seams each left for the other.
+
+1. **One entry point** (supersedes JI-7 note 9 and JI-8 note 7): `requestHandBack({ ticketId,
+   key, sessionId })` (`features/jira/hand-back-request.ts`) opens the Hand back modal on that
+   session — it sets the store `HandBackHost` reads. The listener seam (`onHandBackRequest`), the
+   *not available in this build* toast and JI-8's interim `<KEY> · Hand back <KEY>…` row under the
+   session panel's tab strip are gone: the Ticket tab's footer is the way in.

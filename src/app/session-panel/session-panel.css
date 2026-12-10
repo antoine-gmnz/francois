@@ -57,35 +57,3 @@
 .session-panel__tab-count:empty {
   display: none;
 }
-
-/* jira-tickets JI-8 — interim Hand back entry for a ticket session (the Ticket tab, JI-7,
-   carries the real footer). One neutral row under the tab strip. */
-.session-panel__ticket-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  padding: var(--space-8) var(--space-16);
-  border-bottom: 1px solid var(--line-subtle);
-  flex-shrink: 0;
-}
-.session-panel__ticket-key {
-  color: var(--text-muted);
-  font: var(--type-mono-small);
-}
-.session-panel__ticket-action {
-  margin-left: auto;
-  padding: var(--space-4) var(--space-8);
-  background: var(--bg-raised);
-  border: 1px solid var(--line-default);
-  border-radius: var(--radius-6);
-  color: var(--text-primary);
-  font: var(--type-small);
-  cursor: pointer;
-}
-.session-panel__ticket-action:hover {
-  background: var(--bg-selected);
-}
-.session-panel__ticket-action:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: 2px;
-}

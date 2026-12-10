@@ -523,7 +523,7 @@ function AppShell() {
           roster button) — nothing is pending then. `onCreated` runs BEFORE the
           modal's own `onClose`, so clearing there is what makes the rollback
           below stand down once a session actually exists. */}
-      {/* jira-tickets FR-36 (JI-8): the one Hand back modal, opened by requestHandBack(). */}
+      {/* jira-tickets FR-36 (JI-8): the one Hand back modal, opened by requestHandBack() — the Ticket tab's footer. */}
       <HandBackHost />
 
       {newSessionOpen && (
