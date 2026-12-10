@@ -753,6 +753,39 @@ mod tests {
         assert_eq!(c.ticket.unwrap().status, "validate");
     }
 
+    /// jira-cohorte-bridge FR-3 / FR-8, pinned against the real cohorte 4.2.0 (FRAN-36): a
+    /// ticket filed as `"<KEY> <name>"` gets an id that starts with the lowercased key, keeps its
+    /// title verbatim (the link's title check reads it), echoes `--requester` / `--priority`, and
+    /// a second filing of the same title takes cohorte's `-2` suffix.
+    #[test]
+    fn a_ticket_filed_from_jira_carries_the_key_prefix_in_its_id() {
+        let t = parse_action(
+            include_str!("fixtures/v4.2.0/ticket-create-jira.json"),
+            None,
+            0,
+        )
+        .unwrap()
+        .ticket
+        .unwrap();
+        assert_eq!(t.id, "orb-412-oauth-state-retry");
+        assert_eq!(t.title, "ORB-412 OAuth state retry");
+        assert_eq!(
+            (t.requester.as_str(), t.priority.as_str()),
+            ("Léa M.", "high")
+        );
+        assert_eq!((t.kind.as_str(), t.status.as_str()), ("bug", "validate"));
+        let again = parse_action(
+            include_str!("fixtures/v4.2.0/ticket-create-jira-collision.json"),
+            None,
+            0,
+        )
+        .unwrap()
+        .ticket
+        .unwrap();
+        assert_eq!(again.id, "orb-412-oauth-state-retry-2");
+        assert_eq!(again.title, "ORB-412 OAuth state retry");
+    }
+
     #[test]
     fn a_detach_document_has_a_feature_and_no_ticket() {
         let doc = serde_json::json!({

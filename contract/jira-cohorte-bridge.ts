@@ -1,0 +1,93 @@
+// contract/jira-cohorte-bridge.ts — canonical payload shapes for Jira × cohorte (frontend <-> core).
+// Authored from specs/jira-cohorte-bridge.md §5 (frozen 2026-12-10); implementers import read-only.
+// Same domain `jira`; `Result<T>` (from ./common) wraps every invoke(). The two error codes below
+// are also members of `ErrorCode` in contract/error-code.ts, which the core is compile-checked against.
+//
+// Layering (FRAN-26 stack): JI-9 (FRAN-36) ships the link, `jira_cohorte_settings` (read only —
+// defaults until JI-12 adds the save), `jira_cohorte_draft` and `jira_cohorte_host`. The mirror
+// (JI-10), the CP4 watch (JI-11) and Settings › With cohorte (JI-12) add `jira_links`,
+// `jira_cp4_proposals`, `jira_save_cohorte_settings` and the `link.update` / `mirror` /
+// `cp4.proposal` events on `francois://jira/event`.
+import type { JiraIssueId, JiraKey, TicketRef } from './common';
+import type { CohorteAction, CohorteTicketStatus } from './cohorte-native-v4';
+
+export type StageGroup = 'intake' | 'backlog' | 'working' | 'review' | 'acceptance' | 'done' | 'rejected';
+
+export interface StageMapping {
+  group: StageGroup;
+  status: string | null; // null = not mirrored; default per FR-12
+  post?: boolean; // groups with an "also posts": working(false) review acceptance rejected(true)
+}
+
+export interface JiraCohorteSettings {
+  enabled: boolean; // FR-22, default true
+  stages: StageMapping[]; // exactly one per group
+  todoCountsAsValidated: boolean; // default true
+  offerCohorteFirst: boolean; // default true
+  cp4FromJira: boolean; // default true
+}
+
+export interface JiraCohorteLink {
+  ticketId: JiraIssueId;
+  key: JiraKey;
+  root: string; // cohorte root
+  cohorteId: string;
+  via: 'prefix' | 'ref'; // FR-3/FR-4 or FR-5
+  status: CohorteTicketStatus;
+  group: StageGroup;
+  others: string[]; // also filed as … (FR-3)
+}
+
+export interface Cp4Proposal {
+  ticketId: JiraIssueId;
+  key: JiraKey;
+  cohorteId: string;
+  root: string;
+  verdict: 'ok' | 'not-quite';
+  movedTo: string; // Jira status name
+  by: { accountId: string; displayName: string };
+  at: number;
+  comment?: { body: string; at: number };
+}
+
+// ---- requests ----
+
+/**
+ * `jira_cohorte_draft`. `name` (additive, FRAN-36): the modal's short name, so the title is
+ * `"<KEY> <name>"` as edited; omitted ⇒ the name template's default (FR-8).
+ */
+export interface CohorteDraftInput {
+  key: JiraKey;
+  root: string;
+  name?: string;
+}
+export interface CohorteDraftData {
+  action: Extract<CohorteAction, { verb: 'ticket-create' }>;
+  expectedId: string; // norm(key)-slug, cut at 48 (FR-8)
+  folded: ('requester' | 'priority')[]; // sent inside need because the CLI lacks the flag — empty on 4.2.0
+}
+export interface LinksInput {
+  root?: string; // omit = every root
+}
+export interface CohorteHostInput {
+  ticket: TicketRef; // from the modal's jira_get
+  root: string;
+  cohorteId: string; // must satisfy FR-3 for ticket.key
+  sessionName: string; // the short name, 1..60
+}
+// Status names for the table come from jira-tickets' francois:jira:projectStatuses.
+
+export type JiraCohorteErrorCode =
+  | 'JIRA_COHORTE_ID_MISMATCH' // created id does not carry the key prefix (FR-9.1)
+  | 'JIRA_COHORTE_ALREADY_FILED'; // a linked cohorte ticket exists (FR-7), detail: { cohorteId }
+
+// | Channel                          | Tauri command               | Payload → data                              |
+// |----------------------------------|-----------------------------|---------------------------------------------|
+// | francois:jira:cohorteSettings    | jira_cohorte_settings       | void → JiraCohorteSettings                  |
+// | francois:jira:cohorteDraft       | jira_cohorte_draft          | CohorteDraftInput → CohorteDraftData        |
+// |   errors: JIRA_TICKET_NOT_FOUND, JIRA_PROJECT_NOT_MAPPED, COHORTE_NOT_DETECTED,                 |
+// |           JIRA_COHORTE_ALREADY_FILED, INVALID_INPUT                                             |
+// | francois:jira:cohorteHost        | jira_cohorte_host           | CohorteHostInput → SessionMeta              |
+// |   errors: INVALID_INPUT { field }, JIRA_PROJECT_NOT_MAPPED, JIRA_COHORTE_ID_MISMATCH,           |
+// |           every session_create error                                                           |
+// Filing itself uses cohorte_act / cohorte_confirm_start / cohorte_confirm_input (FR-9).

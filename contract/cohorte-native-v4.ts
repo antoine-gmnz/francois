@@ -215,7 +215,17 @@ export type CohorteAction =
   | { verb: 'checkpoint'; ticket: string; cp: 'cp2'; action: 'continue' | 'correct'; note?: string }   // reframe is person-only: CohortePersonDecision 'cp2-reframe'
   | { verb: 'autopilot'; ticket: string }                                       // autopilot <t> --detach
   | { verb: 'control'; ticket: string; op: CohorteControlOp }                   // autopilot <t> --pause|--cancel|--resume (cohorte-drive-control)
-  | { verb: 'ticket-create'; title: string; need?: string; type?: 'feature' | 'bug' | 'tech'; criteria?: string[] };
+  | {
+      verb: 'ticket-create';
+      title: string;
+      need?: string;
+      type?: 'feature' | 'bug' | 'tech';
+      criteria?: string[];
+      // jira-cohorte-bridge FR-8: cohorte 4.2.0 takes both as flags (pinned by
+      // src-tauri/src/cohorte/fixtures/v4.2.0/ticket-create-jira.json).
+      requester?: string;
+      priority?: 'high' | 'medium' | 'low';
+    };
 export interface CohorteActPayload { root: string; sessionId?: SessionId; action: CohorteAction }
 /** cohorte-drive-control — the drive controls of cohorte ≥ 4.3 and their reply (`cohorte.autopilot-control/1`). */
 export type CohorteControlOp = 'pause' | 'cancel' | 'resume';

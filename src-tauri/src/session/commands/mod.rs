@@ -32,6 +32,8 @@ mod queries;
 /// jira-tickets JI-4 (FRAN-31): `jira_start` + `jira_ticket_sessions` — on the session side,
 /// like `orchestrator_create`, so `jira` never names `session`.
 mod ticket;
+/// jira-cohorte-bridge FR-9b (FRAN-36): `jira_cohorte_host`, the host session of a cohorte-driven ticket.
+mod ticket_host;
 mod turn;
 
 pub use decisions::*;
@@ -40,4 +42,5 @@ pub use orchestrator::*;
 pub use orchestrator_fleet::*;
 pub use queries::*;
 pub use ticket::*;
+pub use ticket_host::*;
 pub use turn::*;

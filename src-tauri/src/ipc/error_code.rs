@@ -318,6 +318,10 @@ pub enum ErrorCode {
     JiraWriteFailed,
     /// jira-tickets
     JiraOutputInvalid,
+    /// jira-cohorte-bridge FR-9.1: the created cohorte id does not carry the key prefix.
+    JiraCohorteIdMismatch,
+    /// jira-cohorte-bridge FR-7: a linked cohorte ticket exists (detail: { cohorteId }).
+    JiraCohorteAlreadyFiled,
 }
 
 impl ErrorCode {
@@ -477,6 +481,8 @@ impl ErrorCode {
         ErrorCode::JiraTicketNotFound,
         ErrorCode::JiraWriteFailed,
         ErrorCode::JiraOutputInvalid,
+        ErrorCode::JiraCohorteIdMismatch,
+        ErrorCode::JiraCohorteAlreadyFiled,
     ];
 
     /// The wire spelling — identical to what `Serialize` produces (pinned by
@@ -636,6 +642,8 @@ impl ErrorCode {
             ErrorCode::JiraTicketNotFound => "JIRA_TICKET_NOT_FOUND",
             ErrorCode::JiraWriteFailed => "JIRA_WRITE_FAILED",
             ErrorCode::JiraOutputInvalid => "JIRA_OUTPUT_INVALID",
+            ErrorCode::JiraCohorteIdMismatch => "JIRA_COHORTE_ID_MISMATCH",
+            ErrorCode::JiraCohorteAlreadyFiled => "JIRA_COHORTE_ALREADY_FILED",
         }
     }
 }

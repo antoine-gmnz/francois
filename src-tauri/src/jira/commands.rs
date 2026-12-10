@@ -312,6 +312,85 @@ pub fn jira_project_statuses(
     result.into()
 }
 
+/// jira-cohorte-bridge (JI-9): `jira.json` › `cohorte`, defaults when absent (FR-22/FR-23).
+pub fn cohorte_settings(app: &AppHandle) -> super::bridge::JiraCohorteSettings {
+    data_dir(app)
+        .map(|d| super::bridge::load_cohorte_settings(&d))
+        .unwrap_or_default()
+}
+
+/// francois:jira:cohorteSettings — `void` → `JiraCohorteSettings` (jira-cohorte-bridge FR-22/FR-23).
+/// JI-9 reads; JI-12 (FRAN-39) adds `jira_save_cohorte_settings`.
+#[tauri::command(async)]
+pub fn jira_cohorte_settings(app: AppHandle) -> IpcResult<super::bridge::JiraCohorteSettings> {
+    Ok::<_, AppError>(cohorte_settings(&app)).into()
+}
+
+/// francois:jira:cohorteDraft — `CohorteDraftInput { key, root, name? }` → `CohorteDraftData`
+/// (jira-cohorte-bridge FR-7/FR-8). Reads the issue once; writes nothing anywhere. Refuses a
+/// ticket cohorte already drives (`JIRA_COHORTE_ALREADY_FILED`, FR-7) and a root that is not the
+/// mapped project's detected cohorte root.
+#[tauri::command(async)]
+pub fn jira_cohorte_draft(
+    app: AppHandle,
+    state: State<'_, Arc<JiraState>>,
+    key: String,
+    root: String,
+    name: Option<String>,
+) -> IpcResult<super::bridge::CohorteDraftData> {
+    use super::bridge;
+    let result = (|| {
+        let key = key.trim();
+        super::link::check_fileable(key)?;
+        let settings = settings(&app)?;
+        if !settings.enabled {
+            return Err(super::tickets::not_enabled());
+        }
+        if settings.project_for(super::project_of(key)).is_none() {
+            return Err(AppError::with_detail(
+                ErrorCode::JiraProjectNotMapped,
+                "This Jira project is not mapped in Settings › Jira.",
+                serde_json::json!({ "projectKey": super::project_of(key) }),
+            ));
+        }
+        let cohorte = app.state::<crate::cohorte::CohorteState>();
+        let view = bridge::bridge_root(
+            &settings,
+            &cohorte_settings(&app),
+            key,
+            |id| crate::project::name_and_root(&app, id).ok().map(|(_, r)| r),
+            |dir| crate::cohorte::view_for_dir(&cohorte, dir),
+        )
+        .ok_or_else(|| {
+            AppError::new(
+                ErrorCode::CohorteNotDetected,
+                "cohorte 4.2 or later is not detected for this ticket's project.",
+            )
+        })?;
+        if !crate::cohorte::same_root(&view.root, &root) {
+            return Err(AppError::with_detail(
+                ErrorCode::InvalidInput,
+                "That is not this project's cohorte root.",
+                serde_json::json!({ "field": "root" }),
+            ));
+        }
+        if let Some(link) = bridge::link_in(key, &view).filter(bridge::KeyLink::is_active) {
+            return Err(bridge::already_filed(&link));
+        }
+        let issue = state.service.client.issue(key)?;
+        let mut src = bridge::DraftSource::from_issue(&issue, &settings.criteria_source);
+        src.key = key.to_string();
+        let name = name
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .unwrap_or(issue.summary.as_str());
+        bridge::draft(&src, name)
+    })();
+    after(&app, &result);
+    result.into()
+}
+
 /// JI-4 (FRAN-31): the saved settings (orphans swept) for `jira_start`, which lives on the
 /// session side (`session::commands::ticket`) so `jira` never names `session`.
 pub fn current_settings(app: &AppHandle) -> Result<JiraSettings, AppError> {
@@ -319,12 +398,18 @@ pub fn current_settings(app: &AppHandle) -> Result<JiraSettings, AppError> {
 }
 
 /// FR-18 step 3 / FR-31: the start write, through the app's one client (`writes.rs`).
+///
+/// jira-cohorte-bridge FR-10: a ticket cohorte drives gets `skipped / cohorte` instead.
 pub fn start_write(
     app: &AppHandle,
     settings: &JiraSettings,
     issue_id: &str,
+    issue_key: &str,
     ticked: bool,
 ) -> super::JiraWriteResult {
+    if ticked && super::bridge::driven_by_cohorte(app, settings, issue_key).is_some() {
+        return super::writes::start_skipped_for_cohorte(now_ms());
+    }
     let state = app.state::<Arc<JiraState>>();
     let r = super::writes::start_transition(
         state.service.client.as_ref(),
@@ -457,6 +542,14 @@ pub fn hand_back_writes(
 ) -> Result<Vec<super::JiraWriteResult>, AppError> {
     super::writes::validate(lines)?;
     let settings = settings(app)?;
+    // jira-cohorte-bridge FR-10: while cohorte drives the ticket, Francois's own hand-back writes
+    // are off (the mirror, JI-10, is its only Jira writer).
+    if super::bridge::driven_by_cohorte(app, &settings, issue_key).is_some() {
+        return Ok(super::writes::hand_back_skipped_for_cohorte(
+            lines,
+            now_ms(),
+        ));
+    }
     let state = app.state::<Arc<JiraState>>();
     let target = super::writes::Target {
         issue_id,

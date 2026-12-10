@@ -26,6 +26,9 @@
 //!  * `work`       — the ticket work record, `jira-work.json` (JI-7, FR-20/FR-26/FR-27): criteria
 //!    checks aligned by text, set only by the user; session proposals in memory.
 //!  * `report`     — FR-27's core-authored report prompt and the pure ```francois-criteria parser.
+//!  * `link`       — jira-cohorte-bridge FR-2–FR-5 (JI-9): the key-prefix join, pure.
+//!  * `bridge`     — jira-cohorte-bridge JI-9: the bridge's settings (read), FR-1's gate, the
+//!    "is this ticket driven by cohorte" query (FR-10) and the `ticket create` draft (FR-8).
 //!  * `commands`   — the Tauri command surface.
 //!
 //! Confidentiality (FR-5, FR-39): no ticket text reaches a log line, and nothing in this module
@@ -35,6 +38,7 @@
 //! `jira/<site>.token` (written by `credentials` alone, the token user-only, FR-3b).
 
 mod adf;
+pub mod bridge;
 mod brief;
 mod client;
 mod commands;
@@ -43,6 +47,7 @@ mod credentials;
 mod criteria;
 mod jql;
 mod json;
+pub mod link;
 pub mod report;
 mod rest;
 mod settings;
@@ -370,6 +375,8 @@ pub enum WriteReason {
     Disabled,
     NotMapped,
     NoStatus,
+    /// jira-cohorte-bridge FR-10: cohorte drives the ticket, so this write is off.
+    Cohorte,
 }
 
 /// contract `JiraWriteResult`.

@@ -51,6 +51,11 @@ pub enum Action {
         kind: Option<String>,
         #[serde(default)]
         criteria: Option<Vec<String>>,
+        /// jira-cohorte-bridge FR-8 — both are `ticket create` flags in cohorte 4.2.0.
+        #[serde(default)]
+        requester: Option<String>,
+        #[serde(default)]
+        priority: Option<String>,
     },
 }
 
@@ -217,6 +222,8 @@ pub fn argv(action: &Action) -> Result<Vec<String>, AppError> {
             need,
             kind,
             criteria,
+            requester,
+            priority,
         } => {
             let mut v = vec![
                 s("ticket"),
@@ -246,6 +253,15 @@ pub fn argv(action: &Action) -> Result<Vec<String>, AppError> {
             }
             for c in criteria {
                 v.push(bound("--criteria", one_line(c, "A criterion")?));
+            }
+            if let Some(r) = requester.as_deref().filter(|r| !r.trim().is_empty()) {
+                v.push(bound("--requester", one_line(r, "A requester")?));
+            }
+            if let Some(p) = priority {
+                if !["high", "medium", "low"].contains(&p.as_str()) {
+                    return Err(invalid("The priority must be high, medium or low."));
+                }
+                v.extend([s("--priority"), p.clone()]);
             }
             v
         }
@@ -485,12 +501,45 @@ mod tests {
             json!({"verb":"lead","ticket":"T-1","note":"   "}),
             json!({"verb":"ticket-create","title":"  "}),
             json!({"verb":"ticket-create","title":"t","type":"epic"}),
+            json!({"verb":"ticket-create","title":"t","priority":"urgent"}),
         ] {
             let e = argv(&parse(bad.clone()))
                 .err()
                 .unwrap_or_else(|| panic!("{bad}"));
             assert_eq!(e.code, ErrorCode::InvalidInput, "{bad}");
         }
+    }
+
+    /// jira-cohorte-bridge FR-8: cohorte 4.2.0 takes `--requester` and `--priority` on
+    /// `ticket create` (fixture `v4.2.0/ticket-create-jira.json` echoes both back). A blank
+    /// requester is omitted; the requester is one bound argv element, so it cannot become a flag.
+    #[test]
+    fn ticket_create_sends_requester_and_priority_as_flags() {
+        let v = argv(&parse(
+            serde_json::json!({"verb":"ticket-create","title":"ORB-412 OAuth state retry",
+            "type":"bug","requester":"Léa M.","priority":"high"}),
+        ))
+        .unwrap();
+        assert_eq!(
+            v,
+            vec![
+                "ticket",
+                "create",
+                "--title=ORB-412 OAuth state retry",
+                "--status",
+                "validate",
+                "--type",
+                "bug",
+                "--requester=Léa M.",
+                "--priority",
+                "high",
+            ]
+        );
+        let blank = argv(&parse(
+            serde_json::json!({"verb":"ticket-create","title":"t","requester":"  "}),
+        ))
+        .unwrap();
+        assert!(!blank.iter().any(|a| a.starts_with("--requester")));
     }
 
     #[test]

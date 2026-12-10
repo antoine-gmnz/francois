@@ -29,6 +29,9 @@ mod run_log;
 mod schema;
 mod watch;
 
+pub use actions::{
+    argv as action_argv, check_ticket as check_ticket_id, Action, CRITERIA_MAX, NOTE_MAX_BYTES,
+};
 pub use commands::*;
 
 use serde::Serialize;
@@ -420,10 +423,113 @@ impl CohorteState {
     }
 }
 
+// ---------- read-only view for other domains (jira-cohorte-bridge) ----------
+
+/// What another domain may read of a detected root: the cached detection and the last kept
+/// documents. Built by [`view_for_dir`] — no spawn, no file read (FR-6 stays intact), so a caller
+/// on a command thread never waits on the CLI. `jira::bridge` reads it; `cohorte` never names
+/// `jira` (no module cycle). JI-10's mirror subscribes to the same documents.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RootView {
+    pub root: String,
+    /// The detected CLI version (`4.2.0`), for UI strings (spec §10.4).
+    pub version: Option<String>,
+    pub tickets: Vec<Ticket>,
+    /// ticket id → its feature's phase, for the features the poller has seen.
+    pub phases: HashMap<String, String>,
+}
+
+fn trim_sep(p: &str) -> &str {
+    let t = p.trim_end_matches(['/', '\\']);
+    if t.is_empty() {
+        p
+    } else {
+        t
+    }
+}
+
+/// The detected root a directory resolves to, read from the detection cache only: the entry for
+/// `dir` itself, else a detection whose root is `dir`. `None` unless `detected` — a missing or
+/// incompatible CLI (< 4.2 / ≥ 5) is no root (jira-cohorte-bridge FR-1).
+pub(crate) fn detected_view(inner: &Inner, dir: &str) -> Option<RootView> {
+    let want = trim_sep(dir);
+    let d = inner
+        .detections
+        .iter()
+        .find(|(k, _)| trim_sep(k) == want)
+        .map(|(_, d)| d)
+        .filter(|d| d.state == DetectState::Detected)
+        .or_else(|| {
+            inner.detections.values().find(|d| {
+                d.state == DetectState::Detected && d.root.as_deref().map(trim_sep) == Some(want)
+            })
+        })?;
+    let root = d.root.clone()?;
+    let docs = inner.docs.get(&root);
+    Some(RootView {
+        version: d.cli.as_ref().map(|c| c.version.clone()),
+        tickets: docs.map(|d| d.tickets.clone()).unwrap_or_default(),
+        phases: docs
+            .map(|d| {
+                d.features
+                    .values()
+                    .map(|f| (f.feature.ticket_id.clone(), f.feature.phase.clone()))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        root,
+    })
+}
+
+/// Two spellings of one root (a trailing separator aside).
+pub fn same_root(a: &str, b: &str) -> bool {
+    trim_sep(a) == trim_sep(b)
+}
+
+/// [`detected_view`] over the app's state.
+pub fn view_for_dir(state: &CohorteState, dir: &str) -> Option<RootView> {
+    detected_view(&state.lock(), dir)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn detection(state: DetectState, root: &str) -> Detection {
+        Detection {
+            state,
+            root: Some(root.into()),
+            via_worktree: None,
+            cli: Some(CliInfo {
+                version: "4.2.0".into(),
+                path: "/bin/cohorte".into(),
+            }),
+            supported_range: SUPPORTED_RANGE,
+        }
+    }
+
+    #[test]
+    fn a_view_comes_from_the_caches_only_and_only_when_detected() {
+        let mut inner = Inner::default();
+        assert_eq!(detected_view(&inner, "/p"), None);
+        inner
+            .detections
+            .insert("/p/sub".into(), detection(DetectState::Detected, "/p"));
+        inner.detections.insert(
+            "/old".into(),
+            detection(DetectState::CliIncompatible, "/old"),
+        );
+        let v = detected_view(&inner, "/p/sub/").unwrap();
+        assert_eq!(
+            (v.root.as_str(), v.version.as_deref()),
+            ("/p", Some("4.2.0"))
+        );
+        assert!(v.tickets.is_empty());
+        // By its root too, and never for an incompatible CLI.
+        assert_eq!(detected_view(&inner, "/p").unwrap().root, "/p");
+        assert_eq!(detected_view(&inner, "/old"), None);
+    }
 
     /// The `CohorteEvent` union: dotted `type` tags and camelCase fields,
     /// exactly as contract/cohorte-native-v4.ts names them.

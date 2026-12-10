@@ -104,7 +104,8 @@ export type JiraWriteKind = 'startTransition' | 'handBackTransition' | 'handBack
 export interface JiraWriteResult {
   kind: JiraWriteKind;
   outcome: 'done' | 'skipped' | 'failed';
-  reason?: 'notInWorkflow' | 'already' | 'disabled' | 'notMapped' | 'noStatus'; // noStatus: none picked (FR-11)
+  // noStatus: none picked (FR-11). cohorte: the ticket is driven by cohorte (jira-cohorte-bridge FR-10).
+  reason?: 'notInWorkflow' | 'already' | 'disabled' | 'notMapped' | 'noStatus' | 'cohorte';
   error?: AppError;                               // outcome === 'failed'
   at: number;
 }
