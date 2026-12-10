@@ -142,6 +142,8 @@ impl OrchestratorGate {
             p.orchestrator_id == orchestrator_id && Some(p.request_id.as_str()) != ignore_request
         });
         let resolved = check_and_resolve(&snap, steps)?;
+        // After resolution, so it covers the default `orch/<slug>/<step>` too.
+        super::branch::check_branches(&resolved)?;
         let argv = argv::render(&snap.name, &resolved);
         Ok((resolved, argv, snap.config.ask_before_spawning))
     }

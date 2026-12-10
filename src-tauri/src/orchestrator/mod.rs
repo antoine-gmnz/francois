@@ -9,6 +9,7 @@
 //!  * `turn.rs` — the per-turn argv (FR-3/FR-4), pure.
 //!  * `policy.rs` — FR-7 checks and FR-8 resolution over a snapshot, pure.
 //!  * `argv.rs` — FR-11's canonical plan command line, pure.
+//!  * `branch.rs` — the plan-time branch check (FR-7/FR-10), pure.
 //!  * `fleet.rs` — accepted steps and the `FleetState` view, pure.
 //!  * `gate.rs` — `OrchestratorGate` (FR-6..FR-11, FR-13) over `GateHost`.
 //!
@@ -22,6 +23,7 @@
 #![allow(dead_code)]
 
 pub(crate) mod argv;
+pub(crate) mod branch;
 pub(crate) mod fleet;
 pub(crate) mod gate;
 pub(crate) mod persist;

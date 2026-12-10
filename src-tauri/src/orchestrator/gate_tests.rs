@@ -582,3 +582,53 @@ fn removing_the_orchestrator_denies_its_pending_plan() {
     assert_eq!(gate.state(&caller("o1"), &id).unwrap(), want);
     gate.deny_pending_of("o1", "again"); // nothing pending: a no-op
 }
+
+// ---- plan-time branch check (FR-7/FR-10, §10 2026-12-10) ----
+
+#[test]
+fn a_bad_or_duplicate_branch_refuses_the_submit_and_parks_nothing() {
+    let (gate, host) = gate_with(snapshot());
+    let mut bad = two_steps();
+    bad.steps[1].branch = Some("feat/x..y".into());
+    let e = gate.submit(&caller("o1"), bad).unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+    assert_eq!(e.detail.unwrap(), json!({ "step": 2, "field": "branch" }));
+    let mut dup = two_steps();
+    dup.steps[1].branch = Some("orch/release/a".into()); // step 1's default
+    let e = gate.submit(&caller("o1"), dup).unwrap_err();
+    assert_eq!(e.detail.unwrap(), json!({ "step": 2, "field": "branch" }));
+    assert!(gate.pending_of("o1").is_none());
+    assert!(host.changes.lock().unwrap().is_empty());
+}
+
+#[test]
+fn the_default_branch_is_checked_too() {
+    let mut snap = snapshot();
+    snap.branch_segment = "bad.lock".into();
+    let (gate, _) = gate_with(snap);
+    let e = gate.submit(&caller("o1"), two_steps()).unwrap_err();
+    assert_eq!(e.detail.unwrap(), json!({ "step": 1, "field": "branch" }));
+}
+
+#[test]
+fn an_edit_with_a_bad_branch_leaves_the_pending_plan_unchanged() {
+    let (gate, _) = gate_with(snapshot());
+    let id = park(&gate);
+    let before = gate.pending_of("o1").unwrap();
+    for branch in ["has space", "orch/release/a"] {
+        let mut steps: Vec<EditPlanStep> = before.steps.iter().map(edit_step).collect();
+        steps[1].branch = Some(branch.into());
+        let e = gate
+            .edit_plan(EditPlanInput {
+                request_id: id.clone(),
+                steps,
+            })
+            .unwrap_err();
+        assert_eq!(
+            e.detail.unwrap(),
+            json!({ "step": 2, "field": "branch" }),
+            "{branch}"
+        );
+    }
+    assert_eq!(gate.pending_of("o1").unwrap(), before);
+}
