@@ -69,6 +69,17 @@ export function renderBranch(template: string, t: TemplateTicket, sessionName: s
   return fill(template, { key: t.key, type: branchType(t.type), slug: slug(sessionName, t.key) });
 }
 
+/**
+ * FR-21: the default branch of a second (third, …) session on a ticket — the first session's
+ * branch with `-2` (`-3`, …) appended, the first suffix not already `taken`.
+ */
+export function nextTicketBranch(first: string, taken: readonly string[]): string {
+  for (let n = 2; ; n += 1) {
+    const candidate = `${first}-${n}`;
+    if (!taken.includes(candidate)) return candidate;
+  }
+}
+
 /** FR-10: why a template would be refused on save, or null. Same words as the core. */
 export function templateProblem(template: string, kind: 'branch' | 'sessionName'): string | null {
   if (template.trim() === '') return 'The template cannot be empty.';

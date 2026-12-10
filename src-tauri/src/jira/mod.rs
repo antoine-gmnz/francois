@@ -15,6 +15,11 @@
 //!    write, the orphan sweep, the status names offered to the write pickers.
 //!  * `connection` — the connection probe → `JiraConnection` (FR-4).
 //!  * `tickets`    — list + detail over any client, the per-verb gates and the list cache (FR-5, FR-16, FR-17).
+//!  * `start`      — `jira_start` (JI-4, FR-18): input validation and the create → brief → write
+//!    order, over injected steps. The session side (`session::commands::ticket`) supplies them,
+//!    so this module never reaches into `session` (no `jira <-> session` module cycle).
+//!  * `writes`     — the only caller of a `JiraClient` write method (FR-30); JI-4 adds the start
+//!    transition (FR-31, FR-33).
 //!  * `commands`   — the Tauri command surface.
 //!
 //! Confidentiality (FR-5, FR-39): no ticket text reaches a log line, and nothing in this module
@@ -32,8 +37,10 @@ mod jql;
 mod json;
 mod settings;
 mod slug;
+pub mod start;
 mod status;
 mod tickets;
+mod writes;
 
 pub use commands::*;
 
@@ -303,10 +310,8 @@ pub struct JiraTicketDetail {
     pub moved_to: Option<String>,
 }
 
-/// `TicketRef` (contract/ticket-ref.ts, re-exported by common.ts). Mirrored here so the contract
-/// shape is pinned by a round-trip test now; `SessionMeta.ticket` (FR-19) lands with JI-4.
+/// `TicketRef` (contract/ticket-ref.ts, re-exported by common.ts) — `SessionMeta.ticket` (FR-19).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))] // JI-4 (FRAN-31) puts it on SessionMeta
 pub struct TicketRef {
     pub id: String,
     pub key: String,
@@ -314,6 +319,49 @@ pub struct TicketRef {
     pub summary: String,
     #[serde(rename = "type")]
     pub kind: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum JiraWriteKind {
+    StartTransition,
+    #[allow(dead_code)] // JI-8 (FRAN-35): hand back
+    HandBackTransition,
+    #[allow(dead_code)] // JI-8 (FRAN-35): hand back
+    HandBackComment,
+    #[allow(dead_code)] // JI-8 (FRAN-35): hand back
+    Worklog,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum WriteOutcome {
+    Done,
+    Skipped,
+    Failed,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum WriteReason {
+    NotInWorkflow,
+    Already,
+    Disabled,
+    #[allow(dead_code)] // JI-8 (FRAN-35): a mapping removed after start
+    NotMapped,
+    NoStatus,
+}
+
+/// contract `JiraWriteResult`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct JiraWriteResult {
+    pub kind: JiraWriteKind,
+    pub outcome: WriteOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<WriteReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<AppError>,
+    pub at: i64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

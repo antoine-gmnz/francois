@@ -173,18 +173,19 @@ pub(crate) use commands::create_session_impl;
 pub(crate) use commands::switch_permission_mode_in_engine;
 pub(crate) use commands::validate_catalog_selection;
 pub use commands::{
-    __cmd__conversation_get_transcript, __cmd__orchestrator_config, __cmd__orchestrator_create,
-    __cmd__orchestrator_decide, __cmd__orchestrator_drop_step, __cmd__orchestrator_edit_plan,
-    __cmd__orchestrator_fleet, __cmd__orchestrator_set_limits, __cmd__orchestrator_set_paused,
-    __cmd__orchestrator_start_now, __cmd__orchestrator_stop_all, __cmd__permissions_decide,
-    __cmd__session_answer_question, __cmd__session_clear, __cmd__session_compact,
-    __cmd__session_create, __cmd__session_interrupt, __cmd__session_list,
-    __cmd__session_open_request_url, __cmd__session_pick_directory, __cmd__session_remove,
-    __cmd__session_rename, __cmd__session_send, __cmd__session_switch_advisor,
-    __cmd__session_switch_effort, __cmd__session_switch_model,
+    __cmd__conversation_get_transcript, __cmd__jira_start, __cmd__jira_ticket_sessions,
+    __cmd__orchestrator_config, __cmd__orchestrator_create, __cmd__orchestrator_decide,
+    __cmd__orchestrator_drop_step, __cmd__orchestrator_edit_plan, __cmd__orchestrator_fleet,
+    __cmd__orchestrator_set_limits, __cmd__orchestrator_set_paused, __cmd__orchestrator_start_now,
+    __cmd__orchestrator_stop_all, __cmd__permissions_decide, __cmd__session_answer_question,
+    __cmd__session_clear, __cmd__session_compact, __cmd__session_create, __cmd__session_interrupt,
+    __cmd__session_list, __cmd__session_open_request_url, __cmd__session_pick_directory,
+    __cmd__session_remove, __cmd__session_rename, __cmd__session_send,
+    __cmd__session_switch_advisor, __cmd__session_switch_effort, __cmd__session_switch_model,
     __cmd__session_switch_permission_mode, __cmd__session_switch_response_mode,
     __cmd__session_unqueue, __cmd__session_update_settings,
-    __tauri_command_name_conversation_get_transcript, __tauri_command_name_orchestrator_config,
+    __tauri_command_name_conversation_get_transcript, __tauri_command_name_jira_start,
+    __tauri_command_name_jira_ticket_sessions, __tauri_command_name_orchestrator_config,
     __tauri_command_name_orchestrator_create, __tauri_command_name_orchestrator_decide,
     __tauri_command_name_orchestrator_drop_step, __tauri_command_name_orchestrator_edit_plan,
     __tauri_command_name_orchestrator_fleet, __tauri_command_name_orchestrator_set_limits,
@@ -200,14 +201,15 @@ pub use commands::{
     __tauri_command_name_session_switch_permission_mode,
     __tauri_command_name_session_switch_response_mode, __tauri_command_name_session_unqueue,
     __tauri_command_name_session_update_settings, apply_model_switch, conversation_get_transcript,
-    do_send, orchestrator_config, orchestrator_create, orchestrator_decide, orchestrator_drop_step,
-    orchestrator_edit_plan, orchestrator_fleet, orchestrator_set_limits, orchestrator_set_paused,
-    orchestrator_start_now, orchestrator_stop_all, permissions_decide, session_answer_question,
-    session_clear, session_compact, session_create, session_interrupt, session_list,
-    session_open_request_url, session_pick_directory, session_remove, session_rename, session_send,
-    session_switch_advisor, session_switch_effort, session_switch_model,
-    session_switch_permission_mode, session_switch_response_mode, session_unqueue,
-    session_update_settings, SendSource, SessionSettingsPatch,
+    do_send, jira_start, jira_ticket_sessions, orchestrator_config, orchestrator_create,
+    orchestrator_decide, orchestrator_drop_step, orchestrator_edit_plan, orchestrator_fleet,
+    orchestrator_set_limits, orchestrator_set_paused, orchestrator_start_now,
+    orchestrator_stop_all, permissions_decide, session_answer_question, session_clear,
+    session_compact, session_create, session_interrupt, session_list, session_open_request_url,
+    session_pick_directory, session_remove, session_rename, session_send, session_switch_advisor,
+    session_switch_effort, session_switch_model, session_switch_permission_mode,
+    session_switch_response_mode, session_unqueue, session_update_settings, SendSource,
+    SessionSettingsPatch,
 };
 #[cfg(test)]
 pub(crate) use control::QuestionOption;
@@ -524,6 +526,10 @@ pub struct SessionMeta {
     /// orchestrator FR-1: present ⇔ this session is an orchestrator; set at creation only.
     #[serde(skip_serializing_if = "Option::is_none")]
     orchestrator: Option<crate::orchestrator::OrchestratorMarker>,
+    /// jira-tickets FR-19: the Jira ticket this session works; set at creation
+    /// only, never edited. Omitted (never null) on every other session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ticket: Option<crate::jira::TicketRef>,
 }
 
 #[derive(Serialize, Clone)]
@@ -1062,6 +1068,8 @@ pub struct Session {
     /// orchestrator FR-23: config + paused + accepted steps. The pending plan and
     /// the meters are memory-only and live elsewhere.
     fleet: Option<crate::orchestrator::persist::PersistedFleet>,
+    /// jira-tickets FR-19: `SessionMeta.ticket`, persisted, set at creation only.
+    ticket: Option<crate::jira::TicketRef>,
 }
 
 impl Engine {
@@ -1227,6 +1235,7 @@ impl Session {
             parent_id: None,
             orchestrator: None,
             fleet: None,
+            ticket: None,
         }
     }
 
@@ -1323,6 +1332,7 @@ impl Session {
             retry: self.retry.clone(),
             parent_id: self.parent_id.clone(),
             orchestrator: self.orchestrator.clone(),
+            ticket: self.ticket.clone(),
         }
     }
 

@@ -123,6 +123,8 @@ export interface JiraListInput {
 export interface JiraListData { tickets: JiraTicketSummary[]; total: number; truncated: boolean }
 export interface JiraKeyInput { key: JiraKey }
 export interface JiraTicketInput { ticketId: JiraIssueId }
+// JI-4 (FRAN-31) build note 5: `jira_ticket_sessions` takes `JiraTicketInput` and returns
+// `SessionMeta[]` — every session whose `ticket.id` matches, oldest first (additive verb).
 
 export interface JiraStartInput {
   ticket: TicketRef;                              // from the modal's jira_get — no Jira call at create (FR-18)

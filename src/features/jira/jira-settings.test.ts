@@ -7,6 +7,7 @@ import {
   connectionView,
   isProjectKey,
   mappingProblem,
+  nextTicketBranch,
   PREVIEW_TICKET,
   preselectStatuses,
   renderBranch,
@@ -65,6 +66,15 @@ describe('template rendering (FR-10)', () => {
 
   it('offers {summary} to the session name only, verbatim', () => {
     expect(renderSessionName('{key} {summary}', { key: 'A1-3', type: 'Task', summary: 'Do It' })).toBe('A1-3 Do It');
+  });
+});
+
+describe('nextTicketBranch (FR-21: a second session on a ticket)', () => {
+  it('appends -2, -3, … to the first session\'s branch, skipping the ones taken', () => {
+    const first = 'fix/ORB-412-oauth-state-retry';
+    expect(nextTicketBranch(first, [first])).toBe('fix/ORB-412-oauth-state-retry-2');
+    expect(nextTicketBranch(first, [first, `${first}-2`])).toBe('fix/ORB-412-oauth-state-retry-3');
+    expect(nextTicketBranch(first, [first, `${first}-3`])).toBe('fix/ORB-412-oauth-state-retry-2');
   });
 });
 

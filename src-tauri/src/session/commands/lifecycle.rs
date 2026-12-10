@@ -744,8 +744,10 @@ pub(crate) fn create_session_impl(
                 None => session,
             };
             // orchestrator FR-19: a child's parent, stamped here and nowhere else.
+            // jira-tickets FR-19: the ticket, stamped here and nowhere else.
             let session = Session {
                 parent_id: preset.as_ref().and_then(|p| p.parent_id.clone()),
+                ticket: preset.as_ref().and_then(|p| p.ticket.clone()),
                 ..session
             };
             let meta_before = session.meta(&app);

@@ -550,6 +550,7 @@ export type JiraErrorCode =
 | `francois:jira:list` | `jira_list` | `JiraListInput` → `JiraListData` | `JIRA_NO_MAPPING`, `JIRA_JQL_INVALID`, `JIRA_CLI_MISSING`, `JIRA_NOT_CONNECTED`, `JIRA_UNREACHABLE`, `JIRA_OUTPUT_INVALID` |
 | `francois:jira:get` | `jira_get` | `JiraKeyInput` → `JiraTicketDetail` | `JIRA_TICKET_NOT_FOUND`, `JIRA_PROJECT_NOT_MAPPED`, `JIRA_UNREACHABLE`, `JIRA_NOT_CONNECTED`, `JIRA_OUTPUT_INVALID` |
 | `francois:jira:start` | `jira_start` | `JiraStartInput` → `JiraStartData` | `INVALID_INPUT { field }`, `JIRA_PROJECT_NOT_MAPPED`, every `session_create` / worktree error; Jira failures come back as `writes` results only |
+| `francois:jira:ticketSessions` | `jira_ticket_sessions` | `JiraTicketInput` → `SessionMeta[]` | — (JI-4 build note 5) |
 | `francois:jira:work` | `jira_work` | `JiraTicketInput` → `TicketWork` | `JIRA_TICKET_NOT_FOUND` (no record) |
 | `francois:jira:setCriterion` | `jira_set_criterion` | `SetCriterionInput` → `TicketWork` | `INVALID_INPUT`, `JIRA_TICKET_NOT_FOUND` |
 | `francois:jira:requestReport` | `jira_request_report` | `RequestReportInput` → `void` | `SESSION_NOT_FOUND`, `SESSION_BUSY`, `INVALID_INPUT` (no ticket) |
@@ -811,3 +812,54 @@ Decisions taken while building §4.1/§4.3. Notes 3, 4, 9 and 10 **change or nar
     checked against the 66 / L66 screenshots only — the page was not rendered in a running app.
 13. **Orphan sweep at startup** is safe: `project::load_projects` runs synchronously in
     `.setup()`, before any IPC, so `initJiraFeed`'s read sees the loaded registry.
+
+
+## Build notes — JI-4 (FRAN-31), 2026-12-10
+
+1. **`jira_start`, not a widened `session_create`.** The ticket asks for `session_create` to take
+   `ticket` + `brief`; the frozen contract already chose `jira_start` (FR-18, §5), so
+   `session_create`'s wire is byte-identical and a session without a ticket is created exactly as
+   before. `ticket` reaches the session through the core-only `CreatePreset` (like the
+   orchestrator's `parentId`), stamped in `create_session_impl` and nowhere else.
+2. **Where it lives.** `jira_start` and `jira_ticket_sessions` are in
+   `session/commands/ticket.rs` (the `orchestrator_create` precedent); the validation and the
+   create → brief → write order are pure in `jira/start.rs` over three injected steps, and the
+   start write is in `jira/writes.rs` (FR-30). `jira` never names `session`, so no new
+   `jira <-> session` module cycle.
+3. **A brief that fails to send** returns that error and **skips the start write**: the session
+   exists (it is in the roster), but nothing started, so Jira is not told work began. A create
+   failure returns before any Jira call (tested).
+4. **Project defaults applied** (FR-18 step 1): model (unless the modal chose one), effort,
+   permission mode, runtime, `allowGit`, account and response mode, from `project::session_seed`.
+   **A default profile is not applied** — resolving its system prompt and argv is the modal's job
+   today (projects FR-19); JI-5 can pass a profile once `JiraStartInput` carries one.
+5. **`jira_ticket_sessions { ticketId }` → `SessionMeta[]`** (additive verb, like `refresh?`):
+   the ticket names it `jira_ticket_sessions(key)`, but sessions are matched on `ticket.id`
+   (Jira's stable id, §7 *moved*), oldest first, derived from the live engine — nothing persisted.
+6. **`jira-work.json` / `TicketWork` (FR-20) is not created yet.** Nothing in JI-4 reads it, and
+   its contents (criteria checks, `activeMs`, `lastWrites`) are JI-7/JI-8's; the session list it
+   would hold is derived (note 5). `jira_work` lands with the record. The confidentiality test
+   (`the_module_neither_logs_nor_writes_files`) will need `work.rs` exempted like `settings.rs`.
+7. **The brief is sent with a new `SendSource::Brief`**: raw like `Skill` (an edited brief that
+   starts with `/model` is a message, not a command) but asking no runtime capability, so Claude
+   Code, Codex, Grok and endpoint sessions all receive it through the same `do_send` →
+   `begin_turn` path as a typed first message (user block buffered, persisted, `message.user`).
+8. **Start write (FR-31/FR-33) under `acli`**: the current status is read (`issue`), *already*
+   there ⇒ `skipped/already`; the offered transitions are matched by name ⇒ `notInWorkflow` when
+   absent. `acli` cannot list transitions (JI-2 note 3), so the **saved name is passed as is** —
+   `acli` transitions by exact status name, nothing is mapped to a "closest" one — and Jira's
+   refusal comes back `failed`. Disabled / unticked / Jira off ⇒ `skipped/disabled`, no status ⇒
+   `skipped/noStatus`, both with no `acli` call. JI-8 owns the rest of `writes.rs`.
+9. **Templates stay in the frontend** (JI-3 note 11): the modal sends the rendered `branch` and
+   `sessionName`, which the core re-validates (branch: `git check-ref-format --branch` rules + no
+   leading `-`; name 1–60 chars). FR-21's `-2`/`-3` default is `nextTicketBranch` in
+   `features/jira/jira-settings.ts` (unit-tested) for JI-5's modal to use. A branch that exists is
+   reused, one checked out elsewhere is `WORKTREE_BRANCH_IN_USE` — unchanged session-worktree FR-5.
+10. **Argv unchanged without a ticket**: `spawn.rs`, `child_env.rs` and every adapter's args are
+    untouched; their existing argv tests still pass. A ticket only adds the `ticket` key to the
+    session record and to `session.meta`.
+11. **Open: Grok passes the prompt as argv** (`-p <PROMPT>`), so on Windows a brief near the
+    64 KiB bound exceeds the ~32K command line. The default brief is ≤ 32 KiB (FR-14); an edited
+    one over that fails to send on a Grok session (note 3) — a pre-existing limit for any long
+    Grok message, not addressed here.
+

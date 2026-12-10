@@ -29,6 +29,9 @@ mod queries;
 /// pi-turn-controls: `session_submit` / `session_clear_queue` — the explicit-
 /// delivery send and the bulk queue clear. A new file per this feature's own
 /// ownership notes, rather than growing `turn.rs`.
+/// jira-tickets JI-4 (FRAN-31): `jira_start` + `jira_ticket_sessions` — on the session side,
+/// like `orchestrator_create`, so `jira` never names `session`.
+mod ticket;
 mod turn;
 
 pub use decisions::*;
@@ -36,4 +39,5 @@ pub use lifecycle::*;
 pub use orchestrator::*;
 pub use orchestrator_fleet::*;
 pub use queries::*;
+pub use ticket::*;
 pub use turn::*;

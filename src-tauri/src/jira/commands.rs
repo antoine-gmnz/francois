@@ -199,3 +199,30 @@ pub fn jira_project_statuses(
     after(&app, &result);
     result.into()
 }
+
+/// JI-4 (FRAN-31): the saved settings (orphans swept) for `jira_start`, which lives on the
+/// session side (`session::commands::ticket`) so `jira` never names `session`.
+pub fn current_settings(app: &AppHandle) -> Result<JiraSettings, AppError> {
+    settings(app)
+}
+
+/// FR-18 step 3 / FR-31: the start write, through the app's one client (`writes.rs`).
+pub fn start_write(
+    app: &AppHandle,
+    settings: &JiraSettings,
+    issue_id: &str,
+    ticked: bool,
+) -> super::JiraWriteResult {
+    let state = app.state::<Arc<JiraState>>();
+    let r = super::writes::start_transition(
+        state.service.client.as_ref(),
+        settings,
+        issue_id,
+        ticked,
+        now_ms(),
+    );
+    if let Some(e) = &r.error {
+        after::<()>(app, &Err(e.clone()));
+    }
+    r
+}

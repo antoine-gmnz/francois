@@ -24,6 +24,8 @@ import type {
   JiraListInput,
   JiraProjectRef,
   JiraSettings,
+  JiraStartData,
+  JiraStartInput,
   JiraStatusesData,
 } from '../../contract/jira-tickets';
 import type { OpenTargetRequest, OpenTargetResponse } from '../../contract/open-target';
@@ -828,6 +830,11 @@ export const jiraSaveSettings = (settings: JiraSettings) => ipc<Result<JiraSetti
 export const jiraProjects = () => ipc<Result<JiraProjectRef[]>>('jira_projects');
 export const jiraProjectStatuses = () => ipc<Result<JiraStatusesData>>('jira_project_statuses');
 export const jiraList = (input: JiraListInput = {}) => ipc<Result<JiraListData>>('jira_list', input);
+/** FR-18 (JI-4): create the worktree session with `ticket`, send the brief as its first turn, then the start write. */
+export const jiraStart = (input: JiraStartInput) => ipc<Result<JiraStartData>>('jira_start', input);
+/** JI-4: the sessions working one ticket, matched on Jira's issue id, oldest first. */
+export const jiraTicketSessions = (ticketId: string) =>
+  ipc<Result<SessionMeta[]>>('jira_ticket_sessions', { ticketId });
 
 /** Subscribe to francois://jira/event. */
 export function onJiraEvent(cb: (e: JiraEvent) => void): Promise<UnlistenFn> {

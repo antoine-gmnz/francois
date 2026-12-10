@@ -71,6 +71,20 @@ describe('jira channel binding', () => {
     await api.onJiraEvent(() => {});
     expect(listens).toEqual(['francois://jira/event']);
   });
+
+  it('binds jira_start flat and jira_ticket_sessions by issue id (JI-4)', async () => {
+    const api = await import('./api');
+    calls.length = 0;
+    const input = {
+      ticket: { id: '10042', key: 'ORB-412', url: 'https://acme.atlassian.net/browse/ORB-412', summary: 'OAuth', type: 'Bug' },
+      brief: 'Jira ORB-412', branch: 'fix/ORB-412-oauth', sessionName: 'oauth', startTransition: true,
+    };
+    await api.jiraStart(input);
+    await api.jiraTicketSessions('10042');
+    expect(calls.map((c) => c.cmd)).toEqual(['jira_start', 'jira_ticket_sessions']);
+    expect(calls[0].args).toEqual(input);
+    expect(calls[1].args).toEqual({ ticketId: '10042' });
+  });
 });
 
 describe('useJiraStore', () => {

@@ -309,6 +309,7 @@ fn start_step(
         id: None,
         kind: None,
         parent_id: Some(orchestrator_id.to_string()),
+        ticket: None,
     };
     let created = ipc_result(super::create_session_impl(
         app.clone(),

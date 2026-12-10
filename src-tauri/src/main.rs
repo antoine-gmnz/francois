@@ -355,6 +355,8 @@ fn main() {
             francois::jira::jira_save_settings,
             francois::jira::jira_projects,
             francois::jira::jira_project_statuses,
+            session::jira_start,
+            session::jira_ticket_sessions,
             diff::diff_get_summary,
             diff::diff_get_file_diff,
             diff::diff_stage_all,

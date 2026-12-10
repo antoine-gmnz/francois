@@ -26,6 +26,9 @@ pub(crate) struct CreatePreset {
     pub id: Option<String>,
     pub kind: Option<(OrchestratorMarker, OrchestratorConfig)>,
     pub parent_id: Option<String>,
+    /// jira-tickets FR-19: the ticket `jira_start` creates the session for.
+    /// Like `parent_id`, only the core sets it — never `session_create`.
+    pub ticket: Option<crate::jira::TicketRef>,
 }
 
 /// FR-2: `true` when a live session already carries `name`.
@@ -127,6 +130,7 @@ pub fn orchestrator_create(
             input.config,
         )),
         parent_id: None,
+        ticket: None,
     };
     let created = crate::session::create_session_impl(
         app.clone(),
