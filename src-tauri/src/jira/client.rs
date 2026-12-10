@@ -86,7 +86,6 @@ pub trait JiraClient: Send + Sync {
     fn transitions(&self, id: &str) -> Result<Vec<Transition>, AppError>;
     /// Moves the issue to the status named `to_status`. `acli` transitions by target status
     /// name, never by transition id (research §2), and FR-33 resolves by name too.
-    #[allow(dead_code)] // writes.rs (JI-8, FRAN-35)
     fn transition(&self, id: &str, to_status: &str) -> Result<(), AppError>;
     #[allow(dead_code)] // writes.rs (JI-8, FRAN-35)
     fn add_comment(&self, id: &str, body: &str) -> Result<(), AppError>;

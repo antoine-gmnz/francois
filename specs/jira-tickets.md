@@ -828,7 +828,11 @@ Decisions taken while building §4.1/§4.3. Notes 3, 4, 9 and 10 **change or nar
    `jira <-> session` module cycle.
 3. **A brief that fails to send** returns that error and **skips the start write**: the session
    exists (it is in the roster), but nothing started, so Jira is not told work began. A create
-   failure returns before any Jira call (tested).
+   failure returns before any Jira call (tested). "Sent" means accepted by `do_send`: a failure
+   *after* it (the runtime's preflight, the child's spawn) surfaces as a session error on the
+   turn, after the start write ran; a preflight failure also leaves the brief out of the
+   transcript (`turn.rs` buffers the user block only once preflight passes) — the same as for any
+   first message today.
 4. **Project defaults applied** (FR-18 step 1): model (unless the modal chose one), effort,
    permission mode, runtime, `allowGit`, account and response mode, from `project::session_seed`.
    **A default profile is not applied** — resolving its system prompt and argv is the modal's job
@@ -858,8 +862,19 @@ Decisions taken while building §4.1/§4.3. Notes 3, 4, 9 and 10 **change or nar
 10. **Argv unchanged without a ticket**: `spawn.rs`, `child_env.rs` and every adapter's args are
     untouched; their existing argv tests still pass. A ticket only adds the `ticket` key to the
     session record and to `session.meta`.
-11. **Open: Grok passes the prompt as argv** (`-p <PROMPT>`), so on Windows a brief near the
-    64 KiB bound exceeds the ~32K command line. The default brief is ≤ 32 KiB (FR-14); an edited
-    one over that fails to send on a Grok session (note 3) — a pre-existing limit for any long
-    Grok message, not addressed here.
+11. **Open: Grok passes the prompt as argv** (`-p <PROMPT>`). Windows caps a whole command line
+    at 32,767 characters (≈ 8K if `grok` resolves to a `.cmd` shim run through `cmd.exe`), so a
+    long brief — even one at FR-14's 32 KiB default cap — can fail the Grok turn's spawn. It shows
+    as a session error on the first turn after `jira_start` returned (note 3), not as a refused
+    start. Pre-existing for any long Grok message; the fix (prompt via file/stdin) is an adapter
+    change outside this ticket. Claude Code, Codex and endpoint sessions are not affected.
+12. **The start write runs outside the FR-5 per-verb gates** and synchronously inside
+    `jira_start`: up to two `acli` calls (`view`, then `transition`; 15 s timeout each) after the
+    session is already live and its brief sent. JI-5's modal should treat `jira_start` as
+    possibly slow and show the session as soon as its `session.meta` arrives.
+13. **Unverified against a live `acli`**: the start write targets the numeric issue id
+    (decision 9) as `--key=<id>` and `view <id>`; the research doc only shows keys. `jira_get`
+    already passes the id to `comment list --key` (JI-2), so this is the same assumption —
+    re-capture before relying on it; a refusal comes back as a `failed` write, never as a lost
+    session.
 
