@@ -1,13 +1,11 @@
-// design 9a — one turn of the SESSION transcript.
+// design 9a, FRAN-43/44 (Figma T1 · Transcript / Calm) — one turn of the
+// SESSION transcript. A prompt is a 2px rule beside a quiet label (initials ·
+// You · clock) and its text; a reply opens on its speaker (provider mark ·
+// name · model, cost on the right) and holds the prose and the tool rail
+// together in one column — which is what makes a reply read as a single thing.
 //
-// Before this the transcript was a flat list: every block carried its own glyph
-// in its own gutter, so a reply that wrote two files and ran the suite read as
-// five unrelated lines. A turn is one glyph, one header stating who spoke and
-// what the reply cost, and one content column holding the prose and the tool
-// rail together — which is what makes a reply read as a single thing.
-//
-// The grouping and every derived string are pure (./transcript-turns); this
-// file is DOM assembly only.
+// The grouping and every derived string are pure (./transcript-turns,
+// ./turn-speaker, ./thinking-blocks); this file is DOM assembly only.
 
 import { memo, useState } from 'react';
 import { AssistantBody, SubagentBanner, ToolRail, UserBody } from './Block';
@@ -26,11 +24,13 @@ import {
 import type { ToolConversationBlock } from '../../../contract/conversation-view';
 import type { ToolRowOverride } from './ConversationView';
 import { arriveClass, arriveStyle, useArrive } from './useArrive';
+import { thinkingDurationMs } from './thinking-blocks';
+import type { AssistantSpeaker } from './turn-speaker';
+import { ProviderMark } from '../../ui/ProviderMark';
 import './conversation.css';
 
-/** The gutter glyph — the who, carried by a mark rather than by a second label. */
-const GUTTER = { user: '›', assistant: '⏺' } as const;
-const WHO = { user: 'You', assistant: 'Francois' } as const;
+/** A reply's label until the session meta names its vendor. */
+const WHO = 'Francois';
 
 // transcript-perf FR-2/FR-4: wrapped in React.memo. `now` is only ever
 // dereferenced by a STREAMING turn's `turnMeta` (turnSpanMs falls back to the
@@ -46,6 +46,8 @@ function TurnImpl({
   onOpenShell,
   planBlockId,
   rowOverride,
+  userInitials,
+  speaker,
 }: {
   turn: TranscriptTurn;
   /** The session's model, shown on a reply. Absent on an agent trail or before meta lands. */
@@ -61,12 +63,14 @@ function TurnImpl({
   planBlockId?: string;
   /** orchestrator §10.4: a node drawn in place of one of this turn's tool rows. */
   rowOverride?: ToolRowOverride | null;
+  /** FRAN-43: the session account's initials for a prompt's avatar; '' or absent draws none. */
+  userInitials?: string;
+  /** FRAN-44: the vendor behind the replies (mark + name); absent ⇒ the generic label. */
+  speaker?: AssistantSpeaker | null;
 }) {
   const startedAt = turnStartedAt(turn);
+  // A reply states what it cost; a prompt states its clock, in its label.
   const meta = turnMeta(turn, now);
-  // A prompt is stamped with the wall clock it was sent at; a reply with what it
-  // cost. Same slot, because they answer the same question about the turn.
-  const right = turn.role === 'user' ? (startedAt === null ? '' : formatClock(startedAt)) : meta;
   // Decided once, at mount: the class must not drop off mid-animation when the
   // stamp ages past the window on a later render.
   const [sent] = useState(() => isFreshPrompt(turn, Date.now()));
@@ -75,23 +79,49 @@ function TurnImpl({
   // A sent prompt already plays its own land animation — never both.
   const headArrive = useArrive(turn.blocks[0]?.blockId ?? '', sent);
 
+  const body = renderBody(turn.blocks, sessionId, onOpenShell, planBlockId, turnIsStreaming(turn), rowOverride ?? null, sent);
+
+  if (turn.role === 'user') {
+    // FRAN-43: no card. A 2px rule down the left edge and a quiet label
+    // (initials · You · clock) are what set a prompt apart from the reply.
+    return (
+      <div className={`turn turn--user${sent ? ' turn--sent' : ''}`}>
+        <span className={'turn__rule-v' + arriveClass(headArrive)} style={arriveStyle(headArrive)} aria-hidden="true" />
+        <div className="turn__col">
+          <div className={'turn__head' + arriveClass(headArrive)} style={arriveStyle(headArrive)}>
+            {userInitials !== undefined && userInitials !== '' && (
+              <span className="turn__avatar" aria-hidden="true">
+                {userInitials}
+              </span>
+            )}
+            <span className="turn__who">You</span>
+            {startedAt !== null && <span className="turn__clock">{formatClock(startedAt)}</span>}
+          </div>
+          <div className="turn__body">{body}</div>
+        </div>
+      </div>
+    );
+  }
+
+  // FRAN-44 (Figma T1 · "Speaker" 363:36621): who wrote the reply — the
+  // vendor's mark, its name, the model — then the turn's cost, faint, on the right.
   return (
-    <div className={`turn turn--${turn.role}${sent ? ' turn--sent' : ''}`}>
-      <span className={'turn__gutter' + arriveClass(headArrive)} style={arriveStyle(headArrive)}>
-        {GUTTER[turn.role]}
-      </span>
+    <div className="turn turn--assistant">
       <div className="turn__col">
         <div className={'turn__head' + arriveClass(headArrive)} style={arriveStyle(headArrive)}>
-          <span className="turn__who">{WHO[turn.role]}</span>
-          {turn.role === 'assistant' && model !== undefined && model !== '' && (
-            <span className="turn__model">{model}</span>
+          {speaker !== undefined && speaker !== null ? (
+            <>
+              <ProviderMark provider={speaker.provider} size={16} title="" />
+              <span className="turn__speaker">{speaker.name}</span>
+            </>
+          ) : (
+            <span className="turn__who">{WHO}</span>
           )}
-          {/* The rule spans whatever the labels leave — it is what makes the
-              header a header rather than a line of text above the body. */}
+          {model !== undefined && model !== '' && <span className="turn__model">{model}</span>}
           <span className="turn__rule" />
-          {right !== '' && <span className="turn__meta">{right}</span>}
+          {meta !== '' && <span className="turn__meta">{meta}</span>}
         </div>
-        <div className="turn__body">{renderBody(turn.blocks, sessionId, onOpenShell, planBlockId, turnIsStreaming(turn), rowOverride ?? null, sent)}</div>
+        <div className="turn__body">{body}</div>
       </div>
     </div>
   );
@@ -129,7 +159,8 @@ function renderBody(
     out.push(<ToolRail key={`rail:${run[0]!.blockId}`} blocks={run} sessionId={sessionId} onOpenShell={onOpenShell} />);
     run = [];
   };
-  for (const b of blocks) {
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i]!;
     // plan-view: the latest plan breaks the run and stands as its own card;
     // an earlier one stays a compact row on the rail.
     if (b.kind === 'tool' && b.blockId === planBlockId && b.plan !== undefined) {
@@ -149,7 +180,7 @@ function renderBody(
     flush();
     if (b.kind === 'user') out.push(piece(b.blockId, <UserBody b={b} />));
     else if (b.kind === 'assistant') out.push(piece(b.blockId, <AssistantBody b={b} />));
-    else if (b.kind === 'thinking') out.push(piece(b.blockId, <ThinkingBody b={b} />));
+    else if (b.kind === 'thinking') out.push(piece(b.blockId, <ThinkingBody b={b} durationMs={thinkingDurationMs(blocks, i)} />));
     else out.push(piece(b.blockId, <SubagentBanner b={b} />));
   }
   flush();

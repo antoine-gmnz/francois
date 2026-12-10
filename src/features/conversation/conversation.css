@@ -887,40 +887,69 @@
   align-items: start;
   font-variant-numeric: tabular-nums;
 }
-.turn__gutter {
-  display: none;
-}
-/* The reply's mark is a small dot, not a chevron: it sits on the baseline of
-   the header row above the prose, so it needs the taller line-height to land
-   beside the label rather than above it. */
-.turn--assistant .turn__gutter {
-  font-size: var(--font-size-9);
-  line-height: 2.1;
-  color: var(--accent-dim);
-}
 .turn__col {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-9);
 }
+/* FRAN-43 (Figma T1 · "User turn" 360:36534): the prompt is no longer a card.
+   A 2px rule runs down its left edge, 14px off the column; the column holds
+   the label row and the text, 4px apart. */
+.turn--user {
+  grid-template-columns: 2px minmax(0, 1fr);
+  column-gap: var(--space-14);
+  align-items: stretch;
+}
+.turn__rule-v {
+  width: 2px;
+  border-radius: 1px;
+  background: var(--line-default);
+}
 .turn--user .turn__col {
-  gap: var(--space-6);
-  padding: var(--space-12) var(--space-14);
+  gap: var(--space-4);
+}
+.turn--user .turn__head {
+  gap: var(--space-8);
+}
+.turn__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
   background: var(--bg-card);
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--radius-6);
+  font: 500 var(--font-size-9)/12px var(--font-ui);
+  color: var(--text-secondary);
+}
+.turn--user .turn__who {
+  font: var(--type-small-medium);
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text-muted);
+}
+.turn__clock {
+  font: var(--type-mono);
+  color: var(--text-faint);
+}
+.turn--user .block-user__body {
+  font: var(--type-prose);
+  color: var(--text-primary);
 }
 /* A prompt that was just sent lands: it rises into place with a slight
-   overshoot, and its border flashes the ivory of the Send button that launched
-   it before settling back to the hairline. Transform + opacity only, so it
-   never reflows the transcript. Only `turn--sent` (Turn.tsx) — never a restored
-   or remounted turn. The global reduce-motion override in styles.css flattens it. */
+   overshoot, and its rule flashes the ivory of the Send button that launched
+   it before settling back to the hairline. Transform + opacity only on the
+   column, so it never reflows the transcript. Only `turn--sent` (Turn.tsx) —
+   never a restored or remounted turn. The global reduce-motion override in
+   styles.css flattens it. */
 .turn--sent .turn__col {
-  transform-origin: 100% 100%;
-  animation:
-    turn-sent-land 240ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both,
-    turn-sent-flash 520ms var(--ease-out) both;
+  transform-origin: 0% 100%;
+  animation: turn-sent-land 240ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+.turn--sent .turn__rule-v {
+  animation: turn-sent-flash 520ms var(--ease-out) both;
 }
 @keyframes turn-sent-land {
   from {
@@ -930,7 +959,7 @@
 }
 @keyframes turn-sent-flash {
   from {
-    border-color: var(--action-primary);
+    background: var(--action-primary);
   }
 }
 
@@ -955,6 +984,32 @@
 .turn__meta {
   font: var(--type-mono-small);
   color: var(--text-faint);
+}
+/* FRAN-44: speaker, thinking line, prose and step thread sit 14px apart
+   (Figma T1 · "Assistant turn"). */
+.turn--assistant .turn__col,
+.turn--assistant .turn__body {
+  gap: var(--space-14);
+}
+/* FRAN-44: the reply's speaker — "Claude" in medium 13, beside its 16px mark;
+   the model after it stays --type-mono-small's faint tone. */
+.turn--assistant .turn__head {
+  gap: var(--space-8);
+}
+.turn__speaker {
+  font: var(--type-ui-medium);
+  color: var(--text-primary);
+}
+.turn--assistant .turn__model {
+  font: var(--type-mono);
+}
+/* FRAN-44: the reply's prose reads at 15/24 in --text-secondary, on no fill.
+   Code blocks, tables and headings set their own sizes and are untouched. */
+.turn--assistant .turn__piece > .md-root {
+  font: var(--type-prose);
+}
+.turn--assistant .turn__piece > .md-root--streaming {
+  color: var(--text-primary);
 }
 .turn__rule {
   flex: 1;
@@ -1859,92 +1914,69 @@
   color: var(--text-primary);
 }
 
-/* ── thinking-blocks (IMPROVEMENTS C1) ─────────────────────────────────────
-   The model's extended thinking, collapsed inside the reply it precedes.
-   Figma "Transcript / Thinking" (283:30601). Muted on purpose: a thought is
-   context for the answer, so it must never read as louder than the prose
-   under it — the row has no fill until hovered, and only the live spark
-   carries colour (cyan = the live thing). */
+/* ── thinking-blocks (IMPROVEMENTS C1), FRAN-44 ────────────────────────────
+   The model's extended thinking, one quiet line inside the reply it precedes
+   (Figma T1 · "Thinking" 360:36542): a 5px dot, "Thought for 6s", a caret —
+   12px, --text-faint, no fill. Only the live dot carries colour (cyan = the
+   live thing). */
 .thinking {
   display: flex;
   flex-direction: column;
-  border: 1px solid transparent;
-  border-radius: var(--radius-6);
+  align-items: flex-start;
   color: var(--text-faint);
 }
-.thinking--open {
-  background: var(--bg-rail);
-  border-color: var(--line-subtle);
-}
 .thinking__row {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: var(--space-8);
   min-width: 0;
-  padding: var(--space-6) var(--space-10);
-  font: var(--type-ui);
+  padding: 0;
+  font: var(--type-small);
   color: inherit;
 }
 .thinking__toggle {
-  width: 100%;
   border: 0;
-  border-radius: var(--radius-6);
+  border-radius: var(--radius-4);
   background: none;
   text-align: left;
   cursor: pointer;
 }
-.thinking:not(.thinking--open) .thinking__toggle:hover {
-  background: var(--bg-rail);
+.thinking__toggle:hover,
+.thinking--open .thinking__toggle {
+  color: var(--text-muted);
 }
 .thinking__toggle:focus-visible {
   outline: 1px solid var(--border-focus);
-  outline-offset: -1px;
+  outline-offset: 2px;
 }
-.thinking__icon {
+.thinking__dot {
   flex-shrink: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
 }
-.thinking--live .thinking__icon {
-  color: var(--state-running);
-}
-.thinking--open .thinking__icon {
-  color: var(--text-muted);
+.thinking--live .thinking__dot {
+  background: var(--state-running);
 }
 .thinking__label {
   flex-shrink: 0;
-  font: var(--type-ui-medium);
-  color: var(--text-muted);
-}
-.thinking__toggle:hover .thinking__label,
-.thinking--open .thinking__label {
-  color: var(--text-secondary);
-}
-.thinking__meta {
-  flex-shrink: 0;
-  font: var(--type-mono);
-}
-.thinking__preview {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .thinking__caret {
   flex-shrink: 0;
-  width: 14px;
-  text-align: center;
-  transition: transform 120ms ease;
+  font-size: var(--font-size-11);
+  transition: transform var(--dur-fast) var(--ease-calm);
 }
 .thinking--open .thinking__caret {
   transform: rotate(90deg);
 }
-/* The thought sits under a 1px rule aligned with the label: row padding (10)
-   + icon (14) + gap (8) = 32. */
+/* The thought sits under a 1px rule aligned with the label: dot (5) + gap (8). */
 .thinking__body {
-  padding: var(--space-2) var(--space-12) var(--space-12) var(--space-32);
+  align-self: stretch;
+  padding: var(--space-6) 0 var(--space-4) var(--space-2);
 }
 .thinking__text {
-  padding-left: var(--space-12);
+  padding-left: var(--space-10);
   border-left: 1px solid var(--line-subtle);
   font: var(--type-ui);
   line-height: 20px;

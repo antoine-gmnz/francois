@@ -29,6 +29,8 @@ import { createArrivalLedger, recordArrivals } from './arrival';
 import { Arrive } from './Arrive';
 import { ArrivalLedgerContext } from './useArrive';
 import { sessionIsRetired } from '../../lib/runtimeCapability';
+import { useStore } from '../../lib/store';
+import { assistantSpeaker, userTurnInitials } from './turn-speaker';
 
 // transcript-perf: this component now owns ONLY the transcript's own state
 // (the reducer, hydration, the worktree/resume/limit banners) plus the
@@ -108,6 +110,14 @@ export default function ConversationView({
   onRenderedBlocks,
 }: ConversationViewProps) {
   const meta = useSessionMeta(sessionId);
+  // FRAN-43: resolved once here so every Turn receives a string, never the Account.
+  const accounts = useStore((s) => s.accounts);
+  const userInitials = useMemo(() => userTurnInitials(accounts, meta?.accountId), [accounts, meta?.accountId]);
+  // FRAN-44: memoised on its inputs so every Turn keeps the same object reference.
+  const speaker = useMemo(
+    () => assistantSpeaker(accounts, meta?.agentRuntime, meta?.accountId),
+    [accounts, meta?.agentRuntime, meta?.accountId],
+  );
   const {
     state,
     dispatch,
@@ -288,6 +298,8 @@ export default function ConversationView({
                       <Turn
                         turn={item}
                         model={meta?.model.label}
+                        userInitials={userInitials}
+                        speaker={speaker}
                         now={turnIsStreaming(item) ? transcriptClock : 0}
                         sessionId={sessionId}
                         onOpenShell={onOpenShell}
