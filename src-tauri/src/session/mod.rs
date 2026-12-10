@@ -498,6 +498,12 @@ pub struct SessionMeta {
     /// Live only — never persisted; cleared by the turn's next progress.
     #[serde(skip_serializing_if = "Option::is_none")]
     retry: Option<events::SessionRetry>,
+    /// orchestrator FR-19: the orchestrator that spawned this session; set at creation only.
+    #[serde(rename = "parentId", skip_serializing_if = "Option::is_none")]
+    parent_id: Option<String>,
+    /// orchestrator FR-1: present ⇔ this session is an orchestrator; set at creation only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    orchestrator: Option<crate::orchestrator::OrchestratorMarker>,
 }
 
 #[derive(Serialize, Clone)]
@@ -1029,6 +1035,13 @@ pub struct Session {
     /// (`SessionMeta.retry`). In-memory only — set by the projection's
     /// `Retry` arm, cleared by the turn's next progress event.
     retry: Option<events::SessionRetry>,
+    /// orchestrator FR-19: the parent orchestrator, persisted on every child.
+    parent_id: Option<String>,
+    /// orchestrator FR-1: the session kind; `SessionMeta.orchestrator`.
+    orchestrator: Option<crate::orchestrator::OrchestratorMarker>,
+    /// orchestrator FR-23: config + paused + accepted steps. The pending plan and
+    /// the meters are memory-only and live elsewhere.
+    fleet: Option<crate::orchestrator::persist::PersistedFleet>,
 }
 
 impl Session {
@@ -1150,6 +1163,9 @@ impl Session {
             metrics: None,
             model_efforts: Vec::new(),
             retry: None,
+            parent_id: None,
+            orchestrator: None,
+            fleet: None,
         }
     }
 
@@ -1246,6 +1262,8 @@ impl Session {
             metrics: self.metrics.clone(),
             resource_policy: self.resource_policy,
             retry: self.retry.clone(),
+            parent_id: self.parent_id.clone(),
+            orchestrator: self.orchestrator.clone(),
         }
     }
 

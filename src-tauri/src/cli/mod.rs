@@ -19,7 +19,7 @@
 //! the top-level `caller_identity` module: both this server and the session
 //! engine read them, and neither may depend on the other.
 
-mod gate;
+pub(crate) mod gate;
 mod methods;
 mod resolve;
 mod spawn;
