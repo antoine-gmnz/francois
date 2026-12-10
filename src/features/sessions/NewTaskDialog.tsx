@@ -37,9 +37,11 @@ import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { Modal } from '../../ui/Modal';
 import { Radio } from '../../ui/Radio';
+import { Tab, TabGroup } from '../../ui/Tab';
 import { recordSent } from '../../lib/message-history';
 import { parkPrompt, resolvePrompt } from '../../lib/pending-queue';
 import { setDraft } from '../../lib/composer-draft';
+import { OrchestratorBody, type OrchestratorForm } from '../orchestrator/OrchestratorBody';
 import { PROJECT_ROOT_MISSING_LINE, abbreviateRoot, newSessionProjectOptions } from '../projects/projects';
 import { AccountField } from './AccountField';
 import { DirectoryField } from './DirectoryField';
@@ -105,6 +107,11 @@ export function NewTaskDialog({
   onClose: () => void;
   onCreated: (meta: SessionMeta) => void;
 }) {
+  // orchestrator §8 (62): the header segment picks the kind; the title stays *New task* (decision 5).
+  const [kind, setKind] = useState<'session' | 'orchestrator'>('session');
+  // The Orchestrator body remounts on every flip; its draft survives here (e.g. a trip to
+  // Session → Advanced → Runtime to leave WSL).
+  const orchestratorDraft = useRef<OrchestratorForm | null>(null);
   const [prompt, setPrompt] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [cwd, setCwd] = useState(seed?.projectId ? '' : (seed?.cwd ?? ''));
@@ -310,6 +317,8 @@ export function NewTaskDialog({
   };
 
   useEffect(() => {
+    // The Orchestrator body owns the keys while it is shown (its menus close before the modal).
+    if (kind !== 'session') return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
@@ -335,11 +344,39 @@ export function NewTaskDialog({
       <div className="new-task">
         <div className="new-task__head">
           <h2 className="new-task__title">New task</h2>
+          <TabGroup className="new-task__kind" label="Kind">
+            <Tab size="sm" className="new-task__kind-tab" selected={kind === 'session'} onSelect={() => setKind('session')}>
+              Session
+            </Tab>
+            <Tab
+              size="sm"
+              className="new-task__kind-tab"
+              selected={kind === 'orchestrator'}
+              onSelect={() => setKind('orchestrator')}
+              icon={<Icon name="flow" size={12} />}
+            >
+              Orchestrator
+            </Tab>
+          </TabGroup>
+          <span className="new-task__head-spacer" />
           <IconButton title="Close" onClick={onClose}>
             <Icon name="x" size={14} />
           </IconButton>
         </div>
 
+        {kind === 'orchestrator' ? (
+          <OrchestratorBody
+            preferredAccountId={accountId}
+            runtime={runtime}
+            draft={orchestratorDraft.current}
+            onDraft={(f) => {
+              orchestratorDraft.current = f;
+            }}
+            onClose={onClose}
+            onCreated={onCreated}
+          />
+        ) : (
+        <>
         <div className="new-task__body">
           <label className="new-task__field">
             <span className="new-task__label">What should the agent do?</span>
@@ -593,6 +630,8 @@ export function NewTaskDialog({
             Start task
           </Button>
         </div>
+        </>
+        )}
       </div>
     </Modal>
   );
