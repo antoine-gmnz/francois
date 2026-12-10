@@ -377,5 +377,12 @@ pub fn hand_back_writes(
     if let Some(e) = out.iter().find_map(|r| r.error.as_ref()) {
         after::<()>(app, &Err(e.clone()));
     }
+    // FR-20: the results join the ticket's record (`lastWrites`), which the roster's
+    // *Handed back* line reads.
+    if let Ok((state, dir)) = work_store(app) {
+        if let Some(work) = state.work.record_writes(&dir, issue_id, &out) {
+            emit_work(app, work);
+        }
+    }
     Ok(out)
 }

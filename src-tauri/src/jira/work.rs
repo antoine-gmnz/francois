@@ -319,11 +319,36 @@ impl WorkStore {
         .ok()
         .flatten()
     }
+    /// FR-36 (JI-8): the hand-back results land in `lastWrites` — the latest result per write
+    /// kind, so a one-line Retry replaces that line's result and keeps the others. `None` when
+    /// the ticket has no record or `writes` is empty.
+    pub fn record_writes(
+        &self,
+        dir: &Path,
+        ticket_id: &str,
+        writes: &[JiraWriteResult],
+    ) -> Option<TicketWork> {
+        self.with(dir, |m| {
+            let Some(w) = m.get_mut(ticket_id) else {
+                return Ok((None, false));
+            };
+            if writes.is_empty() {
+                return Ok((None, false));
+            }
+            w.last_writes
+                .retain(|old| !writes.iter().any(|new| new.kind == old.kind));
+            w.last_writes.extend(writes.iter().cloned());
+            Ok((Some(w.clone()), true))
+        })
+        .ok()
+        .flatten()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::jira::{JiraWriteKind, WriteOutcome};
     use serde_json::json;
 
     fn crit(text: &str, checked: bool) -> CriterionState {
@@ -525,6 +550,57 @@ mod tests {
         assert!(store.session_removed(dir.path(), "1", "b").is_none());
         assert!(store.get(dir.path(), "1").is_none());
         assert!(WorkStore::default().get(dir.path(), "1").is_none());
+    }
+
+    fn write(kind: JiraWriteKind, outcome: WriteOutcome, at: i64) -> JiraWriteResult {
+        JiraWriteResult {
+            kind,
+            outcome,
+            reason: None,
+            error: None,
+            at,
+        }
+    }
+
+    #[test]
+    fn hand_back_results_keep_the_latest_per_kind_and_persist() {
+        use JiraWriteKind::{HandBackComment, HandBackTransition, Worklog};
+        let dir = tmp();
+        let store = WorkStore::default();
+        assert!(store
+            .record_writes(dir.path(), "1", &[write(Worklog, WriteOutcome::Done, 1)])
+            .is_none());
+        store
+            .ensure(dir.path(), "1", "ORB-1", &["s".into()])
+            .unwrap();
+        assert!(store.record_writes(dir.path(), "1", &[]).is_none());
+        store
+            .record_writes(
+                dir.path(),
+                "1",
+                &[
+                    write(HandBackTransition, WriteOutcome::Done, 1),
+                    write(HandBackComment, WriteOutcome::Failed, 1),
+                ],
+            )
+            .unwrap();
+        // Retry re-runs the comment alone: its result replaces the failed one, the rest stay.
+        let w = store
+            .record_writes(
+                dir.path(),
+                "1",
+                &[write(HandBackComment, WriteOutcome::Done, 2)],
+            )
+            .unwrap();
+        assert_eq!(
+            w.last_writes,
+            vec![
+                write(HandBackTransition, WriteOutcome::Done, 1),
+                write(HandBackComment, WriteOutcome::Done, 2),
+            ]
+        );
+        let back = WorkStore::default().get(dir.path(), "1").unwrap();
+        assert_eq!(back.last_writes, w.last_writes);
     }
 
     #[test]

@@ -1133,3 +1133,8 @@ seams each left for the other.
    session — it sets the store `HandBackHost` reads. The listener seam (`onHandBackRequest`), the
    *not available in this build* toast and JI-8's interim `<KEY> · Hand back <KEY>…` row under the
    session panel's tab strip are gone: the Ticket tab's footer is the way in.
+2. **`lastWrites`** (closes JI-8 note 5's hand-over): `jira_hand_back` records its results into
+   the ticket's `TicketWork.lastWrites` (`WorkStore::record_writes`) and emits `work.update`, so
+   JI-6's *Handed back · <status>* roster line has its source. The latest result **per write
+   kind** is kept: a one-line Retry replaces that line's result and leaves the others. A ticket
+   with no record writes nothing there. `activeMs` and `pr` stay at their defaults — still open.
