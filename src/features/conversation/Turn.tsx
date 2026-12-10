@@ -111,7 +111,9 @@ function TurnImpl({
         <div className={'turn__head' + arriveClass(headArrive)} style={arriveStyle(headArrive)}>
           {speaker !== undefined && speaker !== null ? (
             <>
-              <ProviderMark provider={speaker.provider} size={16} title="" />
+              {/* FRAN-49: alive only while THIS turn streams — the one live mark
+                  per active turn; every settled turn's mark stays still. */}
+              <ProviderMark provider={speaker.provider} size={16} title="" live={turnIsStreaming(turn)} />
               <span className="turn__speaker">{speaker.name}</span>
             </>
           ) : (

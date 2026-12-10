@@ -37,15 +37,47 @@
 .state-icon--pending {
   color: var(--text-line-number);
 }
-/* A smooth, continuous spin — the earlier 12-step tick (~10fps) read as lag.
-   `will-change` gives the glyph its own layer so hardware compositing rotates
-   it without a repaint. Paused while the window is hidden. */
-.state-icon--running {
-  animation: state-icon-spin 1s linear infinite;
-  will-change: transform;
+/* FRAN-58 (UN-6) — Running is the live dot, the app's single "in progress"
+   sign (T1 · Motion spec, "Running · breathe 2.4s"): a --state-running core
+   inside a --tint-running halo whose opacity breathes 60 → 100 % on the shared
+   `live-breathe` keyframes (styles.css). No mask — the dot is drawn here,
+   centred in the caller's --icon-size box. `--live-dot` is the dot WITH its
+   halo (6 / 9 / 11px, state-kind.ts `liveDotSize`); the core is a bit over
+   half of it. Under reduced motion the breathe is cut to one ~0ms pass and the
+   halo rests at full opacity: a still dot. Paused while the window is hidden. */
+.live-dot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: transparent;
+  -webkit-mask: none;
+  mask: none;
 }
-@keyframes state-icon-spin {
-  to {
-    transform: rotate(360deg);
-  }
+.live-dot--6 {
+  --live-dot: 6px;
+}
+.live-dot--9 {
+  --live-dot: 9px;
+}
+.live-dot--11 {
+  --live-dot: 11px;
+}
+.live-dot::before,
+.live-dot::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+}
+.live-dot::before {
+  width: var(--live-dot, 9px);
+  height: var(--live-dot, 9px);
+  background: var(--tint-running);
+  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--state-running) 22%, transparent);
+  animation: live-breathe 2.4s var(--ease-calm) infinite;
+}
+.live-dot::after {
+  width: calc(var(--live-dot, 9px) * 0.56);
+  height: calc(var(--live-dot, 9px) * 0.56);
+  background: var(--state-running);
 }

@@ -40,6 +40,7 @@ import {
   type TranscriptAction,
   type TranscriptState,
 } from './conversation-blocks';
+import { countBlocksAfter, FOLLOW_SMOOTH_MS, followDecision, type ScrollSample } from './follow-tail';
 
 /** session-switch-loader FR-2: the skeleton/hairline never fire for a load
  *  short enough to be imperceptible. */
@@ -64,6 +65,8 @@ export interface ConversationTranscript {
   scrollRef: RefObject<HTMLDivElement>;
   onScroll: () => void;
   jumpToLatest: () => void;
+  /** FRAN-50: blocks landed since the user scrolled away; 0 while pinned. */
+  newSinceUnpin: number;
   /** transcript-scale FR-12: the earlier-blocks row's visibility + count. */
   earlierRow: EarlierRowState;
   /** transcript-scale FR-13: activate the earlier-blocks row. */
@@ -119,6 +122,53 @@ export function useConversationTranscript(sessionId: string, visible = true): Co
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
   pinnedRef.current = isPinned;
+  // FRAN-50: the last block on screen when the user scrolled away — the "↓ N
+  // new" pill counts what landed after it (an id, so prepends never skew it).
+  const [unpinAnchor, setUnpinAnchor] = useState<string | null>(null);
+  // The previous scroll sample, so onScroll can tell the user moving UP from a
+  // smooth follow still travelling down (./follow-tail).
+  const lastScrollRef = useRef<ScrollSample>({ top: 0, height: 0 });
+  // A smooth follow only once this mount has painted its hydrated transcript —
+  // the seed itself, and every jump before it, land instantly.
+  const followSmoothRef = useRef(false);
+  // One smooth follow in flight at a time (FOLLOW_SMOOTH_MS): re-issuing a
+  // smooth scroll on every flush restarts its easing from rest each frame, and
+  // the view would trail a fast stream. Flushes inside the window only mark a
+  // follow pending; one trailing follow goes out when it closes. A timer, not
+  // an animation loop — the scrolling itself is the browser's.
+  const followTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const followPendingRef = useRef(false);
+  useEffect(
+    () => () => {
+      if (followTimerRef.current !== null) clearTimeout(followTimerRef.current);
+    },
+    [],
+  );
+  const followTail = (el: HTMLDivElement, smooth: boolean, force = false): void => {
+    if (!smooth || prefersReducedMotion() || typeof el.scrollTo !== 'function') {
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    if (followTimerRef.current !== null) {
+      if (!force) {
+        followPendingRef.current = true;
+        return;
+      }
+      clearTimeout(followTimerRef.current);
+    }
+    followPendingRef.current = false;
+    el.scrollTo({ top: el.scrollHeight - el.clientHeight, behavior: 'smooth' });
+    followTimerRef.current = setTimeout(() => {
+      followTimerRef.current = null;
+      const pending = followPendingRef.current;
+      followPendingRef.current = false;
+      if (pending && pinnedRef.current && scrollRef.current) followTail(scrollRef.current, true);
+    }, FOLLOW_SMOOTH_MS);
+  };
+  // Read through a ref by the pin effect below, which must re-run on the
+  // transcript changing only — never because this closure was rebuilt.
+  const followTailRef = useRef(followTail);
+  followTailRef.current = followTail;
 
   const eventSetters: ConversationEventSetters = {
     setStatus,
@@ -301,23 +351,38 @@ export function useConversationTranscript(sessionId: string, visible = true): Co
       return;
     }
     if (pinnedRef.current && el) {
-      el.scrollTop = el.scrollHeight;
+      // FRAN-50 (TC-9): a live append is FOLLOWED — a smooth scroll to the
+      // newest block — once this transcript is on screen and hydrated. The
+      // hydration seed and a hidden mount still jump.
+      followTailRef.current(el, followSmoothRef.current && visibleRef.current);
     }
+    followSmoothRef.current = hydrated;
   }, [state.blocks, state.windowSize, hydrated]);
 
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (dist > 32 && pinnedRef.current) setPinned(false); // FR-19
-    // Scrolling back within the same band re-pins — the "jump to latest" chip
-    // must clear on a manual return to the bottom, not only via its own click.
-    else if (dist <= 32 && !pinnedRef.current) setPinned(true);
+    const now = { top: el.scrollTop, height: el.scrollHeight, client: el.clientHeight };
+    const decision = followDecision(lastScrollRef.current, now, pinnedRef.current);
+    lastScrollRef.current = { top: now.top, height: now.height };
+    if (decision === 'unpin') {
+      // FR-19, FRAN-50: the moment the user scrolls up, following stops — the
+      // ref flips synchronously so the very next flush cannot scroll again.
+      pinnedRef.current = false;
+      setUnpinAnchor(state.blocks[state.blocks.length - 1]?.blockId ?? null);
+      setPinned(false);
+    } else if (decision === 'repin') {
+      // A manual return to the bottom re-pins and clears the pill, not only
+      // the pill's own click.
+      pinnedRef.current = true;
+      setPinned(true);
+    }
   };
 
   const jumpToLatest = () => {
+    pinnedRef.current = true;
     setPinned(true);
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    if (scrollRef.current) followTail(scrollRef.current, true, true);
   };
 
   // session-switch-loader FR-2: "hydration in flight for this sessionId" —
@@ -350,8 +415,16 @@ export function useConversationTranscript(sessionId: string, visible = true): Co
     scrollRef,
     onScroll,
     jumpToLatest,
+    newSinceUnpin: isPinned ? 0 : countBlocksAfter(state.blocks, unpinAnchor),
     earlierRow: earlierRowState(state, hasMore),
     activateEarlier,
     showSkeleton,
   };
+}
+
+/** FRAN-50 (TC-9): the follow is instant under prefers-reduced-motion. The
+ *  smooth follow itself (followTail, in the hook) is the browser's own scroll
+ *  animation, so its length is the engine's — close to the spec's 320ms. */
+function prefersReducedMotion(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }

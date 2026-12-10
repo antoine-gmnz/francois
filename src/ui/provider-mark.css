@@ -52,7 +52,9 @@
 }
 
 /* Live: a cyan dot on the bottom-right corner, ringed in the canvas so it reads
-   against the mark. Static — the transcript is calm (T1); nothing pulses. */
+   against the mark. FRAN-49: its --tint-running halo breathes (the shared
+   `live-breathe`, styles.css) while the provider writes, and fades out with the
+   landing pop. */
 .provider-mark__live {
   position: absolute;
   right: -1px;
@@ -63,4 +65,107 @@
   background: var(--state-running);
   box-shadow: 0 0 0 1px var(--bg-canvas);
   animation: arrive-fade var(--dur-base) var(--ease-calm) backwards;
+}
+
+.provider-mark__live::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  background: var(--tint-running);
+  animation: live-breathe 2.4s var(--ease-calm) infinite;
+}
+/* The monogram's letter is its own box so a loop turns the glyph, never the tile. */
+.provider-mark__letter {
+  display: block;
+}
+
+/* ── FRAN-49 (TC-8) — live marks (Figma 361:36718, "Marks idle → working").
+   One loop per provider, on the GLYPH only (the letter of a monogram, the
+   masked file of an official mark) — never the root, so the live dot stays
+   put. Transform/opacity only, and every loop's 0% and 100% are the mark's
+   rest pose with no fill: when `prefers-reduced-motion` cuts each animation to
+   one ~0ms pass (styles.css), the mark simply rests — frozen, as specified. */
+.provider-mark--live.provider-mark--claude .provider-mark__letter {
+  animation: mark-turn 8s linear infinite; /* the spark turns, one turn in 8s */
+}
+.provider-mark--live.provider-mark--openai .provider-mark__glyph {
+  animation: mark-turn 8s linear infinite; /* the rings rotate */
+}
+.provider-mark--live.provider-mark--gemini .provider-mark__letter {
+  animation: mark-twinkle 2.4s var(--ease-calm) infinite;
+}
+.provider-mark--live.provider-mark--codex .provider-mark__letter {
+  animation: mark-soft-fade 2.4s ease-in-out infinite; /* a fade, never a blink */
+}
+/* Grok's slash sweeps: a light band crosses the tile, clipped to it. */
+.provider-mark--grok .provider-mark__monogram {
+  position: relative;
+  overflow: hidden;
+}
+.provider-mark--live.provider-mark--grok .provider-mark__monogram::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 35%,
+    color-mix(in srgb, var(--text-primary) 28%, transparent) 50%,
+    transparent 65%
+  );
+  transform: translateX(-100%);
+  animation: mark-sweep 1.8s var(--ease-calm) infinite;
+}
+
+/* Turn lands: one pop (1 → 1.15 → 1, 280ms = MARK_LAND_MS) while the halo and
+   its dot fade. Never loops — the phase drops back to idle on a timer. */
+.provider-mark--landing {
+  animation: mark-pop 280ms var(--ease-calm);
+}
+.provider-mark--landing .provider-mark__live {
+  animation: mark-halo-out 280ms var(--ease-calm) forwards;
+}
+.provider-mark--landing .provider-mark__live::before {
+  animation: none;
+}
+
+@keyframes mark-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes mark-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.82);
+  }
+}
+@keyframes mark-soft-fade {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+@keyframes mark-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes mark-pop {
+  50% {
+    transform: scale(1.15);
+  }
+}
+@keyframes mark-halo-out {
+  to {
+    opacity: 0;
+  }
 }

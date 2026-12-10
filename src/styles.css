@@ -10,8 +10,12 @@
    state glyph, the pulsing dot) are listed explicitly: the attribute selector only
    ever matched INLINE animations. */
 html[data-hidden='1'] [style*='animation'],
-html[data-hidden='1'] .state-icon--running,
+html[data-hidden='1'] .live-dot::before,
+html[data-hidden='1'] .status-dot--pulsing::before,
 html[data-hidden='1'] .status-dot--pulsing,
+html[data-hidden='1'] .provider-mark--live *,
+html[data-hidden='1'] .provider-mark--live *::before,
+html[data-hidden='1'] .provider-mark--live *::after,
 html[data-hidden='1'] .fr-slabs i,
 html[data-hidden='1'] .fr-caret::before,
 html[data-hidden='1'] .fr-stitch::after,
@@ -42,6 +46,11 @@ html[data-hidden='1'] .fr-orbit i {
     animation-name: arrive-fade !important;
     animation-duration: 100ms !important;
   }
+  /* FRAN-50: a streamed chunk and the "↓ N new" pill keep a 100ms fade. */
+  .stream-chunk,
+  .jump-latest {
+    animation-duration: 100ms !important;
+  }
 }
 
 /* ── Arrive (T1 · Motion spec, "Arrive · 200ms · stagger 40ms inside a turn")
@@ -67,6 +76,21 @@ html[data-hidden='1'] .fr-orbit i {
 @keyframes arrive-fade {
   from {
     opacity: 0;
+  }
+}
+
+/* ── Live breathe (T1 · Motion spec, "Running · breathe 2.4s, loop"): the halo
+   of the one live thing breathes 60 → 100 %. Opacity only, and 0%/100% are
+   the halo's own rest opacity (1), so reduced motion — which cuts every
+   animation to one ~0ms pass above — leaves a still halo. One keyframe for
+   every live dot in the app (ProviderMark, StateIcon, StatusDot). */
+@keyframes live-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
   }
 }
 
@@ -728,8 +752,21 @@ a {
   flex-shrink: 0;
 }
 /* design-refresh FR-16: `pulse` — a smooth 1.6s breathe. */
+/* FRAN-58 (UN-6): a busy StatusDot speaks the app's one "in progress" sign —
+   the dot holds still and its halo breathes on the shared `live-breathe`
+   (2.4s). The halo takes the dot's own colour (StatusDot mirrors its fill into
+   `color`), so a muted loading dot keeps a muted halo; it sits outside the
+   box, so nothing around it moves. */
 .status-dot--pulsing {
-  animation: pulse 1.6s ease-in-out infinite;
+  position: relative;
+}
+.status-dot--pulsing::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+  animation: live-breathe 2.4s var(--ease-calm) infinite;
 }
 
 /* Inline error banner (NewSessionModal.tsx:510-522, ConversationView.tsx:426-442). */
