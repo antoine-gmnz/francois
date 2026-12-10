@@ -968,6 +968,11 @@
   flex-direction: column;
   gap: var(--space-9);
 }
+/* FRAN-42: the always-present wrapper each body piece arrives in (Turn.tsx).
+   Layout-neutral — a plain block that may shrink like the column it sits in. */
+.turn__piece {
+  min-width: 0;
+}
 
 /* ── design 9a: the tool rail ──────────────────────────────────────────────
    A run of consecutive tool calls hangs off one vertical rail inside the turn's

@@ -11,6 +11,7 @@
 
 import { memo, useState } from 'react';
 import { AssistantBody, SubagentBanner, ToolRail, UserBody } from './Block';
+import { Arrive } from './Arrive';
 import { PlanCard } from './PlanCard';
 import { ThinkingBody } from './ThinkingBlock';
 import {
@@ -24,6 +25,7 @@ import {
 } from './transcript-turns';
 import type { ToolConversationBlock } from '../../../contract/conversation-view';
 import type { ToolRowOverride } from './ConversationView';
+import { arriveClass, arriveStyle, useArrive } from './useArrive';
 import './conversation.css';
 
 /** The gutter glyph — the who, carried by a mark rather than by a second label. */
@@ -68,12 +70,18 @@ function TurnImpl({
   // Decided once, at mount: the class must not drop off mid-animation when the
   // stamp ages past the window on a later render.
   const [sent] = useState(() => isFreshPrompt(turn, Date.now()));
+  // FRAN-42: a brand-new turn's gutter and header land with its first block
+  // (same id, same stagger index) rather than popping in above a fading body.
+  // A sent prompt already plays its own land animation — never both.
+  const headArrive = useArrive(turn.blocks[0]?.blockId ?? '', sent);
 
   return (
     <div className={`turn turn--${turn.role}${sent ? ' turn--sent' : ''}`}>
-      <span className="turn__gutter">{GUTTER[turn.role]}</span>
+      <span className={'turn__gutter' + arriveClass(headArrive)} style={arriveStyle(headArrive)}>
+        {GUTTER[turn.role]}
+      </span>
       <div className="turn__col">
-        <div className="turn__head">
+        <div className={'turn__head' + arriveClass(headArrive)} style={arriveStyle(headArrive)}>
           <span className="turn__who">{WHO[turn.role]}</span>
           {turn.role === 'assistant' && model !== undefined && model !== '' && (
             <span className="turn__model">{model}</span>
@@ -83,7 +91,7 @@ function TurnImpl({
           <span className="turn__rule" />
           {right !== '' && <span className="turn__meta">{right}</span>}
         </div>
-        <div className="turn__body">{renderBody(turn.blocks, sessionId, onOpenShell, planBlockId, turnIsStreaming(turn), rowOverride ?? null)}</div>
+        <div className="turn__body">{renderBody(turn.blocks, sessionId, onOpenShell, planBlockId, turnIsStreaming(turn), rowOverride ?? null, sent)}</div>
       </div>
     </div>
   );
@@ -104,7 +112,16 @@ function renderBody(
   planBlockId: string | undefined,
   live: boolean,
   rowOverride: ToolRowOverride | null,
+  sent: boolean,
 ) {
+  // FRAN-42: every piece but the rail sits in an <Arrive> (always rendered, so
+  // the tree never changes shape); a rail's rows arrive one by one inside it
+  // (ToolRow), which is what lets a row appended to an existing rail fade in.
+  const piece = (id: string, node: React.ReactNode) => (
+    <Arrive key={id} id={id} className="turn__piece" off={sent}>
+      {node}
+    </Arrive>
+  );
   const out: React.ReactNode[] = [];
   let run: ToolConversationBlock[] = [];
   const flush = () => {
@@ -117,12 +134,12 @@ function renderBody(
     // an earlier one stays a compact row on the rail.
     if (b.kind === 'tool' && b.blockId === planBlockId && b.plan !== undefined) {
       flush();
-      out.push(<PlanCard key={b.blockId} plan={b.plan} live={live} />);
+      out.push(piece(b.blockId, <PlanCard plan={b.plan} live={live} />));
       continue;
     }
     if (b.kind === 'tool' && rowOverride !== null && b.blockId === rowOverride.blockId) {
       flush();
-      out.push(<div key={b.blockId} className="turn__override">{rowOverride.node}</div>);
+      out.push(piece(b.blockId, <div className="turn__override">{rowOverride.node}</div>));
       continue;
     }
     if (b.kind === 'tool') {
@@ -130,10 +147,10 @@ function renderBody(
       continue;
     }
     flush();
-    if (b.kind === 'user') out.push(<UserBody key={b.blockId} b={b} />);
-    else if (b.kind === 'assistant') out.push(<AssistantBody key={b.blockId} b={b} />);
-    else if (b.kind === 'thinking') out.push(<ThinkingBody key={b.blockId} b={b} />);
-    else out.push(<SubagentBanner key={b.blockId} b={b} />);
+    if (b.kind === 'user') out.push(piece(b.blockId, <UserBody b={b} />));
+    else if (b.kind === 'assistant') out.push(piece(b.blockId, <AssistantBody b={b} />));
+    else if (b.kind === 'thinking') out.push(piece(b.blockId, <ThinkingBody b={b} />));
+    else out.push(piece(b.blockId, <SubagentBanner b={b} />));
   }
   flush();
   return out;

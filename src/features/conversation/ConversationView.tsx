@@ -25,6 +25,9 @@ import { useConversationTranscript } from './useConversationTranscript';
 import WelcomeBlock from './WelcomeBlock';
 import WorktreeNotice from './WorktreeNotice';
 import { TranscriptSession } from './transcript-session';
+import { createArrivalLedger, recordArrivals } from './arrival';
+import { Arrive } from './Arrive';
+import { ArrivalLedgerContext } from './useArrive';
 import { sessionIsRetired } from '../../lib/runtimeCapability';
 
 // transcript-perf: this component now owns ONLY the transcript's own state
@@ -132,6 +135,18 @@ export default function ConversationView({
   // their spans are fixed by the blocks' own timestamps.
   const transcriptClock = useElapsedClock(isBusyStatus(status));
 
+  // FRAN-42: which blocks just ARRIVED (and fade in) vs were only mounted —
+  // the hydrated page, an earlier page, a block that landed while hidden
+  // (./arrival). Folded in during render so a new block's components read
+  // their arrival at mount; idempotent, so a StrictMode re-run is harmless.
+  // One ledger per mount, and the mount is keyed by session — a remount
+  // re-seeds from history, so switching sessions never replays the fade.
+  const [arrivals] = useState(createArrivalLedger);
+  useMemo(
+    () => recordArrivals(arrivals, state.blocks, { hydrated, visible, now: Date.now() }),
+    [arrivals, state.blocks, hydrated, visible],
+  );
+
   // session-worktree FR-14: per-session dismissal, persisted in localStorage —
   // once dismissed the banner never returns for this session (component is
   // keyed by sessionId, so this state is naturally fresh per session).
@@ -175,6 +190,7 @@ export default function ConversationView({
 
   return (
     <TranscriptSession.Provider value={sessionId}>
+      <ArrivalLedgerContext.Provider value={arrivals}>
       <div className="conv-root" data-session-id={sessionId}>
         {/* session-worktree FR-14: pinned bare-checkout notice, above the transcript
             so it never scrolls away. attach-to-worktree FR-18: suppressed for an
@@ -255,7 +271,15 @@ export default function ConversationView({
                   <EarlierBlocksRow count={earlierRow.count} onActivate={activateEarlier} inert={inert} />
                 )}
                 {items.map((item) => (
-                  <div key={item.kind === 'turn' ? item.turnId : item.block.blockId} className="conv-item">
+                  // FRAN-42: a standalone card (approval, question, command
+                  // output) arrives as a whole; a turn arrives piece by piece
+                  // inside Turn, so its item opts out (`off`).
+                  <Arrive
+                    key={item.kind === 'turn' ? item.turnId : item.block.blockId}
+                    id={item.kind === 'turn' ? item.turnId : item.block.blockId}
+                    off={item.kind === 'turn'}
+                    className="conv-item"
+                  >
                     {item.kind === 'turn' ? (
                       // transcript-perf FR-4: the ticking clock reaches only the
                       // turn actually streaming; every settled turn gets a frozen
@@ -285,7 +309,7 @@ export default function ConversationView({
                     ) : (
                       <Block b={item.block} sessionId={sessionId} onOpenShell={onOpenShell} />
                     )}
-                  </div>
+                  </Arrive>
                 ))}
               </>
             )}
@@ -319,6 +343,7 @@ export default function ConversationView({
           idlePlaceholder={composerPlaceholder}
         />}
       </div>
+      </ArrivalLedgerContext.Provider>
     </TranscriptSession.Provider>
   );
 }

@@ -20,17 +20,53 @@ html[data-hidden='1'] .fr-orbit i {
 }
 
 /* Honour the OS-level "reduce motion" setting everywhere at once, rather than
-   listing every keyframe/transition site individually — the exception is the
-   four `fr-*` loaders (src/ui/loaders.css, which the session-switch hairline
-   now draws through too), which swap to a slow opacity breathe instead of
-   freezing — see the note next to that override. */
+   listing every keyframe/transition site individually (T1 · Motion spec,
+   "Reduced motion · 100ms"): every transition collapses to OPACITY ONLY on
+   100ms — whatever moved now snaps, whatever faded still fades — and every
+   animation, looping or not, is cut to one ~0ms pass. Two exceptions, both
+   local and both opacity-only: `.arrive` (below) keeps its fade without the
+   rise, and the four `fr-*` loaders (src/ui/loaders.css, which the
+   session-switch hairline now draws through too) swap to a slow opacity
+   breathe instead of freezing — see the note next to that override. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
+    transition-property: opacity !important;
+    transition-duration: 100ms !important;
+  }
+  /* A class out-specifies `*`, so these `!important`s win over the rule above. */
+  .arrive {
+    animation-name: arrive-fade !important;
+    animation-duration: 100ms !important;
+  }
+}
+
+/* ── Arrive (T1 · Motion spec, "Arrive · 200ms · stagger 40ms inside a turn")
+   A NEW transcript block fades in and rises 4px. `from`-only keyframes with
+   `backwards` fill: the block holds its start pose through its stagger delay,
+   then ends on its own computed style, so no transform lingers once it lands.
+   Transform/opacity only — the block takes its full height from the first
+   frame, so nothing below it jumps. `--arrive-index` is the block's ordinal
+   among the blocks that landed in the same commit (set inline at runtime by
+   useArrive, capped there), never its position in the turn. Only ever put on
+   a block that just arrived — never on one restored from history
+   (src/features/conversation/arrival.ts decides which). */
+.arrive {
+  animation: arrive var(--dur-base) var(--ease-calm) backwards;
+  animation-delay: calc(var(--arrive-index, 0) * 40ms);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes arrive-fade {
+  from {
+    opacity: 0;
   }
 }
 
@@ -102,13 +138,18 @@ html[data-hidden='1'] .fr-orbit i {
      number, which xterm cannot read from CSS). */
   --terminal-line-height: 1.35;
 
-  /* ── motion (fix/animation-smoothness) — the durations/easings already in
-     use across the app, named so new transitions reach for these instead of
-     inventing another one-off value. Keep to `transform`/`opacity`: both are
-     compositor-only, so they never trigger layout or paint on every frame. ── */
-  --dur-fast: 90ms;
-  --dur-base: 120ms;
-  --dur-slow: 140ms;
+  /* ── motion — T1 · Motion spec (Figma 361:36718, "Transcript calme"): one
+     easing for everything, `--ease-calm`; nothing bounces, nothing blinks, a
+     move never exceeds 4px and opacity does most of the work. The three
+     durations were 90/120/140ms (fix/animation-smoothness) and were retuned
+     in place to the spec's 120/200/320, so the existing users slowed a step
+     with them. Keep to `transform`/`opacity`: both are compositor-only, so
+     they never trigger layout or paint on every frame. `--ease-out` and
+     `--ease-standard` survive for the pre-spec sites. ── */
+  --ease-calm: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
   --ease-out: ease-out;
   --ease-standard: ease;
 
@@ -411,8 +452,8 @@ a {
   }
 }
 /* Floating menus anchored to the composer (run settings):
-   rise 4px and fade in on --dur-slow; leave faster, on --dur-base. Exit is kept
-   on screen by usePresence (POPOVER_EXIT_MS). */
+   rise 4px and fade in on --dur-base; leave faster, on --dur-fast. Exit is kept
+   on screen by usePresence (POPOVER_EXIT_MS, which must equal --dur-fast). */
 @keyframes popoverIn {
   from {
     opacity: 0;

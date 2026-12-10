@@ -41,6 +41,7 @@ import { Caret, LOADER_DELAY_MS, LoaderCaret } from '../../ui/Loaders';
 import { toolResultChips } from './transcript-turns';
 import { ToolTarget } from './CodeLinks';
 import { ThinkingBody } from './ThinkingBlock';
+import { arriveClass, arriveStyle, useArrive } from './useArrive';
 import './conversation.css';
 
 // transcript-perf FR-2: every prop these receive is referentially stable
@@ -251,6 +252,8 @@ function ToolRowImpl({
   const mountedRef = useMounted();
   const expandable = b.hasDetail === true || b.execution !== undefined;
   const { present, exiting } = usePresence(open, STEP_DETAIL_EXIT_MS);
+  // FRAN-42: a row appended to a rail fades in on its own (no-op off-transcript).
+  const arriving = useArrive(b.blockId);
   // Gated here (LoaderCaret gets delay={0}) so the record's height-open plays
   // against real content: nothing mounts while a fast fetch is in flight, and
   // each phase — loader, error, record — is keyed so it grows in on its own.
@@ -299,7 +302,14 @@ function ToolRowImpl({
   return (
     <>
       <div
-        className={'toolrow' + (b.isStreaming ? ' toolrow--live' : '') + (expandable ? ' toolrow--expandable' : '') + (open ? ' toolrow--open' : '')}
+        className={
+          'toolrow' +
+          (b.isStreaming ? ' toolrow--live' : '') +
+          (expandable ? ' toolrow--expandable' : '') +
+          (open ? ' toolrow--open' : '') +
+          arriveClass(arriving)
+        }
+        style={arriveStyle(arriving)}
         onClick={expandable ? handleClick : undefined}
         onKeyDown={expandable ? handleKeyDown : undefined}
         role={expandable ? 'button' : undefined}
