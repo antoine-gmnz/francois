@@ -17,6 +17,8 @@ pub(crate) struct PendingReport {
     pub ticket_id: String,
     /// The block id the report turn's user message was sent with.
     pub block_id: String,
+    /// FR-37: the turn also asked for the hand-back draft.
+    pub hand_back: bool,
 }
 
 fn pending() -> std::sync::MutexGuard<'static, HashMap<String, PendingReport>> {
@@ -88,7 +90,13 @@ pub(crate) fn on_progress(app: &AppHandle, session_id: &str) {
         }
         map.remove(session_id);
     }
-    crate::jira::report_arrived(app, &request.ticket_id, session_id, text.as_deref());
+    crate::jira::report_arrived(
+        app,
+        &request.ticket_id,
+        session_id,
+        text.as_deref(),
+        request.hand_back,
+    );
 }
 
 #[cfg(test)]
@@ -161,6 +169,7 @@ mod tests {
             PendingReport {
                 ticket_id: "1".into(),
                 block_id: "b".into(),
+                hand_back: false,
             },
         );
         assert!(pending().contains_key("s-report-test"));

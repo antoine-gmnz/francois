@@ -297,20 +297,34 @@ pub fn work_session_removed(app: &AppHandle, ticket_id: &str, session_id: &str) 
 }
 
 /// FR-27: the report turn for a recorded ticket, and how many criteria it numbers. `None` when
-/// there is no record or no known criteria (they arrive with the Ticket tab's `jira_get`).
-pub fn report_prompt(app: &AppHandle, ticket_id: &str) -> Option<(String, usize)> {
+/// there is no record, or no known criteria (they arrive with the Ticket tab's `jira_get`) and
+/// the turn is not a hand-back draft (FR-37 asks for the draft alone then).
+pub fn report_prompt(app: &AppHandle, ticket_id: &str, hand_back: bool) -> Option<(String, usize)> {
     let (state, dir) = work_store(app).ok()?;
     let work = state.work.get(&dir, ticket_id)?;
-    if work.criteria.is_empty() {
+    let texts: Vec<String> = work.criteria.iter().map(|c| c.text.clone()).collect();
+    if hand_back {
+        return Some((
+            super::report::prompt_with_hand_back(&work.key, &texts),
+            texts.len(),
+        ));
+    }
+    if texts.is_empty() {
         return None;
     }
-    let texts: Vec<String> = work.criteria.iter().map(|c| c.text.clone()).collect();
     Some((super::report::prompt(&work.key, &texts), texts.len()))
 }
 
 /// FR-27: the final assistant text of a report turn arrived. Parses it, records the proposals
-/// (never a tick) and emits `report` + `work.update`, or `report.failed`.
-pub fn report_arrived(app: &AppHandle, ticket_id: &str, session_id: &str, text: Option<&str>) {
+/// (never a tick) and emits `report` + `work.update`, or `report.failed`. A hand-back request
+/// (FR-37) also carries the draft on `report.handBackDraft`.
+pub fn report_arrived(
+    app: &AppHandle,
+    ticket_id: &str,
+    session_id: &str,
+    text: Option<&str>,
+    hand_back: bool,
+) {
     let Ok((state, dir)) = work_store(app) else {
         return;
     };
@@ -327,13 +341,16 @@ pub fn report_arrived(app: &AppHandle, ticket_id: &str, session_id: &str, text: 
     let Some(len) = state.work.get(&dir, ticket_id).map(|w| w.criteria.len()) else {
         return failed(ReportFailedReason::NoBlock);
     };
-    let proposals: Vec<ProposalInput> = match text.map(|t| super::report::parse(t, len)) {
-        Some(Ok(p)) => p,
-        Some(Err(super::report::ReportFailure::Malformed)) => {
-            return failed(ReportFailedReason::Malformed)
-        }
-        _ => return failed(ReportFailedReason::NoBlock),
-    };
+    let (proposals, hand_back_draft): (Vec<ProposalInput>, Option<String>) =
+        match super::report::settle(text, len, hand_back) {
+            Ok(v) => v,
+            Err(super::report::ReportFailure::Malformed) => {
+                return failed(ReportFailedReason::Malformed)
+            }
+            Err(super::report::ReportFailure::NoBlock) => {
+                return failed(ReportFailedReason::NoBlock)
+            }
+        };
     let Ok(work) = state
         .work
         .propose(&dir, ticket_id, session_id, &proposals, now_ms())
@@ -346,7 +363,7 @@ pub fn report_arrived(app: &AppHandle, ticket_id: &str, session_id: &str, text: 
             session_id: session_id.to_string(),
             ticket_id: ticket_id.to_string(),
             proposals,
-            hand_back_draft: None,
+            hand_back_draft,
         },
     );
     emit_work(app, work);

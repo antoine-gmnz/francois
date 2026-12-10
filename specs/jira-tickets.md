@@ -1138,3 +1138,13 @@ seams each left for the other.
    JI-6's *Handed back · <status>* roster line has its source. The latest result **per write
    kind** is kept: a one-line Retry replaces that line's result and leaves the others. A ticket
    with no record writes nothing there. `activeMs` and `pr` stay at their defaults — still open.
+3. **FR-37 draft** (supersedes JI-7 note 5's refusal of `handBack: true` and JI-8 note 6's
+   *the verb does not exist*): `jira_request_report { handBack: true }` sends
+   `report::prompt_with_hand_back` — the criteria turn plus a ```` ```francois-handback ````
+   block, or the draft request alone when no criteria are known yet — and parks the request with
+   `hand_back`. On settle, `report::settle` reads the draft (last block, trimmed, ≤ 16 KiB on a
+   char boundary) into `report.handBackDraft`; a missing or bad criteria block then costs only the
+   proposals, and `report.failed` fires only when neither arrived. Busy is still refused in place,
+   never queued. A ticket with no work record refuses with `INVALID_INPUT` (the modal reads that
+   as *no draft*). Known rough edge: `report` / `report.failed` carry no `handBack` flag, so a
+   hand-back draft turn also updates the Ticket tab's *Ask for evidence* notice.
