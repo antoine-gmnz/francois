@@ -10,7 +10,7 @@
 import { useEffect, useState } from 'react';
 import { startDelayedFlag } from './useDelayedFlag';
 
-/** Exit length for the composer's floating menus — matches `popoverOut` on --dur-base. */
+/** Exit length for the composer's floating menus — matches `popoverOut` on --dur-fast (120ms). */
 export const POPOVER_EXIT_MS = 120;
 
 export interface Presence {

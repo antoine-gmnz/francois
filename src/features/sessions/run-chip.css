@@ -199,9 +199,9 @@
 
 /* Open/close motion — keyframes in styles.css, exit kept on screen by usePresence. */
 .run-settings {
-  animation: popoverIn var(--dur-slow) var(--ease-out);
+  animation: popoverIn var(--dur-base) var(--ease-out);
 }
 .run-settings--exiting {
-  animation: popoverOut var(--dur-base) ease-in forwards;
+  animation: popoverOut var(--dur-fast) ease-in forwards;
   pointer-events: none;
 }
