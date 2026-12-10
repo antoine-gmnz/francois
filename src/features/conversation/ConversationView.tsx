@@ -135,6 +135,7 @@ export default function ConversationView({
     scrollRef,
     onScroll,
     jumpToLatest,
+    newSinceUnpin,
     earlierRow,
     activateEarlier,
     showSkeleton,
@@ -327,7 +328,7 @@ export default function ConversationView({
             )}
           </div>
 
-          {!isPinned && <JumpToLatestChip onClick={jumpToLatest} />}
+          {!isPinned && <JumpToLatestChip count={newSinceUnpin} onClick={jumpToLatest} />}
         </div>
 
         {/* input bar — split-session FR-6: an unfocused pane renders the SAME

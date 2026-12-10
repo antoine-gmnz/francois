@@ -45,6 +45,11 @@ html[data-hidden='1'] .fr-orbit i {
     animation-name: arrive-fade !important;
     animation-duration: 100ms !important;
   }
+  /* FRAN-50: a streamed chunk and the "↓ N new" pill keep a 100ms fade. */
+  .stream-chunk,
+  .jump-latest {
+    animation-duration: 100ms !important;
+  }
 }
 
 /* ── Arrive (T1 · Motion spec, "Arrive · 200ms · stagger 40ms inside a turn")

@@ -1,20 +1,56 @@
-import { memo, useMemo } from 'react';
+import { createContext, memo, useContext, useMemo, useRef } from 'react';
 import { codeTarget } from '../../lib/open-target';
 import { TargetLink, TargetText } from '../../ui/TargetText';
 import { parseInline, parseMarkdown, type MdBlock, type MdInline, type TableAlign } from './markdown';
 import { CodeSpanLink } from './CodeLinks';
+import { advanceStreamCuts, initialStreamCuts, streamSegments, streamSplitIndex, type StreamCuts } from './stream-fade';
 import './conversation.css';
 
 // Renders the Markdown AST with the terminal palette. The whole app is set in
 // Geist Mono, so code is set apart by a panel/background rather than a font
 // switch. Modifier-click opens targets externally without navigating the webview.
 
+/** FRAN-50: true inside a streaming reply's live tail — its text leaves render
+ *  through StreamText (chunked fade, no autolink until the reply settles). */
+const StreamTailContext = createContext(false);
+
+/**
+ * FRAN-50: one text leaf of the live tail. Remembers where each flush ended
+ * (./stream-fade) so the newest stretch mounts as its own keyed span and plays
+ * the `.stream-chunk` fade once. The ref is advanced during render on purpose:
+ * `advanceStreamCuts` is idempotent for an unchanged value, so a repeated
+ * render (StrictMode) computes the same segments.
+ */
+function StreamText({ value }: { value: string }) {
+  const cuts = useRef<StreamCuts | null>(null);
+  cuts.current = cuts.current === null ? initialStreamCuts(value) : advanceStreamCuts(cuts.current, value);
+  const { head, chunks } = streamSegments(cuts.current);
+  return (
+    <>
+      {head}
+      {chunks.map((c) => (
+        <span key={c.start} className="stream-chunk">
+          {c.text}
+        </span>
+      ))}
+    </>
+  );
+}
+
 function Inline({ nodes, autolink = true }: { nodes: MdInline[]; autolink?: boolean }) {
+  const streamTail = useContext(StreamTailContext);
   return (
     <>
       {nodes.map((n, i) => {
         switch (n.type) {
           case 'text':
+            if (streamTail) {
+              return (
+                <span key={i}>
+                  <StreamText value={n.value} />
+                </span>
+              );
+            }
             return <span key={i}>{autolink ? <TargetText text={n.value} /> : n.value}</span>;
           case 'br':
             return <br key={i} />;
@@ -173,17 +209,51 @@ function TableView({ block, mt }: { block: Extract<MdBlock, { type: 'table' }>; 
 }
 
 // `tight` renders a single-paragraph block inline (no wrapper margin) so list
-// items don't get paragraph spacing.
-function Blocks({ blocks, tight }: { blocks: MdBlock[]; tight?: boolean }) {
+// items don't get paragraph spacing. `continues` (FRAN-50): these blocks follow
+// others in the same body (a streaming tail after its settled half), so even
+// the first one takes its normal top margin — the layout matches the settled
+// reply's to the pixel, and nothing shifts when the stream ends.
+function Blocks({ blocks, tight, continues }: { blocks: MdBlock[]; tight?: boolean; continues?: boolean }) {
   if (tight && blocks.length === 1 && blocks[0].type === 'paragraph') {
     return <Inline nodes={blocks[0].children} />;
   }
   return (
     <>
       {blocks.map((block, i) => (
-        <BlockView key={i} block={block} first={i === 0} />
+        <BlockView key={i} block={block} first={!continues && i === 0} />
       ))}
     </>
+  );
+}
+
+/** FRAN-50: the settled half of a streaming body — parsed and rendered once per
+ *  new paragraph, since its text only changes when the split moves. */
+const SettledBlocks = memo(function SettledBlocks({ text }: { text: string }) {
+  const blocks = useMemo(() => parseMarkdown(text), [text]);
+  return <Blocks blocks={blocks} />;
+});
+
+/**
+ * FRAN-50 (TC-9) — a reply while it streams. The source splits at its last
+ * top-level block boundary (./stream-fade): the settled half above is memoised
+ * on its own text, so a flush re-parses and re-renders ONLY the tail block in
+ * progress — never the whole body (transcript-perf). The tail's text leaves
+ * fade their newest chunk in (`.stream-chunk`, 120ms); no caret, no typewriter.
+ * Both halves render straight into `.md-root`, with no wrapper, so the settled
+ * reply that replaces this when the stream ends lays out identically.
+ */
+export function StreamingMarkdown({ text }: { text: string }) {
+  const split = streamSplitIndex(text);
+  const settled = text.slice(0, split);
+  const tail = text.slice(split);
+  const tailBlocks = useMemo(() => parseMarkdown(tail), [tail]);
+  return (
+    <div className="md-root md-root--streaming">
+      {settled !== '' && <SettledBlocks text={settled} />}
+      <StreamTailContext.Provider value>
+        <Blocks blocks={tailBlocks} continues={settled !== ''} />
+      </StreamTailContext.Provider>
+    </div>
   );
 }
 

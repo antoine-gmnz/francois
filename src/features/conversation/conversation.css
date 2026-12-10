@@ -472,13 +472,29 @@
   padding: var(--space-5) var(--space-12);
   border-radius: var(--radius-2xl);
   background: var(--bg-raised);
-  border: 1px solid var(--border-2);
-  font-size: var(--font-size-10-5);
-  color: var(--accent);
+  border: 1px solid var(--line-subtle);
+  font: inherit;
+  font-size: var(--font-size-11);
+  color: var(--text-primary);
   cursor: pointer;
+  /* FRAN-50 (TC-9), "Follow tail · 160ms pill": the pill fades in where it
+     sits — opacity only, since the transform above is its centring. */
+  animation: arrive-fade 160ms var(--ease-calm) backwards;
 }
 .jump-latest:hover {
-  background: var(--bg-hover);
+  background: var(--bg-selected);
+}
+.jump-latest:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+/* FRAN-50 (TC-9), "Stream · 120ms per chunk": the newest stretch of a streaming
+   reply's text fades in where it lands (MarkdownView's StreamText mounts it as
+   its own span, once). Opacity only — the text takes its space from the first
+   frame, so the line never reflows under the fade. */
+.stream-chunk {
+  animation: arrive-fade var(--dur-fast) var(--ease-calm) backwards;
 }
 
 /* ── composer (design 7a) ──

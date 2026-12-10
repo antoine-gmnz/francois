@@ -33,7 +33,7 @@ import { useMounted } from '../../lib/hooks/useMounted';
 import { usePresence } from '../../lib/hooks/usePresence';
 import { useDelayedFlag } from '../../lib/hooks/useDelayedFlag';
 import { runtimeToolElapsedMs, runtimeToolStatusLabel } from './runtime-tool-blocks';
-import Markdown from './MarkdownView';
+import Markdown, { StreamingMarkdown } from './MarkdownView';
 import PermissionCard from '../permissions/PermissionCard';
 import QuestionCard from '../questions/QuestionCard';
 import StepDetailPanel from './StepDetailPanel';
@@ -160,8 +160,8 @@ export const UserBody = memo(UserBodyImpl);
 function AssistantBodyImpl({ b }: { b: AssistantConversationBlock }) {
   return (
     <>
-      <Markdown text={b.text} streaming={b.isStreaming} />
-      {b.isStreaming && <Caret />}
+      {/* FRAN-50: a live reply fades in chunk by chunk — no caret. */}
+      {b.isStreaming ? <StreamingMarkdown text={b.text} /> : <Markdown text={b.text} />}
       {/* pi-transcript-events FR-9: the word a non-'complete' outcome states —
           crash/stop finalizes partial output as interrupted, never as
           succeeded. 'interrupted'/'error' already read as their own label. */}
