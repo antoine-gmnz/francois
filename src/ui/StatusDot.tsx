@@ -14,7 +14,8 @@ export interface StatusDotProps {
   color: string;
   /** Diameter in pixels. Defaults to 8, the most common call-site size. */
   size?: number;
-  /** Adds the pulsing-animation modifier (running / connecting states). */
+  /** Busy (running / connecting): FRAN-58's live treatment — a breathing halo
+   *  around a still dot, on the shared `live-breathe` keyframes. */
   pulsing?: boolean;
   className?: string;
 }
@@ -28,6 +29,10 @@ export function statusDotClassName(pulsing: boolean, className?: string): string
 
 export function StatusDot({ color, size = 8, pulsing = false, className }: StatusDotProps): JSX.Element {
   return (
-    <span className={statusDotClassName(pulsing, className)} style={{ width: size, height: size, background: color }} />
+    <span
+      className={statusDotClassName(pulsing, className)}
+      // `color` mirrors the fill so the pulsing halo (currentColor) matches it.
+      style={{ width: size, height: size, background: color, color }}
+    />
   );
 }

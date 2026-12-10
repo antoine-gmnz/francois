@@ -1,7 +1,7 @@
 // The state glyph for work François only watches — a subagent or a workflow run
 // opened as a tab. Running is an Orbit (Figma "33 · Loaders", 176:17299: "someone
 // else is busy"); every settled state is the ordinary StateIcon. The session's
-// own running state stays StateIcon's spinner — never this.
+// own running state stays StateIcon's live dot (FRAN-58) — never this.
 
 import { Orbit } from './Loaders';
 import { StateIcon } from './StateIcon';

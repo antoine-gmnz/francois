@@ -36,3 +36,17 @@ const LABEL: Record<SessionStatus, string> = {
 export function sessionStateLabel(status: SessionStatus): string {
   return LABEL[status] ?? status;
 }
+
+// FRAN-58 (UN-6) — one "in progress" sign across the app: the live dot (cyan
+// --state-running core, --tint-running halo breathing 60 → 100 % on the shared
+// `live-breathe` keyframes). It comes in three sizes — the dot WITH its halo —
+// picked from the box the caller already reserves, so no row shifts.
+
+export type LiveDotSize = 6 | 9 | 11;
+
+/** The live dot that fits a state box of `box` px: ≤12 → 6, ≤14 → 9, else 11. */
+export function liveDotSize(box: number): LiveDotSize {
+  if (box <= 12) return 6;
+  if (box <= 14) return 9;
+  return 11;
+}
