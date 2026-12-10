@@ -131,6 +131,9 @@ fn main() {
             extensions::load_registry(app.handle());
             // cli-companion FR-3/FR-4: bind the per-user pipe/socket and serve it
             // on its own thread; no server (one log line) if another instance owns it.
+            // orchestrator FR-6: the real spawn gate replaces DenyAllGate —
+            // installed before the server can take its first request.
+            session::install_orchestrator_gate(app.handle());
             cli::start(app.handle());
             // usage-bar FR-11/FR-12: probe once now, then every 5 minutes.
             usage::start_timers(app.handle().clone());
@@ -170,6 +173,8 @@ fn main() {
             session::session_create,
             session::orchestrator_create,
             session::orchestrator_config,
+            session::orchestrator_edit_plan,
+            session::orchestrator_decide,
             session::session_remove,
             session::session_send,
             session::session_unqueue,

@@ -836,6 +836,12 @@ pub fn session_remove(
             // up no AppHandle test harness and adding one for a single line
             // would introduce a pattern nothing else in the module follows.
             purge_session(&session.cwd, &session_id, &session.attachments);
+            if session.orchestrator.is_some() {
+                // orchestrator §7.10: its pending plan is denied, so the CLI call waiting on it returns.
+                if let Some(gate) = crate::session::gate_of(&app) {
+                    gate.deny_pending_of(&session_id, "orchestrator removed");
+                }
+            }
             persist(&app, &engine);
             if let Some(path) = transcript_path(&app, &session_id) {
                 let _ = std::fs::remove_file(path); // durable-sessions FR-11 (best-effort)

@@ -9,8 +9,8 @@ use super::orchestrator_validate::validate_create;
 use crate::ipc::{err, ok, AppError, ErrorCode, IpcResult};
 use crate::orchestrator::prompt::ScopeProject;
 use crate::orchestrator::{
-    field_err, OrchestratorConfig, OrchestratorCreateInput, OrchestratorMarker,
-    OrchestratorSessionPick,
+    field_err, DecideInput, EditPlanInput, OrchestratorConfig, OrchestratorCreateInput,
+    OrchestratorMarker, OrchestratorSessionPick,
 };
 use crate::session::{do_send, uuid, Engine, SendSource};
 use serde::de::DeserializeOwned;
@@ -205,6 +205,74 @@ pub fn orchestrator_config(engine: State<'_, Engine>, orchestrator_id: String) -
     }
 }
 
+/// The installed gate, or `INTERNAL` before setup has run.
+fn installed_gate(
+    app: &AppHandle,
+) -> Result<std::sync::Arc<crate::orchestrator::gate::OrchestratorGate>, AppError> {
+    crate::session::gate_of(app)
+        .ok_or_else(|| AppError::new(ErrorCode::Internal, "the spawn gate is not installed"))
+}
+
+/// The flat wire's parts as one typed input; a part that does not parse is
+/// `INVALID_INPUT { field }` rather than Tauri rejecting the invoke.
+fn parse_input<T: DeserializeOwned>(parts: &[(&str, Option<Value>)]) -> Result<T, AppError> {
+    let mut obj = serde_json::Map::new();
+    for (key, v) in parts {
+        if let Some(v) = v.clone().filter(|v| !v.is_null()) {
+            obj.insert((*key).to_string(), v);
+        }
+    }
+    serde_json::from_value(Value::Object(obj)).map_err(|e| {
+        let field = parts
+            .iter()
+            .map(|(k, _)| *k)
+            .find(|k| e.to_string().contains(k))
+            .unwrap_or("input");
+        field_err(field, &e.to_string())
+    })
+}
+
+/// FR-10 `orchestrator_editPlan` → `SpawnPlan`.
+#[tauri::command(async)]
+pub fn orchestrator_edit_plan(
+    app: AppHandle,
+    request_id: Option<Value>,
+    steps: Option<Value>,
+) -> IpcResult<Value> {
+    let run = || -> Result<Value, AppError> {
+        let input: EditPlanInput = parse_input(&[("requestId", request_id), ("steps", steps)])?;
+        let plan = installed_gate(&app)?.edit_plan(input)?;
+        Ok(serde_json::to_value(plan).unwrap_or(Value::Null))
+    };
+    match run() {
+        Ok(v) => ok(v),
+        Err(e) => e.into(),
+    }
+}
+
+/// FR-9/FR-13 `orchestrator_decide` → `SpawnRequestState`.
+#[tauri::command(async)]
+pub fn orchestrator_decide(
+    app: AppHandle,
+    request_id: Option<Value>,
+    decision: Option<Value>,
+    reason: Option<Value>,
+) -> IpcResult<Value> {
+    let run = || -> Result<Value, AppError> {
+        let input: DecideInput = parse_input(&[
+            ("requestId", request_id),
+            ("decision", decision),
+            ("reason", reason),
+        ])?;
+        let state = installed_gate(&app)?.decide(input)?;
+        Ok(serde_json::to_value(state).unwrap_or(Value::Null))
+    };
+    match run() {
+        Ok(v) => ok(v),
+        Err(e) => e.into(),
+    }
+}
+
 /// The args to add to the turn of `session_id`: empty for a plain session. A
 /// scope project that left the registry since creation is simply not offered.
 pub(crate) fn turn_args_for(app: &AppHandle, engine: &Engine, session_id: &str) -> Vec<String> {
@@ -280,6 +348,38 @@ mod tests {
         assert_eq!(field_of(parse_create(n, s, bad).unwrap_err()), "config");
         let (n, _, c) = parts();
         assert_eq!(field_of(parse_create(n, None, c).unwrap_err()), "session");
+    }
+
+    #[test]
+    fn edit_and_decide_inputs_parse_from_the_flat_wire() {
+        let e: EditPlanInput = parse_input(&[
+            ("requestId", Some(json!("r"))),
+            (
+                "steps",
+                Some(json!([{ "name": "a", "task": "t", "projectId": "p",
+                "modelId": "m", "permissionMode": "default", "worktree": false, "after": [] }])),
+            ),
+        ])
+        .unwrap();
+        assert_eq!(e.request_id, "r");
+        assert_eq!(e.steps[0].project_id, "p");
+        let d: DecideInput = parse_input(&[
+            ("requestId", Some(json!("r"))),
+            ("decision", Some(json!("deny"))),
+            ("reason", None),
+        ])
+        .unwrap();
+        assert_eq!(d.reason, None);
+        let bad = parse_input::<DecideInput>(&[
+            ("requestId", Some(json!("r"))),
+            ("decision", Some(json!("maybe"))),
+        ])
+        .unwrap_err();
+        assert_eq!(bad.code, ErrorCode::InvalidInput);
+        let missing =
+            parse_input::<EditPlanInput>(&[("requestId", Some(json!("r"))), ("steps", None)])
+                .unwrap_err();
+        assert_eq!(field_of(missing), "steps");
     }
 
     #[test]

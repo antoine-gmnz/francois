@@ -9,10 +9,12 @@
 //! held while it sleeps — only the change signal's own mutex, released by the
 //! condvar.
 
+use super::gate::{CallerSession, SpawnRequestState};
 use super::{Host, SessionState};
 use crate::ipc::{AppError, ErrorCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// FR-20: default wait, and the clamp. Claude Code's Bash tool kills a command
@@ -94,7 +96,9 @@ pub(crate) fn session_wait(
     let p: SessionWaitParams = parse(params)?;
     let ids = match (p.session_ids, p.request_id) {
         (Some(ids), None) => ids,
-        (None, Some(request_id)) => return wait_request(own, &request_id),
+        (None, Some(request_id)) => {
+            return wait_request(host, own, &request_id, clamp_timeout(p.timeout_ms))
+        }
         _ => {
             return Err(invalid(
                 "session.wait requires exactly one of sessionIds or requestId",
@@ -122,19 +126,52 @@ pub(crate) fn session_wait(
     ))
 }
 
-/// FR-20 `requestId` form: only the request's authenticated owner may wait.
-/// No spawn request exists before the spawn gate (FRAN-14), so an
-/// authenticated caller never owns the id it names.
-fn wait_request(own: Option<&str>, request_id: &str) -> Result<Value, AppError> {
-    match own {
-        None => Err(AppError::new(
+/// FR-20 `requestId` form: only the request's authenticated owner may wait
+/// (the gate's `state` refuses anyone else with `CLI_CALLER_INVALID`).
+/// Returns as soon as the request leaves `awaitingApproval`, or at the timeout
+/// with its current state. The gate pushes every state change on a
+/// subscription taken BEFORE the first read, so a decision landing in between
+/// is never missed; `BACKSTOP` re-reads cover a gate that drops its senders.
+fn wait_request(
+    host: &dyn Host,
+    own: Option<&str>,
+    request_id: &str,
+    timeout: Duration,
+) -> Result<Value, AppError> {
+    let Some(own) = own else {
+        return Err(AppError::new(
             ErrorCode::CliCallerRequired,
             "waiting on a spawn request must be done by a Francois session",
-        )),
-        Some(_) => Err(AppError::new(
-            ErrorCode::CliCallerInvalid,
-            format!("spawn request {request_id} does not belong to this session"),
-        )),
+        ));
+    };
+    let gate = host.spawn_gate();
+    let caller = CallerSession {
+        session_id: own.to_string(),
+    };
+    let id = request_id.to_string();
+    let rx = gate.subscribe();
+    let deadline = Instant::now() + timeout;
+    let to_json = |s: SpawnRequestState| {
+        serde_json::to_value(s).map_err(|e| AppError::new(ErrorCode::Internal, e.to_string()))
+    };
+    loop {
+        let state = gate.state(&caller, &id)?;
+        let now = Instant::now();
+        if !matches!(state, SpawnRequestState::AwaitingApproval { .. }) || now >= deadline {
+            return to_json(state);
+        }
+        let slice = (deadline - now).min(BACKSTOP);
+        match rx.recv_timeout(slice) {
+            Ok(s)
+                if s.request_id() == &id
+                    && !matches!(s, SpawnRequestState::AwaitingApproval { .. }) =>
+            {
+                return to_json(s)
+            }
+            Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+            // No more pushes: fall back to sleeping out the slice between reads.
+            Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(slice),
+        }
     }
 }
 
@@ -248,6 +285,103 @@ mod tests {
         assert_eq!(e.code, ErrorCode::CliCallerRequired);
         // Another caller's request (no request is anyone's before FRAN-14).
         let e = session_wait(&*host(), Some("s1"), json!({ "requestId": "r" })).unwrap_err();
+        assert_eq!(e.code, ErrorCode::CliCallerInvalid);
+    }
+
+    /// A gate holding one request `r` of `s1`, decided by `decide`.
+    struct OneRequest {
+        state: std::sync::Mutex<SpawnRequestState>,
+        subs: std::sync::Mutex<Vec<mpsc::Sender<SpawnRequestState>>>,
+    }
+    impl OneRequest {
+        fn new() -> Arc<Self> {
+            Arc::new(Self {
+                state: std::sync::Mutex::new(SpawnRequestState::AwaitingApproval {
+                    request_id: "r".into(),
+                }),
+                subs: Default::default(),
+            })
+        }
+        fn decide(&self, s: SpawnRequestState) {
+            *self.state.lock().unwrap() = s.clone();
+            for tx in self.subs.lock().unwrap().iter() {
+                let _ = tx.send(s.clone());
+            }
+        }
+    }
+    impl crate::cli::gate::SpawnGate for OneRequest {
+        fn submit(
+            &self,
+            _: &CallerSession,
+            _: crate::cli::gate::SessionSpawnParams,
+        ) -> Result<SpawnRequestState, AppError> {
+            unreachable!()
+        }
+        fn state(&self, c: &CallerSession, id: &String) -> Result<SpawnRequestState, AppError> {
+            if c.session_id == "s1" && id == "r" {
+                Ok(self.state.lock().unwrap().clone())
+            } else {
+                Err(AppError::new(ErrorCode::CliCallerInvalid, "not yours"))
+            }
+        }
+        fn subscribe(&self) -> mpsc::Receiver<SpawnRequestState> {
+            let (tx, rx) = mpsc::channel();
+            self.subs.lock().unwrap().push(tx);
+            rx
+        }
+    }
+
+    fn host_with(gate: Arc<OneRequest>) -> Arc<FakeHost> {
+        let h = FakeHost {
+            gate: Some(gate),
+            ..FakeHost::default()
+        };
+        Arc::new(h)
+    }
+
+    #[test]
+    fn wait_on_a_request_returns_when_it_is_decided() {
+        let gate = OneRequest::new();
+        let h = host_with(gate.clone());
+        let g2 = gate.clone();
+        let t = Instant::now();
+        let decider = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            g2.decide(SpawnRequestState::Denied {
+                request_id: "r".into(),
+                reason: Some("no".into()),
+            });
+        });
+        let r = session_wait(
+            &*h,
+            Some("s1"),
+            json!({ "requestId": "r", "timeoutMs": 5000 }),
+        )
+        .unwrap();
+        decider.join().unwrap();
+        assert_eq!(
+            r,
+            json!({ "requestId": "r", "state": "denied", "reason": "no" })
+        );
+        assert!(t.elapsed() < Duration::from_millis(2000));
+    }
+
+    #[test]
+    fn wait_on_a_request_times_out_with_the_current_state() {
+        let h = host_with(OneRequest::new());
+        let r = session_wait(
+            &*h,
+            Some("s1"),
+            json!({ "requestId": "r", "timeoutMs": 1000 }),
+        )
+        .unwrap();
+        assert_eq!(r, json!({ "requestId": "r", "state": "awaitingApproval" }));
+    }
+
+    #[test]
+    fn wait_on_someone_elses_request_is_refused() {
+        let h = host_with(OneRequest::new());
+        let e = session_wait(&*h, Some("s2"), json!({ "requestId": "r" })).unwrap_err();
         assert_eq!(e.code, ErrorCode::CliCallerInvalid);
     }
 
