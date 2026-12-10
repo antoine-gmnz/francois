@@ -66,7 +66,8 @@ fn main() {
         // every detect/refresh (`resolve`, `cohorte_refresh`), and in each
         // poller on a kick and at most every 5 s — not on every 500 ms tick.
         .manage(cohorte::CohorteState::default())
-        // jira-tickets (JI-2): the acli-backed client, the connection probe and the list cache.
+        // jira-tickets (JI-2, FRAN-29 L8): the REST client, its saved credentials, the connection
+        // probe and the list cache.
         .manage(std::sync::Arc::new(francois::jira::JiraState::default()))
         .setup(|app| {
             diagnostics::install_panic_log(app.handle());
@@ -104,6 +105,9 @@ fn main() {
             // BEFORE sessions, so load_persisted can fall an accountId that no
             // longer resolves back to `default` (FR-10).
             account::load_accounts(app.handle());
+            // jira-tickets FR-3b: the saved Jira site/email/token into the REST client (two small
+            // file reads; no request is made until a Jira command runs).
+            francois::jira::load_credentials(app.handle());
             // session-profiles: no ordering dependency on session load — a
             // session's profile ref is snapshotted verbatim and never
             // re-resolved (FR-16) — loaded here alongside its registry peers.
@@ -349,6 +353,8 @@ fn main() {
             cohorte::cohorte_confirm_cancel,
             francois::jira::jira_status,
             francois::jira::jira_test,
+            francois::jira::jira_connect,
+            francois::jira::jira_disconnect,
             francois::jira::jira_list,
             francois::jira::jira_get,
             francois::jira::jira_settings,

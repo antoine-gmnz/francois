@@ -1,18 +1,21 @@
 //! The `francois:jira:<verb>` Tauri command surface (contract/jira-tickets.ts): JI-2's
 //! `jira_status`, `jira_test`, `jira_list`, `jira_get`, and JI-3's Settings › Jira verbs
-//! `jira_settings`, `jira_save_settings`, `jira_projects`, `jira_project_statuses`. Commands never reject for a domain
+//! `jira_settings`, `jira_save_settings`, `jira_projects`, `jira_project_statuses`, and FRAN-29
+//! L8's `jira_connect` / `jira_disconnect` (FR-3b). Commands never reject for a domain
 //! failure — every one resolves an `IpcResult` (§Conventions); Jira being unreachable or signed
 //! out is a typed error and nothing else in the app is affected.
 
-use super::acli::AcliClient;
 use super::connection::{self, ConnectionCache};
+use super::credentials::{self, CredentialSlot, SavedMeta};
+use super::rest::{RestClient, UreqHttp};
+
 use super::settings as store;
 use super::tickets::Service;
 use super::work::{ProposalInput, TicketWork, WorkStore};
 use super::ReportFailedReason;
 use super::{
-    load_settings, JiraConnection, JiraEvent, JiraListData, JiraProjectRef, JiraSettings,
-    JiraStatusesData, JiraTicketDetail, EVENT_CHANNEL,
+    load_settings, JiraConnectInput, JiraConnection, JiraEvent, JiraListData, JiraProjectRef,
+    JiraSettings, JiraStatusesData, JiraTicketDetail, EVENT_CHANNEL,
 };
 use crate::ipc::{AppError, ErrorCode, IpcResult};
 use std::sync::Arc;
@@ -21,17 +24,46 @@ use tauri::{AppHandle, Emitter, Manager, State};
 pub struct JiraState {
     service: Service,
     connection: ConnectionCache,
+    /// FR-3b: what `RestClient` signs with; loaded by [`load_credentials`] at startup, replaced by
+    /// `jira_connect` / `jira_disconnect`.
+    creds: Arc<CredentialSlot>,
     /// FR-20: `jira-work.json`, loaded on first use.
     work: WorkStore,
 }
 
 impl Default for JiraState {
     fn default() -> Self {
+        let creds = Arc::new(CredentialSlot::default());
         JiraState {
-            service: Service::new(Box::new(AcliClient::default())),
+            service: Service::new(Box::new(RestClient::new(
+                Box::new(UreqHttp::default()),
+                creds.clone(),
+            ))),
             connection: ConnectionCache::default(),
+            creds,
             work: WorkStore::default(),
         }
+    }
+}
+
+impl JiraState {
+    fn meta(&self) -> Option<SavedMeta> {
+        self.creds.meta()
+    }
+}
+
+fn config_dir(app: &AppHandle) -> Result<std::path::PathBuf, AppError> {
+    app.path()
+        .app_config_dir()
+        .map_err(|_| AppError::new(ErrorCode::Internal, "No app config directory."))
+}
+
+/// FR-3b: reads the saved connection into the client (`.setup()`, before any command runs). A
+/// small file read; nothing is sent to Jira here.
+pub fn load_credentials(app: &AppHandle) {
+    if let Ok(dir) = config_dir(app) {
+        let (creds, meta) = credentials::load(&dir);
+        app.state::<Arc<JiraState>>().creds.set(creds, meta);
     }
 }
 
@@ -81,10 +113,11 @@ fn after<T>(app: &AppHandle, result: &Result<T, AppError>) {
             let app = app.clone();
             std::thread::spawn(move || {
                 let state = app.state::<Arc<JiraState>>();
-                if let Some(c) = state
-                    .connection
-                    .reprobe_if_idle(state.service.client.as_ref(), now_ms())
-                {
+                if let Some(c) = state.connection.reprobe_if_idle(
+                    state.service.client.as_ref(),
+                    state.meta().as_ref(),
+                    now_ms(),
+                ) {
                     emit_connection(&app, &c);
                 }
             });
@@ -95,22 +128,66 @@ fn after<T>(app: &AppHandle, result: &Result<T, AppError>) {
 /// francois:jira:status
 #[tauri::command(async)]
 pub fn jira_status(state: State<'_, Arc<JiraState>>) -> IpcResult<JiraConnection> {
-    Ok::<_, AppError>(
-        state
-            .connection
-            .get_or_probe(state.service.client.as_ref(), now_ms()),
-    )
+    Ok::<_, AppError>(state.connection.get_or_probe(
+        state.service.client.as_ref(),
+        state.meta().as_ref(),
+        now_ms(),
+    ))
     .into()
 }
 
 /// francois:jira:test — re-probe.
 #[tauri::command(async)]
 pub fn jira_test(app: AppHandle, state: State<'_, Arc<JiraState>>) -> IpcResult<JiraConnection> {
-    let c = state
-        .connection
-        .probe(state.service.client.as_ref(), now_ms());
+    let c = state.connection.probe(
+        state.service.client.as_ref(),
+        state.meta().as_ref(),
+        now_ms(),
+    );
     emit_connection(&app, &c);
     Ok::<_, AppError>(c).into()
+}
+
+/// francois:jira:connect — `JiraConnectInput { site, email, token }` (FR-3b). Validates, probes
+/// `GET /myself` with the candidate credentials, and saves only if Jira accepted them; on any
+/// error the saved connection is left as it was. The token is never returned or emitted.
+#[tauri::command(async)]
+pub fn jira_connect(
+    app: AppHandle,
+    state: State<'_, Arc<JiraState>>,
+    input: JiraConnectInput,
+) -> IpcResult<JiraConnection> {
+    let result = config_dir(&app).and_then(|dir| {
+        connection::connect(
+            &UreqHttp::default(),
+            &state.creds,
+            &state.connection,
+            &dir,
+            input,
+            now_ms(),
+        )
+    });
+    if let Ok(c) = &result {
+        state.service.cache.clear();
+        emit_connection(&app, c);
+    }
+    result.into()
+}
+
+/// francois:jira:disconnect — forgets the token (FR-3b, FR-11b); site and email stay to prefill
+/// a reconnect. Mappings and options are untouched.
+#[tauri::command(async)]
+pub fn jira_disconnect(
+    app: AppHandle,
+    state: State<'_, Arc<JiraState>>,
+) -> IpcResult<JiraConnection> {
+    let result = config_dir(&app)
+        .and_then(|dir| connection::disconnect(&state.creds, &state.connection, &dir, now_ms()));
+    if let Ok(c) = &result {
+        state.service.cache.clear();
+        emit_connection(&app, c);
+    }
+    result.into()
 }
 
 /// francois:jira:list — `JiraListInput { jql?, countOnly?, refresh? }`.
@@ -198,10 +275,11 @@ pub fn jira_save_settings(
             // A burst of blur-saves shares one probe (FR-5).
             std::thread::spawn(move || {
                 let state = app.state::<Arc<JiraState>>();
-                if let Some(c) = state
-                    .connection
-                    .reprobe_if_idle(state.service.client.as_ref(), now_ms())
-                {
+                if let Some(c) = state.connection.reprobe_if_idle(
+                    state.service.client.as_ref(),
+                    state.meta().as_ref(),
+                    now_ms(),
+                ) {
                     emit_connection(&app, &c);
                 }
             });
@@ -222,7 +300,7 @@ pub fn jira_projects(
 }
 
 /// francois:jira:projectStatuses — the status names offered to the two write pickers (FR-11).
-/// `acli` has no workflow endpoint, so these are the statuses seen on each mapped project's
+/// The client has no workflow read, so these are the statuses seen on each mapped project's
 /// recently updated issues (build note JI-3/1).
 #[tauri::command(async)]
 pub fn jira_project_statuses(

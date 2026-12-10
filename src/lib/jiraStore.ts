@@ -101,7 +101,7 @@ export function ticketIdsToHydrate(
 
 const askedWork = new Set<string>();
 
-/** Reads the work records the roster / header / tab badge need (`jira_work` is local: no `acli`). */
+/** Reads the work records the roster / header / tab badge need (`jira_work` is local: no Jira call). */
 export function hydrateTicketWork(sessions: readonly { ticket?: { id: string } }[]): void {
   for (const id of ticketIdsToHydrate(sessions, useJiraStore.getState().work, askedWork)) {
     void jiraWork(id)
@@ -127,7 +127,7 @@ export function jiraEnabled(s: JiraStoreState): boolean {
 
 /**
  * One-shot reads: the settings, then — only when Jira is on — the cached probe (FR-11b: turned
- * off, no `acli` call is made). Failures leave the store as it was. Resolves whether a probe
+ * off, no Jira call is made). Failures leave the store as it was. Resolves whether a probe
  * result arrived.
  */
 export async function hydrateJira(): Promise<boolean> {
@@ -145,7 +145,7 @@ let started = false;
 /**
  * Idempotent — called once from App's mount effect. The one subscriber to `francois://jira/event`
  * (spec §6: every Jira event goes through one router), plus the settings read the Settings nav's
- * count and FR-11b's gating need. The connection probe (an `acli` spawn) waits for a surface
+ * count and FR-11b's gating need. The connection probe (a network call) waits for a surface
  * that shows it.
  */
 export function initJiraFeed(): void {

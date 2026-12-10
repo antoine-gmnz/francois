@@ -53,7 +53,7 @@ impl Gate {
 // ---------- list ----------
 
 /// FR-11b: Jira turned off. `detail.disabled` tells it apart from a real sign-out, so it never
-/// triggers a re-probe (which would spawn `acli`).
+/// triggers a re-probe (which would call Jira).
 pub fn not_enabled() -> AppError {
     AppError::with_detail(
         ErrorCode::JiraNotConnected,
@@ -210,7 +210,7 @@ pub fn get(
             body: super::adf::to_text(&c.body),
         })
         .collect();
-    // `acli` cannot list transitions: the previews then say "unavailable", never a guess.
+    // A transitions list that cannot be read previews "unavailable", never a guess.
     let offered = client.transitions(&issue.id).ok();
     let current = issue.status.name.as_str();
     let transitions = DetailTransitions {
@@ -446,11 +446,7 @@ mod tests {
 
     #[test]
     fn jira_unreachable_or_signed_out_is_a_typed_error() {
-        for code in [
-            ErrorCode::JiraUnreachable,
-            ErrorCode::JiraNotConnected,
-            ErrorCode::JiraCliMissing,
-        ] {
+        for code in [ErrorCode::JiraUnreachable, ErrorCode::JiraNotConnected] {
             let fake = FakeClient {
                 search: Some(Err(AppError::new(code, "x"))),
                 ..FakeClient::default()
@@ -524,7 +520,7 @@ mod tests {
             "the detail keeps the full text"
         );
         assert_eq!(d.moved_to, None);
-        // The fake (like acli) cannot list transitions: unavailable, no reason, no guess.
+        // The fake here cannot list transitions: unavailable, no reason, no guess.
         assert!(!d.transitions.start.available);
         assert_eq!(d.transitions.start.reason, None);
         assert_eq!(

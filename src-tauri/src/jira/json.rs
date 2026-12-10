@@ -2,10 +2,10 @@
 //! client types. Unknown fields are ignored; a missing **required** field is
 //! `JIRA_OUTPUT_INVALID` with `detail: { field }` — a field *name*, never ticket text (FR-5).
 //!
-//! The shapes are pinned by the REST v3 fixtures of JI-0 (`tests/fixtures/jira/rest/`). No
-//! authenticated `acli --json` capture exists (research §1), so the containers are read
-//! tolerantly: a search result may be `{ issues: [...] }` or a bare array, a comment list
-//! `{ comments: [...] }` or a bare array.
+//! The shapes are pinned by the REST v3 fixtures of JI-0 (`tests/fixtures/jira/rest/`), whose
+//! envelopes were written from the public docs and not re-captured (research §1), so the
+//! containers are read tolerantly: a search result may be `{ issues: [...] }` or a bare array, a
+//! comment list `{ comments: [...] }` or a bare array.
 
 use super::client::{Comment, Issue, SearchPage, Status, Transition};
 use super::{JiraProjectRef, StatusCategory, UserRef};
@@ -192,7 +192,6 @@ pub fn comments(v: &Value) -> Result<Vec<Comment>, AppError> {
         .collect()
 }
 
-#[cfg_attr(not(test), allow(dead_code))] // no v1 transport lists transitions (acli cannot); pinned by the JI-0 fixture for the one that will
 pub fn transitions(v: &Value) -> Result<Vec<Transition>, AppError> {
     let list = v
         .get("transitions")
@@ -212,7 +211,6 @@ pub fn transitions(v: &Value) -> Result<Vec<Transition>, AppError> {
         .collect()
 }
 
-#[cfg_attr(not(test), allow(dead_code))] // JI-3 (FRAN-30): Settings › Jira lists projects
 pub fn projects(v: &Value) -> Result<Vec<JiraProjectRef>, AppError> {
     let list = match v {
         Value::Array(a) => a,

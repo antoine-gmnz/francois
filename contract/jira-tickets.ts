@@ -8,14 +8,25 @@ import type { AppError, JiraIssueId, JiraKey, ProjectId, SessionId, SessionMeta,
 // carries TicketRef; this file imports them and never redefines them.
 export type { JiraIssueId, JiraKey, TicketRef };
 
-export type JiraConnectionState = 'cli-missing' | 'signed-out' | 'connected' | 'error';
+// FRAN-29 (L8): REST v3 + an API token is the only transport (epic decision 1). `signed-out` =
+// no token saved, or Jira refused the saved one (`tokenSavedAt` present then: reconnect).
+export type JiraConnectionState = 'signed-out' | 'connected' | 'error';
 export interface JiraConnection {
   state: JiraConnectionState;
-  transport: 'acli';
-  site?: string;                                  // 'acme.atlassian.net'
+  transport: 'rest';
+  site?: string;                                  // 'acme.atlassian.net' — the saved site, connected or not
+  email?: string;                                 // the saved account email (not a secret)
+  tokenSavedAt?: number;                          // present ⇔ a token is saved; the token itself never crosses IPC
   user?: { accountId: string; displayName: string };
   checkedAt: number;
-  error?: AppError;                               // state === 'error'
+  error?: AppError;                               // state === 'error', or why a saved token was refused
+}
+
+/** `jira_connect` — the only payload that ever carries the API token, frontend → core, once. */
+export interface JiraConnectInput {
+  site: string;                                   // 'acme', 'acme.atlassian.net' or 'https://acme.atlassian.net/'
+  email: string;
+  token: string;                                  // write-only: never echoed, logged, or returned
 }
 
 export interface JiraProjectMapping {
@@ -158,9 +169,8 @@ export type JiraEvent =
   | { type: 'report.failed'; sessionId: SessionId; ticketId: JiraIssueId; reason: 'busy' | 'noBlock' | 'malformed' };
 
 export type JiraErrorCode =
-  | 'JIRA_CLI_MISSING'        // acli not on the login-shell PATH
-  | 'JIRA_NOT_CONNECTED'      // acli has no usable login
-  | 'JIRA_UNREACHABLE'        // network / site down / timeout
+  | 'JIRA_NOT_CONNECTED'      // no API token saved, or Jira refused it (401)
+  | 'JIRA_UNREACHABLE'        // network / site down / timeout / 429 / 5xx
   | 'JIRA_JQL_INVALID'        // detail: { message }
   | 'JIRA_NO_MAPPING'         // list with zero mappings
   | 'JIRA_PROJECT_NOT_MAPPED' // detail: { projectKey }

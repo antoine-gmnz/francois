@@ -193,7 +193,7 @@ pub fn statuses_query(keys: &[String]) -> String {
     format!("project in ({}) ORDER BY updated DESC", quoted.join(", "))
 }
 
-/// FR-11 under `acli` (build note JI-3/1): the transport has no workflow endpoint, so the
+/// FR-11 (build note JI-3/1): the `JiraClient` trait has no workflow read, so the
 /// pickers offer the statuses **seen** on each mapped project's recent issues — real names from
 /// that project, never an English default. Sorted by category (to do → in progress → done),
 /// then name; every mapped key is present, possibly empty.

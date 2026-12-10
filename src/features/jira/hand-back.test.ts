@@ -75,7 +75,7 @@ describe('handBackPlan', () => {
     expect(defaultTicks(plan).transition).toBe(false);
   });
 
-  it('keeps the acli preview (unavailable, no reason) runnable', () => {
+  it('keeps the reason-less preview (unavailable, no reason) runnable', () => {
     expect(handBackPlan(settings(), 'ORB-412', detail(undefined, false), null).transition.disabled).toBe(false);
   });
 

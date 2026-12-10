@@ -19,6 +19,7 @@ import type {
 } from '../../contract/cohorte-native-v4';
 import type {
   JiraConnection,
+  JiraConnectInput,
   JiraEvent,
   JiraHandBackData,
   JiraHandBackInput,
@@ -830,6 +831,10 @@ export function onCohorteEvent(cb: (e: CohorteEvent) => void): Promise<UnlistenF
 export const jiraStatus = () => ipc<Result<JiraConnection>>('jira_status');
 /** Re-probe (the connection card's Test). */
 export const jiraTest = () => ipc<Result<JiraConnection>>('jira_test');
+/** FR-6b: the one call that carries the API token (frontend → core, once; never echoed). */
+export const jiraConnect = (input: JiraConnectInput) => ipc<Result<JiraConnection>>('jira_connect', { input });
+/** FR-6b: forgets the saved token; mappings and options are kept. */
+export const jiraDisconnect = () => ipc<Result<JiraConnection>>('jira_disconnect');
 export const jiraSettings = () => ipc<Result<JiraSettings>>('jira_settings');
 /** Validates, writes jira.json, returns what was saved (FR-7). */
 export const jiraSaveSettings = (settings: JiraSettings) => ipc<Result<JiraSettings>>('jira_save_settings', { settings });

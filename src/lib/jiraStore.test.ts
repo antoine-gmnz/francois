@@ -38,7 +38,7 @@ const settings: JiraSettings = {
     worklog: false,
   },
 };
-const connected: JiraConnection = { state: 'connected', transport: 'acli', site: 'acme.atlassian.net', checkedAt: 1 };
+const connected: JiraConnection = { state: 'connected', transport: 'rest', site: 'acme.atlassian.net', checkedAt: 1 };
 
 beforeEach(() => {
   calls.length = 0;
@@ -168,7 +168,7 @@ describe('useJiraStore', () => {
     replies = { jira_settings: { ok: false, error: { code: 'INTERNAL', message: 'x' } } };
     await hydrateJira();
     expect(useJiraStore.getState().settings).toEqual(settings);
-    const out: JiraConnection = { state: 'signed-out', transport: 'acli', checkedAt: 2 };
+    const out: JiraConnection = { state: 'signed-out', transport: 'rest', checkedAt: 2 };
     useJiraStore.getState().applyEvent({ type: 'connection', connection: out });
     expect(useJiraStore.getState().connection).toEqual(out);
   });

@@ -44,6 +44,7 @@ import {
   startWriteToast,
   ticketDraft,
   ticketMetaLine,
+  truncatedLine,
   withSessionName,
   workedLine,
   type JiraSegmentState,
@@ -359,7 +360,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
           </div>
           {list.phase === 'ok' && list.data.truncated && (
             <p className="ticket-task__truncated">
-              Showing {list.data.tickets.length} of {list.data.total} — narrow the query in Settings
+              {truncatedLine(list.data.tickets.length, list.data.total)}
             </p>
           )}
           <p className="ticket-task__jql" title="The query Settings › Jira lists">

@@ -99,7 +99,6 @@ export function refreshErrorLine(error: AppError, key: string): string {
     case 'JIRA_UNREACHABLE':
       return "Not refreshed — couldn't reach Jira.";
     case 'JIRA_NOT_CONNECTED':
-    case 'JIRA_CLI_MISSING':
       return 'Not refreshed — Jira is not connected.';
     case 'JIRA_PROJECT_NOT_MAPPED':
       return `Not refreshed — ${key.split('-')[0]} is no longer mapped (Settings › Jira).`;

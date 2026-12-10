@@ -303,8 +303,6 @@ pub enum ErrorCode {
     /// cohorte-native-v4
     CohorteConfirmGone,
     /// jira-tickets
-    JiraCliMissing,
-    /// jira-tickets
     JiraNotConnected,
     /// jira-tickets
     JiraUnreachable,
@@ -471,7 +469,6 @@ impl ErrorCode {
         ErrorCode::CohortePersonOnly,
         ErrorCode::CohorteConfirmBusy,
         ErrorCode::CohorteConfirmGone,
-        ErrorCode::JiraCliMissing,
         ErrorCode::JiraNotConnected,
         ErrorCode::JiraUnreachable,
         ErrorCode::JiraJqlInvalid,
@@ -631,7 +628,6 @@ impl ErrorCode {
             ErrorCode::CohortePersonOnly => "COHORTE_PERSON_ONLY",
             ErrorCode::CohorteConfirmBusy => "COHORTE_CONFIRM_BUSY",
             ErrorCode::CohorteConfirmGone => "COHORTE_CONFIRM_GONE",
-            ErrorCode::JiraCliMissing => "JIRA_CLI_MISSING",
             ErrorCode::JiraNotConnected => "JIRA_NOT_CONNECTED",
             ErrorCode::JiraUnreachable => "JIRA_UNREACHABLE",
             ErrorCode::JiraJqlInvalid => "JIRA_JQL_INVALID",

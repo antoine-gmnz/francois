@@ -21,9 +21,11 @@ design_files:
 
 > **Status: frozen (2026-12-10)**, from Jira FRAN-28 (JI-1) for epic FRAN-26. Every FR names the
 > JI-n ticket that builds it (§11). The transport (decision 1 of the epic) is settled by the
-> parallel spike JI-0 (FRAN-27): this spec is written against the `JiraClient` trait with `acli`
-> as the default implementation, and every transport detail (argv, auth, JSON shapes, how a
-> comment body is encoded) is **per `specs/research/jira-transport.md`**. Decisions 2–4 of the
+> parallel spike JI-0 (FRAN-27): this spec is written against the `JiraClient` trait, and every
+> transport detail (endpoints, auth, JSON shapes, how a comment body is encoded) is **per
+> `specs/research/jira-transport.md`**. **Decision 1 is REST v3 + an API token** (amended by
+> FRAN-29 L8, 2026-12-10 — §10.0): `RestClient` is the only implementation; the first build
+> shipped `acli`, which cannot list transitions or log work, and is removed. Decisions 2–4 of the
 > epic are settled in §10.
 
 ## 1. Summary
@@ -59,14 +61,18 @@ the picker opens and never stored.
     no second query, no saved views.
   - Jira's colours, lozenges and icons: type and status render as neutral text.
   - An epic picked up as an orchestrator (its sub-tasks as the plan of Figma 61): later.
-  - A REST + API-token client. The trait leaves room for it; v1 ships `acli` only
-    (per `specs/research/jira-transport.md`).
+  - OAuth 3LO, scoped API tokens (they need the `api.atlassian.com/ex/jira/{cloudId}` gateway,
+    research §Recommendation) and an OS-keychain store: later. v1 takes an **unscoped** API
+    token and keeps it in a user-only file.
+  - `acli`, or any second transport behind the trait.
   - Anything cohorte: that is `jira-cohorte-bridge`, which builds on this spec.
 
 ## 3. User stories / flows
 
-1. **Connect (66).** Settings › App › Jira shows *Connected as Antoine G. · acme.atlassian.net*
-   because `acli` is already logged in; **Test** re-probes. You map `ORB → orbit`, `DOC → docs`,
+1. **Connect (66).** Settings › App › Jira asks for the site (`acme`), the account email and an
+   API token created at `id.atlassian.com/manage-profile/security/api-tokens`. **Connect** checks
+   them against Jira and then shows *Connected as Antoine G. · acme.atlassian.net*; **Test**
+   re-probes. You map `ORB → orbit`, `DOC → docs`,
    `INF → infra` (base branch `main` each), keep the default JQL and templates, and leave *Log
    work time* off.
 2. **Pick up (63).** `n` opens **New task** on *From a ticket*. Six tickets load (only the mapped
@@ -94,40 +100,70 @@ the filter, `⏎` selects, `⌘⏎` starts; `Esc` closes.
 ### 4.1 Connection & client — JI-2 (FRAN-29)
 
 - **FR-1 Module.** Domain `jira`; `src-tauri/src/jira/` holds `mod.rs` (model, settings,
-  persistence), `client.rs` (the `JiraClient` trait), `acli.rs` (`AcliClient`), `criteria.rs`
+  persistence), `client.rs` (the `JiraClient` trait), `rest.rs` (`RestClient`),
+  `credentials.rs` (the saved site, email and token), `criteria.rs`
   (FR-13), `brief.rs` (FR-14), `writes.rs` (FR-30–FR-36), `work.rs` (FR-20–FR-24) and
   `commands.rs`. Each child carries its own tests.
 - **FR-2 `JiraClient` trait.** Synchronous (no `tokio`, decision 2026-08-24), object-safe, with
   exactly: `whoami`, `projects`, `search(jql, max)`, `issue(idOrKey)`, `comments(id, max)`,
   `transitions(id)`, `transition(id, transitionId)`, `add_comment(id, body)`,
   `add_worklog(id, seconds, started)`, `changelog(id, since)`. Every core path talks to the trait;
-  tests use an in-memory fake. Nothing outside `acli.rs` knows the transport.
-- **FR-3 `AcliClient`.** Spawns `acli` through `process_util`'s login-shell PATH helper, argv
-  only, never a shell; stdin closed; timeout 15 s; stdout capped at 4 MiB (over →
-  `JIRA_OUTPUT_INVALID`); stderr ≤ 2 KiB, sanitised before it crosses IPC (decision 2026-08-04).
-  Francois stores **no secret**: authentication is `acli`'s own. Argv, JSON shapes and the site
-  selection are per `specs/research/jira-transport.md`, pinned by captured fixtures under
-  `src-tauri/src/jira/fixtures/`. Unknown JSON fields are ignored; a missing required field is
-  `JIRA_OUTPUT_INVALID`.
-- **FR-4 Connection state.** `jira_status` returns `JiraConnection`: `cli-missing` (no `acli`
-  on PATH) · `signed-out` (no usable login) · `connected` (site + user) · `error` (last probe
-  failed, with the error). The probe is cached for the process and re-run by `jira_test`, by
-  saving settings, and after any call that returns an auth failure.
-- **FR-5 Bounds.** At most one `acli` spawn per verb kind at a time; list and detail calls for a
+  tests use an in-memory fake. Nothing outside `rest.rs` knows the transport.
+- **FR-3 `RestClient` (decision 1, amended).** Jira Cloud REST **v3** over `ureq`, behind an
+  `Http` seam (tests replay fixtures through a fake HTTP layer and never reach a live site).
+  `https://<site>/rest/api/3/…`, `Authorization: Basic base64(email:token)`, `Accept:
+  application/json`; https only, **no redirects** (a redirect would carry the header elsewhere),
+  timeout 15 s, response bodies capped at 4 MiB (over → `JIRA_OUTPUT_INVALID`). Endpoints, per
+  research §3: `GET /myself` (probe), `POST /search/jql` (one page, `maxResults ≤ 50`; it carries
+  `isLast`, no total), `GET /issue/{id}?fields=*all`, `GET /issue/{id}/comment?orderBy=-created`,
+  `GET` / `POST /issue/{id}/transitions` (`{"transition":{"id"}}`, 204), `POST
+  /issue/{id}/comment` (body as ADF), `POST /issue/{id}/worklog` (`timeSpentSeconds`, `started`
+  as `yyyy-MM-dd'T'HH:mm:ss.SSSZ`, `comment` as ADF), `GET /project/search`, `GET
+  /issue/{id}/changelog`. Status mapping: no token → `JIRA_NOT_CONNECTED`; `401` →
+  `JIRA_NOT_CONNECTED` (*reconnect* — tokens expire); `404` (and `403`) on an issue →
+  `JIRA_TICKET_NOT_FOUND`; `400` on a search → `JIRA_JQL_INVALID { message }`; any refusal of a
+  write → `JIRA_WRITE_FAILED { kind, message }`; `429` / `5xx` / transport failure →
+  `JIRA_UNREACHABLE`. Jira's error text is sanitised and capped at 500 chars before it crosses
+  IPC; no URL, header or `ureq` error text ever does. Unknown JSON fields are ignored; a missing
+  required field is `JIRA_OUTPUT_INVALID`.
+- **FR-3b Credentials.** `jira_connect { site, email, token }` normalises the site (`acme` →
+  `acme.atlassian.net`; `https://` and a trailing `/` stripped; `http://`, a port, a path or a
+  non-hostname → `INVALID_INPUT { field: 'site' }`), checks `email` and `token` shape (`INVALID_INPUT
+  { field }`), then probes `GET /myself` **with the candidate credentials before saving anything**:
+  a refusal or an unreachable site returns the error and leaves the saved connection as it was.
+  On success the token is written to `<app config dir>/jira/<site>.token` with
+  `fs_util::write_user_only_file` (`0600` on unix, a user-only ACL on Windows), and `{ site,
+  email, tokenSavedAt }` to `<app config dir>/jira/connection.json`; a previous site's token file
+  is deleted. The token is **write-only across IPC**: it is never returned, emitted, logged or
+  put in an error, and it never reaches a session or a model. `jira_disconnect` deletes the token
+  file (site and email are kept, to prefill a reconnect). Both clear the list cache and replace
+  the cached probe.
+- **FR-4 Connection state.** `jira_status` returns `JiraConnection { transport: 'rest' }`:
+  `signed-out` (no token saved, or Jira refused it — then `tokenSavedAt` is present and `error`
+  says why) · `connected` (site + user) · `error` (last probe failed otherwise, with the error).
+  The probe is cached for the process and re-run by `jira_test`, by `jira_connect` /
+  `jira_disconnect`, by saving settings, and after any call that returns an auth failure.
+- **FR-5 Bounds.** At most one Jira request per verb kind at a time; list and detail calls for a
   stale request are dropped, never queued. Ticket text (summary, description, comments) never
   reaches a log line or diagnostics bundle — only keys and ids do.
 
 ### 4.2 Settings › Jira — JI-3 (FRAN-30)
 
 - **FR-6 Page.** Settings gains an **App › Jira** page (`SettingsPage` `'jira'`), beside
-  Accounts. It shows, in order: the connection card (FR-4, **Test**, and the sign-in hint per
-  `specs/research/jira-transport.md` when `signed-out` / `cli-missing`), *Projects ↔
+  Accounts. It shows, in order: the connection card (FR-4, FR-6b), *Projects ↔
   repositories*, *What "Pick up a ticket" lists*, *Branch and session names*, *Acceptance
   criteria*, *What Francois may write to Jira*. Edits save when a field is left (`jira_saveSettings`).
   The nav count is the number of mappings.
+- **FR-6b Connection card.** Connected: *Connected as <name>*, site · email · *token saved <date>*
+  · checked ago, with **Test**, **Replace token**, **Disconnect** and **Turn off** (FR-11b).
+  Otherwise a form: *Site* (prefilled with the saved one), *Email* (prefilled), *API token*
+  (a password field, always empty — the core never sends it back; cleared after every submit),
+  where to create an (unscoped) token, and **Connect**; Jira's refusal shows under the form.
+  **Disconnect** is offered whenever a token is saved (`tokenSavedAt`), connected or not. A saved token
+  Jira now refuses reads *Jira refused the saved token — it may have expired. Paste a new one.*
 - **FR-7 Persistence.** `JiraSettings` is one JSON file in the app data dir (`jira.json`,
-  decision 2026-08-17), written atomically. A missing file is the defaults (§5). The site is the
-  one `acli` is logged into; the file stores no credential.
+  decision 2026-08-17), written atomically. A missing file is the defaults (§5). It stores no
+  credential: the site, email and token are FR-3b's, in the app config dir.
 - **FR-8 Mapping.** A mapping is `{ jiraProjectKey, projectId, baseBranch? }`. One Jira project
   maps to at most one Francois project; one Francois project may receive several Jira projects.
   **Map a Jira project** lists `jira_projects` (keys the user can see) minus the mapped ones.
@@ -136,7 +172,8 @@ the filter, `⏎` selects, `⌘⏎` starts; `Esc` closes.
   *Deleting a row sweeps…*). Keys are validated `^[A-Z][A-Z0-9_]{0,49}$`.
 - **FR-9 JQL.** One string, default
   `assignee = currentUser() AND sprint in openSprints() AND statusCategory != Done`. The field
-  shows the result count of a dry run (`jira_list` with the draft, count only). An invalid JQL
+  shows the result count of a dry run (`jira_list` with the draft, count only; *50+* past one
+  page, REST carries no total). An invalid JQL
   saves nothing and shows Jira's message under the field (`JIRA_JQL_INVALID`).
 - **FR-10 Templates.** Branch template default `{type}/{key}-{slug}`; session name template
   default `{slug}`. Placeholders: `{key}` (the issue key, verbatim, e.g. `ORB-412`, `A_1-7`),
@@ -157,11 +194,11 @@ the filter, `⏎` selects, `⌘⏎` starts; `Esc` closes.
   writes use only the saved name (FR-33). The page states: *Every write is shown before it
   happens and posted as you. Francois never closes, deletes or reassigns tickets, and never
   edits a description.*
-- **FR-11b Disconnect.** Francois holds no credential, so **Disconnect** sets
-  `JiraSettings.enabled = false`: every Jira surface (segment, roster footer action, Ticket tab
-  writes, bridge) disappears and no `acli` call is made; mappings and options are kept. The card
-  then shows **Reconnect** and how to sign out of the transport itself, per
-  `specs/research/jira-transport.md`.
+- **FR-11b Turn off / Disconnect.** **Turn off** sets `JiraSettings.enabled = false`: every
+  Jira surface (segment, roster footer action, Ticket tab writes, bridge) disappears and no Jira
+  request is made; mappings, options and the saved token are kept, and the card shows **Turn
+  on**. **Disconnect** is FR-3b's `jira_disconnect`: it forgets the token, the state becomes
+  `signed-out` and the card shows the connect form; mappings and options are kept.
 - **FR-12 Criteria source (epic decision 4, §10.3).** `criteriaSource` is either
   `{ kind: 'section', heading }` (default, heading `Acceptance criteria`) or
   `{ kind: 'field', fieldId }` (a Jira custom field id, `customfield_\d+`). The page offers both;
@@ -316,7 +353,7 @@ cohorte link to it remains). Nothing in it is Jira text except the
   Settings switch and, per ticket, by its line in the modal; each is shown before it happens and
   runs only after an explicit click. No code path outside `writes.rs` calls a write method of
   `JiraClient` (enforced by a test that greps the core for `transition(`, `add_comment(`,
-  `add_worklog(` callers). Every write runs as the user `acli` is logged in as. (The only other
+  `add_worklog(` callers). Every write runs as the user whose API token is saved (FR-3b). (The only other
   caller kind `writes.rs` will ever accept is `jira-cohorte-bridge`'s stage mirror, which
   *replaces* these four for a cohorte-driven ticket and is configured in Settings, not clicked.)
 - **FR-31 Start transition.** Target = Settings' start status name (FR-11).
@@ -384,15 +421,20 @@ import type { AppError, JiraIssueId, JiraKey, ProjectId, SessionId, SessionMeta,
 // carries TicketRef; this file imports them and never redefines them.
 export type { JiraIssueId, JiraKey, TicketRef };
 
-export type JiraConnectionState = 'cli-missing' | 'signed-out' | 'connected' | 'error';
+export type JiraConnectionState = 'signed-out' | 'connected' | 'error';
 export interface JiraConnection {
   state: JiraConnectionState;
-  transport: 'acli';
-  site?: string;                                  // 'acme.atlassian.net'
+  transport: 'rest';
+  site?: string;                                  // 'acme.atlassian.net' — the saved site, connected or not
+  email?: string;                                 // the saved account email (not a secret)
+  tokenSavedAt?: number;                          // present ⇔ a token is saved; the token itself never crosses IPC
   user?: { accountId: string; displayName: string };
   checkedAt: number;
-  error?: AppError;                               // state === 'error'
+  error?: AppError;                               // state === 'error', or why a saved token was refused
 }
+
+/** `jira_connect` — the only payload that ever carries the API token, frontend → core, once. */
+export interface JiraConnectInput { site: string; email: string; token: string }
 
 export interface JiraProjectMapping {
   jiraProjectKey: string;                         // ^[A-Z][A-Z0-9_]{0,49}$
@@ -528,9 +570,8 @@ export type JiraEvent =
   | { type: 'report.failed'; sessionId: SessionId; ticketId: JiraIssueId; reason: 'busy' | 'noBlock' | 'malformed' };
 
 export type JiraErrorCode =
-  | 'JIRA_CLI_MISSING'        // acli not on the login-shell PATH
-  | 'JIRA_NOT_CONNECTED'      // acli has no usable login
-  | 'JIRA_UNREACHABLE'        // network / site down / timeout
+  | 'JIRA_NOT_CONNECTED'      // no API token saved, or Jira refused it (401)
+  | 'JIRA_UNREACHABLE'        // network / site down / timeout / 429 / 5xx
   | 'JIRA_JQL_INVALID'        // detail: { message }
   | 'JIRA_NO_MAPPING'         // list with zero mappings
   | 'JIRA_PROJECT_NOT_MAPPED' // detail: { projectKey }
@@ -545,9 +586,11 @@ export type JiraErrorCode =
 | `francois:jira:test` | `jira_test` | `void` → `JiraConnection` (re-probe) | — |
 | `francois:jira:settings` | `jira_settings` | `void` → `JiraSettings` | `INTERNAL` |
 | `francois:jira:saveSettings` | `jira_save_settings` | `JiraSettings` → `JiraSettings` | `INVALID_INPUT { field }`, `JIRA_JQL_INVALID`, `PROJECT_NOT_FOUND` |
-| `francois:jira:projects` | `jira_projects` | `void` → `JiraProjectRef[]` | `JIRA_CLI_MISSING`, `JIRA_NOT_CONNECTED`, `JIRA_UNREACHABLE` |
+| `francois:jira:connect` | `jira_connect` | `JiraConnectInput` → `JiraConnection` | `INVALID_INPUT { field }`, `JIRA_NOT_CONNECTED` (Jira refused the token), `JIRA_UNREACHABLE`, `INTERNAL` (token file not written); nothing is saved on any error (FR-3b) |
+| `francois:jira:disconnect` | `jira_disconnect` | `void` → `JiraConnection` (`signed-out`) | `INTERNAL` |
+| `francois:jira:projects` | `jira_projects` | `void` → `JiraProjectRef[]` | `JIRA_NOT_CONNECTED`, `JIRA_UNREACHABLE` |
 | `francois:jira:projectStatuses` | `jira_project_statuses` | `void` → `JiraStatusesData` | `JIRA_NO_MAPPING`, `JIRA_NOT_CONNECTED`, `JIRA_UNREACHABLE` |
-| `francois:jira:list` | `jira_list` | `JiraListInput` → `JiraListData` | `JIRA_NO_MAPPING`, `JIRA_JQL_INVALID`, `JIRA_CLI_MISSING`, `JIRA_NOT_CONNECTED`, `JIRA_UNREACHABLE`, `JIRA_OUTPUT_INVALID` |
+| `francois:jira:list` | `jira_list` | `JiraListInput` → `JiraListData` | `JIRA_NO_MAPPING`, `JIRA_JQL_INVALID`, `JIRA_NOT_CONNECTED`, `JIRA_UNREACHABLE`, `JIRA_OUTPUT_INVALID` |
 | `francois:jira:get` | `jira_get` | `JiraKeyInput` → `JiraTicketDetail` | `JIRA_TICKET_NOT_FOUND`, `JIRA_PROJECT_NOT_MAPPED`, `JIRA_UNREACHABLE`, `JIRA_NOT_CONNECTED`, `JIRA_OUTPUT_INVALID` |
 | `francois:jira:start` | `jira_start` | `JiraStartInput` → `JiraStartData` | `INVALID_INPUT { field }`, `JIRA_PROJECT_NOT_MAPPED`, every `session_create` / worktree error; Jira failures come back as `writes` results only |
 | `francois:jira:ticketSessions` | `jira_ticket_sessions` | `JiraTicketInput` → `SessionMeta[]` | — (JI-4 build note 5) |
@@ -599,16 +642,17 @@ template rendering and status resolution are pure functions with unit tests in t
 | **Ticket deleted** | `jira_get` → `JIRA_TICKET_NOT_FOUND`. The session keeps `ticket`; the Ticket tab shows *ORB-412 no longer exists in Jira (or you lost access)*, keeps local checks and links, and disables every write. |
 | **Ticket moved to another project** | Jira resolves the old key to the new one; `jira_get` returns `movedTo`. Writes keep targeting `ticket.id`. The tab shows *Moved to NEW-9*. If the new project is unmapped, writes are disabled (`notMapped`) as above; `TicketRef.key` is not rewritten. |
 | **Project key with digits or `_`** (`A1`, `A_1`) | Keys validate against `^[A-Z][A-Z0-9_]{0,49}$`; `{key}` is used verbatim in branches (`_` and digits are valid in refs); `{slug}` never contains `_`. Roster/header render the key verbatim. |
-| `acli` not installed / logged out | `cli-missing` / `signed-out`: Settings shows the hint (per research doc); the segment shows the state + **Set up Jira**. |
+| No token / token refused or expired | `signed-out` (with `tokenSavedAt` and the error when Jira refused a saved token, `401`): Settings shows the connect form; the segment shows the state + **Set up Jira**. |
+| Rate limited | `429` → `JIRA_UNREACHABLE` *Jira is rate-limiting requests — try again in n s* (`Retry-After`); nothing is retried automatically. |
 | JQL invalid | `JIRA_JQL_INVALID` with Jira's message under the Settings field; the picker shows it with **Edit in Settings**. |
-| More than 50 results | First 50, `truncated: true`, footer *Showing 50 of 132 — narrow the query in Settings*. |
+| More than 50 results | First 50, `truncated: true`, footer *Showing the first 50 — narrow the query in Settings* (*Showing 50 of 132* only when Jira reports a total, which `POST /search/jql` does not); the Settings dry run reads *50+ results*. |
 | No criteria found | `criteria: []`; the tab says *No acceptance criteria found in <section "…" / field …>*; Hand back's summary omits `k / m`. |
 | Branch already checked out | session-worktree FR-5 applies (open the existing worktree, or edit the branch). Branch in use at create → `WORKTREE_BRANCH_IN_USE`, nothing written to Jira. |
 | Same ticket started twice in a race | Both sessions are created; the second start write is `skipped: already`. |
 | Session busy when Hand back opens | FR-37: no draft request; the field is empty and editable. |
 | Report block malformed or missing | `report.failed`; a one-line notice in the tab; no proposal changes. |
 | Brief over 64 KiB after editing | **Start** disabled, *Brief is too long (n KiB / 64)*. |
-| A WSL project | Worktree and session creation follow wsl-filesystem; `acli` runs on the host. |
+| A WSL project | Worktree and session creation follow wsl-filesystem; Jira requests are made by the core itself, on the host. |
 
 ## 8. Design brief
 
@@ -622,7 +666,8 @@ only for a session's own state. **Corrections to the mocks** are listed in the d
 
 ## 9. Acceptance criteria
 
-- [ ] With `acli` absent / logged out / logged in, Settings › Jira shows `cli-missing` / `signed-out` / *Connected as …*; Francois stores no credential (grep of `jira.json`). (FR-3, FR-4, FR-7) — JI-2/JI-3
+- [ ] With no token / a refused token / a good token, Settings › Jira shows the connect form / *Jira refused the saved token* / *Connected as …*; `jira.json` holds no credential and the token is only in the user-only `jira/<site>.token` (FR-3b, FR-4, FR-7) — JI-2/JI-3, FRAN-29 L8
+- [ ] `RestClient` sends each research §3 request (method, path, Basic header, body pinned by `rest/requests/*.json`) through a fake HTTP layer, and maps 401/404/400/429/transport to FR-3's codes; the start and hand-back transitions POST the transition **id** the workflow offers, and the worklog is written. (FR-3, FR-31–FR-35) — FRAN-29 L8
 - [ ] `jira_list` sends `(<jql>) AND project in (<mapped>) ORDER BY …` with max 50; a row of an unmapped project is dropped; no file is written. (FR-16, FR-39) — JI-2
 - [ ] `extract_criteria` returns the list under the configured heading, `[]` without one, and the custom field's lines when configured. (FR-13) — JI-2
 - [ ] The brief contains key line, summary, description, numbered criteria and ≤ 10 comments, ≤ 32 KiB, criteria never cut. (FR-14) — JI-2
@@ -637,6 +682,15 @@ only for a session's own state. **Corrections to the mocks** are listed in the d
 - [ ] Every §7 case named by the ticket (unmapped project, status not in workflow, Jira unreachable, ticket deleted or moved, key with digits or `_`) has a core test against the fake client. — JI-2/JI-8
 
 ## 10. Decisions (settled 2026-12-10, at the freeze)
+
+0. **Transport: REST v3 + API token (epic decision 1, FRAN-29 L8 amendment).** The research's
+   recommendation, taken after the first build proved its point: `acli` has no transition list
+   and no worklog, so FR-31/FR-32 were always skipped and FR-35 always failed. `RestClient`
+   (FR-3) replaces `AcliClient`, which is removed rather than kept as a fallback (keeping it
+   meant a second connection model, `cli-missing`, `JIRA_CLI_MISSING` and a transport switch for
+   a client that cannot do two of the four writes). The token is stored per FR-3b — the research
+   proposal (`multi-provider-endpoint` FR-2's user-only file), since no keychain crate is a
+   dependency.
 
 1. **Tickets live in Sessions (epic decision 2).** Roster + New task, no app-bar view. The New
    task segment becomes `From a ticket · Blank task · Orchestrator`: the mocks show two
@@ -657,9 +711,9 @@ only for a session's own state. **Corrections to the mocks** are listed in the d
    convention); mock 63's `feat/` on a Bug is corrected. **`{key}` keeps Jira's case**
    (`feat/ORB-412-…`, mock 64). A cohorte-driven ticket's branch is cohorte's own (lowercase,
    `jira-cohorte-bridge`).
-8. **Connection wording**: mock 66's *API token in the OS keychain* contradicts `acli` and
-   decision 2026-08-12 (no keychain); the card states what the transport reports, per
-   `specs/research/jira-transport.md`.
+8. **Connection wording**: mock 66's *API token in the OS keychain* is not what v1 does (no
+   keychain crate, decision 2026-08-12); the card says the token is saved for this user only on
+   this machine (FR-3b, FR-6b).
 9. **Writes target the issue id**, not the key, so a moved ticket is still written correctly.
 10. **Status names come from the workflows, not from English defaults.** The epic notes FRAN has
     neither *In Review* nor *Acceptance*, and this site's statuses are French (*À faire*): an
@@ -669,14 +723,14 @@ only for a session's own state. **Corrections to the mocks** are listed in the d
 11. **A short session name, editable in the modal** (mocks: `oauth-state-retry`), defaulting to
     the template; the branch's `{slug}` follows it. The bridge files the cohorte title as
     `"<KEY> <short name>"`, which fixes cohorte's immutable id.
-12. **Disconnect** cannot sign out of `acli` (Francois holds no credential): it turns the
-    integration off in Francois and says how to sign out of the transport (FR-11b).
+12. **Disconnect forgets the token; Turn off keeps it** (FR-11b) — two separate controls, since
+    Francois now holds the credential.
 
 ## 11. Traceability — FR → frame → ticket → test
 
 | FR | Frame | Ticket | Test |
 |---|---|---|---|
-| FR-1–FR-5 | 66 (connection card) | JI-2 FRAN-29 | core: fake `JiraClient`; `acli` argv/fixture parsers; bounds |
+| FR-1–FR-5 (incl. FR-3b) | 66 (connection card) | JI-2 FRAN-29 (+ L8 REST) | core: fake `JiraClient`; `RestClient` over a fake HTTP layer and the REST fixtures; credentials store; bounds |
 | FR-6–FR-12 (incl. FR-11b) | 66 | JI-3 FRAN-30 | core: settings round-trip, validation, template render, status preselection (unique-category / named / empty); front: settings-nav `'jira'`, Disconnect hides surfaces |
 | FR-13–FR-17 | 63 (detail pane) | JI-2 FRAN-29 | core: `extract_criteria`, brief, slug, JQL wrapper (pure) |
 | FR-18–FR-21 | 63 → 64 | JI-4 FRAN-31 | core: `jira_start` order + no-write-on-failure; `TicketRef` serde round-trip; branch suffix |
@@ -1148,3 +1202,47 @@ seams each left for the other.
    never queued. A ticket with no work record refuses with `INVALID_INPUT` (the modal reads that
    as *no draft*). Known rough edge: `report` / `report.failed` carry no `handBack` flag, so a
    hand-back draft turn also updates the Ticket tab's *Ask for evidence* notice.
+
+## Build notes — FRAN-29 L8 (REST transport), 2026-12-11
+
+Decision 1 recorded as **REST v3 + API token** (§10.0, FR-3, FR-3b). This supersedes JI-2 notes
+1–5, the `acli` parts of JI-3 note 1 and JI-4 note 8, and JI-8 note 9: wherever an earlier note
+says *under `acli`*, read the REST behaviour below.
+
+1. **`AcliClient` is removed**, not kept as a fallback: a client that cannot list transitions or
+   log work would have cost a second connection model, `cli-missing`, `JIRA_CLI_MISSING` and a
+   transport switch. `ConnectionState` loses `cli-missing`, `Transport` is `'rest'`, and
+   `JIRA_CLI_MISSING` leaves `ErrorCode` (core + `contract/error-code.ts`). The logged-out `acli`
+   captures stay under `tests/fixtures/jira/acli/` as the research's evidence.
+2. **FR-2 `transition(id, transitionId)`** as the spec always said: `writes.rs` resolves the
+   saved status name against `transitions(id)` (same case-insensitive match as the preview in
+   `status.rs`) and posts the matched transition's **id**. A transitions list that cannot be read
+   now fails the write (`failed`), where `acli` passed the name through. `RestClient` refuses a
+   non-numeric transition id before any request.
+3. **Write errors**: `RestClient` only knows "a write"; `writes.rs` rewrites
+   `JIRA_WRITE_FAILED.detail.kind` to the line's kind (`startTransition`, …) and keeps Jira's
+   message.
+4. **Comment and worklog bodies**: text → ADF as paragraphs (blank lines) with hard breaks
+   (single newlines); Markdown stays literal, so Jira shows exactly what the user approved. The
+   worklog carries the fixed comment *Session Francois* (research `requests/worklog_create.json`),
+   and `started` is sent in UTC (`…000+0000`).
+5. **Search** has no `total` on `POST /search/jql`: `JiraListData.total` is the rows returned and
+   `truncated` comes from `isLast: false`, so the footer reads *Showing 50* without *of 132* —
+   a count needs `POST /search/approximate-count`, a follow-up.
+6. **Status pickers (FR-11)** still sample statuses from recent issues (JI-3 note 1): the trait
+   gained no workflow read. `GET /project/{key}/statuses` would replace the sample — follow-up.
+7. **`changelog`** (for `jira-cohorte-bridge`) is `GET /issue/{id}/changelog`, paged ≤ 10 × 100,
+   filtered to `created ≥ since`; its test fixture is hand-written (none was captured).
+8. **Credentials load** in `.setup()` (`jira::load_credentials`, two small file reads, no request).
+   `jira_connect` probes with the candidate credentials **outside** the FR-5 gates and saves only
+   on success; connect/disconnect replace the cached probe and clear the list cache.
+9. **Unverified envelopes** (research §1/§5): the REST fixtures' values are live but their
+   envelopes were not re-captured; `json.rs` stays tolerant. Re-capture with one authenticated
+   `curl -u email:token` per call before tightening anything.
+10. **Scoped API tokens** (gateway `api.atlassian.com/ex/jira/{cloudId}`) are not supported in
+    v1: such a token gets `401` on the site URL and reads as *refused*. Open question for a
+    follow-up (store the `cloudId`, retry through the gateway on `401`).
+11. **Settings › Jira card** (frontend): *Disconnect* (forget the token) and *Turn off*
+    (`enabled: false`, FR-11b) are separate controls; the API-token page URL is shown as text
+    (no external-link helper exists in the app).
+

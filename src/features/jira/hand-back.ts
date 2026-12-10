@@ -90,7 +90,7 @@ export function handBackPlan(
   else if (preview?.reason === 'notInWorkflow')
     transition = { shown: true, disabled: true, defaultOn: false, note: `${project} has no "${to}" — skipped`, from, to };
   else if (preview?.reason === 'already') transition = { shown: true, disabled: false, defaultOn: false, note: `Already ${to}`, from, to };
-  // Under `acli` the preview is `available: false` with no reason (JI-2 note 3): still runnable.
+  // A preview that is `available: false` with no reason (JI-2 note 3) is still runnable.
   else transition = { shown: true, disabled: false, defaultOn: true, note: null, from, to };
 
   return { pr, transition, comment: line(w.handBackComment, true), worklog: line(w.worklog, false) };

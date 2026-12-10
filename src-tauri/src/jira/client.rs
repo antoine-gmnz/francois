@@ -1,6 +1,6 @@
 //! FR-2: the `JiraClient` trait. Synchronous (no `tokio`, decision 2026-08-24) and object-safe.
 //! Every core path talks to it; tests use the in-memory [`fake::FakeClient`]. The types here are
-//! transport-neutral: `AcliClient` (FR-3) is the only place that knows how they are fetched.
+//! transport-neutral: `RestClient` (FR-3, `rest.rs`) is the only place that knows how they are fetched.
 
 use super::{JiraProjectRef, StatusCategory, UserRef};
 use crate::ipc::AppError;
@@ -76,7 +76,7 @@ pub struct ChangelogEntry {
 
 /// FR-2, exactly these methods. Write methods are called from `writes.rs` only (FR-30, JI-8).
 pub trait JiraClient: Send + Sync {
-    /// The signed-in user and site. `JIRA_CLI_MISSING` / `JIRA_NOT_CONNECTED` classify FR-4.
+    /// The signed-in user and site. `JIRA_NOT_CONNECTED` classifies FR-4's `signed-out`.
     fn whoami(&self) -> Result<Whoami, AppError>;
     fn projects(&self) -> Result<Vec<JiraProjectRef>, AppError>;
     fn search(&self, jql: &str, max: u32) -> Result<SearchPage, AppError>;
@@ -84,9 +84,9 @@ pub trait JiraClient: Send + Sync {
     /// The newest `max` comments, returned oldest first.
     fn comments(&self, id: &str, max: u32) -> Result<Vec<Comment>, AppError>;
     fn transitions(&self, id: &str) -> Result<Vec<Transition>, AppError>;
-    /// Moves the issue to the status named `to_status`. `acli` transitions by target status
-    /// name, never by transition id (research §2), and FR-33 resolves by name too.
-    fn transition(&self, id: &str, to_status: &str) -> Result<(), AppError>;
+    /// Runs the workflow transition `transition_id` (one of `transitions(id)`'s ids; FR-33
+    /// resolves the saved status name to it in `writes.rs`).
+    fn transition(&self, id: &str, transition_id: &str) -> Result<(), AppError>;
     fn add_comment(&self, id: &str, body: &str) -> Result<(), AppError>;
     fn add_worklog(&self, id: &str, seconds: u64, started: i64) -> Result<(), AppError>;
     #[allow(dead_code)] // jira-cohorte-bridge
@@ -177,8 +177,8 @@ pub mod fake {
                 None => Err(unsupported()),
             }
         }
-        fn transition(&self, id: &str, to_status: &str) -> Result<(), AppError> {
-            self.record(format!("transition {id} {to_status}"));
+        fn transition(&self, id: &str, transition_id: &str) -> Result<(), AppError> {
+            self.record(format!("transition {id} {transition_id}"));
             self.transition_error.clone().map_or(Ok(()), Err)
         }
         fn add_comment(&self, id: &str, body: &str) -> Result<(), AppError> {
@@ -216,8 +216,8 @@ pub mod fake {
         fn transitions(&self, id: &str) -> Result<Vec<Transition>, AppError> {
             (**self).transitions(id)
         }
-        fn transition(&self, id: &str, to_status: &str) -> Result<(), AppError> {
-            (**self).transition(id, to_status)
+        fn transition(&self, id: &str, transition_id: &str) -> Result<(), AppError> {
+            (**self).transition(id, transition_id)
         }
         fn add_comment(&self, id: &str, body: &str) -> Result<(), AppError> {
             (**self).add_comment(id, body)
