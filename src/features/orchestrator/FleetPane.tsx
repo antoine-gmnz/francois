@@ -11,6 +11,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { SessionId, SessionMeta } from '../../../contract/common';
 import type { FleetState } from '../../../contract/orchestrator';
 import { orchestratorDropStep, orchestratorSetLimits, orchestratorStartNow } from '../../lib/api';
+import { plannedStepProvider } from '../../lib/account-provider';
 import { askLine } from '../../lib/ask-line';
 import { useDismiss } from '../../lib/hooks/useDismiss';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
@@ -21,6 +22,8 @@ import { useStore } from '../../lib/store';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { Meter } from '../../ui/Meter';
+import { ProviderMark } from '../../ui/ProviderMark';
+import { sessionProvider } from '../../ui/provider-mark';
 import { StateIcon } from '../../ui/StateIcon';
 import type { StateKind } from '../../ui/state-kind';
 import {
@@ -217,6 +220,9 @@ function FleetRow({ card, fleet, now, open, onToggle }: { card: FleetCard; fleet
   const activity = useStore((s) => (childId && kind === 'active' ? s.sessionActivity.get(childId) : undefined));
   const since = useStore((s) => (childId && kind !== 'queued' ? s.runningSince.get(childId) : undefined));
   const parked = useStore((s) => (childId && card.ask === 'approval' ? s.pendingAsk.get(childId) : undefined));
+  const provider = useStore((s) =>
+    child ? sessionProvider(child, s.accounts) : plannedStepProvider(s.projects, s.accounts, step.step.projectId),
+  );
   const [pending, setPending] = useState<StepCommand | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -243,6 +249,8 @@ function FleetRow({ card, fleet, now, open, onToggle }: { card: FleetCard; fleet
       <div className="fleet-row__head" onClick={onToggle}>
         <button type="button" className="fleet-row__toggle" aria-expanded={open} aria-controls={bodyId}>
           <StateIcon kind={glyph} size={13} />
+          {/* FRAN-56: which provider runs this child — static here. */}
+          <ProviderMark provider={provider} size={16} />
           <span className="fleet-row__name truncate">{step.step.name}</span>
           <span className="fleet-row__where truncate">{step.step.projectName}</span>
           <span className="fleet-row__preview">{open ? '' : preview}</span>

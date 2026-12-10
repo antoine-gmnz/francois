@@ -11,7 +11,10 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { POPOVER_EXIT_MS, usePresence } from '../../lib/hooks/usePresence';
 import type { SessionMeta } from '../../../contract/common';
 import { useDismiss } from '../../lib/hooks/useDismiss';
+import { useStore } from '../../lib/store';
 import { Icon } from '../../ui/Icon';
+import { ProviderMark } from '../../ui/ProviderMark';
+import { sessionProvider } from '../../ui/provider-mark';
 import { runChipMetricsTitle, runChipParts } from './run-chip';
 import { runSettingsPlacement } from './run-settings';
 import { RunSettingsPopover } from './RunSettingsPopover';
@@ -27,6 +30,7 @@ export interface RunChipProps {
 
 export default function RunChip({ session, onOpen, compact = false }: RunChipProps) {
   const parts = runChipParts(session);
+  const provider = useStore((s) => sessionProvider(session, s.accounts));
   const metricsTitle = runChipMetricsTitle(session.metrics);
   const [open, setOpen] = useState(false);
   const { present, exiting } = usePresence(open, POPOVER_EXIT_MS);
@@ -89,6 +93,8 @@ export default function RunChip({ session, onOpen, compact = false }: RunChipPro
         onClick={toggle}
         className={open ? 'run-chip__chip run-chip__chip--open' : 'run-chip__chip'}
       >
+        {/* FRAN-57: the session's provider mark leads the chip. */}
+        <ProviderMark provider={provider} size={12} className="run-chip__mark" />
         <span className="run-chip__model">{parts.model}</span>
         {parts.effort && <span className="run-chip__effort-tag">{parts.effort}</span>}
         <span className={parts.danger ? 'run-chip__mode run-chip__mode--danger' : 'run-chip__mode'}>{parts.mode}</span>

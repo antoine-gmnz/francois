@@ -40,6 +40,7 @@ import {
     LOGIN_CANCEL_HINT,
     LOGIN_TITLE,
     accountBadgeText,
+    rosterProviderMark,
     accountDisplayLabel,
     accountFieldOptions,
     accountIsCodex,
@@ -1154,5 +1155,35 @@ describe('pi accounts (shared derivations)', () => {
     expect(view.credentialsLine).toBe('Only the saved entry goes — its Pi directory is left untouched.');
     expect(view.sessionsLine).toBeNull();
     expect(view.names).toEqual([]);
+  });
+});
+
+describe('rosterProviderMark (FRAN-57)', () => {
+  const claude = account({ id: 'c', isDefault: true });
+  const codex = account({ id: 'x', kind: 'codex-cli' });
+  const accounts = [claude, codex];
+
+  it('draws nothing when every session runs on its project default — the roster stays as calm', () => {
+    const rows = [session({ id: 's1', accountId: 'c' }), session({ id: 's2', accountId: 'c' })];
+    expect(rows.map((s) => rosterProviderMark(accounts, s, undefined))).toEqual([null, null]);
+  });
+
+  it('marks a session whose runtime differs from the project default', () => {
+    const s = session({ id: 's', accountId: 'x', agentRuntime: 'codex' });
+    expect(rosterProviderMark(accounts, s, undefined)).toBe('codex');
+  });
+
+  it("reads the project's own default account before the global one", () => {
+    const s = session({ id: 's', accountId: 'x', agentRuntime: 'codex' });
+    expect(rosterProviderMark(accounts, s, 'x')).toBeNull();
+    expect(rosterProviderMark(accounts, session({ id: 't', accountId: 'c' }), 'x')).toBe('claude');
+  });
+
+  it('never marks a retired Pi session', () => {
+    expect(rosterProviderMark(accounts, session({ id: 's', accountId: 'c', agentRuntime: 'pi' }), undefined)).toBeNull();
+  });
+
+  it('falls back to the global default when the project names a removed account', () => {
+    expect(rosterProviderMark(accounts, session({ id: 's', accountId: 'c' }), 'gone')).toBeNull();
   });
 });

@@ -15,6 +15,7 @@ import {
   providerMarkLabel,
   providerMonogram,
   providerOf,
+  sessionProvider,
 } from './provider-mark';
 
 function account(partial: Partial<Account> & Pick<Account, 'kind'>): Account {
@@ -138,5 +139,17 @@ describe('live mark phases', () => {
     expect(providerMarkClassName('codex', 24, 'landing', 'x')).toBe(
       'provider-mark provider-mark--24 provider-mark--codex provider-mark--landing x',
     );
+  });
+});
+
+describe('sessionProvider', () => {
+  it("reads the session's own account, so every surface names the same vendor", () => {
+    const accounts = [account({ id: 'x', kind: 'openai-compatible', endpoint: { baseUrl: 'https://api.openai.com/v1', hasKey: true } })];
+    expect(sessionProvider({ agentRuntime: 'francois', accountId: 'x' }, accounts)).toBe('openai');
+  });
+
+  it('falls back to the runtime alone when the account is gone', () => {
+    expect(sessionProvider({ agentRuntime: 'claude-code', accountId: 'gone' }, [])).toBe('claude');
+    expect(sessionProvider({ agentRuntime: 'codex', accountId: 'gone' }, [])).toBe('codex');
   });
 });

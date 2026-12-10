@@ -11,7 +11,7 @@
 //     later permission is a one-line change to OFFICIAL_MARKS, and four
 //     providers never collapse into one indistinguishable glyph.
 
-import type { AgentRuntime } from '../../contract/common';
+import type { AgentRuntime, SessionMeta } from '../../contract/common';
 import type { Account } from '../../contract/multi-account';
 
 export const PROVIDER_KINDS = ['claude', 'openai', 'codex', 'grok', 'gemini', 'generic'] as const;
@@ -70,6 +70,18 @@ export function providerOf(agentRuntime: AgentRuntime, account: Account | null |
     case 'pi':
       return 'generic';
   }
+}
+
+/**
+ * The provider of a SESSION — `providerOf` over its own runtime and account.
+ * Every surface that marks a session goes through this one call, so the same
+ * session carries the same mark in the transcript, roster, Overview and Fleet.
+ */
+export function sessionProvider(
+  session: Pick<SessionMeta, 'agentRuntime' | 'accountId'>,
+  accounts: readonly Account[],
+): ProviderKind {
+  return providerOf(session.agentRuntime, accounts.find((a) => a.id === session.accountId));
 }
 
 const LABELS: Readonly<Record<ProviderKind, string>> = {

@@ -43,7 +43,7 @@ import { parkPrompt, resolvePrompt } from '../../lib/pending-queue';
 import { setDraft } from '../../lib/composer-draft';
 import { OrchestratorBody, type OrchestratorForm } from '../orchestrator/OrchestratorBody';
 import { PROJECT_ROOT_MISSING_LINE, abbreviateRoot, newSessionProjectOptions } from '../projects/projects';
-import { AccountField } from './AccountField';
+import { AccountField, AccountProviderMark } from './AccountField';
 import { DirectoryField } from './DirectoryField';
 import { ModelCatalogStatus } from '../../ui/ModelCatalogStatus';
 import ModelPicker from './ModelPicker';
@@ -538,6 +538,8 @@ export function NewTaskDialog({
                 }).map((item) => (
                   <span key={item.key} className={item.changed ? 'new-task__recap-item new-task__recap-item--changed' : 'new-task__recap-item'}>
                     <span className="new-task__recap-label">{item.label}</span>
+                    {/* FRAN-57: the folded account choice still shows its provider. */}
+                    {item.key === 'account' && <AccountProviderMark account={selectedAccount} />}
                     <span className="new-task__recap-value">{item.value}</span>
                   </span>
                 ))}

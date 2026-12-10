@@ -23,10 +23,11 @@ import { askReasonLine } from '../../lib/permission-actions';
 import type { RosterAsk } from '../../lib/rosterStore';
 import { useStore } from '../../lib/store';
 import { Button } from '../../ui/Button';
+import { ProviderMark } from '../../ui/ProviderMark';
 import { StateIcon } from '../../ui/StateIcon';
 import { Tag } from '../../ui/Tag';
 import type { PullSummary } from '../../../contract/github-page';
-import { sessionAccountBadge } from '../accounts/accounts';
+import { rosterProviderMark, sessionAccountBadge } from '../accounts/accounts';
 import { openFeature } from '../cohorte/actions';
 import type { CohorteRosterModel } from '../cohorte/linkage';
 import '../accounts/accounts.css';
@@ -54,6 +55,9 @@ export interface StateRowContext {
   /** The model this session's PROJECT defaults to, or null when it declares
    *  none. Kept for the hover title's sake; the redesign draws no model chip. */
   projectDefaultModelId: (session: SessionMeta) => string | null;
+  /** FRAN-57: the account this session's PROJECT defaults to, or undefined —
+   *  decides whether the row carries a provider mark (only when off-default). */
+  projectAccountIdOf: (session: SessionMeta) => string | undefined;
   paneLabelOf: (session: SessionMeta) => { label: string; accent: boolean; focused: boolean } | null;
   /** session id → the open/draft PR on its branch (useRosterPulls). */
   pulls: ReadonlyMap<string, PullSummary>;
@@ -242,6 +246,7 @@ function StateRow({ session, state, index, ...ctx }: StateRowProps) {
       // An orchestrator has no project of its own (FR-28): its scratch cwd would name a fake one.
       projectLabel={session.orchestrator ? null : ctx.projectLabelOf(session)}
       pull={ctx.pulls.get(session.id) ?? null}
+      projectAccountId={ctx.projectAccountIdOf(session)}
     />
   );
 
@@ -286,18 +291,22 @@ function RowTags({
   pane,
   projectLabel,
   pull,
+  projectAccountId,
 }: {
   session: SessionMeta;
   pane: { label: string; accent: boolean; focused: boolean } | null;
   projectLabel: string | null;
   pull: PullSummary | null;
+  projectAccountId: string | undefined;
 }) {
   const accounts = useStore((s) => s.accounts);
   const accountBadge = sessionAccountBadge(accounts, session);
-  if (!accountBadge && !projectLabel && !pane && !pull) return null;
+  const provider = rosterProviderMark(accounts, session, projectAccountId);
+  if (!provider && !accountBadge && !projectLabel && !pane && !pull) return null;
   const PullIcon = pull?.state === 'draft' ? GitPullRequestDraft : GitPullRequest;
   return (
     <>
+      {provider && <ProviderMark provider={provider} size={12} />}
       {pull && (
         <span className="roster-row__pr" title={pullMarkerTitle(pull)} aria-label={pullMarkerTitle(pull)}>
           <PullIcon size={12} aria-hidden />

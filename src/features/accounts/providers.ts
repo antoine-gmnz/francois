@@ -37,6 +37,7 @@ import {
   grokNeedsFirstLogin,
   resolveNewSessionAccountId,
 } from './accounts';
+import type { ProviderKind } from '../../ui/provider-mark';
 
 export type ProviderId =
   | 'anthropic'
@@ -487,4 +488,16 @@ export function credentialLoginLabel(account: Account): string | null {
   if (accountIsCodex(account)) return codexLoginActionLabel(account);
   if (accountIsGrok(account)) return grokLoginActionLabel(account);
   return 'Re-login';
+}
+
+/**
+ * FRAN-57 (UN-5): the rail tile draws a provider MARK for the two providers the
+ * session side already marks — Anthropic is the Claude mark, OpenAI the OpenAI
+ * one — so the vault and the transcript show the same thing. Every other
+ * provider keeps its two-letter monogram until it has an official mark.
+ */
+export function providerTileMark(id: ProviderId): ProviderKind | null {
+  if (id === 'anthropic') return 'claude';
+  if (id === 'openai') return 'openai';
+  return null;
 }

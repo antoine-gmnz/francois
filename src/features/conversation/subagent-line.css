@@ -1,0 +1,58 @@
+/* FRAN-47 (TC-6) — the subagent dispatch line (Figma 360:36600): one 18px row,
+   no card. Marks 16px with 4px between them, groups 10px apart; the count in
+   medium 13px, the list muted, `View →` faint at the far right. Only the list
+   shrinks, so a narrow window ellipses the names and never the count or the
+   action. */
+.subagent-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-width: 0;
+  height: 18px;
+  font-size: var(--font-size-13);
+  line-height: 18px;
+  white-space: nowrap;
+}
+.subagent-line__marks {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: var(--space-4);
+}
+.subagent-line__count {
+  flex-shrink: 0;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.subagent-line__list {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+}
+.subagent-line__view {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.subagent-line__view:hover {
+  color: var(--text-secondary);
+}
+.subagent-line__view:focus-visible {
+  outline: 1px solid var(--border-focus);
+  outline-offset: 2px;
+}
+.subagent-line__view:disabled {
+  cursor: progress;
+}
+
+/* A run's non-lead dispatches render nothing; their always-present arrival
+   wrapper (Turn.tsx) must not leave a gap in the turn's column. */
+.turn__piece:empty {
+  display: none;
+}
