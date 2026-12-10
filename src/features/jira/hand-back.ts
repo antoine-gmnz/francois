@@ -61,6 +61,8 @@ export function handBackPlan(
   existingPr: KnownPr | null,
   detailError: string | null = null,
 ): HandBackPlan {
+  // A closed, unmerged PR does not count: the line opens a new one.
+  if (existingPr?.state === 'closed') existingPr = null;
   const pr: LinePlan = existingPr
     ? { shown: true, disabled: true, defaultOn: false, note: `PR #${existingPr.number} already ${existingPr.state}` }
     : { shown: true, disabled: false, defaultOn: true, note: null };
@@ -102,6 +104,18 @@ export function defaultTicks(plan: HandBackPlan): Ticks {
     comment: plan.comment.shown && !plan.comment.disabled && plan.comment.defaultOn,
     worklog: plan.worklog.shown && !plan.worklog.disabled && plan.worklog.defaultOn,
   };
+}
+
+/**
+ * The ticks after the plan changed (a read landed): a line the user switched keeps their choice;
+ * every other line takes the plan's default. Never re-ticks what the user turned off.
+ */
+export function mergeTicks(plan: HandBackPlan, current: Ticks | null, touched: ReadonlySet<HandBackLineId>): Ticks {
+  const fresh = defaultTicks(plan);
+  if (!current) return fresh;
+  const out = { ...fresh };
+  for (const id of LINE_ORDER) if (touched.has(id)) out[id] = current[id];
+  return out;
 }
 
 /** A line runs only when drawn, enabled and ticked. */
@@ -270,7 +284,8 @@ export function outcomesOf(
             : fail(w.error);
     }
   }
-  if (input.comment && out.comment) out.comment.posted = input.comment.body;
+  // Only a comment Jira accepted was posted.
+  if (input.comment && out.comment?.outcome === 'done') out.comment.posted = input.comment.body;
   return out;
 }
 

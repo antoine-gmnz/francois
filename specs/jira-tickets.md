@@ -1115,3 +1115,10 @@ Frontend only: no Rust, no contract change.
 10. **Cross-feature import** (warn-level ratchet): `jira → diff` for `requestCreatePr`, as FR-36
     requires reuse "as is". Layout checked against the 65 screenshot only (L65 not fetched; light
     relies on tokens); not rendered in a running app.
+11. **Modal state rules**: the switches take their defaults once the ticket and PR reads settle
+    (**Hand back** stays disabled until then), and a switch the user moved is never re-ticked by a
+    later read (`mergeTicks`). The modal stays dismissible while the PR line waits on the session
+    (which may park on an approval — the line then reads *<session> is waiting on you*); a modal
+    dismissed mid-run sends no Jira line. A closed, unmerged PR does not count as existing. Only a
+    comment Jira accepted is shown as posted; before the click, a PR line that will run shows
+    *+ Pull request: <url> — appended once the PR exists* under the field.

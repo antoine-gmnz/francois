@@ -19,7 +19,7 @@ import { requestCreatePr } from '../diff/create-pr';
 import {
   allSettled,
   commentProblem,
-  defaultTicks,
+  mergeTicks,
   formatDuration,
   handBackInput,
   handBackPlan,
@@ -67,8 +67,18 @@ function HandBackDialog({ session, onClose }: { session: SessionMeta; onClose: (
   const [draft, setDraft] = useState<DraftState>('idle');
   const [outcomes, setOutcomes] = useState<Outcomes>({});
   const [started, setStarted] = useState(false);
+  const [readsLeft, setReadsLeft] = useState(2);
   const openedAt = useRef(Date.now());
   const dropDraft = useRef(false);
+  const touched = useRef(new Set<HandBackLineId>());
+  // A dismissed modal never goes on to write (the PR line can wait a long time on the session).
+  const closed = useRef(false);
+  useEffect(
+    () => () => {
+      closed.current = true;
+    },
+    [],
+  );
 
   // Reads only — none of these writes to Jira.
   useEffect(() => {
@@ -79,10 +89,12 @@ function HandBackDialog({ session, onClose }: { session: SessionMeta; onClose: (
         if (r.ok) setDetail(r.data);
         else setDetailError(r.error.code);
       })
-      .catch(() => live && setDetailError('JIRA_UNREACHABLE'));
+      .catch(() => live && setDetailError('JIRA_UNREACHABLE'))
+      .finally(() => live && setReadsLeft((n) => n - 1));
     void githubListPulls({ cwd: session.cwd, state: 'all', limit: 50 })
       .then((r) => live && r.ok && setExistingPr(prForBranch(r.data, branch)))
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => live && setReadsLeft((n) => n - 1));
     void diffGetSummary(session.id)
       .then((r) => {
         if (live && r.ok) setFiles({ count: r.data.files.length, add: r.data.totalAdd, del: r.data.totalDel });
@@ -126,12 +138,15 @@ function HandBackDialog({ session, onClose }: { session: SessionMeta; onClose: (
   );
   const [ticks, setTicks] = useState<Ticks | null>(null);
   useEffect(() => {
-    if (plan && !started) setTicks(defaultTicks(plan));
+    // A read landing re-derives the defaults, but never overrides a switch the user moved.
+    if (plan && !started) setTicks((t) => mergeTicks(plan, t, touched.current));
   }, [plan, started]);
 
   const ticketSessions = sessions.filter((s) => s.ticket?.id === ticket.id).length;
   const summary = summaryLine({ sessions: Math.max(ticketSessions, 1), files });
-  const prUrl = foundPr?.url ?? existingPr?.url ?? null;
+  const livePr = existingPr && existingPr.state !== 'closed' ? existingPr : null;
+  const prUrl = foundPr?.url ?? livePr?.url ?? null;
+  const liveStatus = sessions.find((s) => s.id === session.id)?.status;
 
   if (!plan || !ticks) {
     return (
@@ -146,6 +161,7 @@ function HandBackDialog({ session, onClose }: { session: SessionMeta; onClose: (
     (runs('comment') && commentProblem(comment)) || (runs('worklog') && worklogProblem(worklog)) || null;
   const drafting = draft === 'drafting' && !dropDraft.current;
   const anything = (['pr', 'transition', 'comment', 'worklog'] as const).some(runs);
+  const reading = readsLeft > 0;
   const settled = started && allSettled(plan, ticks, outcomes);
   const running = started && !settled;
 
@@ -180,6 +196,7 @@ function HandBackDialog({ session, onClose }: { session: SessionMeta; onClose: (
     if (input.comment) running.comment = { outcome: 'running', text: null };
     if (input.worklog) running.worklog = { outcome: 'running', text: null };
     setOutcomes((o) => ({ ...o, ...running }));
+    if (closed.current) return;
     const res = await jiraHandBack(input).catch(() => null);
     setOutcomes((o) => ({ ...o, ...outcomesOf(input, res, ctx) }));
   }
@@ -188,6 +205,7 @@ function HandBackDialog({ session, onClose }: { session: SessionMeta; onClose: (
     setStarted(true);
     // FR-36: PR first; the Jira lines run even if it failed (the comment then carries no link).
     const pr = runs('pr') ? await runPr() : null;
+    if (closed.current) return;
     await runJira(pr?.url ?? prUrl);
   }
 
@@ -196,10 +214,17 @@ function HandBackDialog({ session, onClose }: { session: SessionMeta; onClose: (
     else void runJira(prUrl, id);
   }
 
-  const setTick = (id: HandBackLineId, on: boolean) => setTicks({ ...ticks, [id]: on });
+  const setTick = (id: HandBackLineId, on: boolean) => {
+    touched.current.add(id);
+    setTicks({ ...ticks, [id]: on });
+  };
+  const prOutcome: LineOutcome | undefined =
+    outcomes.pr?.outcome === 'running' && (liveStatus === 'awaiting_approval' || liveStatus === 'awaiting_input')
+      ? { outcome: 'running', text: `${session.name} is waiting on you` }
+      : outcomes.pr;
 
   return (
-    <Modal ariaLabel={`Hand back ${ticket.key}`} onClose={onClose} width={640} closeOnEscape={!running}>
+    <Modal ariaLabel={`Hand back ${ticket.key}`} onClose={onClose} width={640} closeOnEscape>
       <header className="hand-back__head">
         <span className="hand-back__title">Hand back</span>
         <TicketKey value={ticket.key} />
@@ -213,7 +238,7 @@ function HandBackDialog({ session, onClose }: { session: SessionMeta; onClose: (
           plan={plan.pr}
           ticked={ticks.pr}
           locked={started}
-          outcome={outcomes.pr}
+          outcome={prOutcome}
           title={`Open a pull request${branch ? '' : ' for this session'}`}
           sub={branch ? `${branch} · title starts with ${ticket.key}:` : 'Sent to the session as its Create PR turn'}
           onTick={(on) => setTick('pr', on)}
@@ -256,6 +281,7 @@ function HandBackDialog({ session, onClose }: { session: SessionMeta; onClose: (
                 aria-label={`Comment on ${ticket.key}`}
               />
               {prUrl && !comment.includes(prUrl) && <div className="hand-back__appended">+ Pull request: {prUrl}</div>}
+              {!prUrl && runs('pr') && <div className="hand-back__appended">+ Pull request: &lt;url&gt; — appended once the PR exists</div>}
               <div className="hand-back__hint">
                 {draft === 'ready' && 'Written by the session from its own transcript — edit freely.'}
                 {drafting && (
@@ -304,7 +330,7 @@ function HandBackDialog({ session, onClose }: { session: SessionMeta; onClose: (
       </div>
       <footer className="hand-back__foot">
         <span className="hand-back__foot-note">
-          {problem && !started ? problem : drafting && ticks.comment ? 'Drafting… · Write it yourself' : 'Each line is one write. Nothing posts until you click.'}
+          {reading && !started ? 'Reading the ticket and its pull request…' : problem && !started ? problem : drafting && ticks.comment ? 'Drafting… · Write it yourself' : 'Each line is one write. Nothing posts until you click.'}
         </span>
         {settled ? (
           <Button variant="primary" onClick={onClose}>
@@ -312,13 +338,13 @@ function HandBackDialog({ session, onClose }: { session: SessionMeta; onClose: (
           </Button>
         ) : (
           <>
-            <Button variant="secondary" onClick={onClose} disabled={running}>
-              Cancel
+            <Button variant="secondary" onClick={onClose}>
+              {running ? 'Close' : 'Cancel'}
             </Button>
             <Button
               variant="primary"
               busy={running}
-              disabled={started || !anything || !!problem || (drafting && ticks.comment)}
+              disabled={started || reading || !anything || !!problem || (drafting && ticks.comment)}
               onClick={() => void handBack()}
             >
               Hand back {ticket.key}

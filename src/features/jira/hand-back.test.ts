@@ -5,6 +5,7 @@ import {
   composeComment,
   commentProblem,
   defaultTicks,
+  mergeTicks,
   formatDuration,
   handBackInput,
   handBackPlan,
@@ -209,7 +210,7 @@ describe('outcomesOf', () => {
       ctx,
     );
     expect(out.transition).toEqual({ outcome: 'skipped', text: 'ORB has no "In Review" — skipped' });
-    expect(out.comment).toMatchObject({ outcome: 'failed', text: 'offline', posted: values.comment });
+    expect(out.comment).toEqual({ outcome: 'failed', text: 'offline' });
     expect(out.worklog).toEqual({ outcome: 'done', text: null });
   });
 
@@ -295,5 +296,29 @@ describe('waitSettled', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(resolved).toBe(true);
     vi.useRealTimers();
+  });
+});
+
+describe('mergeTicks', () => {
+  it('never re-ticks a line the user turned off when a read lands', () => {
+    const before = handBackPlan(settings(), 'ORB-412', null, null);
+    const user: Ticks = { ...defaultTicks(before), comment: false };
+    const after = handBackPlan(settings(), 'ORB-412', detail(), { number: 9, url: 'u', state: 'open' });
+    const merged = mergeTicks(after, user, new Set(['comment']));
+    expect(merged.comment).toBe(false);
+    // Untouched lines follow the new plan: the PR now exists, so its line defaults off.
+    expect(merged.pr).toBe(false);
+    expect(mergeTicks(after, null, new Set())).toEqual(defaultTicks(after));
+  });
+
+  it('does not count a closed, unmerged PR as existing', () => {
+    expect(handBackPlan(settings(), 'ORB-412', detail(), { number: 4, url: 'u', state: 'closed' }).pr.disabled).toBe(false);
+  });
+
+  it('marks only an accepted comment as posted', () => {
+    const plan = handBackPlan(settings(), 'ORB-412', detail(), null);
+    const input = handBackInput(ids, plan, allOn, values, null)!;
+    const out = outcomesOf(input, { ok: true, data: { writes: [{ kind: 'handBackComment', outcome: 'done', at: 1 }] } }, { to: 'In Review', key: 'ORB-412' });
+    expect(out.comment).toEqual({ outcome: 'done', text: null, posted: values.comment });
   });
 });

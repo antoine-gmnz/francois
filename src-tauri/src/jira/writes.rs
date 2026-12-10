@@ -616,6 +616,42 @@ mod tests {
     }
 
     #[test]
+    fn a_deleted_ticket_fails_the_transition_and_the_later_lines_still_run() {
+        let f = FakeClient {
+            issue_error: Some(AppError::new(ErrorCode::JiraTicketNotFound, "gone")),
+            ..fake("In Progress", Some(&["In Review"]))
+        };
+        let out = hand_back(&f, &hb_settings(Some("In Review")), &T, &all_lines(), 1);
+        assert_eq!(out[0].outcome, WriteOutcome::Failed);
+        assert_eq!(
+            out[0].error.as_ref().unwrap().code,
+            ErrorCode::JiraTicketNotFound
+        );
+        assert_eq!(out.len(), 3);
+        assert!(f.calls().iter().any(|c| c == "add_comment 10042"));
+    }
+
+    #[test]
+    fn a_key_with_digits_or_underscore_is_gated_on_its_own_project() {
+        let mut s = hb_settings(None);
+        s.mappings[0].jira_project_key = "A_1".into();
+        let f = fake("In Progress", None);
+        let mapped = Target {
+            issue_id: "10042",
+            issue_key: "A_1-7",
+        };
+        assert_eq!(comment(&f, &s, &mapped, "x", 1).outcome, WriteOutcome::Done);
+        let unmapped = Target {
+            issue_id: "10042",
+            issue_key: "A_2-7",
+        };
+        assert_eq!(
+            comment(&f, &s, &unmapped, "x", 1).reason,
+            Some(WriteReason::NotMapped)
+        );
+    }
+
+    #[test]
     fn the_comment_posted_is_byte_for_byte_the_one_shown() {
         let f = fake("In Progress", None);
         let shown = "  Fixed in the PR linked above.\n• Retried callbacks keep state.\n\nPull request: https://github.com/a/b/pull/7\n";
