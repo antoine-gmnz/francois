@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from 'react';
 import type { SessionId } from '../../contract/common';
-import ConversationView from '../features/conversation/ConversationView';
+import SessionConversation from './SessionConversation';
 import { useStore } from '../lib/store';
 import type { HostedTab } from './appShell';
 import { MRU_CAP, mruAdvance, mruPrune } from './session-mru';
@@ -112,7 +112,7 @@ const HeldConversation = memo(function HeldConversation({
   return (
     // eslint-disable-next-line no-restricted-syntax -- runtime-computed visibility (see the host above)
     <div className="session-host__slot" style={{ display: visible ? undefined : 'none' }}>
-      <ConversationView sessionId={sessionId} visible={visible} onOpenShell={onOpenShell} />
+      <SessionConversation sessionId={sessionId} visible={visible} onOpenShell={onOpenShell} />
     </div>
   );
 });

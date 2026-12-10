@@ -83,6 +83,8 @@ export interface ComposerPaneProps {
    * `disabled` gate (above, from `status`) is untouched by this.
    */
   showSkeleton: boolean;
+  /** orchestrator §8: the idle placeholder a host substitutes (*Change the plan…*). */
+  idlePlaceholder?: string;
 }
 
 export default function ComposerPane({
@@ -100,6 +102,7 @@ export default function ComposerPane({
   dispatch,
   setPinned,
   showSkeleton,
+  idlePlaceholder,
 }: ComposerPaneProps) {
   const disabled = sessionIsRetired(meta) || isTerminalStatus(status);
 
@@ -386,7 +389,9 @@ export default function ComposerPane({
   // off `state.blocks`, which is still empty).
   const placeholder = showSkeleton
     ? RESTORING_PLACEHOLDER
-    : composerPlaceholder(status, errorMessage, hasPendingQuestion, hasPendingPermission);
+    : idlePlaceholder !== undefined && status !== 'done' && status !== 'error' && !hasPendingQuestion && !hasPendingPermission
+      ? idlePlaceholder
+      : composerPlaceholder(status, errorMessage, hasPendingQuestion, hasPendingPermission);
   // FR-9: derived from RENDER_WINDOW, never a literal — replaces the context
   // percent slot for as long as the skeleton is up (the figure a real session
   // would show is not yet meaningful for one still restoring).

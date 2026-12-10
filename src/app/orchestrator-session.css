@@ -1,0 +1,48 @@
+/* orchestrator FR-26 / §8 — the orchestrator SESSION tab's two columns: the Conductor fixed at
+   452px (Figma "Conductor" 334:30944) and the right column taking the rest (Figma "Fleet"
+   334:31008), split by a 1px --line-subtle rule. In a narrow split pane (split-by-4) the right
+   column collapses and the Conductor takes the whole cell — the plan card still carries Approve,
+   Edit plan and Deny. */
+
+.orch-session {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+}
+
+.orch-session__conductor {
+  flex: 0 0 452px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--line-subtle);
+}
+
+.orch-session__side {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The card pinned above the composer when no transcript row names its request (§10.4). */
+.orch-session__pinned {
+  flex-shrink: 0;
+  max-height: 60%;
+  overflow-y: auto;
+  padding: var(--space-12) var(--space-20) 0;
+}
+
+@container (max-width: 760px) {
+  .orch-session__conductor {
+    flex: 1 1 auto;
+    border-right: 0;
+  }
+  .orch-session__side {
+    display: none;
+  }
+}

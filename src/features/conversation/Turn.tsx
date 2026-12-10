@@ -23,6 +23,7 @@ import {
   type TurnBlock,
 } from './transcript-turns';
 import type { ToolConversationBlock } from '../../../contract/conversation-view';
+import type { ToolRowOverride } from './ConversationView';
 import './conversation.css';
 
 /** The gutter glyph — the who, carried by a mark rather than by a second label. */
@@ -42,6 +43,7 @@ function TurnImpl({
   sessionId,
   onOpenShell,
   planBlockId,
+  rowOverride,
 }: {
   turn: TranscriptTurn;
   /** The session's model, shown on a reply. Absent on an agent trail or before meta lands. */
@@ -55,6 +57,8 @@ function TurnImpl({
   /** plan-view: the transcript's latest plan block, passed ONLY to the turn
    *  holding it (so a new plan re-renders two turns, not every one). */
   planBlockId?: string;
+  /** orchestrator §10.4: a node drawn in place of one of this turn's tool rows. */
+  rowOverride?: ToolRowOverride | null;
 }) {
   const startedAt = turnStartedAt(turn);
   const meta = turnMeta(turn, now);
@@ -79,7 +83,7 @@ function TurnImpl({
           <span className="turn__rule" />
           {right !== '' && <span className="turn__meta">{right}</span>}
         </div>
-        <div className="turn__body">{renderBody(turn.blocks, sessionId, onOpenShell, planBlockId, turnIsStreaming(turn))}</div>
+        <div className="turn__body">{renderBody(turn.blocks, sessionId, onOpenShell, planBlockId, turnIsStreaming(turn), rowOverride ?? null)}</div>
       </div>
     </div>
   );
@@ -99,6 +103,7 @@ function renderBody(
   onOpenShell: (() => void) | undefined,
   planBlockId: string | undefined,
   live: boolean,
+  rowOverride: ToolRowOverride | null,
 ) {
   const out: React.ReactNode[] = [];
   let run: ToolConversationBlock[] = [];
@@ -113,6 +118,11 @@ function renderBody(
     if (b.kind === 'tool' && b.blockId === planBlockId && b.plan !== undefined) {
       flush();
       out.push(<PlanCard key={b.blockId} plan={b.plan} live={live} />);
+      continue;
+    }
+    if (b.kind === 'tool' && rowOverride !== null && b.blockId === rowOverride.blockId) {
+      flush();
+      out.push(<div key={b.blockId} className="turn__override">{rowOverride.node}</div>);
       continue;
     }
     if (b.kind === 'tool') {
