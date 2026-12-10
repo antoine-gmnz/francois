@@ -11,7 +11,7 @@ use super::args::grok_invocation;
 use super::normalize::{failure, normalize};
 use super::translate::{Effect, Translator};
 use super::wire::{self, GrokEvent};
-use super::{GrokAdapter, GrokTurnHandle, GROK_MISSING_HINT};
+use super::{GrokAdapter, GrokTurnHandle};
 use crate::ipc::AppError;
 use crate::ipc::ErrorCode;
 use crate::session::adapter::{SessionAdapter, TurnContext, TurnControl};
@@ -89,7 +89,7 @@ fn begin_turn(
         .map_err(|e| AppError {
             code: ErrorCode::SpawnFailed,
             message: if e.kind() == std::io::ErrorKind::NotFound {
-                GROK_MISSING_HINT.to_string()
+                crate::vendor_cli::GROK.install_hint.to_string()
             } else {
                 format!("could not start grok: {e}")
             },

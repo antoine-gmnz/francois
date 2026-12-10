@@ -162,13 +162,7 @@ pub mod testenv {
     impl SessionEnv for TestEnv {
         fn publish_meta(&self, session_id: &str) {
             if let Some(meta) = self.engine.with_session(session_id, |s| {
-                let kind = match s.agent_runtime {
-                    AgentRuntime::Codex => crate::account::AccountKind::CodexCli,
-                    AgentRuntime::Grok => crate::account::AccountKind::GrokCli,
-                    AgentRuntime::Francois => crate::account::AccountKind::OpenAiCompatible,
-                    AgentRuntime::Pi => crate::account::AccountKind::Pi,
-                    AgentRuntime::ClaudeCode => crate::account::AccountKind::ClaudeCodeOauth,
-                };
+                let kind = adapter::descriptor::descriptor(s.agent_runtime).account_kind;
                 s.meta(&testutil::fake_accounts().with(&s.account_id, kind))
             }) {
                 self.emit_session(SessionEvent::Meta { meta });

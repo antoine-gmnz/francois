@@ -204,6 +204,39 @@ function outerAdapterFindings(path, code) {
   return match ? [finding('native-adapter-boundary', path, code, match, message)] : [];
 }
 
+/** MP-2: a provider's identity lives in ONE table. `AgentRuntime::` may be
+ *  matched on (a `match` arm or a `matches!`) only inside the functions named
+ *  here — `==` comparisons are MP-3's, not this rule's. Each exception says why
+ *  it is not a descriptor field. */
+const RUNTIME_DISPATCH = [
+  [`${PREFIX}adapter/descriptor.rs`, 'descriptor', 'the one exhaustive table'],
+  [`${PREFIX}adapter/mod.rs`, 'adapter_for', 'static adapter dispatch'],
+  [`${PREFIX}runtime_bridge.rs`, 'runtime_port', 'builds each port from session/account state an adapter may not touch; moves behind the trait in MP-3'],
+];
+// An arm whose pattern names a variant — bare or nested (`Some(AgentRuntime::Pi)`,
+// `(AgentRuntime::Codex, _)`), or-ed, or guarded — and `if let` / `let … else`.
+// A variant right after `=>` is an arm's BODY constructing a runtime, not a match.
+const RUNTIME_ARM = /(?<!=>[\s(]*)\bAgentRuntime\s*::\s*\w+[^=;{}]*?=>|\blet\s+[^=;]*\bAgentRuntime\s*::\s*\w+[^=;]*=(?![=>])/g;
+const RUNTIME_MATCHES = /\bmatches!\s*\((?:[^()]|\([^()]*\))*?\bAgentRuntime\s*::/g;
+
+function enclosingFn(code, index) {
+  let name = null;
+  for (const m of code.slice(0, index).matchAll(/\bfn\s+(\w+)/g)) name = m[1];
+  return name;
+}
+
+function runtimeDispatchFindings(path, code) {
+  const out = [];
+  for (const pattern of [RUNTIME_ARM, RUNTIME_MATCHES]) {
+    for (const match of code.matchAll(pattern)) {
+      const fn = enclosingFn(code, match.index);
+      if (RUNTIME_DISPATCH.some(([p, f]) => p === path && f === fn)) continue;
+      out.push(finding('runtime-dispatch', path, code, match, `\`${fn ?? '?'}\` matches on AgentRuntime; read the provider's ProviderDescriptor (adapter/descriptor.rs) instead — only descriptor(), adapter_for() and runtime_port() may match on it`));
+    }
+  }
+  return out;
+}
+
 /** FR-2: one session registry, one event model, one native turn-start port. */
 const HOMES = [
   [/\bstruct\s+Engine\b/, [`${PREFIX}mod.rs`], 'the session registry is Engine in session/mod.rs; do not add a second one'],
@@ -263,6 +296,7 @@ export function nativeBoundaryFindings(files) {
     return [
       ...(scope ? scopedFindings(path, source, code, scope) : []),
       ...outerAdapterFindings(path, code),
+      ...runtimeDispatchFindings(path, code),
       ...toolExecutorFindings(path, code),
       ...seamFindings(path, code),
     ];

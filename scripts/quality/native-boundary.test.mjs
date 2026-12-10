@@ -47,3 +47,28 @@ test('no adapter writes the session; the projection is the only writer (MP-1)', 
   assert.equal(at('src-tauri/src/session/adapter/codex/native/x.rs', 'fn f() { emit(app, ev); }').length > 0, true);
   assert.deepEqual(at('src-tauri/src/session/turn.rs', 'fn f() { emit(app, ev); with_session_mut(); }'), []);
 });
+test('AgentRuntime is matched on only in descriptor(), adapter_for() and runtime_port() (MP-2)', () => {
+  const at = (path, source) => nativeBoundaryFindings([{ path, source }]).filter(f => f.rule === 'runtime-dispatch');
+  const any = 'src-tauri/src/session/models.rs';
+  // A match arm, a multi-line or-pattern, a guarded arm and a matches! all count.
+  assert.equal(at(any, 'fn f(r: AgentRuntime) -> u8 { match r { AgentRuntime::Codex => 1, _ => 0 } }').length, 1);
+  assert.equal(at(any, 'fn f(r: AgentRuntime) -> u8 { match r {\n  AgentRuntime::Codex\n  | AgentRuntime::Grok => 1,\n  _ => 0 } }').length, 1);
+  assert.equal(at(any, 'fn f(r: AgentRuntime, b: bool) -> u8 { match r { AgentRuntime::Codex if b => 1, _ => 0 } }').length, 1);
+  assert.equal(at(any, 'fn f(r: AgentRuntime) -> bool { matches!(r, AgentRuntime::ClaudeCode | AgentRuntime::Codex) }').length, 1);
+  assert.equal(at(any, 'fn f(r: Option<AgentRuntime>) -> u8 { match r { None => 0, Some(AgentRuntime::Pi) => 1, Some(_) => 2 } }').length, 1);
+  assert.equal(at(any, 'fn f(r: AgentRuntime, b: bool) -> u8 { match (r, b) { (AgentRuntime::Codex, true) => 1, _ => 0 } }').length, 1);
+  assert.equal(at(any, 'fn f(r: Option<AgentRuntime>) -> u8 { if let Some(AgentRuntime::Pi) = r { 1 } else { 0 } }').length, 1);
+  // Constructing a runtime (an arm's body, a binding) is not matching on one.
+  assert.deepEqual(at(any, 'fn f(k: Option<&str>) -> (AgentRuntime, u8) { match k { Some(_) => (AgentRuntime::Francois, 1), _ => (AgentRuntime::ClaudeCode, 0) } }'), []);
+  assert.deepEqual(at(any, 'fn f() { let r = AgentRuntime::Codex; let ok = r == AgentRuntime::Codex; }'), []);
+  // == comparisons (MP-3), comments, strings and test modules do not.
+  assert.deepEqual(at(any, 'fn f(r: AgentRuntime) -> bool { r == AgentRuntime::Codex } // AgentRuntime::Codex => x'), []);
+  assert.deepEqual(at(any, 'const S: &str = "AgentRuntime::Codex => 1";'), []);
+  assert.deepEqual(at(any, '#[cfg(test)]\nmod tests { fn t(r: AgentRuntime) { match r { AgentRuntime::Pi => {}, _ => {} } } }'), []);
+  // The named exceptions, and only in their own function.
+  const arm = 'match r { AgentRuntime::Codex => 1, _ => 0 }';
+  assert.deepEqual(at('src-tauri/src/session/adapter/descriptor.rs', `fn descriptor(r: AgentRuntime) -> u8 { ${arm} }`), []);
+  assert.deepEqual(at('src-tauri/src/session/adapter/mod.rs', `fn adapter_for(r: AgentRuntime) -> u8 { ${arm} }`), []);
+  assert.deepEqual(at('src-tauri/src/session/runtime_bridge.rs', `fn runtime_port(r: AgentRuntime) -> u8 { ${arm} }`), []);
+  assert.equal(at('src-tauri/src/session/adapter/mod.rs', `fn resolve_capability(r: AgentRuntime) -> u8 { ${arm} }`).length, 1);
+});

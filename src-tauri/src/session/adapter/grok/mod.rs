@@ -56,15 +56,11 @@ use crate::session::*;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-// core-architecture-wave3 FR-9: moved to `process_util` alongside
-// `codex_program`, for the reason documented there. Re-exported, so nothing
-// that already says `grok_program()` or `GROK_BIN` changes.
-#[allow(unused_imports)] // GROK_BIN is named by this module's own tests
-pub use crate::process_util::{grok_program, GROK_BIN};
-
-/// FR-24: what a user sees when the CLI is not installed.
-const GROK_MISSING_HINT: &str =
-    "could not start grok — install it with `npm i -g @xai-official/grok`, then sign in from the Accounts modal";
+/// The program to spawn for `grok` — MP-2: the binary, its install hint and
+/// its login are the `vendor_cli::GROK` row.
+pub fn grok_program() -> String {
+    crate::vendor_cli::GROK.program()
+}
 
 pub struct GrokAdapter;
 
@@ -156,7 +152,7 @@ mod tests {
         assert_eq!(GrokAdapter.agent_runtime(), AgentRuntime::Grok);
     }
 
-    /// Same regression `codex_program`'s test guards against: the resolver
+    /// Same regression Codex's resolver test guards against: the resolver
     /// must never hand back a bare, extensionless name on Windows when a shim
     /// exists.
     #[test]
@@ -183,10 +179,10 @@ mod tests {
                     "and to a form CreateProcessW can launch: {program}"
                 );
             } else {
-                assert_eq!(program, GROK_BIN);
+                assert_eq!(program, crate::vendor_cli::GROK.binary);
             }
         } else {
-            assert_eq!(program, GROK_BIN);
+            assert_eq!(program, crate::vendor_cli::GROK.binary);
         }
     }
 

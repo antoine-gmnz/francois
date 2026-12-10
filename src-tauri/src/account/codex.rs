@@ -68,9 +68,10 @@ pub fn spawn_codex_login(config_dir: &str) -> Result<std::process::Child, AppErr
     // The facade resolves PATH against the login shell: a GUI-launched app
     // inherits launchd's minimal PATH on macOS, so an npm-installed `codex`
     // would otherwise be invisible here even though it runs in a terminal.
-    let mut cmd = crate::process_util::spawn(crate::process_util::codex_program())
-        .arg("login")
-        .env("CODEX_HOME", config_dir);
+    let cli = &crate::vendor_cli::CODEX;
+    let mut cmd = crate::process_util::spawn(cli.program())
+        .args(cli.login_argv.iter().copied())
+        .env(cli.home_env, config_dir);
     if let Some(home) = dirs::home_dir() {
         cmd = cmd.current_dir(home);
     }

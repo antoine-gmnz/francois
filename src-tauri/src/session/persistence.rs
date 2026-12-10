@@ -2943,10 +2943,7 @@ fn load_session_records(
                 // account-resolution policy and retired Pi keeps its raw record.
                 account_id: if retired {
                     m.account_id.unwrap_or_default()
-                } else if matches!(
-                    m.agent_runtime,
-                    AgentRuntime::ClaudeCode | AgentRuntime::Codex
-                ) {
+                } else if adapter::descriptor::descriptor(m.agent_runtime).native_continuity {
                     m.account_id
                         .unwrap_or_else(|| crate::account::DEFAULT_ACCOUNT_ID.to_string())
                 } else {

@@ -114,7 +114,7 @@ pub fn run_probe(
     let is_codex = agent_runtime == AgentRuntime::Codex;
     let (program, argv) = if is_codex {
         (
-            crate::process_util::codex_program(),
+            crate::vendor_cli::CODEX.program(),
             vec!["app-server".into(), "--listen".into(), "stdio://".into()],
         )
     } else {

@@ -44,7 +44,7 @@ pub(super) fn invocation(ctx: &TurnContext) -> (String, Vec<String>) {
     let flags = profile_args(&ctx.extra_args).unwrap_or_default();
     native.splice(native.len() - 2..native.len() - 2, flags);
     if ctx.runtime != "wsl" {
-        return (crate::process_util::codex_program(), native);
+        return (crate::vendor_cli::CODEX.program(), native);
     }
     let mut args = if let Some(distro) = distro(ctx) {
         let cwd = crate::wsl::wsl_unc_to_linux(&ctx.cwd)

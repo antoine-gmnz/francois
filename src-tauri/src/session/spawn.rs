@@ -149,8 +149,8 @@ pub(crate) fn account_env(
 /// `account_env` above hard-coded `CLAUDE_CONFIG_DIR`, which was correct while
 /// every config-dir account was a Claude one. A Codex account points the same
 /// mechanism at `CODEX_HOME` instead — so the variable moved out of this
-/// function and onto `AccountKind::config_dir_env_var`, where the `match` is
-/// exhaustive and a fourth kind cannot silently inherit Claude's.
+/// function and onto the kind's `ProviderDescriptor::home_env` (MP-2), whose
+/// lookup is exhaustive so a new kind cannot silently inherit Claude's.
 ///
 /// `account_env` is kept as the Claude-kind alias rather than being replaced at
 /// all ~dozen call sites: those sites (the /usage probe, the create-time probe,
@@ -163,7 +163,7 @@ pub(crate) fn account_env_for_kind(
     runtime: &str,
     extra_wslenv: &[&str],
 ) -> Vec<(String, String)> {
-    let var = kind.config_dir_env_var();
+    let var = super::adapter::descriptor::descriptor_for_kind(kind).home_env;
     let mut out: Vec<(String, String)> = Vec::new();
     if let (Some(dir), Some(var)) = (config_dir, var) {
         out.push((var.to_string(), dir.to_string()));

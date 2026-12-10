@@ -22,19 +22,6 @@ use crate::session::{AgentRuntime, SessionAdapter};
 
 use std::sync::Arc;
 
-// core-architecture-wave3 FR-9: the name and the program resolver moved to
-// `process_util`, beside the PATH scan they were already delegating to — so
-// `account/codex.rs` can ask "which file is codex?" without naming the session
-// engine. Re-exported: every existing `codex_program()` / `CODEX_BIN` reference,
-// here and in `crate::session`, resolves unchanged.
-#[allow(unused_imports)] // CODEX_BIN is named by this module's own tests
-pub use crate::process_util::{codex_program, CODEX_BIN};
-
-/// FR-7 §7: what a user sees when the CLI is not installed. Names the package,
-/// because "could not start codex" alone sends people to the wrong search.
-const CODEX_MISSING_HINT: &str =
-    "could not start codex — install it with `npm i -g @openai/codex`, then sign in from the Accounts modal";
-
 pub struct CodexAdapter;
 
 impl crate::session::application::RuntimePort for CodexAdapter {
@@ -73,11 +60,11 @@ mod tests {
     /// installed and working in every terminal.
     #[test]
     fn the_resolved_program_is_runnable_or_honestly_absent() {
-        let program = codex_program();
+        let program = crate::vendor_cli::CODEX.program();
         assert!(program.to_lowercase().contains("codex"));
         // Stable across calls — the login spawn and the turn spawn must not be
         // able to resolve differently.
-        assert_eq!(program, codex_program());
+        assert_eq!(program, crate::vendor_cli::CODEX.program());
 
         if cfg!(windows) {
             let found_on_path = std::env::var_os("PATH")
@@ -100,10 +87,10 @@ mod tests {
             } else {
                 // Not installed: fall back to the bare name so the spawn fails
                 // with NotFound and the "install it" message is then TRUE.
-                assert_eq!(program, CODEX_BIN);
+                assert_eq!(program, crate::vendor_cli::CODEX.binary);
             }
         } else {
-            assert_eq!(program, CODEX_BIN);
+            assert_eq!(program, crate::vendor_cli::CODEX.binary);
         }
     }
 }

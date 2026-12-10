@@ -219,7 +219,7 @@ pub fn start_install(app: &AppHandle, id: &str) -> Result<(), AppError> {
 /// `npm i -g <package>`, output merged into one pipe.
 ///
 /// npm is invoked through `npm_program()` rather than by bare name for
-/// the reason `codex_program` documents: npm ships as `npm.cmd` on Windows and
+/// the reason `process_util::cli_program` documents: npm ships as `npm.cmd` on Windows and
 /// bare `npm` fails with `NotFound` there even though it works in every shell.
 fn spawn_npm_install(package: &str) -> Result<std::process::Child, AppError> {
     let Some(npm) = npm_program() else {

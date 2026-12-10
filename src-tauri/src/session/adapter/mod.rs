@@ -16,6 +16,7 @@
 pub(crate) mod capabilities;
 mod claude_code;
 pub(crate) mod codex;
+pub(crate) mod descriptor;
 mod grok;
 mod openai;
 /// Retired Pi dispatch rejects execution; saved runtime identities stay exact.
@@ -139,31 +140,10 @@ impl AgentRuntime {
     pub fn from_account_kind(
         kind: crate::account::AccountKind,
     ) -> (AgentRuntime, ProviderProtocol) {
-        match kind {
-            crate::account::AccountKind::ClaudeCodeOauth => {
-                (AgentRuntime::ClaudeCode, ProviderProtocol::Anthropic)
-            }
-            crate::account::AccountKind::OpenAiCompatible => {
-                (AgentRuntime::Francois, ProviderProtocol::Openai)
-            }
-            // multi-provider-codex FR-2. Same protocol as the row above, and a
-            // different runtime — the pair that makes the split load-bearing.
-            crate::account::AccountKind::CodexCli => {
-                (AgentRuntime::Codex, ProviderProtocol::Openai)
-            }
-            // multi-provider-grok FR-2: xAI's API is an OpenAI `/chat/completions`
-            // dialect, so `Openai` is the honest protocol value even though the
-            // vendor is neither Anthropic nor OpenAI.
-            crate::account::AccountKind::GrokCli => (AgentRuntime::Grok, ProviderProtocol::Openai),
-            // pi-provider-auth FR-1: closes the "no account kind maps to Pi
-            // yet" gap `meta()`/`begin_turn`/`apply_model_switch` special-cased
-            // (mod.rs/turn.rs/lifecycle.rs) — those call sites are left as-is
-            // (harmless: they now agree with this arm for every REAL Pi
-            // account, and still protect a fixture that forces `agent_runtime
-            // = Pi` on a non-Pi account id). Pi owns its own RPC transport, so
-            // it has no provider API protocol value (FR-2 of the seam spec).
-            crate::account::AccountKind::Pi => (AgentRuntime::Pi, ProviderProtocol::Pi),
-        }
+        // MP-2: read off the kind's ProviderDescriptor, whose lookup is the
+        // exhaustive match a new kind fails to compile against.
+        let d = descriptor::descriptor_for_kind(kind);
+        (d.runtime, d.protocol)
     }
 }
 
@@ -439,39 +419,15 @@ pub(crate) fn resolve_capability(
     caps: Option<&RuntimeCapabilities>,
     key: &str,
 ) -> bool {
-    if runtime == AgentRuntime::Pi || !RUNTIME_CAPABILITIES.contains(&key) {
+    let d = descriptor::descriptor(runtime);
+    if d.retired || !RUNTIME_CAPABILITIES.contains(&key) {
         return false;
     }
-    let baseline = match runtime {
-        AgentRuntime::ClaudeCode => {
-            RUNTIME_CAPABILITIES[..10].contains(&key) || matches!(key, "modelSwitching" | "images")
-        }
-        AgentRuntime::Francois => {
-            matches!(key, "skills" | "permissions" | "modelSwitching" | "images")
-        }
-        AgentRuntime::Codex => matches!(
-            key,
-            "mcp"
-                | "skills"
-                | "skillsInstall"
-                | "subagents"
-                | "compaction"
-                | "resumableSessions"
-                | "contextMetrics"
-                | "interactiveCommands"
-                | "usageBar"
-                | "modelSwitching"
-                | "images"
-        ),
-        AgentRuntime::Grok => matches!(key, "modelSwitching" | "images"),
-        AgentRuntime::Pi => false,
-    };
+    let baseline = d.capability_baseline.contains(&key);
     match caps {
         Some(caps) => {
             validate_capabilities(caps).is_ok()
-                && (baseline
-                    || runtime == AgentRuntime::Codex
-                        && matches!(key, "permissions" | "remoteControl"))
+                && (baseline || d.live_only_keys.contains(&key))
                 && caps.get(key).is_some_and(|s| s.available)
         }
         None => baseline,

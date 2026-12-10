@@ -370,7 +370,7 @@ fn request_probe(app: &AppHandle, account_id: &str, manual: bool) -> bool {
             .as_deref()
             .expect("codex config dir checked above");
         match crate::session::launch_codex_usage_probe(
-            &crate::process_util::codex_program(),
+            &crate::vendor_cli::CODEX.program(),
             std::path::Path::new(home),
         ) {
             Ok((child, stdin, stdout)) => (child, Some((stdin, stdout))),

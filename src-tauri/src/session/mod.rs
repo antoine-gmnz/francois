@@ -1249,19 +1249,18 @@ impl Session {
     /// Grok) by resyncing at the mutation; this closes the class, because there
     /// is no longer a stored value that dispatch reads.
     fn meta(&self, accounts: &dyn crate::account::AccountKinds) -> SessionMeta {
-        // pi-runtime-boundary FR-1: no account kind maps to Pi yet, so a Pi
-        // session keeps its stored runtime (and its null protocol, FR-2).
-        let (agent_runtime, protocol) = if self.agent_runtime == AgentRuntime::Pi {
-            (AgentRuntime::Pi, ProviderProtocol::Pi)
-        } else if matches!(
-            self.agent_runtime,
-            AgentRuntime::ClaudeCode | AgentRuntime::Codex
-        ) && !accounts.exists(&self.account_id)
-        {
+        // pi-runtime-boundary FR-1: a retired (Pi) session keeps its stored
+        // runtime and its descriptor's protocol (Pi's null, FR-2). MP-2: both
+        // special cases read the runtime's ProviderDescriptor.
+        let stored = adapter::descriptor::descriptor(self.agent_runtime);
+        let (agent_runtime, protocol) = if stored.retired {
+            (self.agent_runtime, stored.protocol)
+        } else if stored.native_continuity && !accounts.exists(&self.account_id) {
             (self.agent_runtime, self.protocol)
         } else {
             AgentRuntime::from_account_kind(accounts.kind_of(&self.account_id))
         };
+        let retired = adapter::descriptor::descriptor(agent_runtime).retired;
         SessionMeta {
             id: self.id.clone(),
             name: self.name.clone(),
@@ -1272,7 +1271,7 @@ impl Session {
             // pi-models-metrics (lead clarification): for Pi, `efforts`
             // carries the runtime-REPORTED levels for the current model —
             // `RuntimeModelDescriptor` itself has no such list.
-            model: if agent_runtime == AgentRuntime::Pi {
+            model: if retired {
                 ModelInfo {
                     efforts: self.model_efforts.clone(),
                     ..model(&self.model_id, &self.model_label)
@@ -1280,7 +1279,7 @@ impl Session {
             } else {
                 model(&self.model_id, &self.model_label)
             },
-            status: if agent_runtime == AgentRuntime::Pi {
+            status: if retired {
                 status::IDLE.into()
             } else {
                 self.status.clone()
@@ -1302,12 +1301,12 @@ impl Session {
             agent_runtime,
             protocol,
             runtime_model: self.runtime_model.clone(),
-            effective_capabilities: if agent_runtime == AgentRuntime::Pi {
+            effective_capabilities: if retired {
                 None
             } else {
                 self.effective_capabilities.clone()
             },
-            runtime_generation: if agent_runtime == AgentRuntime::Pi {
+            runtime_generation: if retired {
                 None
             } else {
                 self.runtime_generation.clone()
@@ -1318,8 +1317,7 @@ impl Session {
             // pi-session-durability: presentation only for Pi sessions — every
             // other runtime omits the key entirely (contract: "Present for Pi
             // sessions only").
-            recovery: (agent_runtime == AgentRuntime::Pi)
-                .then(events::RuntimeRecovery::disconnected),
+            recovery: retired.then(events::RuntimeRecovery::disconnected),
             metrics: self.metrics.clone(),
             resource_policy: self.resource_policy,
             retry: self.retry.clone(),

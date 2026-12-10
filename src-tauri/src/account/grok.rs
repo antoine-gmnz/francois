@@ -65,9 +65,10 @@ pub fn spawn_grok_login(config_dir: &str) -> Result<std::process::Child, AppErro
     // nothing here reads grok's output, and a piped stream with no reader can
     // turn an early status line into a broken pipe that kills the login before
     // the browser round-trip finishes.
-    let mut cmd = crate::process_util::spawn(crate::process_util::grok_program())
-        .arg("login")
-        .env("GROK_HOME", config_dir);
+    let cli = &crate::vendor_cli::GROK;
+    let mut cmd = crate::process_util::spawn(cli.program())
+        .args(cli.login_argv.iter().copied())
+        .env(cli.home_env, config_dir);
     if let Some(home) = dirs::home_dir() {
         cmd = cmd.current_dir(home);
     }

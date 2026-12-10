@@ -129,8 +129,8 @@ impl AccountKind {
     /// rows have their own login commands (`account_codex_login`/
     /// `account_grok_login`), and an endpoint row has no PTY login at all.
     ///
-    /// A `match` rather than a `==` for the same reason `config_dir_env_var`
-    /// is one: a sixth kind has to answer this question explicitly.
+    /// A `match` rather than a `==`: a sixth kind has to answer this question
+    /// explicitly.
     pub(crate) fn uses_claude_login(self) -> bool {
         match self {
             AccountKind::ClaudeCodeOauth => true,
@@ -138,26 +138,6 @@ impl AccountKind {
             | AccountKind::GrokCli
             | AccountKind::Pi
             | AccountKind::OpenAiCompatible => false,
-        }
-    }
-
-    /// multi-provider-codex FR-18: the environment variable that points this
-    /// kind's CLI at an account's own config dir. `None` for kinds whose
-    /// credential is not a config dir at all (`OpenAiCompatible` keys off a
-    /// sidecar key file instead).
-    ///
-    /// This exists so `account_env` stops hard-coding `CLAUDE_CONFIG_DIR`: the
-    /// variable is a property OF THE KIND, and putting it here keeps the
-    /// `match` exhaustive so a fourth kind cannot silently inherit Claude's.
-    pub(crate) fn config_dir_env_var(self) -> Option<&'static str> {
-        match self {
-            AccountKind::ClaudeCodeOauth => Some("CLAUDE_CONFIG_DIR"),
-            AccountKind::CodexCli => Some("CODEX_HOME"),
-            // multi-provider-grok FR-19.
-            AccountKind::GrokCli => Some("GROK_HOME"),
-            // pi-provider-auth FR-1: Pi's own config-dir variable.
-            AccountKind::Pi => Some("PI_CODING_AGENT_DIR"),
-            AccountKind::OpenAiCompatible => None,
         }
     }
 }
