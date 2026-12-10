@@ -249,6 +249,32 @@
 .orch-form__chip[aria-expanded='true'] {
   border-color: var(--line-default);
 }
+.orch-form__chip--danger,
+.orch-form__chip--danger:hover,
+.orch-form__chip--danger[aria-expanded='true'] {
+  background: var(--tint-danger);
+  border-color: var(--tint-danger-line);
+}
+.orch-form__chip--danger .orch-form__chip-value {
+  color: var(--state-danger-text);
+}
+/* Bypass chosen for the children (Figma 64): the one strip in the modal that is red. */
+.orch-form__bypass {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-8);
+  background: var(--tint-danger);
+  border: 1px solid var(--tint-danger-line);
+  border-radius: var(--radius-6);
+  color: var(--state-danger-text);
+  font: var(--type-small);
+}
+.orch-form__bypass-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--state-danger);
+}
 .orch-form__chip-label {
   color: var(--text-muted);
 }
@@ -298,6 +324,26 @@
   background: var(--bg-raised);
   color: var(--text-primary);
 }
+.orch-form__menu-item:has(.orch-form__menu-note-line) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.orch-form__menu-label {
+  color: var(--text-primary);
+}
+.orch-form__menu-note-line {
+  color: var(--text-muted);
+  font: 400 11px/14px var(--font-ui);
+}
+.orch-form__menu-item--danger.orch-form__menu-item--on,
+.orch-form__menu-item--danger:hover {
+  background: var(--tint-danger);
+}
+.orch-form__menu-item--danger .orch-form__menu-label,
+.orch-form__menu-item--danger .orch-form__menu-note-line {
+  color: var(--state-danger-text);
+}
 .orch-form__menu-item--on {
   background: var(--bg-selected);
   color: var(--text-primary);
@@ -331,6 +377,9 @@
   align-items: center;
   gap: var(--space-12);
   padding: var(--space-10) var(--space-12);
+}
+.orch-form__guard--moot {
+  opacity: 0.45;
 }
 .orch-form__guard + .orch-form__guard {
   border-top: 1px solid var(--line-subtle);

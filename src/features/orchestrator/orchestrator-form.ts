@@ -14,7 +14,8 @@ import { DEFAULT_ACCOUNT_ID } from '../../../contract/multi-account';
 import type { ChildDefaults, OrchestratorCreateInput } from '../../../contract/orchestrator';
 import { accountSupportsClaudeTools } from '../../lib/runtimeCapability';
 
-export type ChildPermissionMode = Exclude<PermissionMode, 'bypassPermissions'>;
+/** Any mode — `bypassPermissions` included since the 2026-12-10 amendment (Figma 64). */
+export type ChildPermissionMode = PermissionMode;
 
 export interface OrchestratorForm {
   goal: string;
@@ -212,12 +213,40 @@ export function nestedSpawnLine(name: string): string {
   return `Not yet: only ${shownName(name)} can spawn. Keeps the tree one level deep.`;
 }
 
-/** The child-default chips' menus (§8): Permissions never offers bypass. */
-export const CHILD_PERMISSION_OPTIONS: { value: ChildPermissionMode; label: string }[] = [
-  { value: 'default', label: 'ask' },
-  { value: 'acceptEdits', label: 'accept edits' },
-  { value: 'plan', label: 'plan' },
+export interface PermissionOption {
+  value: ChildPermissionMode;
+  label: string;
+  /** The menu row's second line. */
+  note: string;
+  /** Only bypass: the row and the chip turn danger-tinted. */
+  danger?: boolean;
+}
+
+/** A plan step's Permissions menu (Edit plan): never offers bypass — that is the user's call, made in the modal. */
+export const CHILD_PERMISSION_OPTIONS: PermissionOption[] = [
+  { value: 'default', label: 'ask', note: 'Every tool call waits for you' },
+  { value: 'acceptEdits', label: 'accept edits', note: 'Edits run, shell commands ask' },
+  { value: 'plan', label: 'plan', note: 'Read-only until a plan is approved' },
 ];
+
+/** The modal's child-default Permissions menu (Figma 64): the step options plus bypass, last and tinted. */
+export const DEFAULT_PERMISSION_OPTIONS: PermissionOption[] = [
+  ...CHILD_PERMISSION_OPTIONS,
+  { value: 'bypassPermissions', label: 'bypass', note: 'Children run every tool without asking', danger: true },
+];
+
+/** The strip under the defaults row while bypass is chosen; null otherwise. */
+export function bypassWarning(mode: ChildPermissionMode): string | null {
+  if (mode !== 'bypassPermissions') return null;
+  return 'Bypass: every spawned session runs its tools without asking, and you answer for what they do. The orchestrator still never merges.';
+}
+
+/** *Approvals come to you* — moot under bypass, where no child ever stops to ask. */
+export function approvalsGuard(mode: ChildPermissionMode): { moot: boolean; desc: string } {
+  return mode === 'bypassPermissions'
+    ? { moot: true, desc: 'Nothing to route under bypass — children never stop to ask.' }
+    : { moot: false, desc: 'A child blocked on a tool call goes to Needs you — never auto-answered by the orchestrator.' };
+}
 export const CHILD_WHERE_OPTIONS: { value: 'worktree' | 'checkout'; label: string }[] = [
   { value: 'worktree', label: 'own worktree each' },
   { value: 'checkout', label: 'project checkout' },

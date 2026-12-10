@@ -13,10 +13,13 @@ export function DefaultChip({
   open,
   onToggle,
   onDismiss,
+  danger = false,
   children,
 }: {
   label: string;
   value: string;
+  /** Tints the chip (bypass). */
+  danger?: boolean;
   open: boolean;
   onToggle: () => void;
   onDismiss: () => void;
@@ -26,7 +29,10 @@ export function DefaultChip({
   useDismiss(rootRef, { onOutsideClick: onDismiss, enabled: open });
   return (
     <div ref={rootRef} className="orch-form__chip-wrap">
-      <button type="button" className="orch-form__chip" aria-haspopup="menu" aria-expanded={open} onClick={onToggle}>
+      <button
+        type="button"
+        className={danger ? 'orch-form__chip orch-form__chip--danger' : 'orch-form__chip'}
+        aria-haspopup="menu" aria-expanded={open} onClick={onToggle}>
         <span className="orch-form__chip-label">{label}</span>
         <span className="orch-form__chip-value">{value}</span>
       </button>
@@ -40,16 +46,39 @@ export function DefaultChip({
 }
 
 /** A radio row inside a DefaultChip (or the scope `+ add`) menu. */
-export function MenuOption({ checked, onSelect, children }: { checked?: boolean; onSelect: () => void; children: ReactNode }): JSX.Element {
+export function MenuOption({
+  checked,
+  onSelect,
+  note,
+  danger = false,
+  children,
+}: {
+  checked?: boolean;
+  onSelect: () => void;
+  /** A muted second line under the label. */
+  note?: string;
+  danger?: boolean;
+  children: ReactNode;
+}): JSX.Element {
+  const cls = ['orch-form__menu-item'];
+  if (checked) cls.push('orch-form__menu-item--on');
+  if (danger) cls.push('orch-form__menu-item--danger');
   return (
     <button
       type="button"
       role={checked === undefined ? 'menuitem' : 'menuitemradio'}
       aria-checked={checked}
-      className={checked ? 'orch-form__menu-item orch-form__menu-item--on' : 'orch-form__menu-item'}
+      className={cls.join(' ')}
       onClick={onSelect}
     >
-      {children}
+      {note === undefined ? (
+        children
+      ) : (
+        <>
+          <span className="orch-form__menu-label">{children}</span>
+          <span className="orch-form__menu-note-line">{note}</span>
+        </>
+      )}
     </button>
   );
 }

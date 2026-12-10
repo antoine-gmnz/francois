@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { AppError } from '../../../contract/common';
 import {
+  CHILD_PERMISSION_OPTIONS,
+  DEFAULT_PERMISSION_OPTIONS,
   LIMIT_BOUNDS,
+  approvalsGuard,
+  bypassWarning,
   TOKEN_BUDGET_LADDER,
   canStepLimit,
   defaultOrchestratorForm,
@@ -320,5 +324,31 @@ describe('copy', () => {
     expect(nestedSpawnLine('release-0.47')).toBe('Not yet: only release-0.47 can spawn. Keeps the tree one level deep.');
     expect(rosterLine('  ')).toBe('Each spawned session shows up in your roster under this orchestrator, like any other.');
     expect(nestedSpawnLine('')).toBe('Not yet: only this orchestrator can spawn. Keeps the tree one level deep.');
+  });
+});
+
+describe('child permission modes (bypass amendment, Figma 64)', () => {
+  it('the modal offers bypass last, flagged as the one danger option', () => {
+    expect(DEFAULT_PERMISSION_OPTIONS.map((o) => o.value)).toEqual(['default', 'acceptEdits', 'plan', 'bypassPermissions']);
+    expect(DEFAULT_PERMISSION_OPTIONS.filter((o) => o.danger).map((o) => o.value)).toEqual(['bypassPermissions']);
+  });
+
+  it('a plan step menu still never offers bypass', () => {
+    expect(CHILD_PERMISSION_OPTIONS.map((o) => o.value)).not.toContain('bypassPermissions');
+  });
+
+  it('bypass reaches the wire unchanged', () => {
+    expect(toCreateInput(valid({ childPermissionMode: 'bypassPermissions' }), { accountId: 'default', runtime: 'native' }).config.childDefaults.permissionMode).toBe(
+      'bypassPermissions',
+    );
+  });
+
+  it('only bypass shows the warning and turns the approvals guard moot', () => {
+    expect(bypassWarning('acceptEdits')).toBeNull();
+    expect(bypassWarning('bypassPermissions')).toMatch(/without asking/);
+    expect(approvalsGuard('acceptEdits').moot).toBe(false);
+    const b = approvalsGuard('bypassPermissions');
+    expect(b.moot).toBe(true);
+    expect(b.desc).toMatch(/never stop to ask/);
   });
 });

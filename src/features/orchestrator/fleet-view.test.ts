@@ -6,7 +6,13 @@ import type { AppError, SessionMeta, SessionStatus } from '../../../contract/com
 import type { FleetState, FleetStep, FleetStepState, PlanStep } from '../../../contract/orchestrator';
 import {
   afterLabel,
+  conductorSummary,
   fleetAskBlock,
+  fleetAskPreview,
+  fleetMetaLine,
+  fleetRowOpen,
+  fleetRowPreview,
+  fleetRowTime,
   fleetContext,
   fleetDiffLine,
   fleetCardKind,
@@ -274,5 +280,54 @@ describe("a card's live lines", () => {
     expect(fleetContext(child('c', 'running', { contextUsedTokens: 134_000, contextLimitTokens: 1_000_000 }))).toEqual({ fraction: 0.134, label: '134K' });
     expect(fleetContext(child('c', 'running'))).toBeNull();
     expect(fleetContext(null)).toBeNull();
+  });
+});
+
+describe('the calm fleet row', () => {
+  const f = fleet([
+    step(1, 'a', 'active', { sessionId: 'c1' }),
+    step(2, 'b', 'active', { sessionId: 'c2' }),
+    step(3, 'c', 'done', { sessionId: 'c3' }),
+    step(4, 'd', 'queued'),
+    step(5, 'e', 'failed', { error: { code: 'INTERNAL', message: 'boom' } as AppError }),
+  ]);
+  const cards = fleetCards(f, [child('c1', 'running'), child('c2', 'awaiting_approval'), child('c3', 'idle', { lastActivityAt: 0 })]);
+  const [active, needs, done, queued, failed] = cards;
+
+  it('opens by itself only when the child needs you', () => {
+    expect(cards.map((c) => fleetRowOpen(c, new Set()))).toEqual([false, true, false, false, false]);
+    expect(fleetRowOpen(active, new Set(['r1:1']))).toBe(true);
+  });
+
+  it('says one line per kind', () => {
+    expect(fleetAskPreview({ lead: 'Wants to run', code: 'git push' })).toBe('wants to run git push');
+    expect(fleetAskPreview({ lead: 'Wants to run', code: '' })).toBe('wants to run');
+    expect(fleetRowPreview(active, { activity: 'Edit api.ts' })).toBe('Edit api.ts');
+    expect(fleetRowPreview(active, {})).toBe('Working…');
+    expect(fleetRowPreview(needs, { ask: 'wants to run git push' })).toBe('wants to run git push');
+    expect(fleetRowPreview(needs, {})).toBe('Needs you');
+    expect(fleetRowPreview(done, {})).toBe('Finished');
+    expect(fleetRowPreview(queued, { queued: 'Waits for a free slot' })).toBe('Waits for a free slot');
+    expect(fleetRowPreview(failed, {})).toBe('boom');
+  });
+
+  it('labels the time column', () => {
+    expect(fleetRowTime(active, 65_000, 5_000)).toBe('01:00');
+    expect(fleetRowTime(done, 360_000, undefined)).toMatch(/^done /);
+    expect(fleetRowTime(queued, 0, undefined)).toBe('queued');
+    expect(fleetRowTime(failed, 0, undefined)).toBe('failed');
+  });
+
+  it('joins diff and tokens into the meta line', () => {
+    const d = { fileCount: 7, runningAgentCount: 0, addedLines: 97, deletedLines: 31 };
+    const c = child('c', 'running', { contextUsedTokens: 134_000, contextLimitTokens: 1_000_000 });
+    expect(fleetMetaLine(d, c)).toBe('+97 −31 · 7 files · 134K tokens');
+    expect(fleetMetaLine(undefined, c)).toBe('134K tokens');
+    expect(fleetMetaLine(undefined, null)).toBe('');
+  });
+
+  it('summarises the spawn in one line', () => {
+    expect(conductorSummary(cards)).toEqual({ title: 'Spawned 5 sessions', detail: '2 started · 1 queued · 1 done · 1 failed' });
+    expect(conductorSummary(cards.slice(3, 4))).toEqual({ title: 'Spawned 1 session', detail: '1 queued' });
   });
 });

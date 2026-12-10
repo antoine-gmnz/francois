@@ -157,9 +157,12 @@ pub(crate) fn check_and_resolve(
         let p = project_of(snap, step).ok_or(denied(GateDeniedReason::Scope, Some(i + 1)))?;
         projects.push(p);
     }
+    // A step may not climb above what the user chose at creation: bypass is only an
+    // escalation when the children's default is something else.
+    let bypass_granted = snap.config.child_defaults.permission_mode == "bypassPermissions";
     if let Some(i) = steps
         .iter()
-        .position(|s| s.permission_mode.as_deref() == Some("bypassPermissions"))
+        .position(|s| !bypass_granted && s.permission_mode.as_deref() == Some("bypassPermissions"))
     {
         return Err(denied(GateDeniedReason::Escalation, Some(i + 1)));
     }
@@ -288,6 +291,15 @@ mod tests {
             check_and_resolve(&snapshot(), &[spawn_step("a", Some("p1")), s]).unwrap_err(),
         );
         assert_eq!(d, json!({ "reason": "escalation", "step": 2 }));
+    }
+
+    #[test]
+    fn bypass_is_not_an_escalation_when_the_user_granted_it() {
+        let mut snap = snapshot();
+        snap.config.child_defaults.permission_mode = "bypassPermissions".into();
+        let mut s = spawn_step("a", Some("p1"));
+        s.permission_mode = Some("bypassPermissions".into());
+        assert!(check_and_resolve(&snap, &[s]).is_ok());
     }
 
     #[test]

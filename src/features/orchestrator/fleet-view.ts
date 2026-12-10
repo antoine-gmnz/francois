@@ -11,8 +11,8 @@
 // `via … · step n` reads — not `step.index`, which a second accepted plan restarts at 1.
 
 import type { AppError, SessionId, SessionMeta } from '../../../contract/common';
-import { formatContextTokens } from '../../../contract/conversation-view';
-import type { SessionDerived } from '../../../contract/fleet-board';
+import { formatContextTokens, formatElapsed } from '../../../contract/conversation-view';
+import { formatRelativeTime, type SessionDerived } from '../../../contract/fleet-board';
 import type { FleetMeters, FleetState, FleetStep, PlanStep } from '../../../contract/orchestrator';
 import type { AskLine } from '../../lib/ask-line';
 import { fleetStepNumbers } from '../../lib/fleet-steps';
@@ -207,4 +207,63 @@ export function needsYouNotices(cards: readonly FleetCard[]): { sessionId: Sessi
   return cards
     .filter((c) => c.kind === 'needsYou' && c.child !== null && c.ask !== null)
     .map((c) => ({ sessionId: c.child!.id, name: c.step.step.name, ask: c.ask! }));
+}
+
+// ---------- the calm row (Figma 63 "Conducting — calm") ----------
+
+/** A child that needs you is forced open; any other row opens by the user's toggle. */
+export function fleetRowOpen(card: FleetCard, toggled: ReadonlySet<string>): boolean {
+  return card.kind === 'needsYou' || toggled.has(card.key);
+}
+
+/** `wants to run git push` — the parked ask as one lowercase line. */
+export function fleetAskPreview(line: AskLine): string {
+  const lead = line.lead.charAt(0).toLowerCase() + line.lead.slice(1);
+  return line.code === '' ? lead : `${lead} ${line.code}`;
+}
+
+/** The collapsed row's single line: what it is doing, asking, waiting for, or why it failed. */
+export function fleetRowPreview(card: FleetCard, live: { activity?: string; ask?: string; queued?: string }): string {
+  switch (card.kind) {
+    case 'active':
+      return live.activity || 'Working…';
+    case 'needsYou':
+      if (card.ask === 'question') return 'Asked you a question';
+      return live.ask || 'Needs you';
+    case 'done':
+      return 'Finished';
+    case 'failed':
+      return card.step.error?.message ?? 'Failed';
+    case 'queued':
+      return live.queued ?? 'Queued';
+  }
+}
+
+/** The row's right-hand figure: live elapsed, `done 6m`, `queued`, `failed`. */
+export function fleetRowTime(card: FleetCard, now: number, since: number | undefined): string {
+  const { kind, child } = card;
+  if (kind === 'active') return child ? formatElapsed(now - (since ?? child.startedAt)) : 'starting';
+  if (kind === 'needsYou') return child ? formatRelativeTime(child.lastActivityAt, now) : 'needs you';
+  if (kind === 'done') return child ? `done ${formatRelativeTime(child.lastActivityAt, now)}` : 'done';
+  return kind === 'failed' ? 'failed' : 'queued';
+}
+
+/** `+97 −31 · 7 files · 134K tokens`; parts that are unknown are left out. */
+export function fleetMetaLine(derived: SessionDerived | undefined, child: SessionMeta | null): string {
+  const diff = fleetDiffLine(derived);
+  const ctx = fleetContext(child);
+  const parts = [diff ? `${diff.added} ${diff.deleted}` : null, diff?.files ?? null, ctx ? `${ctx.label} tokens` : null];
+  return parts.filter((p): p is string => p !== null).join(' · ');
+}
+
+/** The Conductor's one collapsed line: `Spawned 5 sessions` + `3 started · 1 queued · 1 done`. */
+export function conductorSummary(cards: readonly FleetCard[]): { title: string; detail: string } {
+  const c = fleetCounts(cards);
+  const parts = [
+    c.running + c.needsYou > 0 ? `${c.running + c.needsYou} started` : null,
+    c.queued > 0 ? `${c.queued} queued` : null,
+    c.done > 0 ? `${c.done} done` : null,
+    c.failed > 0 ? `${c.failed} failed` : null,
+  ];
+  return { title: `Spawned ${plural(cards.length, 'session')}`, detail: parts.filter((p): p is string => p !== null).join(' · ') };
 }
