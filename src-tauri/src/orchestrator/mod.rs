@@ -13,12 +13,14 @@
 //!  * `fleet.rs` — accepted steps and the `FleetState` view, pure.
 //!  * `queue.rs` — FR-14..FR-18: which steps start, settle, drop, pure.
 //!  * `gate.rs` — `OrchestratorGate` (FR-6..FR-11, FR-13) over `GateHost`.
+//!  * `allow.rs` — FR-5's `francois` auto-allow grammar, pure.
 //!
 //! Everything here depends only on leaves (`ipc`, `cli::gate`); `session`
 //! depends on it, never the reverse. The commands that need the engine
 //! (`orchestrator_create`, `orchestrator_config`, the FR-2 validation ladder,
 //! the FR-27 guards) therefore live in `session/commands/orchestrator.rs` and
 //! `orchestrator_validate.rs` — the conventions gate forbids the cycle.
+pub(crate) mod allow;
 pub(crate) mod argv;
 pub(crate) mod branch;
 pub(crate) mod fleet;

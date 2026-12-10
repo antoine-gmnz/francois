@@ -248,6 +248,7 @@ mod tests {
             worktree_distro: None,
             account_id: "a".into(),
             allow_git: false,
+            orchestrator: false,
             resume: resume.map(str::to_string),
             system_prompt: None,
             extra_args: vec![],

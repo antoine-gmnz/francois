@@ -212,8 +212,8 @@ pub use commands::{
 #[cfg(test)]
 pub(crate) use control::QuestionOption;
 pub use control::{
-    allow_response, allow_tool_response, decide_control_request, deny_response, ControlDecision,
-    SessionQuestion, PERMISSION_DENY_MSG,
+    allow_response, allow_tool_response, decide_control_request, decide_control_request_for,
+    deny_response, ControlDecision, SessionQuestion, PERMISSION_DENY_MSG,
 };
 // core-architecture-wave3 FR-3: `pub`, not `pub(crate)` — `parse_stream` takes
 // `&dyn SessionEnv` and is itself `pub`, so the trait was already part of the

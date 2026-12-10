@@ -253,6 +253,7 @@ fn context(id: &str) -> TurnContext {
         worktree_distro: None,
         account_id: "saved-account".into(),
         allow_git: false,
+        orchestrator: false,
         resume: None,
         system_prompt: None,
         extra_args: vec![],
