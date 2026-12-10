@@ -360,6 +360,7 @@ fn main() {
             session::jira_ticket_sessions,
             session::jira_work,
             session::jira_request_report,
+            session::jira_hand_back,
             diff::diff_get_summary,
             diff::diff_get_file_diff,
             diff::diff_stage_all,

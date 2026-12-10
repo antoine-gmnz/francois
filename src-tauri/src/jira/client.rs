@@ -87,9 +87,7 @@ pub trait JiraClient: Send + Sync {
     /// Moves the issue to the status named `to_status`. `acli` transitions by target status
     /// name, never by transition id (research §2), and FR-33 resolves by name too.
     fn transition(&self, id: &str, to_status: &str) -> Result<(), AppError>;
-    #[allow(dead_code)] // writes.rs (JI-8, FRAN-35)
     fn add_comment(&self, id: &str, body: &str) -> Result<(), AppError>;
-    #[allow(dead_code)] // writes.rs (JI-8, FRAN-35)
     fn add_worklog(&self, id: &str, seconds: u64, started: i64) -> Result<(), AppError>;
     #[allow(dead_code)] // jira-cohorte-bridge
     fn changelog(&self, id: &str, since: i64) -> Result<Vec<ChangelogEntry>, AppError>;
@@ -114,6 +112,12 @@ pub mod fake {
         pub comments: HashMap<String, Vec<Comment>>,
         /// `None` = the transport cannot list transitions.
         pub transitions: Option<HashMap<String, Vec<Transition>>>,
+        /// Injected write failures (JI-8): each makes that write method return the error.
+        pub transition_error: Option<AppError>,
+        pub comment_error: Option<AppError>,
+        pub worklog_error: Option<AppError>,
+        /// Every comment body exactly as `add_comment` received it.
+        pub comment_bodies: Mutex<Vec<String>>,
         pub calls: Mutex<Vec<String>>,
     }
 
@@ -175,15 +179,16 @@ pub mod fake {
         }
         fn transition(&self, id: &str, to_status: &str) -> Result<(), AppError> {
             self.record(format!("transition {id} {to_status}"));
-            Ok(())
+            self.transition_error.clone().map_or(Ok(()), Err)
         }
-        fn add_comment(&self, id: &str, _body: &str) -> Result<(), AppError> {
+        fn add_comment(&self, id: &str, body: &str) -> Result<(), AppError> {
             self.record(format!("add_comment {id}"));
-            Ok(())
+            self.comment_bodies.lock().unwrap().push(body.to_string());
+            self.comment_error.clone().map_or(Ok(()), Err)
         }
         fn add_worklog(&self, id: &str, seconds: u64, _started: i64) -> Result<(), AppError> {
             self.record(format!("add_worklog {id} {seconds}"));
-            Ok(())
+            self.worklog_error.clone().map_or(Ok(()), Err)
         }
         fn changelog(&self, id: &str, _since: i64) -> Result<Vec<ChangelogEntry>, AppError> {
             self.record(format!("changelog {id}"));

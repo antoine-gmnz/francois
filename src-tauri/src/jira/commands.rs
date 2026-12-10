@@ -351,3 +351,31 @@ pub fn report_arrived(app: &AppHandle, ticket_id: &str, session_id: &str, text: 
     );
     emit_work(app, work);
 }
+
+/// FR-36 lines 2–4 (JI-8): the hand-back writes, through the app's one client (`writes.rs`).
+/// Validated first — a bad line is `INVALID_INPUT { field }` and nothing is written.
+pub fn hand_back_writes(
+    app: &AppHandle,
+    issue_id: &str,
+    issue_key: &str,
+    lines: &super::writes::HandBackLines,
+) -> Result<Vec<super::JiraWriteResult>, AppError> {
+    super::writes::validate(lines)?;
+    let settings = settings(app)?;
+    let state = app.state::<Arc<JiraState>>();
+    let target = super::writes::Target {
+        issue_id,
+        issue_key,
+    };
+    let out = super::writes::hand_back(
+        state.service.client.as_ref(),
+        &settings,
+        &target,
+        lines,
+        now_ms(),
+    );
+    if let Some(e) = out.iter().find_map(|r| r.error.as_ref()) {
+        after::<()>(app, &Err(e.clone()));
+    }
+    Ok(out)
+}

@@ -46,7 +46,7 @@ pub mod start;
 mod status;
 mod tickets;
 pub mod work;
-mod writes;
+pub mod writes;
 
 pub use commands::*;
 
@@ -331,11 +331,8 @@ pub struct TicketRef {
 #[serde(rename_all = "camelCase")]
 pub enum JiraWriteKind {
     StartTransition,
-    #[allow(dead_code)] // JI-8 (FRAN-35): hand back
     HandBackTransition,
-    #[allow(dead_code)] // JI-8 (FRAN-35): hand back
     HandBackComment,
-    #[allow(dead_code)] // JI-8 (FRAN-35): hand back
     Worklog,
 }
 
@@ -353,7 +350,6 @@ pub enum WriteReason {
     NotInWorkflow,
     Already,
     Disabled,
-    #[allow(dead_code)] // JI-8 (FRAN-35): a mapping removed after start
     NotMapped,
     NoStatus,
 }
