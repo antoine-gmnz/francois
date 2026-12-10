@@ -51,7 +51,14 @@ pub(crate) fn decide(status: &str, blocks: &[BufBlock], block_id: &str) -> Settl
     let Some(start) = blocks.iter().position(|b| b.block_id == block_id) else {
         return Settle::Wait;
     };
-    let text = blocks[start + 1..]
+    // The turn ends at the next user block: a queued prompt popped without a settle is a later
+    // turn, and its reply is never this request's.
+    let rest = &blocks[start + 1..];
+    let end = rest
+        .iter()
+        .position(|b| b.kind == BlockKind::User)
+        .unwrap_or(rest.len());
+    let text = rest[..end]
         .iter()
         .rev()
         .find(|b| b.kind == BlockKind::Assistant)
@@ -123,6 +130,28 @@ mod tests {
             Settle::Done(None),
             "an earlier reply is never taken for this turn's"
         );
+    }
+
+    #[test]
+    fn a_queued_turn_after_the_report_is_never_read_as_its_reply() {
+        // A prompt queued while the report turn ran is popped without a settle; the request is
+        // then read after THAT turn — its reply must not stand in for the report's.
+        let blocks = vec![
+            block("u", BlockKind::User, "report please"),
+            block("a1", BlockKind::Assistant, "the report"),
+            block("u2", BlockKind::User, "queued follow-up"),
+            block("a2", BlockKind::Assistant, "an unrelated reply"),
+        ];
+        assert_eq!(
+            decide(status::IDLE, &blocks, "u"),
+            Settle::Done(Some("the report".into()))
+        );
+        let no_reply = vec![
+            block("u", BlockKind::User, "report please"),
+            block("u2", BlockKind::User, "queued follow-up"),
+            block("a2", BlockKind::Assistant, "an unrelated reply"),
+        ];
+        assert_eq!(decide(status::IDLE, &no_reply, "u"), Settle::Done(None));
     }
 
     #[test]
