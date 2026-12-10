@@ -14,6 +14,8 @@ design_files:
   - "https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV/?node-id=330-30603 (light L60 335-31569) — 60 · Orchestrator / Conducting"
   - "https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV/?node-id=334-30777 (light L61 335-31928) — 61 · Orchestrator / Spawn plan — approval"
   - "https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV/?node-id=335-30944 (light L62 335-32207) — 62 · Orchestrator / New orchestrator"
+  - "https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV/?node-id=356-35614 — 63 · Orchestrator / Conducting — calm (supersedes 60's Fleet cards and Conductor spawn table)"
+  - "https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV/?node-id=356-35973 — 64 · Orchestrator / New orchestrator — bypass"
 ---
 
 # Orchestrator — a session that spawns and steers other sessions
@@ -97,7 +99,8 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   be 1–32 KiB, `name` must be non-empty and unique among live sessions, and `scope` must hold
   1–16 known project ids. Limits are `maxParallel` 1–8, `maxSessions` 1–32 with
   `maxSessions ≥ maxParallel`, and `tokenBudget` 100 000–50 000 000. The account must be a
-  Claude Code account. `childDefaults.permissionMode` must not be `bypassPermissions`.
+  Claude Code account. `childDefaults.permissionMode` may be any known mode, `bypassPermissions`
+  included (amendment 2026-12-10: the user picks it in the modal and is accountable for it; Figma 64).
   `runtime: 'wsl'` returns `INVALID_INPUT 'an orchestrator cannot run under WSL yet'`. Any
   failure returns `INVALID_INPUT` with `detail: { field }`.
 - **FR-3 Where it runs.** Its `cwd` is a scratch directory the core creates,
@@ -142,7 +145,8 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   - **`scope`**: `step.project` must resolve to a scope project, by id or by name
     (case-insensitive). An omitted `project` is allowed only when the scope holds exactly one
     project.
-  - **`escalation`**: no step may ask for `permissionMode: 'bypassPermissions'`.
+  - **`escalation`**: no step may ask for `permissionMode: 'bypassPermissions'` unless
+    `childDefaults.permissionMode` is already `bypassPermissions` (amendment 2026-12-10).
   - **`model`**: `step.model` must not be unknown to the child's account catalog.
   - **`limit`**: live steps plus the new ones must not exceed `maxSessions`. Live steps are
     started, done or queued; dropped and failed steps don't count.
@@ -284,7 +288,7 @@ export interface OrchestratorLimits {
 
 export interface ChildDefaults {
   modelId?: string; // omitted ⇒ each project's default
-  permissionMode: Exclude<PermissionMode, 'bypassPermissions'>; // default 'acceptEdits'
+  permissionMode: PermissionMode; // default 'acceptEdits'; bypass allowed (amendment 2026-12-10)
   worktree: boolean; // default true ("own worktree each")
   allowGit: boolean; // default false ("Git ask")
   baseRef?: string; // omitted ⇒ each project's default branch
@@ -607,3 +611,17 @@ durable-sessions JSON records gain optional fields.
 ## Remediation
 
 (Empty until a review returns findings.)
+
+## Amendment 2026-12-10 — bypass and the calm conducting view
+
+- **Bypass for children.** The New task modal's Permissions chip offers `bypass` last, tinted
+  danger, with a red strip under the defaults row while it is chosen; *Approvals come to you*
+  dims, since no child stops to ask. FR-2 accepts it; the gate's `escalation` check refuses a
+  step's `bypassPermissions` only when the defaults are not bypass. A plan step's own
+  Permissions menu still never offers it. Figma 64 (`356:35973`).
+- **Calm conducting view.** The Fleet's per-child cards become one list of single-line rows in
+  the transcript's Thinking pattern (glyph · name · project · one-line activity · time · chevron),
+  collapsed by default, opening to the activity trail and the diff/token meta line; a child
+  that needs you is forced open with its command and Allow / Deny inline. In the Conductor, the
+  spawn table folds into one `Spawned N sessions` line and the needs-you box into a one-line
+  pointer to the fleet row. Figma 63 (`356:35614`).

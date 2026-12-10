@@ -16,7 +16,7 @@ export interface OrchestratorLimits {
 
 export interface ChildDefaults {
   modelId?: string; // omitted ⇒ each project's default
-  permissionMode: Exclude<PermissionMode, 'bypassPermissions'>; // default 'acceptEdits'
+  permissionMode: PermissionMode; // default 'acceptEdits'; 'bypassPermissions' is the user's explicit choice
   worktree: boolean; // default true ("own worktree each")
   allowGit: boolean; // default false ("Git ask")
   baseRef?: string; // omitted ⇒ each project's default branch

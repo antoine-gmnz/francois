@@ -67,7 +67,7 @@ pub(crate) struct OrchestratorLimits {
 pub(crate) struct ChildDefaults {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
-    /// Never `bypassPermissions` (checked by `orchestrator_create`, FRAN-18).
+    /// Any mode, `bypassPermissions` included — the user's explicit choice in the modal.
     pub permission_mode: String,
     pub worktree: bool,
     pub allow_git: bool,

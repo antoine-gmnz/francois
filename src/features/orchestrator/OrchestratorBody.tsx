@@ -7,6 +7,7 @@
 // It owns its keys while mounted: ⌘⏎ starts, Escape closes an open menu first
 // and the modal second (the dialog's own key handler stands down in this mode).
 
+import { TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ClaudeRuntime, SessionMeta } from '../../../contract/common';
 import { DEFAULT_ACCOUNT_ID, type AccountId } from '../../../contract/multi-account';
@@ -22,7 +23,9 @@ import { DefaultChip, MenuOption } from './DefaultChip';
 import { LimitSteppers } from './LimitSteppers';
 import {
   CHILD_GIT_OPTIONS,
-  CHILD_PERMISSION_OPTIONS,
+  DEFAULT_PERMISSION_OPTIONS,
+  approvalsGuard,
+  bypassWarning,
   CHILD_WHERE_OPTIONS,
   WSL_REFUSAL,
   defaultOrchestratorForm,
@@ -160,7 +163,10 @@ export function OrchestratorBody({
   const addable = scopeAddable(projects, form.scope);
   const selectedModel = models.find((m) => m.id === modelId);
   const childModel = models.find((m) => m.id === form.childModelId);
-  const permissionLabel = CHILD_PERMISSION_OPTIONS.find((o) => o.value === form.childPermissionMode)?.label ?? form.childPermissionMode;
+  const permissionLabel = DEFAULT_PERMISSION_OPTIONS.find((o) => o.value === form.childPermissionMode)?.label ?? form.childPermissionMode;
+  const bypassing = form.childPermissionMode === 'bypassPermissions';
+  const warning = bypassWarning(form.childPermissionMode);
+  const approvals = approvalsGuard(form.childPermissionMode);
 
   const footerNote = isWsl ? WSL_REFUSAL : accountId === null ? NO_CLAUDE_ACCOUNT : 'Every spawn goes through the francois CLI';
 
@@ -283,11 +289,20 @@ export function OrchestratorBody({
                 </MenuOption>
               ))}
             </DefaultChip>
-            <DefaultChip label="Permissions" value={permissionLabel} open={menu === 'permissions'} onToggle={() => toggle('permissions')} onDismiss={() => setMenu(null)}>
-              {CHILD_PERMISSION_OPTIONS.map((o) => (
+            <DefaultChip
+              label="Permissions"
+              value={permissionLabel}
+              danger={bypassing}
+              open={menu === 'permissions'}
+              onToggle={() => toggle('permissions')}
+              onDismiss={() => setMenu(null)}
+            >
+              {DEFAULT_PERMISSION_OPTIONS.map((o) => (
                 <MenuOption
                   key={o.value}
                   checked={form.childPermissionMode === o.value}
+                  note={o.note}
+                  danger={o.danger}
                   onSelect={() => pick({ childPermissionMode: o.value })}
                 >
                   {o.label}
@@ -340,6 +355,12 @@ export function OrchestratorBody({
               <span className="orch-form__menu-note">Each worktree branches from this. Empty = each project's default branch.</span>
             </DefaultChip>
           </div>
+          {warning && (
+            <div role="note" className="orch-form__bypass">
+              <TriangleAlert size={14} aria-hidden className="orch-form__bypass-icon" />
+              <span>{warning}</span>
+            </div>
+          )}
           <FieldError message={errors.childDefaults} />
           <span className="orch-form__roster-line">{rosterLine(form.name)}</span>
         </div>
@@ -348,7 +369,7 @@ export function OrchestratorBody({
           <GuardRow title="Ask before spawning" desc="Shows the plan and the exact francois argv; nothing starts until you approve.">
             <Switch label="Ask before spawning" on={form.askBeforeSpawning} onChange={(on) => update({ askBeforeSpawning: on })} />
           </GuardRow>
-          <GuardRow title="Approvals come to you" desc="A child blocked on a tool call goes to Needs you — never auto-answered by the orchestrator.">
+          <GuardRow title="Approvals come to you" desc={approvals.desc} moot={approvals.moot}>
             <span title="Always on" className="orch-form__locked">
               <Switch label="Approvals come to you (always on)" on onChange={() => {}} disabled className="orch-form__switch--locked" />
             </span>
@@ -380,9 +401,9 @@ function FieldError({ message }: { message?: string }) {
   return message ? <span className="orch-form__error">{message}</span> : null;
 }
 
-function GuardRow({ title, desc, children }: { title: string; desc: string; children: ReactNode }) {
+function GuardRow({ title, desc, moot = false, children }: { title: string; desc: string; moot?: boolean; children: ReactNode }) {
   return (
-    <div className="orch-form__guard">
+    <div className={moot ? 'orch-form__guard orch-form__guard--moot' : 'orch-form__guard'}>
       <div className="orch-form__guard-text">
         <span className="orch-form__guard-title">{title}</span>
         <span className="orch-form__guard-desc">{desc}</span>

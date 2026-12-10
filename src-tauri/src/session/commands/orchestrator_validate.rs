@@ -88,10 +88,12 @@ pub(crate) fn validate_create(
     }
     validate_limits(&c.limits)?;
     let mode = c.child_defaults.permission_mode.as_str();
-    if mode == "bypassPermissions" || !super::super::valid_permission_mode(mode) {
+    // `bypassPermissions` is allowed: the user picks it in the New task modal and is
+    // accountable for it (spec amendment 2026-12-10).
+    if !super::super::valid_permission_mode(mode) {
         return Err(field_err(
             "config.childDefaults.permissionMode",
-            "children cannot run with bypassPermissions",
+            "unknown permission mode",
         ));
     }
     Ok(name)
@@ -218,13 +220,11 @@ mod tests {
     }
 
     #[test]
-    fn children_may_not_default_to_bypass_permissions() {
+    fn children_may_default_to_any_known_mode_including_bypass() {
         let mut i = input();
-        i.config.child_defaults.permission_mode = "bypassPermissions".into();
-        assert_eq!(field(&i), "config.childDefaults.permissionMode");
         i.config.child_defaults.permission_mode = "nonsense".into();
         assert_eq!(field(&i), "config.childDefaults.permissionMode");
-        for m in ["default", "acceptEdits", "plan"] {
+        for m in ["default", "acceptEdits", "plan", "bypassPermissions"] {
             i.config.child_defaults.permission_mode = m.into();
             assert!(check(&i).is_ok(), "{m}");
         }
