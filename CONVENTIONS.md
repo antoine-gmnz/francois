@@ -92,7 +92,7 @@ that owns the feature — never in a new top-level file.
   pure helpers, its tests, **and its stylesheet** together (`accounts`, `agents`,
   `cloud-sessions`, `code`, `cohorte`, `commands`, `context`, `conversation`, `diff`,
   `extensions`, `github`, `mcp`,
-  `notifications`, `overview`, `palette`, `permissions`, `profiles`, `projects`,
+  `notifications`, `orchestrator`, `overview`, `palette`, `permissions`, `profiles`, `projects`,
   `questions`, `remote`, `sessions`, `shell`, `skills`, `update`, `usage`,
   `workflows`).
   - **Styling is per-feature CSS + classNames, never inline `style={{}}`.** Each feature
