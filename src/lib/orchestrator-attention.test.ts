@@ -1,0 +1,156 @@
+// orchestrator FR-21 — what an orchestrator asks of you, derived from its FleetState and the
+// sessions store. Pure: the roster row, the header pill and the plan notification all read it.
+
+import { describe, expect, it } from 'vitest';
+import type { SessionMeta, SessionStatus } from '../../contract/common';
+import type { FleetState, FleetStep, FleetStepState, PlanStep, SpawnPlan } from '../../contract/orchestrator';
+import {
+  needsYouCount,
+  orchestratorPhase,
+  orchestratorPillText,
+  orchestratorRosterLine,
+  pendingOrchestratorIds,
+  spawnPlanLabel,
+} from './orchestrator-attention';
+
+function session(id: string, over: Partial<SessionMeta> = {}): SessionMeta {
+  return {
+    id,
+    name: id,
+    cwd: '/repo',
+    model: { id: 'm', label: 'M' },
+    status: 'idle',
+    contextUsedTokens: 0,
+    contextLimitTokens: 0,
+    startedAt: 0,
+    lastActivityAt: 0,
+    permissionMode: 'default',
+    runtime: 'native',
+    accountId: 'default',
+    agentRuntime: 'claude-code',
+    protocol: 'anthropic',
+    ...over,
+  } as SessionMeta;
+}
+
+const orch = (id: string, status: SessionStatus = 'idle') => session(id, { status, orchestrator: { scope: ['p1'] } });
+const child = (id: string, parentId: string, status: SessionStatus = 'running') => session(id, { parentId, status, projectId: 'p1' });
+
+function planStep(name: string): PlanStep {
+  return {
+    name,
+    task: `do ${name}`,
+    projectId: 'p1',
+    projectName: 'orbit',
+    modelId: 'm',
+    modelLabel: 'M',
+    permissionMode: 'acceptEdits',
+    worktree: true,
+    branch: `feat/${name}`,
+    baseRef: 'main',
+    after: [],
+  };
+}
+
+function step(index: number, state: FleetStepState, sessionId?: string): FleetStep {
+  return { key: `r1:${index}`, requestId: 'r1', index, step: planStep(`s${index}`), state, sessionId, afterKeys: [] };
+}
+
+function plan(n: number, requestId = 'r2'): SpawnPlan {
+  return { requestId, orchestratorId: 'o1', createdAt: 0, steps: Array.from({ length: n }, (_, i) => planStep(`p${i}`)), argv: '' };
+}
+
+function fleet(over: Partial<FleetState> = {}): FleetState {
+  return {
+    orchestratorId: 'o1',
+    paused: false,
+    steps: [],
+    meters: { active: 0, maxParallel: 4, sessions: 0, maxSessions: 8, tokensUsed: 0, tokensPartial: false, tokenBudget: 3_000_000 },
+    ...over,
+  };
+}
+
+describe('orchestratorPhase', () => {
+  it('is quiet without a fleet, and with a fleet that has nothing active or pending', () => {
+    expect(orchestratorPhase(undefined, [])).toEqual({ kind: 'quiet' });
+    expect(orchestratorPhase(fleet({ steps: [step(1, 'done', 'c1')] }), [])).toEqual({ kind: 'quiet' });
+  });
+
+  it('is pending with the plan size when a plan waits on you', () => {
+    expect(orchestratorPhase(fleet({ pending: plan(3) }), [])).toEqual({ kind: 'pending', planSize: 3 });
+  });
+
+  it('pending wins over conducting — the plan is what asks for you', () => {
+    const f = fleet({ pending: plan(2), steps: [step(1, 'active', 'c1')] });
+    expect(orchestratorPhase(f, [child('c1', 'o1')]).kind).toBe('pending');
+  });
+
+  it('conducts while a step is active; N is the live-step meter, k the children blocked on you', () => {
+    const f = fleet({
+      steps: [step(1, 'active', 'c1'), step(2, 'active', 'c2'), step(3, 'done', 'c3'), step(4, 'queued')],
+      meters: { active: 2, maxParallel: 4, sessions: 4, maxSessions: 8, tokensUsed: 0, tokensPartial: false, tokenBudget: 1 },
+    });
+    const sessions = [child('c1', 'o1'), child('c2', 'o1', 'awaiting_approval'), child('c3', 'o1', 'idle')];
+    expect(orchestratorPhase(f, sessions)).toEqual({ kind: 'conducting', sessions: 4, needsYou: 1 });
+  });
+
+  it('a queued-only (paused) fleet is not conducting', () => {
+    expect(orchestratorPhase(fleet({ paused: true, steps: [step(1, 'queued')] }), []).kind).toBe('quiet');
+  });
+});
+
+describe('needsYouCount', () => {
+  it('counts only this orchestrator’s children parked on an approval or a question', () => {
+    const sessions = [
+      child('a', 'o1', 'awaiting_approval'),
+      child('b', 'o1', 'awaiting_input'),
+      child('c', 'o1', 'running'),
+      child('d', 'other', 'awaiting_approval'),
+      session('e', { status: 'awaiting_approval' }),
+    ];
+    expect(needsYouCount('o1', sessions)).toBe(2);
+  });
+});
+
+describe('orchestratorRosterLine', () => {
+  it('reads Wants to spawn N sessions, singular for one', () => {
+    expect(orchestratorRosterLine({ kind: 'pending', planSize: 3 })).toEqual({ text: 'Wants to spawn 3 sessions', needsYou: null });
+    expect(orchestratorRosterLine({ kind: 'pending', planSize: 1 })).toEqual({ text: 'Wants to spawn 1 session', needsYou: null });
+  });
+
+  it('reads Conducting N sessions · k needs you, dropping the suffix at 0', () => {
+    expect(orchestratorRosterLine({ kind: 'conducting', sessions: 5, needsYou: 1 })).toEqual({
+      text: 'Conducting 5 sessions',
+      needsYou: '· 1 needs you',
+    });
+    expect(orchestratorRosterLine({ kind: 'conducting', sessions: 1, needsYou: 0 })).toEqual({ text: 'Conducting 1 session', needsYou: null });
+  });
+
+  it('says nothing when quiet', () => {
+    expect(orchestratorRosterLine({ kind: 'quiet' })).toBeNull();
+  });
+});
+
+describe('orchestratorPillText', () => {
+  it('reads Waiting on you · plan of N / Conducting · N sessions (elapsed is the caller’s)', () => {
+    expect(orchestratorPillText({ kind: 'pending', planSize: 4 })).toBe('Waiting on you · plan of 4');
+    expect(orchestratorPillText({ kind: 'conducting', sessions: 5, needsYou: 2 })).toBe('Conducting · 5 sessions');
+    expect(orchestratorPillText({ kind: 'conducting', sessions: 1, needsYou: 0 })).toBe('Conducting · 1 session');
+    expect(orchestratorPillText({ kind: 'quiet' })).toBeNull();
+  });
+});
+
+describe('pendingOrchestratorIds', () => {
+  it('names orchestrators whose fleet holds a pending plan — and only orchestrators', () => {
+    const fleets = { o1: fleet({ pending: plan(2) }), o2: fleet({ orchestratorId: 'o2' }), x: fleet({ orchestratorId: 'x', pending: plan(1) }) };
+    const sessions = [orch('o1'), orch('o2'), session('x'), child('c1', 'o1', 'awaiting_approval')];
+    expect([...pendingOrchestratorIds(sessions, fleets)]).toEqual(['o1']);
+  });
+});
+
+describe('spawnPlanLabel', () => {
+  it('names the ask the notification carries', () => {
+    expect(spawnPlanLabel(3)).toBe('spawn 3 sessions');
+    expect(spawnPlanLabel(1)).toBe('spawn 1 session');
+  });
+});

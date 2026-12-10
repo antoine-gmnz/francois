@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PermissionAsk, RuntimeMetrics, SessionMeta } from '../../../contract/common';
 import type { SessionDerived } from '../../../contract/fleet-board';
-import { askLine, contextFraction, formatLineCount, paneBadgeLabel, rosterContextReadout, rowTitle, runningContextFigure, workLine } from './roster-row';
+import { askLine, attentionNote, contextFraction, formatLineCount, paneBadgeLabel, rosterContextReadout, rowTitle, runningContextFigure, workLine } from './roster-row';
 import { UNKNOWN_METRIC } from './runtime-metrics';
 
 function derived(over: Partial<SessionDerived> = {}): SessionDerived {
@@ -222,5 +222,14 @@ describe('paneBadgeLabel', () => {
     expect(paneBadgeLabel(0, 2)).toBe('left');
     expect(paneBadgeLabel(1, 2)).toBe('right');
     expect(paneBadgeLabel(2, 4)).toBe('3');
+  });
+});
+
+describe('attentionNote', () => {
+  it('says what a NEEDS YOU row with no inline ask is waiting on', () => {
+    expect(attentionNote(session({ status: 'error', errorMessage: 'boom' }))).toBe('boom');
+    expect(attentionNote(session({ status: 'error' }))).toBe('The turn failed.');
+    expect(attentionNote(session({ status: 'awaiting_input' }))).toBe('Asked you a question.');
+    expect(attentionNote(session({ status: 'awaiting_approval' }))).toBe('Waiting on an approval.');
   });
 });

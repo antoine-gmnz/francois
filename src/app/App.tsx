@@ -15,6 +15,7 @@ import { detectionRoot, initExtensionEvents, refreshExtensions } from '../featur
 import McpPanel from '../features/mcp/McpPanel';
 import { initNotifications } from '../features/notifications/notifications';
 import { initAudioCues } from '../features/notifications/sound';
+import { initOrchestratorFeed } from './orchestrator-feed';
 import PaletteRoot from '../features/palette/PaletteView';
 import { registerBuiltinCommands } from '../features/palette/paletteCommands';
 import PermissionsModal from '../features/permissions/PermissionsModal';
@@ -202,6 +203,9 @@ function AppShell() {
     initAudioCues();
     // cohorte-native-v4 FR-20: ONE app-wide subscription to francois://cohorte/event.
     initCohorteFeed();
+    // orchestrator FR-21: ONE app-wide subscription to francois://orchestrator/event — feeds the
+    // orchestratorStore and the trigger source above (after the sinks, so none misses a plan).
+    initOrchestratorFeed();
   }, []);
 
   // cohorte-native-v4 FR-22: detection for every open project root and session cwd.
