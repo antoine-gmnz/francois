@@ -168,6 +168,9 @@ fn start_now_and_drop_refuse_a_step_that_is_not_queued() {
         let mut f = fleet(vec![step(1, state, Some("c"))]);
         let e = reserve_now(&mut f, "r1:1", 0).unwrap_err();
         assert_eq!(e.code, ErrorCode::OrchStepNotQueued, "{state:?}");
+        if state == Failed {
+            continue; // a failed step may be dropped (§10.11)
+        }
         let e = drop_step(&mut f, "r1:1").unwrap_err();
         assert_eq!(e.code, ErrorCode::OrchStepNotQueued, "{state:?}");
         assert_eq!(f.steps[0].state, state);
@@ -180,6 +183,19 @@ fn start_now_and_drop_refuse_a_step_that_is_not_queued() {
     assert_eq!(
         drop_step(&mut f, "nope").unwrap_err().code,
         ErrorCode::OrchStepNotQueued
+    );
+}
+
+#[test]
+fn drop_clears_a_failed_step_and_keeps_its_dependents_queued() {
+    let mut f = fleet(vec![step(1, Failed, Some("c")), step(2, Queued, None)]);
+    f.steps[1].after_keys = vec!["r1:1".into()];
+    drop_step(&mut f, "r1:1").unwrap();
+    assert_eq!(states(&f), [Dropped, Queued]);
+    assert_eq!(
+        f.steps[0].session_id.as_deref(),
+        Some("c"),
+        "the child is kept"
     );
 }
 

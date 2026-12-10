@@ -252,6 +252,7 @@ function FleetCardRow({ card, cards, fleet, now }: { card: FleetCard; cards: rea
               </span>
             )}
             <span className="fleet__gap" />
+            {kind === 'failed' && step.state === 'failed' && <DropFailed card={card} fleet={fleet} />}
             {kind === 'needsYou' && child && parked ? (
               <ChildDecision session={child} parked={parked} />
             ) : (
@@ -294,6 +295,35 @@ function ChildDecision({ session, parked }: { session: SessionMeta; parked: Rost
         Open
       </Button>
     </span>
+  );
+}
+
+/** A failed card's *Drop* (§7.4, §10.11): clears the step off the fleet; its child is kept. */
+function DropFailed({ card, fleet }: { card: FleetCard; fleet: FleetState }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const drop = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const input = { orchestratorId: fleet.orchestratorId, stepKey: card.key };
+    const res = await useOrchestratorStore
+      .getState()
+      .runFleetCommand(fleet.orchestratorId, () => orchestratorDropStep(input));
+    setBusy(false);
+    if (!res.ok) setError(res.error.message);
+  };
+  return (
+    <>
+      {error && (
+        <span className="fleet__error truncate" title={error}>
+          {error}
+        </span>
+      )}
+      <Button size="sm" variant="ghost" busy={busy} onClick={() => void drop()}>
+        Drop
+      </Button>
+    </>
   );
 }
 

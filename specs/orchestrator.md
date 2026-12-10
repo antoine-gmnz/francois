@@ -207,7 +207,8 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
 - **FR-16 Start now.** `orchestrator_startNow { orchestratorId, stepKey }` starts a queued step
   and ignores its `after`. It still respects `maxParallel` and the budget. When either is reached
   it returns `ORCH_LIMIT_REACHED`, `detail: { limit: 'parallel' | 'budget' }`, and the step stays
-  queued. `orchestrator_dropStep` drops a queued step.
+  queued. `orchestrator_dropStep` drops a queued step, or clears a failed one off the fleet
+  (§10.11).
 - **FR-17 Token budget.** `tokensUsed` is the sum, over every child in the tree, of cumulative
   `RuntimeMetrics.inputTokens + outputTokens`. Cache reads and writes don't count: they would
   swamp a budget the user reads as "work done". A `null` counter counts as 0 and sets
@@ -579,6 +580,10 @@ The full brief will be authored to `specs/design/orchestrator.md` on freeze.
     (the FR-7 `budget` comparison). A step whose child was **braked** by *Stop all* settles in
     `idle`, so it is `done` (FR-14 reads the status, not the cause). A start that fails frees its
     slot, so the pump goes round again until nothing is startable.
+11. **Dropping a failed step (2026-12-10).** §7.4 and the Fleet card offer *Drop* on a failed
+    step, so `orchestrator_dropStep` accepts `failed` as well as `queued`; any other state is
+    still `ORCH_STEP_NOT_QUEUED`. The step becomes `dropped` and leaves the Fleet. Its child
+    session, if one was created, is kept, and its dependents stay queued (§10.10).
 
 ## Rollback
 
