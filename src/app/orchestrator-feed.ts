@@ -12,7 +12,7 @@
 // importing a feature is a pinned boundary violation (src/lib/frontend-boundaries.test.ts).
 
 import type { SessionId } from '../../contract/common';
-import { consumeOrchestratorEvent } from '../features/notifications/trigger';
+import { consumeOrchestratorEvent, forgetPlanTriggers } from '../features/notifications/trigger';
 import { onOrchestratorEvent } from '../lib/api';
 import { orchestratorSyncPlan, useOrchestratorStore } from '../lib/orchestratorStore';
 import { useStore } from '../lib/store';
@@ -27,6 +27,7 @@ function syncWithSessions(): SessionId[] {
   for (const id of plan.forget) {
     known.delete(id);
     store.forget(id);
+    forgetPlanTriggers(id);
   }
   for (const id of plan.hydrate) {
     known.add(id);

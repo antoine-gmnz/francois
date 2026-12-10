@@ -5,9 +5,10 @@
 // contract/overview.ts; this file only decides the dashboard's wording and
 // arrangement. Unit-tested in overview-cards.test.ts.
 
-import type { SessionMeta, SessionStatus } from '../../../contract/common';
+import type { SessionId, SessionMeta, SessionStatus } from '../../../contract/common';
 import type { SessionDerived } from '../../../contract/fleet-board';
 import type { ActivityKind, FleetTotals } from '../../../contract/overview';
+import { orchestratorRosterLine } from '../../lib/orchestrator-attention';
 import type { StateKind } from '../../ui/state-kind';
 import type { IconName } from '../../ui/icons';
 
@@ -16,10 +17,21 @@ import type { IconName } from '../../ui/icons';
  * (contract/overview's `uncommitted` reason) — the design's "Finished" card with
  * its `Review` action. `idle` / `done` are quiet sessions: they get no card in
  * the by-state view (the subtitle counts them), only in the by-project one.
+ * `plan` is an orchestrator whose spawn plan waits on you (orchestrator FR-21) — it needs you
+ * even when its own status is running or idle, so the headline never counts a session with no
+ * card behind it. An orchestrator parked on its OWN approval or question keeps that card (and its
+ * inline Allow · Deny), as the roster's ask card does.
  */
-export type CardKind = 'approval' | 'question' | 'review' | 'running' | 'failed' | 'idle' | 'done';
+export type CardKind = 'approval' | 'plan' | 'question' | 'review' | 'running' | 'failed' | 'idle' | 'done';
 
-export function cardKind(session: Pick<SessionMeta, 'status'>, derived: SessionDerived | undefined): CardKind {
+const NO_PENDING: ReadonlySet<SessionId> = new Set();
+
+export function cardKind(
+  session: Pick<SessionMeta, 'id' | 'status'>,
+  derived: SessionDerived | undefined,
+  pendingPlans: ReadonlySet<SessionId> = NO_PENDING,
+): CardKind {
+  if (pendingPlans.has(session.id) && session.status !== 'awaiting_approval' && session.status !== 'awaiting_input') return 'plan';
   switch (session.status) {
     case 'awaiting_approval':
       return 'approval';
@@ -39,7 +51,7 @@ export function cardKind(session: Pick<SessionMeta, 'status'>, derived: SessionD
 }
 
 /** The card kinds that count toward "N sessions need you". */
-const NEEDS_YOU: ReadonlySet<CardKind> = new Set(['approval', 'question', 'review']);
+const NEEDS_YOU: ReadonlySet<CardKind> = new Set(['approval', 'plan', 'question', 'review']);
 
 export function needsYou(kind: CardKind): boolean {
   return NEEDS_YOU.has(kind);
@@ -51,12 +63,13 @@ export function needsYou(kind: CardKind): boolean {
  */
 const KIND_RANK: Record<CardKind, number> = {
   approval: 0,
-  question: 1,
-  review: 2,
-  running: 3,
-  failed: 4,
-  idle: 5,
-  done: 6,
+  plan: 1,
+  question: 2,
+  review: 3,
+  running: 4,
+  failed: 5,
+  idle: 6,
+  done: 7,
 };
 
 export interface OverviewCard {
@@ -65,15 +78,23 @@ export interface OverviewCard {
 }
 
 /** Every session as a card, most urgent first, most recent first within a kind. */
-export function rankCards(sessions: readonly SessionMeta[], derived: ReadonlyMap<string, SessionDerived>): OverviewCard[] {
+export function rankCards(
+  sessions: readonly SessionMeta[],
+  derived: ReadonlyMap<string, SessionDerived>,
+  pendingPlans: ReadonlySet<SessionId> = NO_PENDING,
+): OverviewCard[] {
   return sessions
-    .map((session) => ({ session, kind: cardKind(session, derived.get(session.id)) }))
+    .map((session) => ({ session, kind: cardKind(session, derived.get(session.id), pendingPlans) }))
     .sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || b.session.lastActivityAt - a.session.lastActivityAt);
 }
 
 /** The by-state grid: every card except the quiet (clean idle / done) sessions. */
-export function stateCards(sessions: readonly SessionMeta[], derived: ReadonlyMap<string, SessionDerived>): OverviewCard[] {
-  return rankCards(sessions, derived).filter((c) => c.kind !== 'idle' && c.kind !== 'done');
+export function stateCards(
+  sessions: readonly SessionMeta[],
+  derived: ReadonlyMap<string, SessionDerived>,
+  pendingPlans: ReadonlySet<SessionId> = NO_PENDING,
+): OverviewCard[] {
+  return rankCards(sessions, derived, pendingPlans).filter((c) => c.kind !== 'idle' && c.kind !== 'done');
 }
 
 /** "3 sessions need you" · "1 session needs you" · "Nothing needs you". */
@@ -94,10 +115,16 @@ export function joinProjectNames(names: readonly string[], max = 3): string {
  * The line under the headline: what is NOT asking for you, zero segments
  * dropped — "2 running with 3 subagents · 3 idle · 1 failed — across orbit,
  * docs and infra". The waiting sessions are the headline, so they are not
- * repeated here.
+ * repeated here — `inHeadline` are the ones the headline counts beyond their status (the
+ * orchestrators whose plan waits on you), taken back out of their status bucket.
  */
-export function overviewSubtitle(totals: FleetTotals, projectNames: readonly string[]): string {
-  const c = totals.counts;
+export function overviewSubtitle(
+  totals: FleetTotals,
+  projectNames: readonly string[],
+  inHeadline: readonly Pick<SessionMeta, 'status'>[] = [],
+): string {
+  const c = { ...totals.counts };
+  for (const s of inHeadline) c[s.status] = Math.max(0, c[s.status] - 1);
   const parts: string[] = [];
   const running = c.running + c.starting;
   if (running > 0) {
@@ -117,6 +144,7 @@ export function overviewSubtitle(totals: FleetTotals, projectNames: readonly str
 /** The label beside a card's state glyph. */
 export const CARD_LABEL: Record<CardKind, string> = {
   approval: 'Needs approval',
+  plan: 'Plan to approve',
   question: 'Asked a question',
   review: 'Finished',
   running: 'Running',
@@ -128,6 +156,7 @@ export const CARD_LABEL: Record<CardKind, string> = {
 /** The Figma State glyph a card leads with. */
 export const CARD_GLYPH: Record<CardKind, StateKind> = {
   approval: 'approval',
+  plan: 'approval',
   question: 'question',
   review: 'done',
   running: 'running',
@@ -139,6 +168,7 @@ export const CARD_GLYPH: Record<CardKind, StateKind> = {
 /** The action a card's footer names. `Allow · Deny` is rendered as two controls. */
 export const CARD_ACTION: Record<CardKind, string> = {
   approval: 'Allow · Deny',
+  plan: 'Open',
   question: 'Answer',
   review: 'Review',
   running: 'Open',
@@ -183,6 +213,11 @@ export function cardOutput(kind: CardKind, session: Pick<SessionMeta, 'errorMess
     default:
       return null;
   }
+}
+
+/** A plan card's "last output": *Wants to spawn N sessions* — the roster's own words. */
+export function planCardOutput(planSize: number): string {
+  return orchestratorRosterLine({ kind: 'pending', planSize })!.text;
 }
 
 /** An approval's ask as the design prints it: a shell command gets a `$` prompt. */

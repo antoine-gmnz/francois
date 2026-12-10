@@ -39,15 +39,16 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Code2, GitPullRequest, LayoutDashboard, MessagesSquare } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
-import { statusNeedsAttention } from '../../contract/fleet-board';
 import { accountDisplayLabel, accountNeedsLogin, findAccount, usageAccountId } from '../features/accounts/accounts';
 import { NotifyMutedChip } from '../features/notifications/NotifyMutedChip';
 import { togglePalette } from '../features/palette/palette';
 import { UpdateChip } from '../features/update/UpdateChip';
 import LayoutToggle from '../features/usage/LayoutToggle';
 import UsageMeters from '../features/usage/UsageMeters';
+import { usePendingOrchestratorIds } from '../lib/hooks/usePendingOrchestratorIds';
 import { useWindowWidth } from '../lib/hooks/useWindowWidth';
 import { focusedSessionId } from '../lib/layoutStore';
+import { sessionNeedsYou } from '../lib/orchestrator-attention';
 import { hasTauriRuntime, IS_MAC } from '../lib/platform';
 import { useStore } from '../lib/store';
 import { Icon } from '../ui/Icon';
@@ -97,8 +98,10 @@ export default function AppBar({ appVersion }: AppBarProps) {
   const toggleTheme = useStore((s) => s.toggleTheme);
   const tier = topbarTier(useWindowWidth());
 
-  // Fleet-wide on purpose: the parked session is usually NOT the one on screen.
-  const waiting = sessions.filter((s) => statusNeedsAttention(s.status));
+  // Fleet-wide on purpose: the parked session is usually NOT the one on screen. An orchestrator
+  // whose plan waits on you counts too (orchestrator FR-21).
+  const pendingPlans = usePendingOrchestratorIds();
+  const waiting = sessions.filter((s) => sessionNeedsYou(s, pendingPlans));
   const nav = activeNav(mainTab);
   const { navRef, indicator } = useNavIndicator(nav);
 

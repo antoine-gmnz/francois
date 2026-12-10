@@ -22,7 +22,7 @@ import ConversationView, { type ConversationViewProps } from '../features/conver
 import { ConductingFoot, SpawnLog } from '../features/orchestrator/ConductingBlock';
 import { ConductorHeader } from '../features/orchestrator/ConductorHeader';
 import { FleetPane } from '../features/orchestrator/FleetPane';
-import { anchorCandidates } from '../features/orchestrator/plan-draft';
+import { anchorScanKey } from '../features/orchestrator/plan-draft';
 import { ProposedPlanPane } from '../features/orchestrator/ProposedPlanPane';
 import { SpawnPlanCard } from '../features/orchestrator/SpawnPlanCard';
 import { usePlanAnchor } from '../features/orchestrator/usePlanAnchor';
@@ -42,22 +42,20 @@ export default function OrchestratorSessionView(props: ConversationViewProps) {
   const review = usePlanReview(sessionId);
   const requestId = review.pending?.requestId ?? null;
 
-  // Only the candidate ids reach state (a primitive), so a streamed token that changes no settled
-  // Bash row re-renders nothing here.
-  const [candidatesKey, setCandidatesKey] = useState('');
-  const onRenderedBlocks = useCallback(
-    (blocks: readonly ConversationBlock[]) => setCandidatesKey(anchorCandidates(blocks, Number.POSITIVE_INFINITY).join(' ')),
-    [],
-  );
-  const anchor = usePlanAnchor(sessionId, candidatesKey, requestId);
+  // Only a primitive reaches state (the candidate ids + whether a Bash row still runs), so a
+  // streamed token that changes neither re-renders nothing here. Null until the transcript reports.
+  const [scanKey, setScanKey] = useState<string | null>(null);
+  const onRenderedBlocks = useCallback((blocks: readonly ConversationBlock[]) => setScanKey(anchorScanKey(blocks)), []);
+  const anchor = usePlanAnchor(sessionId, scanKey, requestId);
   const hasSteps = useOrchestratorStore((s) => (s.fleets[sessionId]?.steps.some((x) => x.state !== 'dropped') ?? false));
   // Design brief §Responsive: below 840px of window the Fleet sheds its diff/context line.
   const compact = topbarTier(useWindowWidth()) === 'compact';
 
+  // Placed once per request (usePlanAnchor): nowhere while resolving, then in its row or pinned
+  // above the composer — never moved afterwards.
   const card = review.pending ? <SpawnPlanCard key={review.pending.requestId} review={review} /> : null;
-  const anchoredId = anchor.kind === 'resolved' ? anchor.blockId : null;
-  const override = card && anchoredId !== null ? { blockId: anchoredId, node: card } : null;
-  const pinned = card && anchor.kind === 'resolved' && anchoredId === null ? <div className="orch-session__pinned">{card}</div> : null;
+  const override = card && anchor.kind === 'row' ? { blockId: anchor.blockId, node: card } : null;
+  const pinned = card && anchor.kind === 'pinned' ? <div className="orch-session__pinned">{card}</div> : null;
 
   const fleet = <FleetPane orchestratorId={sessionId} compact={compact} />;
 

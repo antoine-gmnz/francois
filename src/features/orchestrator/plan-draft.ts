@@ -18,6 +18,8 @@ import { CHILD_PERMISSION_OPTIONS, formatTokenBudget } from './orchestrator-form
 export interface DraftStep extends PlanStep {
   /** Local identity — React keys, drag, refocus after a keyboard move. Never sent. */
   key: string;
+  /** The user typed this step's baseRef in this draft — a project change keeps it. Never sent. */
+  baseRefEdited?: boolean;
 }
 
 export interface PlanDraft {
@@ -33,6 +35,22 @@ export function draftFromPlan(plan: SpawnPlan): PlanDraft {
     steps: plan.steps.map((s, i) => ({ ...s, after: [...s.after], key: `k${i + 1}` })),
     nextKey: plan.steps.length + 1,
   };
+}
+
+/**
+ * The draft after a successful Save: the core's resolved steps, under the keys the draft already
+ * had BY POSITION (so an open step editor, the React keys and a refocus stay on the same card),
+ * fresh keys past `nextKey` for any extra step, and `nextKey` never lowered.
+ */
+export function rebaseDraft(prev: PlanDraft, plan: SpawnPlan): PlanDraft {
+  let nextKey = prev.nextKey;
+  const steps = plan.steps.map((s, i): DraftStep => {
+    const old = prev.steps[i];
+    const out: DraftStep = { ...s, after: [...s.after], key: old?.key ?? `k${nextKey++}` };
+    if (old?.baseRefEdited) out.baseRefEdited = true;
+    return out;
+  });
+  return { requestId: plan.requestId, steps, nextKey };
 }
 
 /** Re-derives every `after` for `next` (a reordered/filtered copy of `prev`'s steps) by identity. */
@@ -111,11 +129,26 @@ export function addStep(draft: PlanDraft, ctx: AddStepContext): PlanDraft {
 
 export type StepPatch = Partial<Omit<PlanStep, 'after'>>;
 
-/** Patches one step. Turning `worktree` off clears `branch`/`baseRef` (present iff worktree). */
+/** The core's FR-8 default branch, `orch/<orchestrator segment>/<step name>` — judged by shape, so a renamed step still counts. */
+export function isDefaultBranch(branch: string | undefined): boolean {
+  return branch !== undefined && /^orch\/[^/]+\/[^/]+$/.test(branch);
+}
+
+/**
+ * Patches one step. Turning `worktree` off clears `branch`/`baseRef` (present iff worktree).
+ * Moving the step to another project clears what the core resolved against the OLD project — its
+ * `baseRef` (unless typed in this draft) and a default-shaped `branch` — so the core re-resolves
+ * both on Save.
+ */
 export function editStep(draft: PlanDraft, index: number, patch: StepPatch): PlanDraft {
   const cur = draft.steps[index];
   if (!cur) return draft;
   const next: DraftStep = { ...cur, ...patch };
+  if (patch.baseRef !== undefined) next.baseRefEdited = true;
+  if (patch.projectId !== undefined && patch.projectId !== cur.projectId) {
+    if (!next.baseRefEdited) delete next.baseRef;
+    if (patch.branch === undefined && isDefaultBranch(next.branch)) delete next.branch;
+  }
   if (!next.worktree) {
     delete next.branch;
     delete next.baseRef;
@@ -188,12 +221,23 @@ export function decideInput(requestId: string, decision: DecideInput['decision']
 
 export type SaveFailure = { kind: 'gone' } | { kind: 'step'; error: PlanError } | { kind: 'pane'; message: string };
 
+/**
+ * The core re-runs the fleet-wide holds on an edit, so a plan pending over a paused fleet or a
+ * spent budget can never be saved — say what unblocks it rather than the bare refusal.
+ */
+const FLEET_HOLD_MESSAGE: Readonly<Record<string, string>> = {
+  paused: 'The fleet is paused — resume it to save edits; you can still approve the plan as it is.',
+  budget: 'The token budget is used up — raise it under Limits to save edits.',
+};
+
 /** Where a failed Save lands: a decided request (reload, leave edit mode), a step's card, or the pane. `null` = no answer. */
 export function saveFailure(error: AppError | null): SaveFailure {
   if (error === null) return { kind: 'pane', message: 'Could not reach the app core' };
   if (error.code === 'ORCH_REQUEST_NOT_PENDING') return { kind: 'gone' };
   const e = planErrorOf(error);
-  return e.step !== undefined ? { kind: 'step', error: e } : { kind: 'pane', message: e.message };
+  if (e.step !== undefined) return { kind: 'step', error: e };
+  const hold = error.code === 'CLI_CAPABILITY_DENIED' && e.field !== undefined ? FLEET_HOLD_MESSAGE[e.field] : undefined;
+  return { kind: 'pane', message: hold ?? e.message };
 }
 
 /**
@@ -229,9 +273,80 @@ export function anchorCandidates(blocks: readonly ConversationBlock[], cap: numb
  * `requestId` — the spawn itself, not a later `session wait` that echoes it. `null` ⇒ pin the card
  * above the composer. Rows whose output is not known (yet) never match.
  */
-export function planAnchor(rows: readonly { blockId: string; output: string | null }[], requestId: string): string | null {
+export function planAnchor(rows: readonly { blockId: string; output: string | null | undefined }[], requestId: string): string | null {
   if (requestId === '') return null;
-  return rows.find((r) => r.output !== null && r.output.includes(requestId))?.blockId ?? null;
+  return rows.find((r) => typeof r.output === 'string' && r.output.includes(requestId))?.blockId ?? null;
+}
+
+/**
+ * Whether the newest Bash row is still running. The core emits `fleet.update` with `pending`
+ * BEFORE the CLI's spawn row settles, so while it streams the row that will name the request is
+ * not a candidate yet.
+ */
+export function bashInFlight(blocks: readonly ConversationBlock[]): boolean {
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i]!;
+    if (b.kind === 'tool' && b.tool === 'Bash') return b.isStreaming;
+  }
+  return false;
+}
+
+/** The transcript's anchoring facts as one primitive: `<0|1 in flight>|<candidate ids, newest first>`. */
+export function anchorScanKey(blocks: readonly ConversationBlock[]): string {
+  return `${bashInFlight(blocks) ? 1 : 0}|${anchorCandidates(blocks, Number.POSITIVE_INFINITY).join(' ')}`;
+}
+
+/** `anchorScanKey` read back; `null` (not reported yet) reads as nothing. */
+export function parseAnchorScan(key: string | null): { bashInFlight: boolean; candidates: string[] } {
+  if (key === null) return { bashInFlight: false, candidates: [] };
+  const bar = key.indexOf('|');
+  const ids = key.slice(bar + 1);
+  return { bashInFlight: key.slice(0, bar) === '1', candidates: ids === '' ? [] : ids.split(' ') };
+}
+
+export type PlanPlacement = { kind: 'resolving' } | { kind: 'row'; blockId: string } | { kind: 'pinned' };
+
+/** The placement already chosen for a request — the card never moves once placed. */
+export interface PlanPlacementHeld {
+  requestId: string;
+  at: { kind: 'row'; blockId: string } | { kind: 'pinned' };
+}
+
+export interface PlanPlacementInput {
+  requestId: string;
+  /** Candidate rows, transcript order. `output`: `undefined` = not read yet, `null` = unreadable. */
+  rows: readonly { blockId: string; output: string | null | undefined }[];
+  /** The transcript has reported its rendered rows at least once. */
+  reported: boolean;
+  /** The newest Bash row is still running (`bashInFlight`). */
+  bashInFlight: boolean;
+  /** The bounded wait for this request is over — pin rather than keep the card hidden. */
+  expired: boolean;
+  placed: PlanPlacementHeld | null;
+}
+
+/**
+ * Where the plan card renders (§10.4), decided ONCE per request so it never remounts (a remount
+ * drops focus and the ⌘⏎ scope):
+ * - already placed for this request → stay (a held row that is no longer rendered → pinned);
+ * - a known output names the request → that row (the earliest, `planAnchor`);
+ * - the bounded wait expired → pinned;
+ * - the transcript has not reported, the spawn row is still running, or an output is still being
+ *   read → `resolving` (render nothing yet);
+ * - otherwise → pinned.
+ */
+export function placePlanCard(input: PlanPlacementInput): PlanPlacement {
+  const { placed, rows } = input;
+  if (placed !== null && placed.requestId === input.requestId) {
+    if (placed.at.kind === 'pinned') return placed.at;
+    const blockId = placed.at.blockId;
+    return rows.some((r) => r.blockId === blockId) ? placed.at : { kind: 'pinned' };
+  }
+  const blockId = planAnchor(rows, input.requestId);
+  if (blockId !== null) return { kind: 'row', blockId };
+  if (input.expired) return { kind: 'pinned' };
+  if (!input.reported || input.bashInFlight || rows.some((r) => r.output === undefined)) return { kind: 'resolving' };
+  return { kind: 'pinned' };
 }
 
 // ---------- keys ----------

@@ -36,7 +36,7 @@ import { useOrchestratorStore } from '../lib/orchestratorStore';
 import { useWindowWidth } from '../lib/hooks/useWindowWidth';
 import { sessionCapability } from '../lib/runtimeCapability';
 import { useStore, type MainTab } from '../lib/store';
-import { selectSessionPanelOpen } from '../lib/sessionPanelStore';
+import { useSessionPanelOpen } from '../lib/hooks/useSessionPanelOpen';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
@@ -82,7 +82,7 @@ export default function SessionHeader({
   const clockNow = useElapsedClock(busy || orchPill?.ticks === true);
   const setFocusedPane = useStore((s) => s.setFocusedPane);
   const setSessionSettingsId = useStore((s) => s.setSessionSettingsId);
-  const showSessionPanel = useStore(selectSessionPanelOpen);
+  const showSessionPanel = useSessionPanelOpen();
   const toggleSessionPanel = useStore((s) => s.toggleSessionPanel);
   // Split panes carry their own tab strips; a view control here would be a third,
   // ambiguous one, so it steps aside while split.

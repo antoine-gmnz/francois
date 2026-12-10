@@ -10,6 +10,7 @@ import {
   orchestratorPillText,
   orchestratorRosterLine,
   pendingOrchestratorIds,
+  sessionNeedsYou,
   spawnPlanLabel,
 } from './orchestrator-attention';
 
@@ -145,6 +146,22 @@ describe('pendingOrchestratorIds', () => {
     const fleets = { o1: fleet({ pending: plan(2) }), o2: fleet({ orchestratorId: 'o2' }), x: fleet({ orchestratorId: 'x', pending: plan(1) }) };
     const sessions = [orch('o1'), orch('o2'), session('x'), child('c1', 'o1', 'awaiting_approval')];
     expect([...pendingOrchestratorIds(sessions, fleets)]).toEqual(['o1']);
+  });
+});
+
+describe('sessionNeedsYou (FR-21 — one rule app-wide)', () => {
+  it('a parked session needs you, a pending orchestrator too, nothing else', () => {
+    const pending = new Set(['o1']);
+    expect(sessionNeedsYou(session('a', { status: 'awaiting_approval' }), pending)).toBe(true);
+    expect(sessionNeedsYou(session('q', { status: 'awaiting_input' }), pending)).toBe(true);
+    expect(sessionNeedsYou(orch('o1', 'idle'), pending)).toBe(true);
+    expect(sessionNeedsYou(orch('o2', 'running'), pending)).toBe(false);
+    expect(sessionNeedsYou(session('r', { status: 'running' }), pending)).toBe(false);
+  });
+
+  it('without pending ids it is the status rule alone', () => {
+    expect(sessionNeedsYou(orch('o1', 'idle'))).toBe(false);
+    expect(sessionNeedsYou(session('a', { status: 'awaiting_approval' }))).toBe(true);
   });
 });
 

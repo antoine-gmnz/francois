@@ -3,12 +3,13 @@
 // card (permissions.css `.pcard`): violet tint, because a pending plan is the session blocked on
 // you. The argv is the core's FR-11 rendering, shown verbatim — never rebuilt here. The card
 // renders in place of the Bash row that submitted the plan, or pinned above the composer (the host
-// decides, ./usePlanAnchor). It goes away when `fleet.update` clears `pending`.
+// decides once per request, ./usePlanAnchor). It goes away when `pending` leaves the store — a
+// `fleet.update` clearing it, or the core accepting the decision (usePlanReview → markDecided).
 //
 // ⌘⏎ / Ctrl+Enter approves while focus is inside the card (its root takes focus on click); the
 // composer is outside it, so typing there never approves.
 
-import { useState, type KeyboardEvent } from 'react';
+import type { KeyboardEvent } from 'react';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { Button } from '../../ui/Button';
 import { StateIcon } from '../../ui/StateIcon';
@@ -17,10 +18,9 @@ import type { PlanReview } from './usePlanReview';
 import './orchestrator-plan.css';
 
 export function SpawnPlanCard({ review }: { review: PlanReview }) {
-  const { pending, config, meters, deciding, canApprove, editing, dirty } = review;
+  // The deny form's state is the review's, so moving the card (a remount) never loses it.
+  const { pending, config, meters, deciding, canApprove, editing, dirty, denying, reason, setDenying, setReason } = review;
   const now = useElapsedClock(pending !== null, 30_000);
-  const [denying, setDenying] = useState(false);
-  const [reason, setReason] = useState('');
   if (!pending) return null;
 
   const steps = pending.steps;

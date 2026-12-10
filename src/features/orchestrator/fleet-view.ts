@@ -6,14 +6,16 @@
 // `dropped` step paints nothing. The card's kind joins the step's state with its child's live
 // status: a child parked on an approval or a question is *needs you* whatever the step says —
 // a `done` step whose child asks again in a later turn included — so the strip, the cards and
-// `needsYouCount` (orchestrator-attention.ts) never disagree. Cards are numbered by painted
-// position, not `step.index`: a second accepted plan restarts `index` at 1.
+// `needsYouCount` (orchestrator-attention.ts) never disagree. Cards are numbered by the fleet's one
+// rule (src/lib/fleet-steps: painted position among non-dropped steps), the same the roster's
+// `via … · step n` reads — not `step.index`, which a second accepted plan restarts at 1.
 
 import type { AppError, SessionId, SessionMeta } from '../../../contract/common';
 import { formatContextTokens } from '../../../contract/conversation-view';
 import type { SessionDerived } from '../../../contract/fleet-board';
 import type { FleetMeters, FleetState, FleetStep, PlanStep } from '../../../contract/orchestrator';
 import type { AskLine } from '../../lib/ask-line';
+import { fleetStepNumbers } from '../../lib/fleet-steps';
 
 export type FleetCardKind = 'active' | 'needsYou' | 'done' | 'failed' | 'queued';
 export type FleetAsk = 'approval' | 'question';
@@ -40,11 +42,13 @@ export function fleetCardKind(step: FleetStep, child: SessionMeta | undefined): 
 export function fleetCards(fleet: FleetState | undefined, sessions: readonly SessionMeta[]): FleetCard[] {
   if (!fleet) return [];
   const byId = new Map(sessions.map((s) => [s.id, s]));
+  const numbers = fleetStepNumbers(fleet);
   const out: FleetCard[] = [];
   for (const step of fleet.steps) {
-    if (step.state === 'dropped') continue;
+    const number = numbers.get(step.key);
+    if (number === undefined) continue; // dropped
     const child = step.sessionId ? byId.get(step.sessionId) : undefined;
-    out.push({ key: step.key, number: out.length + 1, step, ...fleetCardKind(step, child), child: child ?? null });
+    out.push({ key: step.key, number, step, ...fleetCardKind(step, child), child: child ?? null });
   }
   return out;
 }

@@ -203,7 +203,11 @@ function StateHeading({ node, collapsed, onToggle }: { node: RosterStateNode; co
 
 type StateRowProps = { session: SessionMeta; state: SessionState; index: number } & StateRowContext;
 
-/** orchestrator FR-20: a session row plus, after an orchestrator, its queued steps (not cursor stops). */
+/**
+ * orchestrator FR-20: a session row plus the queued steps that follow it (not cursor stops) — after
+ * the orchestrator's last nested child, or the orchestrator itself when none nests (the placement
+ * decides which row carries them).
+ */
 function PlacedRow(props: StateRowProps) {
   const queued = props.placement?.queued.get(props.session.id);
   if (!queued) return <StateRow {...props} />;

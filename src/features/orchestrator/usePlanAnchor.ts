@@ -2,45 +2,40 @@
 // only its command (cut at 60 chars) and `N lines`, so the output that names the `requestId` is
 // read from its StepDetail record (`conversation_step_detail`), fetched lazily for the newest few
 // settled Bash rows and memoized for the hook's life (a settled step's record never changes).
-// The decision itself is pure: `anchorCandidates` + `planAnchor` in ./plan-draft.
+// The decision itself is pure: `placePlanCard` in ./plan-draft.
+//
+// The card is placed ONCE per request and never moves: the core emits `fleet.update` with
+// `pending` before the CLI's spawn row settles, so answering "pinned" at once and later moving the
+// card into the row would remount it (focus and the ⌘⏎ scope lost). Instead it stays `resolving`
+// (rendered nowhere — the PROPOSED PLAN pane still shows the plan) while the spawn row runs or its
+// output is being read, bounded by PLACEMENT_WAIT_MS, after which it pins.
 
 import { useEffect, useRef, useState } from 'react';
 import type { SessionId } from '../../../contract/common';
 import { stepDetail } from '../../lib/api';
 import { useMounted } from '../../lib/hooks/useMounted';
-import { planAnchor } from './plan-draft';
+import { parseAnchorScan, placePlanCard, type PlanPlacement, type PlanPlacementHeld } from './plan-draft';
 
 /** How many of the newest settled Bash rows are probed. */
 export const ANCHOR_PROBE_CAP = 12;
-
-export type PlanAnchorState =
-  /** Outputs still being read — render nothing yet, so the card does not jump. */
-  | { kind: 'resolving' }
-  /** `blockId` null ⇒ pin the card above the composer. */
-  | { kind: 'resolved'; blockId: string | null };
+/** The longest the card stays unplaced before it pins. */
+export const PLACEMENT_WAIT_MS = 2500;
 
 /**
- * `candidatesKey` is every settled Bash row with a record, newest first (`anchorCandidates`),
- * joined with spaces so the effect re-runs only when the set actually changes. Only the newest
- * `ANCHOR_PROBE_CAP` are fetched.
- *
- * Stable by design: once a row is found it stays the anchor for that request while it is still
- * rendered (rows only append, and the earliest match wins), and once the first answer is in, a
- * newly settled row is probed in the background without un-rendering the card — a remount would
- * lose a half-typed deny reason and the focus ⌘⏎ depends on.
+ * `scanKey` is `anchorScanKey` of the rendered rows — a primitive, so the effect re-runs only when
+ * the candidates or the in-flight flag actually change — and null until the transcript has
+ * reported once.
  */
-export function usePlanAnchor(sessionId: SessionId, candidatesKey: string, requestId: string | null): PlanAnchorState {
+export function usePlanAnchor(sessionId: SessionId, scanKey: string | null, requestId: string | null): PlanPlacement {
   const outputs = useRef(new Map<string, string | null>());
-  const found = useRef<{ requestId: string; blockId: string } | null>(null);
-  const answered = useRef<string | null>(null);
+  const held = useRef<PlanPlacementHeld | null>(null);
   const mounted = useMounted();
   const [, bump] = useState(0);
-  const all = candidatesKey === '' ? [] : candidatesKey.split(' ');
-  const probe = all.slice(0, ANCHOR_PROBE_CAP);
+  const [expiredFor, setExpiredFor] = useState<string | null>(null);
 
   useEffect(() => {
     if (requestId === null) return;
-    const ids = candidatesKey === '' ? [] : candidatesKey.split(' ').slice(0, ANCHOR_PROBE_CAP);
+    const ids = parseAnchorScan(scanKey).candidates.slice(0, ANCHOR_PROBE_CAP);
     const missing = ids.filter((id) => !outputs.current.has(id));
     if (missing.length === 0) return;
     void Promise.all(
@@ -53,21 +48,34 @@ export function usePlanAnchor(sessionId: SessionId, candidatesKey: string, reque
     ).then(() => {
       if (mounted.current) bump((n) => n + 1);
     });
-  }, [sessionId, candidatesKey, requestId, mounted]);
+  }, [sessionId, scanKey, requestId, mounted]);
 
-  if (requestId === null) return { kind: 'resolved', blockId: null };
-  const held = found.current;
-  if (held !== null && held.requestId === requestId && all.includes(held.blockId)) return { kind: 'resolved', blockId: held.blockId };
+  // The bounded wait: a request still unplaced after PLACEMENT_WAIT_MS pins.
+  useEffect(() => {
+    if (requestId === null) return;
+    const timer = setTimeout(() => {
+      if (mounted.current) setExpiredFor(requestId);
+    }, PLACEMENT_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [requestId, mounted]);
 
-  // Transcript order for planAnchor: candidates arrive newest first.
-  const rows = [...probe].reverse().map((id) => ({ blockId: id, output: outputs.current.get(id) ?? null }));
-  const blockId = planAnchor(rows, requestId);
-  if (blockId !== null) {
-    found.current = { requestId, blockId };
-    answered.current = requestId;
-    return { kind: 'resolved', blockId };
-  }
-  if (probe.some((id) => !outputs.current.has(id)) && answered.current !== requestId) return { kind: 'resolving' };
-  answered.current = requestId;
-  return { kind: 'resolved', blockId: null };
+  if (requestId === null) return { kind: 'pinned' };
+  const scan = parseAnchorScan(scanKey);
+  const candidates = scan.candidates;
+  // Transcript order (candidates arrive newest first). Rows past the probe cap are never read:
+  // `null` (unreadable), so they cannot hold the card in `resolving`.
+  const rows = [...candidates].reverse().map((id) => {
+    const probed = candidates.indexOf(id) < ANCHOR_PROBE_CAP;
+    return { blockId: id, output: probed ? outputs.current.get(id) : null };
+  });
+  const placement = placePlanCard({
+    requestId,
+    rows,
+    reported: scanKey !== null,
+    bashInFlight: scan.bashInFlight,
+    expired: expiredFor === requestId,
+    placed: held.current,
+  });
+  if (placement.kind !== 'resolving') held.current = { requestId, at: placement };
+  return placement;
 }

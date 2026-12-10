@@ -31,10 +31,10 @@ const orch = (id: string, status: SessionStatus = 'running', name = id) =>
   session(id, { status, name, orchestrator: { scope: ['p1'] } });
 const child = (id: string, parentId: string, status: SessionStatus = 'running') => session(id, { parentId, status, projectId: 'p1' });
 
-function step(index: number, state: FleetStepState, sessionId?: string, afterKeys: string[] = [], name = `s${index}`): FleetStep {
+function step(index: number, state: FleetStepState, sessionId?: string, afterKeys: string[] = [], name = `s${index}`, requestId = 'r1'): FleetStep {
   return {
-    key: `r1:${index}`,
-    requestId: 'r1',
+    key: `${requestId}:${index}`,
+    requestId,
     index,
     step: {
       name,
@@ -169,6 +169,49 @@ describe('placeOrchestratorChildren', () => {
     expect(placement.nested.has('c1')).toBe(true);
   });
 
+  it('numbers `step n` by painted position — past a dropped step, and across a second plan', () => {
+    const all = [orch('o1', 'running', 'rel'), child('c3', 'o1', 'awaiting_approval'), child('c4', 'o1', 'awaiting_input')];
+    const fleets = {
+      o1: fleet('o1', [
+        step(1, 'done'),
+        step(2, 'dropped'),
+        step(3, 'active', 'c3'),
+        step(1, 'active', 'c4', [], 'second', 'r2'),
+      ]),
+    };
+    const { placement } = placeOrchestratorChildren(groupSessionsByState(all), all, fleets);
+    expect(placement.via.get('c3')).toBe('via rel · step 2');
+    expect(placement.via.get('c4')).toBe('via rel · step 3');
+  });
+
+  it('nests a second plan’s children after the first plan’s, never interleaved by index', () => {
+    const all = [orch('o1'), child('b1', 'o1'), child('a2', 'o1'), child('a1', 'o1')];
+    const fleets = {
+      o1: fleet('o1', [step(1, 'active', 'a1'), step(2, 'active', 'a2'), step(1, 'active', 'b1', [], 'b1', 'r2')]),
+    };
+    const { nodes } = placeOrchestratorChildren(groupSessionsByState(all), all, fleets);
+    expect(ids(nodes)).toEqual(['o1', 'a1', 'a2', 'b1']);
+  });
+
+  it('queued placeholders follow the orchestrator’s LAST nested child, not the orchestrator row', () => {
+    const all = [orch('o1'), child('c1', 'o1'), child('c2', 'o1')];
+    const fleets = {
+      o1: fleet('o1', [step(1, 'active', 'c1'), step(2, 'active', 'c2'), step(3, 'queued', undefined, ['r1:1'], 'later')]),
+    };
+    const { nodes, placement } = placeOrchestratorChildren(groupSessionsByState(all), all, fleets);
+    expect(ids(nodes)).toEqual(['o1', 'c1', 'c2']);
+    expect(placement.queued.get('c2')?.map((q) => q.key)).toEqual(['r1:3']);
+    expect(placement.queued.has('o1')).toBe(false);
+    expect(placement.queued.has('c1')).toBe(false);
+  });
+
+  it('queued placeholders follow the orchestrator itself when no child nests under it', () => {
+    const all = [orch('o1'), child('c1', 'o1', 'awaiting_approval')];
+    const fleets = { o1: fleet('o1', [step(1, 'active', 'c1'), step(2, 'queued', undefined, [], 'later')]) };
+    const { placement } = placeOrchestratorChildren(groupSessionsByState(all), all, fleets);
+    expect(placement.queued.get('o1')?.map((q) => q.key)).toEqual(['r1:2']);
+  });
+
   it('queued steps become placeholders under their orchestrator, with the names they wait on', () => {
     const all = [orch('o1'), child('c1', 'o1'), child('c2', 'o1', 'awaiting_approval')];
     const fleets = {
@@ -180,7 +223,8 @@ describe('placeOrchestratorChildren', () => {
       ]),
     };
     const { nodes, placement } = placeOrchestratorChildren(groupSessionsByState(all), all, fleets);
-    expect(placement.queued.get('o1')).toEqual([
+    // c1 nests under o1 (same band), so the placeholders follow c1.
+    expect(placement.queued.get('c1')).toEqual([
       { key: 'r1:3', name: 'e2e-release', projectName: 'orbit', waitsOn: ['orbit-api', 'billing-retry'] },
     ]);
     // Placeholders are not sessions: no cursor stop, no band count.

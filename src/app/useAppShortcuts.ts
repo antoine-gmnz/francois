@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { dismissPalette, isPaletteOpen, showToast, togglePalette } from '../features/palette/palette';
 import { clampPaneIndex, focusedSessionId, focusedTab, paneCount } from '../lib/layoutStore';
+import { pendingOrchestratorIds } from '../lib/orchestrator-attention';
+import { useOrchestratorStore } from '../lib/orchestratorStore';
 import { sessionCapability } from '../lib/runtimeCapability';
 import { useStore, type MainTab, type Pane } from '../lib/store';
 import { buildShortcutActions } from './appShell';
@@ -113,7 +115,7 @@ export function useAppShortcuts(state: AppShortcutState): void {
         if (paneCount(st) > 1) {
           e.preventDefault();
           e.stopPropagation();
-          st.focusNextWaitingPane();
+          st.focusNextWaitingPane(pendingOrchestratorIds(st.sessions, useOrchestratorStore.getState().fleets));
         }
       } else if (isSessionSettingsShortcut(e)) {
         const st = useStore.getState();

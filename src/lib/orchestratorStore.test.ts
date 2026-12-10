@@ -8,7 +8,7 @@ import type { FleetState, OrchestratorConfig } from '../../contract/orchestrator
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 
-import { createOrchestratorStore, orchestratorSyncPlan, type OrchestratorFetchers } from './orchestratorStore';
+import { createOrchestratorStore, DECIDED_CAP, orchestratorSyncPlan, type OrchestratorFetchers } from './orchestratorStore';
 
 function fleet(id: string, over: Partial<FleetState> = {}): FleetState {
   return {
@@ -142,6 +142,59 @@ describe('orchestratorStore', () => {
     pending.resolve({ ok: true, data: fleet('o2') });
     await running;
     expect(store.getState().fleets.o2).toBeUndefined();
+  });
+
+  describe('decided requests never come back (a stale fleet.update)', () => {
+    const plan = (requestId: string) => ({ requestId, orchestratorId: 'o1', createdAt: 0, steps: [], argv: '' });
+
+    it('markDecided strips the stored pending of that request at once', () => {
+      const store = createOrchestratorStore(fetchers());
+      store.getState().applyEvent({ type: 'fleet.update', fleet: fleet('o1', { pending: plan('r1') }) });
+      store.getState().markDecided('o1', 'r1');
+      expect(store.getState().fleets.o1?.pending).toBeUndefined();
+    });
+
+    it('a later fleet.update carrying the decided request has its pending stripped', () => {
+      const store = createOrchestratorStore(fetchers());
+      store.getState().markDecided('o1', 'r1');
+      store.getState().applyEvent({ type: 'fleet.update', fleet: fleet('o1', { pending: plan('r1'), paused: true }) });
+      expect(store.getState().fleets.o1?.pending).toBeUndefined();
+      expect(store.getState().fleets.o1?.paused).toBe(true);
+    });
+
+    it('a new request still comes through', () => {
+      const store = createOrchestratorStore(fetchers());
+      store.getState().markDecided('o1', 'r1');
+      store.getState().applyEvent({ type: 'fleet.update', fleet: fleet('o1', { pending: plan('r2') }) });
+      expect(store.getState().fleets.o1?.pending?.requestId).toBe('r2');
+    });
+
+    it('hydrate and runFleetCommand strip it too', async () => {
+      const api = fetchers({ fleet: vi.fn(async () => ({ ok: true, data: fleet('o1', { pending: plan('r1') }) }) as Result<FleetState>) });
+      const store = createOrchestratorStore(api);
+      store.getState().markDecided('o1', 'r1');
+      await store.getState().hydrate('o1');
+      expect(store.getState().fleets.o1?.pending).toBeUndefined();
+      await store.getState().runFleetCommand('o1', async () => ({ ok: true, data: fleet('o1', { pending: plan('r1') }) }));
+      expect(store.getState().fleets.o1?.pending).toBeUndefined();
+    });
+
+    it('forget drops what was decided for the id', () => {
+      const store = createOrchestratorStore(fetchers());
+      store.getState().markDecided('o1', 'r1');
+      store.getState().forget('o1');
+      store.getState().applyEvent({ type: 'fleet.update', fleet: fleet('o1', { pending: plan('r1') }) });
+      expect(store.getState().fleets.o1?.pending?.requestId).toBe('r1');
+    });
+
+    it('remembers a bounded number of requests per orchestrator', () => {
+      const store = createOrchestratorStore(fetchers());
+      for (let i = 0; i <= DECIDED_CAP; i++) store.getState().markDecided('o1', `r${i}`);
+      store.getState().applyEvent({ type: 'fleet.update', fleet: fleet('o1', { pending: plan('r0') }) });
+      expect(store.getState().fleets.o1?.pending?.requestId).toBe('r0');
+      store.getState().applyEvent({ type: 'fleet.update', fleet: fleet('o1', { pending: plan(`r${DECIDED_CAP}`) }) });
+      expect(store.getState().fleets.o1?.pending).toBeUndefined();
+    });
   });
 
   it('forget on an unknown id is a no-op that keeps the same state object', () => {

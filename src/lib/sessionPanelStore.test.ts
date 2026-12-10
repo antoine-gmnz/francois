@@ -112,6 +112,14 @@ describe('session panel per orchestrator session', () => {
     expect(sessionPanelOpenFor(true, {}, null)).toBe(true);
   });
 
+  it('below 1120px of window an orchestrator’s panel stays closed, override or not; a plain session is unaffected', async () => {
+    const { sessionPanelOpenFor, ORCHESTRATOR_PANEL_MIN_WIDTH } = await import('./sessionPanelStore');
+    expect(ORCHESTRATOR_PANEL_MIN_WIDTH).toBe(1120);
+    expect(sessionPanelOpenFor(false, { orch: true }, meta('orch', true), 1119)).toBe(false);
+    expect(sessionPanelOpenFor(false, { orch: true }, meta('orch', true), 1120)).toBe(true);
+    expect(sessionPanelOpenFor(true, {}, meta('plain', false), 700)).toBe(true);
+  });
+
   it('reads closed on an orchestrator while the global preference stays open', async () => {
     const useStore = await withSessions('orch');
     const { selectSessionPanelOpen } = await import('./sessionPanelStore');

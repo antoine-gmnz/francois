@@ -64,7 +64,11 @@ export function deriveTrigger(e: SessionEvent, state: DeriveState): NotifyTrigge
 /** orchestrator FR-21: the last pending requestId seen per orchestrator (absent = none). */
 export interface PlanDeriveState {
   lastRequest: Map<SessionId, string | undefined>;
+  /** Requests already notified, newest PLAN_NOTIFIED_CAP per orchestrator — never twice. */
+  notified: Map<SessionId, string[]>;
 }
+
+export const PLAN_NOTIFIED_CAP = 16;
 
 /**
  * orchestrator FR-21 — "a plan became pending": the fleet's `pending` went from absent to
@@ -73,7 +77,8 @@ export interface PlanDeriveState {
  * the same class — banner and cue — as a session blocked on an approval; the contract's
  * NotifyTrigger union has no plan kind, and the body reads "<name> · needs approval: spawn N
  * sessions". Derived from events only, never from a hydrate, so a fetch racing the event cannot
- * swallow the notification.
+ * swallow the notification. A request fires at most once even if its `pending` goes away and comes
+ * back (a stale `fleet.update` the core emitted outside its gate lock).
  */
 export function derivePlanTrigger(e: OrchestratorEvent, state: PlanDeriveState): NotifyTrigger | null {
   if (e.type !== 'fleet.update') return null;
@@ -81,13 +86,16 @@ export function derivePlanTrigger(e: OrchestratorEvent, state: PlanDeriveState):
   const previous = state.lastRequest.get(orchestratorId);
   state.lastRequest.set(orchestratorId, pending?.requestId);
   if (!pending || pending.requestId === previous) return null;
+  const seen = state.notified.get(orchestratorId) ?? [];
+  if (seen.includes(pending.requestId)) return null;
+  state.notified.set(orchestratorId, [...seen, pending.requestId].slice(-PLAN_NOTIFIED_CAP));
   return { class: 'attention', kind: 'approval', sessionId: orchestratorId, toolName: spawnPlanLabel(pending.steps.length) };
 }
 
 // ---------- runtime wiring (FR-2/FR-3): one subscription, many sinks ----------
 
 const deriveState: DeriveState = { lastStatus: new Map(), seenAsks: new Set() };
-const planState: PlanDeriveState = { lastRequest: new Map() };
+const planState: PlanDeriveState = { lastRequest: new Map(), notified: new Map() };
 const sinks: Array<(t: NotifyTrigger) => void> = [];
 let subscribed = false;
 
@@ -113,6 +121,12 @@ function handleSessionEvent(e: SessionEvent): void {
  */
 export function consumeOrchestratorEvent(e: OrchestratorEvent): void {
   dispatch(derivePlanTrigger(e, planState));
+}
+
+/** The orchestrator left the session list: drop what was remembered for it. */
+export function forgetPlanTriggers(orchestratorId: SessionId, state: PlanDeriveState = planState): void {
+  state.lastRequest.delete(orchestratorId);
+  state.notified.delete(orchestratorId);
 }
 
 /**

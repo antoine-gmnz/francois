@@ -16,6 +16,8 @@ export interface PlanStepCardProps {
   index: number; // 0-based
   step: PlanStep;
   editing: boolean;
+  /** A Save is in flight: every field and control is disabled (the draft is frozen). */
+  locked?: boolean;
   error?: PlanError;
   /** Scope projects the step may move to. */
   projects: readonly { id: ProjectId; name: string }[];
@@ -47,6 +49,7 @@ const PERMISSION_CHOICES: { value: PermissionMode; label: string }[] = CHILD_PER
 
 export const PlanStepCard = forwardRef<HTMLDivElement, PlanStepCardProps>(function PlanStepCard(props, ref) {
   const { index, step, editing, error, projects, models, onEdit, onDrop } = props;
+  const locked = props.locked === true;
   const [open, setOpen] = useState(false);
   const fieldsOpen = editing && open;
   const after = afterLabel(step.after);
@@ -80,7 +83,7 @@ export const PlanStepCard = forwardRef<HTMLDivElement, PlanStepCardProps>(functi
               <IconButton size={24} on={open} title={open ? 'Close the step’s fields' : 'Edit this step'} onClick={() => setOpen((v) => !v)}>
                 <Icon name="edit" size={13} />
               </IconButton>
-              <IconButton size={24} title="Drop this step · ⌫" onClick={onDrop}>
+              <IconButton size={24} title="Drop this step · ⌫" disabled={locked} onClick={onDrop}>
                 <Icon name="x" size={13} />
               </IconButton>
             </>
@@ -91,16 +94,17 @@ export const PlanStepCard = forwardRef<HTMLDivElement, PlanStepCardProps>(functi
           <div className="plan-step__fields">
             <label className="plan-field">
               <span className="plan-field__label">Name</span>
-              <input className="plan-field__input" value={step.name} onChange={(e) => onEdit({ name: e.target.value })} />
+              <input className="plan-field__input" disabled={locked} value={step.name} onChange={(e) => onEdit({ name: e.target.value })} />
             </label>
             <label className="plan-field plan-field--wide">
               <span className="plan-field__label">Task</span>
-              <textarea className="plan-field__input plan-field__input--task" value={step.task} onChange={(e) => onEdit({ task: e.target.value })} />
+              <textarea className="plan-field__input plan-field__input--task" disabled={locked} value={step.task} onChange={(e) => onEdit({ task: e.target.value })} />
             </label>
             <label className="plan-field">
               <span className="plan-field__label">Project</span>
               <select
                 className="plan-field__input"
+                disabled={locked}
                 value={step.projectId}
                 onChange={(e) => {
                   const p = projectChoices.find((x) => x.id === e.target.value);
@@ -118,6 +122,7 @@ export const PlanStepCard = forwardRef<HTMLDivElement, PlanStepCardProps>(functi
               <span className="plan-field__label">Model</span>
               <input
                 className="plan-field__input plan-field__input--mono"
+                disabled={locked}
                 list={modelListId}
                 value={step.modelId}
                 onChange={(e) => {
@@ -137,6 +142,7 @@ export const PlanStepCard = forwardRef<HTMLDivElement, PlanStepCardProps>(functi
               <span className="plan-field__label">Permissions</span>
               <select
                 className="plan-field__input"
+                disabled={locked}
                 value={step.permissionMode}
                 onChange={(e) => onEdit({ permissionMode: e.target.value as PermissionMode })}
               >
@@ -151,6 +157,7 @@ export const PlanStepCard = forwardRef<HTMLDivElement, PlanStepCardProps>(functi
               <span className="plan-field__label">Where</span>
               <select
                 className="plan-field__input"
+                disabled={locked}
                 value={step.worktree ? 'worktree' : 'checkout'}
                 onChange={(e) => onEdit({ worktree: e.target.value === 'worktree' })}
               >
@@ -164,6 +171,7 @@ export const PlanStepCard = forwardRef<HTMLDivElement, PlanStepCardProps>(functi
                   <span className="plan-field__label">Branch</span>
                   <input
                     className="plan-field__input plan-field__input--mono"
+                disabled={locked}
                     value={step.branch ?? ''}
                     placeholder="default: orch/…"
                     onChange={(e) => onEdit({ branch: e.target.value })}
@@ -173,6 +181,7 @@ export const PlanStepCard = forwardRef<HTMLDivElement, PlanStepCardProps>(functi
                   <span className="plan-field__label">Base</span>
                   <input
                     className="plan-field__input plan-field__input--mono"
+                disabled={locked}
                     value={step.baseRef ?? ''}
                     placeholder="project default"
                     onChange={(e) => onEdit({ baseRef: e.target.value })}
