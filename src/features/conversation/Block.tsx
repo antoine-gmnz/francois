@@ -12,7 +12,6 @@ import { TargetText } from '../../ui/TargetText';
 
 import { memo, useEffect, useState, type KeyboardEvent } from 'react';
 import {
-  formatElapsed,
   toolBody,
   type ConversationBlock,
   type NoticeConversationBlock,
@@ -32,7 +31,7 @@ import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { useMounted } from '../../lib/hooks/useMounted';
 import { usePresence } from '../../lib/hooks/usePresence';
 import { useDelayedFlag } from '../../lib/hooks/useDelayedFlag';
-import { runtimeToolElapsedMs, runtimeToolStatusLabel } from './runtime-tool-blocks';
+import { runtimeToolStatusLabel } from './runtime-tool-blocks';
 import Markdown from './MarkdownView';
 import PermissionCard from '../permissions/PermissionCard';
 import QuestionCard from '../questions/QuestionCard';
@@ -40,6 +39,7 @@ import StepDetailPanel from './StepDetailPanel';
 import { Caret, LOADER_DELAY_MS, LoaderCaret } from '../../ui/Loaders';
 import { toolResultChips } from './transcript-turns';
 import { formatStepElapsed, stepVerb } from './tool-runs';
+import { stepRowTitle, stepTiming } from './step-detail';
 import { ToolTarget } from './CodeLinks';
 import { ThinkingBody } from './ThinkingBlock';
 import { arriveClass, arriveStyle, useArrive } from './useArrive';
@@ -316,6 +316,10 @@ function ToolRowImpl({
     return () => clearTimeout(t);
   }, [settle]);
   const settled = settle === 'settling';
+  // FRAN-46: the clock and duration the detail's header used to carry ride the
+  // row's tooltip. The duration is only what is already known — a fetched
+  // record or a settled runtime call — never a fetch on hover.
+  const timing = stepTiming(b.at, stepDurationMs(b, detail));
 
   return (
     <>
@@ -334,6 +338,7 @@ function ToolRowImpl({
         role={expandable ? 'button' : undefined}
         tabIndex={expandable ? 0 : undefined}
         aria-expanded={expandable ? open : undefined}
+        title={timing ?? undefined}
       >
         {/* FRAN-45: one dot per step on the thread's spine (.toolrail::before).
             Its live halo and the label's sweep are pure CSS loops. */}
@@ -341,7 +346,7 @@ function ToolRowImpl({
         <span className="toolrow__name">{stepVerb(b.tool, b.isStreaming)}</span>
         {/* The full call stays reachable on hover — the target column truncates,
             and a truncated path is exactly when you want the whole one. */}
-        <span className="toolrow__target" title={toolBody(b.tool, b.summary)}>
+        <span className="toolrow__target" title={stepRowTitle(toolBody(b.tool, b.summary), timing)}>
           <ToolTarget blockId={b.blockId}>{b.summary}</ToolTarget>
         </span>
         {expandable && (
@@ -404,8 +409,16 @@ function LiveElapsed({ at }: { at: number | undefined }) {
 }
 
 /** How long a closed record stays mounted to play its exit — keep in step with
- *  `step-detail-close` in conversation.css. */
-const STEP_DETAIL_EXIT_MS = 160;
+ *  `.step-detail-wrap--closing` in conversation.css (FRAN-46: 240ms height). */
+const STEP_DETAIL_EXIT_MS = 240;
+
+/** The step's duration when something has already measured it, else undefined. */
+function stepDurationMs(b: ToolConversationBlock, detail: StepDetail | null): number | undefined {
+  if (detail?.endedAt !== undefined) return detail.endedAt - detail.startedAt;
+  const ex = b.execution;
+  if (ex?.startedAt !== undefined && ex.completedAt !== undefined) return ex.completedAt - ex.startedAt;
+  return undefined;
+}
 
 function stepDetailWrapClass(exiting: boolean): string {
   return exiting ? 'step-detail-wrap step-detail-wrap--closing' : 'step-detail-wrap';
@@ -413,39 +426,20 @@ function stepDetailWrapClass(exiting: boolean): string {
 
 /**
  * pi-transcript-events FR-3/FR-4/design brief: the sanitized input/output
- * preview for a Pi tool call, unfolded in place — reuses the existing
- * `.step-detail*` typography/geometry (StepDetailPanel) rather than a new
- * treatment. No raw input/output JSON is parsed/executed here — both fields
- * are already bounded, sanitized text (contract/common.ts RuntimeToolCall).
- *
- * FR-4/design brief §Data shown: timing rides the same right-aligned header
- * cell as the status word. The clock only ticks (`useElapsedClock`) while the
- * call is genuinely in flight and unsettled — a completed/failed/cancelled
- * call's duration is fixed, so no interval is scheduled for it.
+ * preview for a Pi tool call, unfolded in place on the same single surface as
+ * a command-inspect record (FRAN-46: no header, no output strip). No raw
+ * input/output JSON is parsed/executed here — both fields are already bounded,
+ * sanitized text (contract/common.ts RuntimeToolCall). Its timing rides the
+ * row's tooltip like every other step; only a status that is not a clean
+ * success (`failed`, `cancelled`, `unknown`) stays inline, in its state colour.
  */
 function RuntimeToolDetailImpl({ tool, exiting = false }: { tool: RuntimeToolCall; exiting?: boolean }) {
-  const unsettled = tool.completedAt === undefined;
-  const now = useElapsedClock(unsettled);
-  const elapsedMs = runtimeToolElapsedMs(tool, now);
   const statusLabel = runtimeToolStatusLabel(tool.status);
+  const notClean = statusLabel !== '' && statusLabel !== 'done';
   return (
     <div className={stepDetailWrapClass(exiting)}>
       <div className="step-detail-wrap__inner">
         <div className="step-detail">
-          <div className="step-detail__header">
-            <span className="step-detail__header-seg step-detail__header-seg--tool">{tool.name}</span>
-            <span className="step-detail__header-right">
-              {elapsedMs !== null && (
-                <span className="step-detail__header-seg">{formatElapsed(elapsedMs)}</span>
-              )}
-              {statusLabel && (
-                <>
-                  {elapsedMs !== null && <span className="step-detail__header-sep"> · </span>}
-                  <span className="step-detail__header-seg">{statusLabel}</span>
-                </>
-              )}
-            </span>
-          </div>
           {tool.inputText && (
             <div className="step-detail__json">
               {tool.inputText}
@@ -453,14 +447,12 @@ function RuntimeToolDetailImpl({ tool, exiting = false }: { tool: RuntimeToolCal
             </div>
           )}
           {tool.outputText && (
-            <div className="step-detail__output">
-              <div className="step-detail__output-strip">
-                <span className="step-detail__label">output</span>
-                {tool.outputTruncated && <span>truncated</span>}
-              </div>
-              <pre className="step-detail__output-body">{tool.outputText}</pre>
-            </div>
+            <pre className="step-detail__output-body">
+              {tool.outputText}
+              {tool.outputTruncated && '\n… truncated'}
+            </pre>
           )}
+          {notClean && <div className="step-detail__outcome">{statusLabel}</div>}
         </div>
       </div>
     </div>

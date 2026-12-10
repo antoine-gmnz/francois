@@ -1,9 +1,16 @@
-// command-inspect §8 (design turn 16a "Unfolds in place"): the four bands of an
-// open step record — header, `$` line (or generic input JSON), output strip,
-// output body + fold footer. Pure DOM assembly; every decision it renders is
-// computed by ./step-detail (unit-tested there). Mounted by ToolRow, which owns
-// the fetch/open/loading state — this component only ever sees a resolved
-// `StepDetail`.
+// FRAN-46 (TC-5, Figma "Step thread" diff + motion spec "Expand / collapse"):
+// an open step is ONE surface — a --bg-card block, no border, no header strip,
+// no OUTPUT band. What reads inline is the change itself: the diff of an edit,
+// the `$` line and output of a command, the output of anything else. The
+// record's metadata (tool, cwd, runtime, output totals, raw input) is still
+// one keypress away behind "Inspect" — command-inspect's "what actually ran" —
+// on the same surface. The wall clock and duration moved to the step row's
+// tooltip (Block.tsx). A non-clean outcome (`exit 1`, `failed`) stays inline
+// in its danger colour: an error is a state, and states keep their colour.
+//
+// Pure DOM assembly; every decision it renders is computed by ./step-detail
+// (unit-tested there). Mounted by ToolRow, which owns the fetch/open/loading
+// state — this component only ever sees a resolved `StepDetail`.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, SquareTerminal } from 'lucide-react';
@@ -13,9 +20,13 @@ import { shellEnsure, shellWrite } from '../../lib/api';
 import { useMounted } from '../../lib/hooks/useMounted';
 import { parseAnsi } from './ansi';
 import {
+  editDiffBody,
+  numberDiffLines,
   stepHeaderGroups,
+  stepOutcome,
   stepOutputFooter,
   stepOutputTotals,
+  type NumberedDiffLine,
   type StepHeaderSegment,
   visibleStepOutputLines,
 } from './step-detail';
@@ -25,7 +36,6 @@ import {
   highlightShell,
   isUnifiedDiff,
   tokenizeUnifiedDiff,
-  type DiffLine,
   type SyntaxToken,
 } from './step-syntax';
 
@@ -37,49 +47,85 @@ export interface StepDetailPanelProps {
 }
 
 export default function StepDetailPanel({ detail, sessionId, onOpenShell }: StepDetailPanelProps) {
+  const [inspecting, setInspecting] = useState(false);
+  const { body } = detail;
+  const editDiff = useMemo(
+    () => (body.kind === 'generic' ? claudeEditDiffLines(detail.tool, body.inputJson) : null),
+    [body, detail.tool],
+  );
+  const outcome = stepOutcome(detail);
   return (
     <div className="step-detail">
-      <Header detail={detail} />
-      {detail.body.kind === 'command' ? (
-        <CommandLine
-          command={detail.body.command.command}
-          prompt={detail.tool.toLowerCase() === 'powershell' ? 'PS>' : '$'}
-          sessionId={sessionId}
-          onOpenShell={onOpenShell}
-        />
+      {body.kind === 'command' ? (
+        <>
+          <CommandLine
+            command={body.command.command}
+            prompt={detail.tool.toLowerCase() === 'powershell' ? 'PS>' : '$'}
+            sessionId={sessionId}
+            onOpenShell={onOpenShell}
+          />
+          <OutputBand output={body.output} />
+        </>
+      ) : editDiff !== null ? (
+        <DiffText lines={editDiffBody(editDiff)} />
+      ) : body.output.text !== '' ? (
+        <OutputBand output={body.output} />
       ) : (
-        <GenericInput tool={detail.tool} inputJson={detail.body.inputJson} />
+        <JsonInput json={body.inputJson} />
       )}
-      <OutputBand output={detail.body.output} />
+      {outcome && <div className="step-detail__outcome">{outcome}</div>}
+      {inspecting && <InspectRecord detail={detail} showsEditDiff={editDiff !== null} />}
+      <div className="step-detail__foot">
+        <button
+          type="button"
+          className="step-detail__inspect"
+          aria-expanded={inspecting}
+          onClick={() => setInspecting((v) => !v)}
+        >
+          {inspecting ? 'Hide record' : 'Inspect'}
+        </button>
+      </div>
     </div>
   );
 }
 
 /**
- * design brief §8: the tool segment carries its own tint, the rest of the
- * left group is plain, and the right group (clock · duration · outcome) is
- * pushed to the far edge — outcome only ever renders when the step did NOT
- * succeed cleanly (stepHeaderGroups), so its tint always reads as attention.
+ * command-inspect, behind "Inspect": everything the retired header and OUTPUT
+ * strip used to carry — tool · description · cwd · runtime, the output totals —
+ * plus what the calm view leaves out for its kind of step: the raw input of a
+ * generic step, the output of an edit (whose diff is the inline read).
  */
-function Header({ detail }: { detail: StepDetail }) {
-  const { left, right } = stepHeaderGroups(detail);
+function InspectRecord({ detail, showsEditDiff }: { detail: StepDetail; showsEditDiff: boolean }) {
+  const { left } = stepHeaderGroups(detail);
+  const { body } = detail;
   return (
-    <div className="step-detail__header">
-      <HeaderSegments segments={left} />
-      <span className="step-detail__header-right">
-        <HeaderSegments segments={right} />
-      </span>
+    <div className="step-detail__record">
+      <div className="step-detail__meta">
+        <Segments segments={left} />
+        {body.output.text !== '' && (
+          <>
+            <span className="step-detail__meta-sep"> · </span>
+            <span>{stepOutputTotals(body.output)}</span>
+          </>
+        )}
+      </div>
+      {body.kind === 'generic' && (
+        <>
+          {(showsEditDiff || body.output.text !== '') && <JsonInput json={body.inputJson} />}
+          {showsEditDiff && <OutputBand output={body.output} />}
+        </>
+      )}
     </div>
   );
 }
 
-function HeaderSegments({ segments }: { segments: StepHeaderSegment[] }) {
+function Segments({ segments }: { segments: StepHeaderSegment[] }) {
   return (
     <>
       {segments.map((seg, i) => (
         <span key={`${seg.tone}:${seg.text}`}>
-          {i > 0 && <span className="step-detail__header-sep"> · </span>}
-          <span className={`step-detail__header-seg step-detail__header-seg--${seg.tone}`}>{seg.text}</span>
+          {i > 0 && <span className="step-detail__meta-sep"> · </span>}
+          <span className={`step-detail__meta-seg step-detail__meta-seg--${seg.tone}`}>{seg.text}</span>
         </span>
       ))}
     </>
@@ -108,19 +154,6 @@ function JsonInput({ json }: { json: string }) {
       <SyntaxText tokens={tokens} />
     </pre>
   );
-}
-
-/**
- * A Claude Code Edit/MultiEdit/Write step's input carries old/new fragments,
- * not the JSON a reader wants to inspect — render the SAME diff colouring the
- * output band uses for a Codex Edit (step-syntax's claudeEditDiffLines turns
- * the fragment into the identical DiffLine shape), and fall back to the
- * pretty-printed JSON when the input doesn't parse or isn't one of those tools.
- */
-function GenericInput({ tool, inputJson }: { tool: string; inputJson: string }) {
-  const diffLines = useMemo(() => claudeEditDiffLines(tool, inputJson), [tool, inputJson]);
-  if (diffLines !== null) return <DiffText lines={diffLines} />;
-  return <JsonInput json={inputJson} />;
 }
 
 function CommandLine({
@@ -228,29 +261,35 @@ function AnsiText({ text }: { text: string }) {
 }
 
 /**
- * A Codex `Edit` step's output is a real unified diff (`git diff`-shaped) —
+ * An inline diff (Figma "Diff"): numbers in --text-faint, removed lines on
+ * --tint-danger, added on --tint-success, the `+`/`-` column dropped because
+ * the tint already says it. A Codex `Edit`'s output is a real unified diff —
  * ./step-syntax's isUnifiedDiff sniffs the WHOLE capture (the tail-biased
- * `show all` slice can drop the `--- `/`+++ ` headers off the top), then this
- * colours each visible line the same tokens the DIFF tab uses, so a Codex edit
- * and a `git diff` in the DIFF tab never disagree about what red and green mean.
+ * `show all` slice can drop the `--- `/`+++ ` headers off the top) — and is
+ * numbered off its hunk headers; a Claude edit's fragments carry no file line
+ * numbers, so its gutter is simply absent rather than invented.
  */
-function DiffText({ lines }: { lines: DiffLine[] }) {
+function DiffText({ lines }: { lines: NumberedDiffLine[] }) {
+  const numbered = lines.some((l) => l.no !== undefined);
   return (
-    <pre className="step-detail__output-body step-detail__diff">
+    <div className={'step-detail__diff' + (numbered ? ' step-detail__diff--numbered' : '')}>
       {lines.map((l, i) => (
         <div key={i} className={`step-detail__diff-line step-detail__diff-line--${l.kind}`}>
-          {l.text}
+          {numbered && <span className="step-detail__diff-no">{l.no ?? ''}</span>}
+          <span className="step-detail__diff-text">{l.text}</span>
         </div>
       ))}
-    </pre>
+    </div>
   );
 }
 
 function OutputDiff({ text }: { text: string }) {
-  const lines = useMemo(() => tokenizeUnifiedDiff(text), [text]);
+  const lines = useMemo(() => numberDiffLines(tokenizeUnifiedDiff(text)), [text]);
   return <DiffText lines={lines} />;
 }
 
+/** Captured output, straight onto the surface — no strip above it. A fold
+ *  footer still says when lines are hidden or were dropped at capture. */
 function OutputBand({ output }: { output: StepOutput }) {
   const [showAll, setShowAll] = useState(false);
   if (output.text === '') return null;
@@ -259,10 +298,6 @@ function OutputBand({ output }: { output: StepOutput }) {
   const isDiff = isUnifiedDiff(output.text);
   return (
     <div className="step-detail__output">
-      <div className="step-detail__output-strip">
-        <span className="step-detail__label">output</span>
-        <span>{stepOutputTotals(output)}</span>
-      </div>
       {isDiff ? <OutputDiff text={lines.join('\n')} /> : <AnsiText text={lines.join('\n')} />}
       {footer && (
         <div className="step-detail__fold">
