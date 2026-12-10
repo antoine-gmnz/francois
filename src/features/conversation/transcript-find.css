@@ -1,0 +1,97 @@
+/* FRAN-62 (TC-14): ⌘F in the transcript, the density foot line, and the flash
+   on a revealed block. Quiet chrome — colour is for state, so the hit is marked
+   by a surface step, not an accent. */
+
+.transcript-find {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 10px;
+  background: var(--bg-raised);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-6, 6px);
+  /* A floating layer — the one place a shadow survives (design 9a). */
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.28);
+}
+.transcript-find__input {
+  width: 220px;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--text-primary);
+  font: var(--type-mono);
+}
+.transcript-find__input::placeholder {
+  color: var(--text-faint);
+}
+.transcript-find__count {
+  min-width: 64px;
+  text-align: right;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.transcript-find__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-4);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.transcript-find__btn:hover:not(:disabled) {
+  background: var(--bg-selected);
+  color: var(--text-primary);
+}
+.transcript-find__btn:disabled {
+  color: var(--text-disabled);
+  cursor: default;
+}
+
+/* The foot line: "Focus · 9 steps and 2 turns folded · v for Detailed". A
+   button — the switch is one click away as well as one key. */
+.conv-density-hint {
+  display: block;
+  margin: 12px auto 4px;
+  padding: 2px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-4);
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+  cursor: pointer;
+}
+.conv-density-hint:hover {
+  color: var(--text-muted);
+  background: var(--bg-card);
+}
+
+/* The block a reveal landed on: one surface step, fading back. */
+.conv-reveal-hit {
+  border-radius: var(--radius-4);
+  animation: conv-reveal-hit 1600ms var(--ease-calm);
+}
+@keyframes conv-reveal-hit {
+  0%,
+  40% {
+    background: var(--bg-selected);
+  }
+  100% {
+    background: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No fade: the step holds while the class is on, then simply ends. */
+  .conv-reveal-hit {
+    animation: none;
+    background: var(--bg-selected);
+  }
+}

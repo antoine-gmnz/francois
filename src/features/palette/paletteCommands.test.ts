@@ -370,3 +370,32 @@ describe('Code: language server commands (code-editor-lsp FR-15)', () => {
     expect(api.lspStop).toHaveBeenCalledWith({ root, language: 'rust' });
   });
 });
+
+// FRAN-62 (TC-14): the palette twin of `v`.
+describe('toggle-density palette command', () => {
+  beforeEach(() => {
+    mockStorage();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('flips the active session density, persisted per session, and the hint follows', async () => {
+    const { useStore, byId } = await freshModules();
+    const { useDensityStore, resolveDensity } = await import('../../lib/densityStore');
+    useStore.setState({ activeSessionId: 's1' });
+    const cmd = byId('toggle-density');
+    expect(cmd.hint?.()).toBe('now Focus');
+    expect(cmd.enabled?.({ ...ctx, activeSessionId: 's1' })).toBe(true);
+
+    cmd.run({ ...ctx, activeSessionId: 's1' });
+    expect(resolveDensity(useDensityStore.getState(), 's1')).toBe('detailed');
+    expect(resolveDensity(useDensityStore.getState(), 's2')).toBe('focus');
+    expect(cmd.hint?.()).toBe('now Detailed');
+  });
+
+  it('is disabled with no session', async () => {
+    const { byId } = await freshModules();
+    expect(byId('toggle-density').enabled?.(ctx)).toBe(false);
+  });
+});

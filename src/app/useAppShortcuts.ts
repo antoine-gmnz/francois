@@ -4,6 +4,7 @@ import { clampPaneIndex, focusedSessionId, focusedTab, paneCount } from '../lib/
 import { pendingOrchestratorIds } from '../lib/orchestrator-attention';
 import { useOrchestratorStore } from '../lib/orchestratorStore';
 import { sessionCapability } from '../lib/runtimeCapability';
+import { useDensityStore } from '../lib/densityStore';
 import { useStore, type MainTab, type Pane } from '../lib/store';
 import { buildShortcutActions } from './appShell';
 import { suppressSingleKeyShortcut } from './shortcut-guard';
@@ -195,6 +196,9 @@ export function useAppShortcuts(state: AppShortcutState): void {
           return sessionCapability(meta, 'subagents');
         },
         notifyUnavailable: (reason) => showToast(reason, 'error'),
+        toggleDensity: (sessionId) => {
+          useDensityStore.getState().toggleSessionDensity(sessionId);
+        },
       });
       const action = actions[e.key];
       if (action) action();

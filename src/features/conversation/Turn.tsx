@@ -54,6 +54,7 @@ function TurnImpl({
   speaker,
   density = DEFAULT_DENSITY,
   promptAt,
+  reveal,
 }: {
   turn: TranscriptTurn;
   /** The session's model, shown on a reply. Absent on an agent trail or before meta lands. */
@@ -77,6 +78,13 @@ function TurnImpl({
   density?: TranscriptDensity;
   /** FRAN-60: the stamp of the prompt this reply answers — where "Worked" starts when the reply's own blocks carry none. */
   promptAt?: number;
+  /**
+   * FRAN-62: a reveal (search hit, jump to step) aimed at one of this turn's
+   * blocks — passed ONLY to the turn holding it, like planBlockId, so every
+   * other Turn's memo still bails. A new `seq` opens the work line if the
+   * block folded into it.
+   */
+  reveal?: { blockId: string; seq: number };
 }) {
   const startedAt = turnStartedAt(turn);
   // A reply states what it cost; a prompt states its clock, in its label.
@@ -118,6 +126,13 @@ function TurnImpl({
     () => (fold === null ? [] : fold.segments.flatMap((s) => (s.kind === 'block' && s.block.kind === 'tool' && s.block.isStreaming ? [s.block] : []))),
     [fold],
   );
+  // FRAN-62: open the work line under a reveal aimed into it — decided during
+  // render, so the row is in the DOM by the commit the host scrolls after.
+  const [revealSeen, setRevealSeen] = useState<number | undefined>(undefined);
+  if (reveal !== undefined && reveal.seq !== revealSeen) {
+    setRevealSeen(reveal.seq);
+    if (!workOpen && work?.kind === 'work' && work.steps.some((s) => s.block.blockId === reveal.blockId)) setWorkOpen(true);
+  }
   const leaving = useFoldingOut(liveSteps, work?.kind === 'work' ? work.steps : NO_STEPS);
 
   const ctx: BodyCtx = { sessionId, onOpenShell, planBlockId, live, rowOverride: rowOverride ?? null, sent, blocks: turn.blocks };
@@ -227,7 +242,7 @@ function renderBody(segments: FoldSegment[], ctx: BodyCtx, focus?: FocusCtx) {
   // the tree never changes shape); a rail's rows arrive one by one inside it
   // (ToolRow), which is what lets a row appended to an existing rail fade in.
   const piece = (id: string, node: React.ReactNode) => (
-    <Arrive key={id} id={id} className="turn__piece" off={sent}>
+    <Arrive key={id} id={id} className="turn__piece" off={sent} anchor={id}>
       {node}
     </Arrive>
   );

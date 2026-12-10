@@ -6,7 +6,7 @@
 // the flags stay the source of truth for "Settings is open, and on which half":
 //
 //   projectsOpen → a PROJECT page (General, MCP servers, Cohorte — the sub-page is local)
-//   accountsOpen → the Accounts page
+//   accountsOpen → an APP page (Accounts, Appearance — the sub-page is local)
 //
 // Keeping a flag up while Settings is open is also what keeps the app-wide
 // single-letter shortcuts suppressed (useAppShortcuts / useSidebarKeyboard /
@@ -14,7 +14,7 @@
 // (`flagsForPage`); a flag raised from elsewhere while open is a new request
 // and wins (`resolveSettingsPage`).
 
-export type SettingsPage = 'general' | 'mcp' | 'cohorte' | 'accounts';
+export type SettingsPage = 'general' | 'mcp' | 'cohorte' | 'accounts' | 'appearance';
 
 export interface SettingsFlags {
   projectsOpen: boolean;
@@ -29,17 +29,22 @@ export function isProjectPage(page: SettingsPage | null): boolean {
   return page === 'general' || page === 'mcp' || page === 'cohorte';
 }
 
+/** FRAN-62: the app-wide pages ride the accounts flag, as the project pages ride the projects one. */
+export function isAppPage(page: SettingsPage | null): boolean {
+  return page === 'accounts' || page === 'appearance';
+}
+
 /** Which page shows after the flags moved from `prev` to `next`. */
 export function resolveSettingsPage(prev: SettingsFlags, next: SettingsFlags, current: SettingsPage | null): SettingsPage | null {
   if (next.accountsOpen && !prev.accountsOpen) return 'accounts';
   if (next.projectsOpen && !prev.projectsOpen) return 'general';
   if (!isSettingsOpen(next)) return null;
-  if (current === 'accounts' && next.accountsOpen) return 'accounts';
+  if (isAppPage(current) && next.accountsOpen) return current;
   if (isProjectPage(current) && next.projectsOpen) return current;
   return next.accountsOpen ? 'accounts' : 'general';
 }
 
 /** The flags that mean "on this page": exactly one is set. */
 export function flagsForPage(page: SettingsPage): SettingsFlags {
-  return page === 'accounts' ? { projectsOpen: false, accountsOpen: true } : { projectsOpen: true, accountsOpen: false };
+  return isAppPage(page) ? { projectsOpen: false, accountsOpen: true } : { projectsOpen: true, accountsOpen: false };
 }

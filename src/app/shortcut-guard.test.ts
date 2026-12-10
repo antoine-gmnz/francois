@@ -67,3 +67,12 @@ describe('suppressSingleKeyShortcut (FR-14)', () => {
     expect(suppressSingleKeyShortcut(key('o'), { mainTab: 'session', target: el('BODY') })).toBe(false);
   });
 });
+
+// FRAN-62: `v` (density) must never fire while the user types in the composer.
+describe('the density key while typing', () => {
+  it('suppresses v in the composer textarea, but not on the transcript', () => {
+    expect(suppressSingleKeyShortcut(key('v'), { mainTab: 'session', target: el('TEXTAREA') })).toBe(true);
+    expect(suppressSingleKeyShortcut(key('V', { shiftKey: true }), { mainTab: 'session', target: el('TEXTAREA') })).toBe(true);
+    expect(suppressSingleKeyShortcut(key('v'), { mainTab: 'session', target: el('BODY') })).toBe(false);
+  });
+});
