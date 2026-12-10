@@ -328,14 +328,14 @@
 button.conduct-row {
   cursor: pointer;
 }
-.conduct-row__detail {
+.conduct-row .conduct-row__detail {
   font: var(--type-small);
 }
-.conduct-row--attention .toolrow__dot::after {
+.conduct-row.conduct-row--attention .toolrow__dot::after {
   background: var(--state-attention);
 }
-.conduct-row--attention .toolrow__name,
-.conduct-row--attention:hover .toolrow__name {
+.conduct-row.conduct-row--attention .toolrow__name,
+.conduct-row.conduct-row--attention:hover .toolrow__name {
   color: var(--state-attention-text);
   font: var(--type-ui-medium);
 }
