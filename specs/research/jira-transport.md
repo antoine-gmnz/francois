@@ -20,8 +20,10 @@ transition, hand-back comment, worklog)? Fixtures for JI-2 are in
 
 The reasons below are listed most decisive first:
 
-1. **`acli` cannot list a work item's transitions.** `acli jira workitem transition` only
-   takes `--status <name>` (the help is quoted in §2). The epic's rule 66 is that *a status
+1. **`acli` 1.3.42 has no command or flag that lists a work item's transitions.**
+   `acli jira workitem transition` only takes `--status <name>` (the help is quoted in §2).
+   Whether `view --fields "*all" --json` happens to carry them was not testable while logged
+   out. The epic's rule 66 is that *a status
    the workflow lacks is ignored, never guessed*, and Settings › Jira must offer the
    workflow's real statuses. With `acli` that needs a second channel anyway. REST has it in
    one call: `GET /rest/api/3/issue/{key}/transitions`.
@@ -33,9 +35,10 @@ The reasons below are listed most decisive first:
    `failed to fetch work item details` on stderr that does not separate "logged out" from
    "network" or "no such issue". A client would have to parse every body and still guess.
    REST gives HTTP status codes (`401`, `403`, `404`, `400` with `errorMessages`).
-4. **Atlassian is retiring `acli`.** Its install page says it is "supported for now" but
-   will be deprecated in favour of the Teamwork Graph CLI, and each version is supported for
-   six months. That makes it a moving dependency for a feature meant to last.
+4. **Atlassian is retiring `acli`.** As read on 2026-12-10 by a fetch sub-agent (the page
+   was not quoted directly), `developer.atlassian.com/cloud/acli/guides/install-windows/`
+   says the Teamwork Graph CLI is now recommended, `acli` is "supported for now" but will be
+   deprecated, and each version is supported for six months. That makes it a moving dependency for a feature meant to last.
 5. **The `gh`/`glab` analogy breaks on PATH and WSL.** Jira is a remote API, not a
    repository tool. The core does not need to run it where the code lives, so there is no
    login-shell PATH lookup (`process_util::resolve_program`), no `wsl.exe -d … -- acli`
@@ -57,10 +60,20 @@ is a precedent for holding it:
   - No `keyring` crate is in `Cargo.toml` today. Adding one (macOS Keychain, Windows
     Credential Manager, Secret Service) is a possible follow-up, but it is not needed for
     v1 and Secret Service is often missing on bare Linux.
-- **Auth scheme:** HTTP Basic with `email:api_token`, against
-  `https://<site>.atlassian.net/rest/api/3/…`. The user creates the token at
-  `id.atlassian.com/manage-profile/security/api-tokens`. OAuth 3LO would need a registered
-  Atlassian app plus a redirect handler, which is out of scope for v1.
+- **Auth scheme** (verified against Atlassian's "Manage API tokens" and "Basic auth for
+  REST APIs" pages on 2026-12-10): HTTP Basic with `base64(email:api_token)`. The user
+  creates the token at `id.atlassian.com/manage-profile/security/api-tokens`.
+  - **Unscoped** tokens call the site directly: `https://<site>.atlassian.net/rest/api/3/…`.
+  - **Scoped** tokens must go through the gateway,
+    `https://api.atlassian.com/ex/jira/{cloudId}/rest/api/3/…`, with the same Basic
+    header. Settings should therefore store the `cloudId` as well (it is public, from
+    `GET https://<site>.atlassian.net/_edge/tenant_info`) and pick the base URL from the
+    token kind, or try the site URL first and fall back to the gateway on `401`.
+  - **Tokens expire**: after 1 to 365 days, one year by default. A `401` on a token that
+    used to work must surface as "reconnect Jira", not as a generic error. Settings should
+    show when the token was saved.
+  - OAuth 3LO would need a registered Atlassian app plus a redirect handler, which is out
+    of scope for v1.
 - **Keep the seam.** `JiraClient` stays a trait. If the Teamwork Graph CLI matures and gains
   transitions and worklog, it can be a second implementation.
 
@@ -71,9 +84,10 @@ is a precedent for holding it:
 | `acli` download, version, help tree, logged-out exit codes and streams | **verified** (Windows, `acli 1.3.42-stable`) |
 | `acli` authenticated `--json` output shapes | **not captured** (no session, no interactive login allowed) |
 | Jira data on the site: issue, JQL result, transitions, statuses, field list, comments | **verified live** (Atlassian MCP, read-only) |
-| REST v3 envelopes (`self`, `nextPageToken`/`isLast`, ADF) | **documented only** (Atlassian REST v3 docs); values filled from the live reads |
+| REST v3 envelopes (`self`, `nextPageToken`/`isLast`, ADF, transition flags, status codes in §3) | **from knowledge of the public docs, not re-verified**: the v3 reference pages returned no readable content to the fetcher. Values are live; envelopes must be re-captured (see §5). |
+| API-token auth, expiry, scoped vs unscoped | **verified** against Atlassian's support and developer pages |
 | Writes (comment, transition) on FRAN-27 | **not performed.** Through MCP they would prove nothing about either candidate transport, and `acli` was not logged in. FRAN-27 is unchanged (`À faire`, no comment). |
-| Offline behaviour | **untested** for `acli`, since a logged-out `acli` fails before any network use. REST offline is a `ureq` transport error (`ureq::Error::Transport`), which is distinct from any HTTP status. |
+| Offline behaviour | **untested** for `acli` (whether a logged-out `acli` touches the network was not checked). REST offline is a `ureq` transport error (`ureq::Error::Transport`), which is distinct from any HTTP status. |
 | WSL | **untested.** This machine has only the `docker-desktop` / `rancher-desktop` distros and no bash. Moot under the recommendation, because REST runs natively in the core. |
 
 ## 2. `acli` facts
@@ -87,7 +101,7 @@ download was **not Authenticode-signed** (`Get-AuthenticodeSignature` → `NotSi
 
 | Need | `acli` command | `--json` |
 |---|---|---|
-| JQL search | `acli jira workitem search --jql "<jql>" --fields "<f,…>" --limit 50 --json` (`--paginate` ignores `--limit`) | yes |
+| JQL search | `acli jira workitem search --jql "<jql>" --fields "<f,…>" --limit 50 --json` (`--paginate` fetches every page) | yes |
 | One ticket | `acli jira workitem view <KEY> --fields "*all" --json` (default fields: `key,issuetype,summary,status,assignee,description`) | yes |
 | Comments | `acli jira workitem comment list --key <KEY> --json [--limit N] [--order +created] [--paginate]` | yes |
 | **List transitions** | **none** | — |
@@ -129,7 +143,7 @@ Base `https://<site>.atlassian.net`, header `Authorization: Basic base64(email:t
 |---|---|---|---|
 | Auth probe | `GET /rest/api/3/myself` | 200 | `rest/myself.json` |
 | JQL search | `POST /rest/api/3/search/jql`, body `{jql, maxResults: 50, fields: […]}`; page with `nextPageToken` until `isLast` (the old `/search` with `startAt`/`total` is deprecated) | 200 | `rest/search_jql.json`, `rest/search_jql_empty.json`, `rest/requests/search_jql.json` |
-| One ticket | `GET /rest/api/3/issue/{key}?fields=summary,issuetype,parent,project,status,priority,labels,assignee,reporter,created,updated,comment,description` (`comment` embeds up to 20 comments) | 200 / 404 | `rest/issue_FRAN-27.json`, `rest/error_issue_not_found.json` |
+| One ticket | `GET /rest/api/3/issue/{key}?fields=summary,issuetype,parent,project,status,priority,labels,assignee,reporter,created,updated,comment,worklog,description` (the embedded `comment` is capped, so read all comments with the next call) | 200 / 404 | `rest/issue_FRAN-27.json`, `rest/error_issue_not_found.json` |
 | Comments (all) | `GET /rest/api/3/issue/{key}/comment?orderBy=created&maxResults=100` | 200 | `rest/comments_FRAN-27.json`, `rest/comments_one.json` |
 | Transitions | `GET /rest/api/3/issue/{key}/transitions` | 200 | `rest/transitions_FRAN-27.json` |
 | Transition | `POST /rest/api/3/issue/{key}/transitions`, body `{"transition":{"id":"21"}}` | **204** | `rest/requests/transition.json` |
@@ -150,8 +164,9 @@ status.
   including `À faire` itself, which is the team-managed "any status → any status" pattern.
   There is **no review status**, which confirms the epic's example: hand-back has nothing to
   map to on FRAN and must be skipped, not guessed.
-- **Localisation**: `issuetype.name` comes back in the *caller's* language (`Tâche` on the
-  issue, `Task` from the project-statuses endpoint), and status names are the workflow's own
+- **Display names are not stable**: the same issue type is `Tâche` on the issue and `Task`
+  from the project-statuses endpoint. The likely cause is localisation, but that was not
+  proven. Status names are the workflow's own
   French names. JI-2 must key on ids and on `statusCategory.key`
   (`new|indeterminate|done`). The epic's mapping "Bug → `bug`" should match on the issue
   type's id per project (or `untranslatedName` where present), not on `name`.
@@ -159,9 +174,12 @@ status.
   or Markdown flattener (paragraph, heading, bulletList/orderedList, listItem, codeBlock,
   text with `strong`/`code`/`link` marks, taskList/taskItem; everything else as plain text).
   The same applies to comment bodies.
-- The JQL default in the epic (`sprint in openSprints()`) needs a Scrum board; FRAN is a
-  team-managed (`simplified: true`) project. Validate the JQL in Settings with a 1-result
-  search rather than assuming.
+- The epic's default JQL
+  (`assignee = currentUser() AND sprint in openSprints() AND statusCategory != Done`) runs
+  without error on this site but returns **0 issues**: the FRAN-26 children are unassigned
+  and in no sprint. The empty state of the picker will be the common first experience, so
+  it should point at Settings › Jira to change the JQL. Validate a user's JQL with a
+  1-result search on save.
 
 ## 4. Decision 4: where acceptance criteria come from
 
@@ -173,7 +191,10 @@ issuelinks, issuerestriction, issuetype, labels, parent, priority, project, repo
 summary`.
 
 The criteria in FRAN tickets are an `## Critères d'acceptation` heading followed by a bullet
-list whose items start with **literal `[ ] ` text**. They are not an ADF `taskList`.
+list whose items start with `[ ] `. The connector returns that text escaped (`\[ \]`), which
+suggests **literal text rather than an ADF `taskList`**. This is inferred: the HTML/ADF view
+could not be obtained (the connector answered in Markdown both times), so check it in the
+first REST capture.
 
 Proposal for JI-2/JI-3:
 - Default to the **description section**: the first `heading` node whose text matches a
@@ -195,4 +216,5 @@ Proposal for JI-2/JI-3:
   if an `acli` implementation of `JiraClient` is ever wanted. It is not needed for the
   REST path.
 - Before JI-2 freezes its serde structs, re-capture `rest/*.json` with one authenticated
-  `curl -u email:token` per call. The envelopes here follow the docs; the values are live.
+  `curl -u email:token` per call. The values are live, but the envelopes were written from
+  knowledge of the public docs and were not re-verified in this spike.
