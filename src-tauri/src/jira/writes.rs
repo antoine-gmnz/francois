@@ -16,7 +16,7 @@
 //! status name, so nothing is mapped to a "closest" status — and Jira's refusal comes back as
 //! `failed`.
 
-use super::client::JiraClient;
+use super::client::{Issue, JiraClient};
 use super::{project_of, JiraSettings, JiraWriteKind, JiraWriteResult, WriteOutcome, WriteReason};
 use crate::ipc::{AppError, ErrorCode};
 use serde_json::json;
@@ -99,18 +99,39 @@ fn gate(
     None
 }
 
+/// §7 *moved*: every write targets the issue id, and the issue may have moved to another
+/// project since the session was started (or the webview paired an id with a key it does not
+/// belong to). Read the issue the id names and gate on ITS project — a stored key is never
+/// trusted for the mapping. A ticket that cannot be read (deleted, no access) fails the line.
+fn live_issue(
+    kind: JiraWriteKind,
+    client: &dyn JiraClient,
+    settings: &JiraSettings,
+    issue_id: &str,
+    at: i64,
+) -> Result<Issue, Box<JiraWriteResult>> {
+    let issue = client
+        .issue(issue_id)
+        .map_err(|e| Box::new(failed(kind, e, at)))?;
+    if settings.project_for(&issue.project_key).is_none() {
+        return Err(Box::new(skipped(kind, WriteReason::NotMapped, at)));
+    }
+    Ok(issue)
+}
+
 /// FR-33 for either transition: read the current status, resolve the saved name against the
 /// offered transitions, move. `target` is already gated and non-empty.
 fn transition_to(
     kind: JiraWriteKind,
     client: &dyn JiraClient,
+    settings: &JiraSettings,
     issue_id: &str,
     target: &str,
     at: i64,
 ) -> JiraWriteResult {
-    let current = match client.issue(issue_id) {
+    let current = match live_issue(kind, client, settings, issue_id, at) {
         Ok(issue) => issue.status.name,
-        Err(e) => return failed(kind, e, at),
+        Err(r) => return *r,
     };
     if same(&current, target) {
         return skipped(kind, WriteReason::Already, at);
@@ -135,7 +156,7 @@ fn picked(status: Option<&str>) -> Option<&str> {
 
 /// FR-18 step 3 / FR-31. `ticked` is the modal's per-ticket switch. Disabled (Jira turned off,
 /// the Settings switch off, or unticked) and no status picked are decided before any call.
-/// `jira_start` validated the mapping a moment earlier, so no `notMapped` check here.
+/// `jira_start` validated the key's mapping; the issue the id names is checked again here.
 pub fn start_transition(
     client: &dyn JiraClient,
     settings: &JiraSettings,
@@ -150,7 +171,7 @@ pub fn start_transition(
     let Some(target) = picked(settings.writes.start_status.as_deref()) else {
         return skipped(kind, WriteReason::NoStatus, now);
     };
-    transition_to(kind, client, issue_id, target, now)
+    transition_to(kind, client, settings, issue_id, target, now)
 }
 
 /// The ticket a hand back writes to: Jira's stable id (every write targets it, FR-19) and the
@@ -181,7 +202,7 @@ pub fn hand_back_transition(
     let Some(status) = picked(settings.writes.hand_back_status.as_deref()) else {
         return skipped(kind, WriteReason::NoStatus, now);
     };
-    transition_to(kind, client, target.issue_id, status, now)
+    transition_to(kind, client, settings, target.issue_id, status, now)
 }
 
 /// FR-34. `body` is posted byte for byte: the modal composes the PR link into the text it shows
@@ -202,6 +223,9 @@ pub fn comment(
         now,
     ) {
         return r;
+    }
+    if let Err(r) = live_issue(kind, client, settings, target.issue_id, now) {
+        return *r;
     }
     match client.add_comment(target.issue_id, body) {
         Ok(()) => done(kind, now),
@@ -226,6 +250,9 @@ pub fn worklog(
         now,
     ) {
         return r;
+    }
+    if let Err(r) = live_issue(kind, client, settings, target.issue_id, now) {
+        return *r;
     }
     let started = now.saturating_sub((seconds as i64).saturating_mul(1000));
     match client.add_worklog(target.issue_id, seconds, started) {
@@ -346,8 +373,16 @@ mod tests {
         }
     }
 
+    /// Mapped ORB (the fake issue's project), start status picked.
     fn settings(status: Option<&str>) -> JiraSettings {
-        let mut s = JiraSettings::default();
+        let mut s = JiraSettings {
+            mappings: vec![JiraProjectMapping {
+                jira_project_key: "ORB".into(),
+                project_id: "p1".into(),
+                base_branch: None,
+            }],
+            ..JiraSettings::default()
+        };
         s.writes.start_status = status.map(String::from);
         s
     }
@@ -521,6 +556,38 @@ mod tests {
         assert!(f.calls().is_empty());
     }
 
+    /// §7 *moved*: the session's key stays ORB-412, but the issue it targets by id now lives in
+    /// SEC, which is unmapped — the live project decides, not the stored key.
+    fn moved_to_sec(current: &str, offered: Option<&[&str]>) -> FakeClient {
+        let mut f = fake(current, offered);
+        let moved = f.issues.get_mut("10042").unwrap();
+        moved.key = "SEC-9".into();
+        moved.project_key = "SEC".into();
+        f
+    }
+
+    #[test]
+    fn a_ticket_moved_to_an_unmapped_project_gets_no_hand_back_write() {
+        let f = moved_to_sec("In Progress", Some(&["In Review"]));
+        let out = hand_back(&f, &hb_settings(Some("In Review")), &T, &all_lines(), 5);
+        assert_eq!(out.len(), 3);
+        for r in &out {
+            assert_eq!(r.outcome, WriteOutcome::Skipped, "{r:?}");
+            assert_eq!(r.reason, Some(WriteReason::NotMapped), "{r:?}");
+        }
+        assert!(writes(&f).is_empty(), "{:?}", f.calls());
+    }
+
+    #[test]
+    fn a_start_on_an_issue_of_an_unmapped_project_is_not_mapped() {
+        // jira_start trusts the webview's id/key pair: the id is checked against Jira here.
+        let f = moved_to_sec("To Do", Some(&["In Progress"]));
+        let r = start_transition(&f, &settings(Some("In Progress")), "10042", true, 1);
+        assert_eq!(r.outcome, WriteOutcome::Skipped);
+        assert_eq!(r.reason, Some(WriteReason::NotMapped));
+        assert!(writes(&f).is_empty(), "{:?}", f.calls());
+    }
+
     #[test]
     fn no_hand_back_status_picked_is_no_status() {
         let f = fake("In Progress", Some(&["In Review"]));
@@ -616,7 +683,7 @@ mod tests {
     }
 
     #[test]
-    fn a_deleted_ticket_fails_the_transition_and_the_later_lines_still_run() {
+    fn a_deleted_ticket_fails_every_line_and_posts_nothing() {
         let f = FakeClient {
             issue_error: Some(AppError::new(ErrorCode::JiraTicketNotFound, "gone")),
             ..fake("In Progress", Some(&["In Review"]))
@@ -627,15 +694,18 @@ mod tests {
             out[0].error.as_ref().unwrap().code,
             ErrorCode::JiraTicketNotFound
         );
+        // §7 *deleted*: every write is disabled — each line still reports, none is posted.
         assert_eq!(out.len(), 3);
-        assert!(f.calls().iter().any(|c| c == "add_comment 10042"));
+        assert!(out.iter().all(|r| r.outcome == WriteOutcome::Failed));
+        assert!(writes(&f).is_empty(), "{:?}", f.calls());
     }
 
     #[test]
     fn a_key_with_digits_or_underscore_is_gated_on_its_own_project() {
         let mut s = hb_settings(None);
         s.mappings[0].jira_project_key = "A_1".into();
-        let f = fake("In Progress", None);
+        let mut f = fake("In Progress", None);
+        f.issues.get_mut("10042").unwrap().project_key = "A_1".into();
         let mapped = Target {
             issue_id: "10042",
             issue_key: "A_1-7",

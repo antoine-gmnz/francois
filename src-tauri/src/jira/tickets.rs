@@ -193,7 +193,8 @@ pub fn get(
     let issue = client.issue(key)?;
     let moved_to = (issue.key != key).then(|| issue.key.clone());
     // A moved ticket keeps the requested mapping when its new project is unmapped; its writes
-    // are disabled on that ground (§7 *moved*), which is the Ticket tab's business (JI-7/JI-8).
+    // are refused on that ground (§7 *moved*) by `writes.rs`, which gates on the live issue's
+    // project, and the Hand back dialog disables them from `movedTo`.
     let project_id = settings
         .project_for(&issue.project_key)
         .unwrap_or(requested)

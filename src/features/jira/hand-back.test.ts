@@ -98,6 +98,16 @@ describe('handBackPlan', () => {
     expect(handBackPlan(settings(), 'ORB-412', null, null, 'JIRA_UNREACHABLE').comment.disabled).toBe(false);
   });
 
+  it('disables every write for a ticket moved to an unmapped project (§7 moved)', () => {
+    const moved = { ...detail(), movedTo: 'SEC-9' };
+    const plan = handBackPlan(settings(), 'ORB-412', moved, null);
+    expect([plan.transition.disabled, plan.comment.disabled, plan.worklog.disabled]).toEqual([true, true, true]);
+    expect(plan.comment.note).toBe('SEC is no longer mapped — Settings › Jira');
+    // Moved within mapped projects: still writable.
+    const mapped = settings({}, { mappings: [{ jiraProjectKey: 'ORB', projectId: 'p1' }, { jiraProjectKey: 'SEC', projectId: 'p1' }] });
+    expect(handBackPlan(mapped, 'ORB-412', moved, null).comment.disabled).toBe(false);
+  });
+
   it('skips the PR line when a PR already exists', () => {
     const plan = handBackPlan(settings(), 'ORB-412', detail(), { number: 128, url: 'u', state: 'open' });
     expect(plan.pr).toMatchObject({ disabled: true, note: 'PR #128 already open' });

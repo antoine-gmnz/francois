@@ -57,7 +57,7 @@ function projectOf(key: string): string {
 export function handBackPlan(
   settings: JiraSettings,
   key: string,
-  detail: Pick<JiraTicketDetail, 'transitions'> | null,
+  detail: (Pick<JiraTicketDetail, 'transitions'> & Partial<Pick<JiraTicketDetail, 'movedTo'>>) | null,
   existingPr: KnownPr | null,
   detailError: string | null = null,
 ): HandBackPlan {
@@ -73,7 +73,8 @@ export function handBackPlan(
   if (!settings.enabled) {
     return { pr, transition: { ...hidden, from, to }, comment: hidden, worklog: hidden };
   }
-  const project = projectOf(key);
+  // §7 *moved*: the writes target the issue id, so the project that counts is where it lives now.
+  const project = projectOf(detail?.movedTo ?? key);
   const blocked =
     !settings.mappings.some((m) => m.jiraProjectKey === project)
       ? `${project} is no longer mapped — Settings › Jira`
