@@ -13,6 +13,7 @@
 // A child's own approval never moves the orchestrator: k is a suffix on its line, not a band.
 
 import type { SessionId, SessionMeta } from '../../contract/common';
+import { statusNeedsAttention } from '../../contract/fleet-board';
 import type { FleetState } from '../../contract/orchestrator';
 
 export type OrchestratorPhase =
@@ -77,6 +78,18 @@ export function pendingOrchestratorIds(
     if (s.orchestrator && fleets[s.id]?.pending) out.add(s.id);
   }
   return out;
+}
+
+/**
+ * FR-21 — the ONE "needs you" rule for every app-wide surface (the app bar's waiting badge and
+ * its jump, the rail, the palette's Overview hint, the pane focus walk, the Overview): parked on
+ * an approval or a question, or an orchestrator whose plan waits on you (`pendingOrchestratorIds`).
+ */
+export function sessionNeedsYou(
+  session: Pick<SessionMeta, 'id' | 'status'>,
+  pendingIds: ReadonlySet<SessionId> = new Set(),
+): boolean {
+  return statusNeedsAttention(session.status) || pendingIds.has(session.id);
 }
 
 /** What a plan notification names as the ask ("<name> · needs approval: spawn 3 sessions"). */

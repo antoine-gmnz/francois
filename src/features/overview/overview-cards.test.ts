@@ -16,6 +16,7 @@ import {
   overviewHeadline,
   overviewSubtitle,
   parseGroupBy,
+  planCardOutput,
   rankCards,
   stateCards,
 } from './overview-cards';
@@ -83,6 +84,44 @@ describe('rankCards / stateCards', () => {
   it('drops the quiet sessions from the by-state grid', () => {
     expect(stateCards(sessions, map).map((c) => c.session.id)).not.toContain('idle');
     expect(stateCards(sessions, map)).toHaveLength(6);
+  });
+});
+
+describe('a pending orchestrator plan (orchestrator FR-21)', () => {
+  const pending = new Set(['orch']);
+  const sessions = [session('run', 'running', 10), session('orch', 'idle', 5), session('ask', 'awaiting_approval', 0)];
+
+  it('is a plan card that needs you, whether the orchestrator is idle or running', () => {
+    expect(cardKind(session('orch', 'idle'), undefined, pending)).toBe('plan');
+    expect(cardKind(session('orch', 'running'), derived(3), pending)).toBe('plan');
+    expect(cardKind(session('orch', 'done'), derived(3), pending)).toBe('plan');
+    expect(cardKind(session('orch', 'idle'), undefined)).toBe('idle');
+    expect(needsYou('plan')).toBe(true);
+  });
+
+  it('an orchestrator parked on its own ask keeps that card (and its inline Allow · Deny)', () => {
+    expect(cardKind(session('orch', 'awaiting_approval'), undefined, pending)).toBe('approval');
+    expect(cardKind(session('orch', 'awaiting_input'), undefined, pending)).toBe('question');
+  });
+
+  it('joins the by-state grid with the approvals, so the headline names something carded', () => {
+    const cards = stateCards(sessions, new Map(), pending);
+    expect(cards.map((c) => [c.session.id, c.kind])).toEqual([
+      ['ask', 'approval'],
+      ['orch', 'plan'],
+      ['run', 'running'],
+    ]);
+    expect(cards.filter((c) => needsYou(c.kind))).toHaveLength(2);
+  });
+
+  it('reads *Wants to spawn N sessions*', () => {
+    expect(planCardOutput(3)).toBe('Wants to spawn 3 sessions');
+    expect(planCardOutput(1)).toBe('Wants to spawn 1 session');
+  });
+
+  it('is not counted again in the subtitle (it is in the headline)', () => {
+    expect(overviewSubtitle(totals({ idle: 2, running: 1 }, 0, 3), [], [session('orch', 'idle')])).toBe('1 running · 1 idle');
+    expect(overviewSubtitle(totals({ idle: 1 }, 0, 1), [], [session('orch', 'idle')])).toBe('All quiet');
   });
 });
 

@@ -1,7 +1,8 @@
 import { Fragment, useMemo } from 'react';
 import type { SessionId } from '../../contract/common';
-import { statusNeedsAttention } from '../../contract/fleet-board';
+import { usePendingOrchestratorIds } from '../lib/hooks/usePendingOrchestratorIds';
 import { focusedSessionId, paneIndicesOf, railOrder, railPinnedCount } from '../lib/layoutStore';
+import { sessionNeedsYou } from '../lib/orchestrator-attention';
 import { useStore } from '../lib/store';
 import { Icon } from '../ui/Icon';
 import { StateIcon } from '../ui/StateIcon';
@@ -32,6 +33,8 @@ export default function SessionRail({ onSelect }: SessionRailProps) {
   const panesOf = (id: SessionId) => paneIndicesOf({ activeSessionId, mainTab: 'session', extraPanes }, id);
   const toggleLeftPane = useStore((s) => s.toggleLeftPane);
   const setNewSessionOpen = useStore((s) => s.setNewSessionOpen);
+  // orchestrator FR-21: a pending plan takes the attention wash too.
+  const pendingPlans = usePendingOrchestratorIds();
 
   // unbound-panes FR-15: the WHOLE fleet, paned sessions pinned to the top.
   const paned = useMemo(
@@ -63,7 +66,7 @@ export default function SessionRail({ onSelect }: SessionRailProps) {
               type="button"
               className={[
                 'session-rail__tile',
-                statusNeedsAttention(session.status) ? 'session-rail__tile--attention' : null,
+                sessionNeedsYou(session, pendingPlans) ? 'session-rail__tile--attention' : null,
                 panes.length > 0 ? 'session-rail__tile--paned' : null,
                 session.id === focusedId ? 'session-rail__tile--focused' : null,
               ]

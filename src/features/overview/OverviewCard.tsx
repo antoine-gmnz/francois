@@ -6,19 +6,20 @@
 // The whole card opens the session. The footer action does the specific thing:
 // an approval is answered in place (Allow · Deny, once-only — "always" is a
 // trust decision that belongs beside the full tool input in the transcript),
-// Review opens the Changes tab, everything else just opens.
+// Review opens the Changes tab, everything else just opens — a `plan` card (an
+// orchestrator whose spawn plan waits on you) included: the plan is reviewed in
+// the session, never approved from here.
 
-import { useState, type MouseEvent } from 'react';
-import type { PermissionDecision, SessionMeta } from '../../../contract/common';
+import type { MouseEvent } from 'react';
+import type { SessionMeta } from '../../../contract/common';
 import { formatElapsed } from '../../../contract/conversation-view';
 import { formatRelativeTime, type SessionDerived } from '../../../contract/fleet-board';
-import { permissionsDecide } from '../../lib/api';
-import { permissionActions } from '../../lib/permission-actions';
-import { requestReplyPending, submitRequestReply } from '../../lib/request-replies';
+import { askLine } from '../../lib/ask-line';
+import { useOrchestratorStore } from '../../lib/orchestratorStore';
+import { useInlineDecision } from '../../lib/hooks/useInlineDecision';
 import type { RosterAsk } from '../../lib/rosterStore';
 import { useStore } from '../../lib/store';
 import { StateIcon } from '../../ui/StateIcon';
-import { askLine } from '../sessions/roster-row';
 import {
   askOutput,
   CARD_ACTION,
@@ -28,6 +29,7 @@ import {
   cardNote,
   cardOutput,
   cardWhere,
+  planCardOutput,
   type CardKind,
 } from './overview-cards';
 
@@ -45,11 +47,12 @@ export function OverviewCard({ session, kind, derived, projectName, now, onOpen 
   const since = useStore((s) => s.runningSince.get(session.id));
   const activity = useStore((s) => s.sessionActivity.get(session.id));
   const parked = useStore((s) => (kind === 'approval' ? s.pendingAsk.get(session.id) : undefined));
+  const planSize = useOrchestratorStore((s) => (kind === 'plan' ? s.fleets[session.id]?.pending?.steps.length : undefined));
 
   const age = kind === 'running' ? formatElapsed(now - (since ?? session.lastActivityAt)) : formatRelativeTime(session.lastActivityAt, now);
-  const output = parked ? parkedOutput(parked) : cardOutput(kind, session, activity);
+  const output = parked ? parkedOutput(parked) : planSize !== undefined ? planCardOutput(planSize) : cardOutput(kind, session, activity);
   const stat = cardDiffStat(derived);
-  const attention = kind === 'approval' || kind === 'question';
+  const attention = kind === 'approval' || kind === 'plan' || kind === 'question';
 
   return (
     <div
@@ -113,27 +116,12 @@ function parkedOutput(parked: RosterAsk): string {
 
 /** Once-only Allow · Deny, the same reply path the roster's approval card uses. */
 function AskActions({ session, parked }: { session: SessionMeta; parked: RosterAsk }) {
-  const [inFlight, setInFlight] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
-  const writable = requestReplyPending(session, parked.blockId);
-  const actions = permissionActions(parked.ask.allowedDecisions).filter(
+  // The roster's own reply path, narrowed to the two once-only faces the card has room for.
+  const { actions, writable, inFlight, failed, decide } = useInlineDecision(
+    session,
+    parked,
     (a) => a.decision === 'allowOnce' || a.decision === 'denyOnce',
   );
-
-  const decide = (decision: PermissionDecision) => {
-    if (inFlight || !writable) return;
-    setInFlight(true);
-    setFailed(null);
-    void submitRequestReply(
-      useStore.getState().sessions.find((s) => s.id === session.id),
-      parked.blockId,
-      () => permissionsDecide(session.id, parked.blockId, decision, 'local'),
-    ).then((res) => {
-      setInFlight(false);
-      // The card changes kind on `permission.resolved`; a failure must say so here.
-      if (!res.ok) setFailed(res.error.message);
-    });
-  };
 
   return (
     <span className="ov-card__actions" onClick={(e) => e.stopPropagation()} title={failed ?? undefined}>

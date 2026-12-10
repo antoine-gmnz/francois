@@ -1,9 +1,16 @@
 // orchestrator FR-9/FR-10/FR-13, §8 "61" — the one owner of a pending plan's review state, shared
 // by the Conductor's plan card and the PROPOSED PLAN pane (the host calls it once and hands it to
-// both). The plan itself is store-driven: the card disappears when the next `fleet.update` clears
-// `pending`, never because a button was clicked. The draft lives only here; only
+// both). The plan itself is store-driven: the card disappears when `pending` leaves the store —
+// the next `fleet.update`, or the core accepting our decision (`markDecided` strips it so a stale
+// `fleet.update` can never bring it back) — never merely because a button was clicked. The draft lives only here; only
 // `orchestratorEditPlan` writes it, and it is discarded when `pending.requestId` changes or goes
 // away. A new `fleet.update` for the SAME request (a meter tick, our own save) leaves it alone.
+//
+// The card's deny form (`denying`, `reason`) lives here too, not in the card: the host may move
+// the card between the transcript row and the pinned slot, and a remount must never lose a
+// half-typed reason. While a Save is in flight every draft mutation is a no-op (the pane disables
+// its controls too), and the core's answer is rebased onto the draft by position (`rebaseDraft`)
+// so an open step editor stays on its step.
 
 import { useCallback, useState } from 'react';
 import type { AppError, SessionId } from '../../../contract/common';
@@ -20,6 +27,7 @@ import {
   isDirty,
   moveStep,
   decideInput,
+  rebaseDraft,
   saveFailure,
   toEditPlanInput,
   type PlanDraft,
@@ -38,6 +46,12 @@ export interface PlanReview {
   editing: boolean;
   dirty: boolean;
   canApprove: boolean;
+  /** The card's deny form is open. */
+  denying: boolean;
+  /** The deny reason being typed. */
+  reason: string;
+  setDenying: (open: boolean) => void;
+  setReason: (reason: string) => void;
   deciding: 'approve' | 'deny' | null;
   saving: boolean;
   /** A decide failure, shown on the card. */
@@ -68,6 +82,8 @@ export function usePlanReview(orchestratorId: SessionId): PlanReview {
 
   const [draft, setDraft] = useState<PlanDraft | null>(null);
   const [deciding, setDeciding] = useState<'approve' | 'deny' | null>(null);
+  const [denying, setDenying] = useState(false);
+  const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [cardError, setCardError] = useState<string | null>(null);
   const [paneError, setPaneError] = useState<string | null>(null);
@@ -81,6 +97,8 @@ export function usePlanReview(orchestratorId: SessionId): PlanReview {
     setReviewing(requestId);
     setDraft(null);
     setDeciding(null);
+    setDenying(false);
+    setReason('');
     setSaving(false);
     setCardError(null);
     setPaneError(null);
@@ -99,22 +117,30 @@ export function usePlanReview(orchestratorId: SessionId): PlanReview {
     setDeciding(decision);
     setCardError(null);
     const input = decideInput(pending.requestId, decision, reason);
+    // Decided (or already decided): a stale fleet.update must never bring it back. Marked before
+    // any mounted check — the store outlives this view.
+    const decided = () => useOrchestratorStore.getState().markDecided(orchestratorId, input.requestId);
     const fail = (error: AppError | null) => {
+      if (error?.code === 'ORCH_REQUEST_NOT_PENDING') decided();
       if (!mounted.current) return;
       setDeciding(null);
       if (error?.code === 'ORCH_REQUEST_NOT_PENDING') reload();
       else setCardError(error?.message ?? 'Could not reach the app core');
     };
-    // On success the busy state holds until fleet.update clears (or replaces) the request.
+    // On success the store drops the request (markDecided), which unmounts the card.
     void orchestratorDecide(input).then(
       (r) => {
-        if (!r.ok) fail(r.error);
+        if (r.ok) decided();
+        else fail(r.error);
       },
       () => fail(null),
     );
   };
 
+  // While Save is in flight the draft is frozen: an edit made now would be overwritten by the
+  // core's answer (and never sent).
   const structural = (fn: (d: PlanDraft) => PlanDraft) => {
+    if (saving) return;
     setDraft((d) => (d ? fn(d) : d));
     setStepErrors(NO_ERRORS);
   };
@@ -124,10 +150,13 @@ export function usePlanReview(orchestratorId: SessionId): PlanReview {
     setSaving(true);
     setPaneError(null);
     setStepErrors(NO_ERRORS);
+    const requestId = liveDraft.requestId;
     const fail = (error: AppError | null) => {
+      const route = saveFailure(error);
+      // Already decided: the same signal as a decide answered NOT_PENDING (marked before any mounted check).
+      if (route.kind === 'gone') useOrchestratorStore.getState().markDecided(orchestratorId, requestId);
       if (!mounted.current) return;
       setSaving(false);
-      const route = saveFailure(error);
       if (route.kind === 'gone') {
         setDraft(null);
         reload();
@@ -139,8 +168,8 @@ export function usePlanReview(orchestratorId: SessionId): PlanReview {
         if (!r.ok) return fail(r.error);
         if (!mounted.current) return;
         setSaving(false);
-        // Rebase onto what the core resolved; stay in edit mode, now clean.
-        setDraft(draftFromPlan(r.data));
+        // Rebase onto what the core resolved, keys kept by position; stay in edit mode, now clean.
+        setDraft((d) => (d && d.requestId === r.data.requestId ? rebaseDraft(d, r.data) : draftFromPlan(r.data)));
       },
       () => fail(null),
     );
@@ -155,6 +184,10 @@ export function usePlanReview(orchestratorId: SessionId): PlanReview {
     editing: liveDraft !== null,
     dirty,
     canApprove,
+    denying,
+    reason,
+    setDenying,
+    setReason,
     deciding,
     saving,
     cardError,
@@ -166,6 +199,7 @@ export function usePlanReview(orchestratorId: SessionId): PlanReview {
       if (pending && !liveDraft) setDraft(draftFromPlan(pending));
     },
     revert: () => {
+      if (saving) return;
       setDraft(null);
       setPaneError(null);
       setStepErrors(NO_ERRORS);
@@ -174,7 +208,9 @@ export function usePlanReview(orchestratorId: SessionId): PlanReview {
     move: (from, to) => structural((d) => moveStep(d, from, to)),
     drop: (index) => structural((d) => dropStep(d, index)),
     add: () => structural((d) => addStep(d, { config, projects })),
-    edit: (index, patch) => setDraft((d) => (d ? editStep(d, index, patch) : d)),
+    edit: (index, patch) => {
+      if (!saving) setDraft((d) => (d ? editStep(d, index, patch) : d));
+    },
   };
 }
 

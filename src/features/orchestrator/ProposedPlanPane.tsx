@@ -6,6 +6,9 @@
 // *+ Add a session to the plan* sits last. Save → `orchestrator_editPlan`; Revert discards.
 //
 // ⌘⏎ / Ctrl+Enter approves while focus is inside this pane — not while the draft is dirty.
+//
+// While a Save is in flight the draft is frozen: the fields, ×, drag, keyboard moves and *Add*
+// are all disabled (usePlanReview also ignores them), so nothing typed then is silently lost.
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useModelCatalog } from '../../lib/hooks/useModelCatalog';
@@ -62,7 +65,7 @@ export function ProposedPlanPane({ review, accountId }: { review: PlanReview; ac
 
   const onCardKey = (index: number) => (e: KeyboardEvent<HTMLDivElement>) => {
     // Only the card itself: Backspace in its name field is a Backspace.
-    if (!editing || e.target !== e.currentTarget) return;
+    if (!editing || saving || e.target !== e.currentTarget) return;
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       const to = index + (e.key === 'ArrowUp' ? -1 : 1);
       if (to < 0 || to >= steps.length) return;
@@ -88,7 +91,7 @@ export function ProposedPlanPane({ review, accountId }: { review: PlanReview; ac
     );
 
   const pointerDown = (index: number) => (e: PointerEvent<HTMLDivElement>) => {
-    if (!editing || e.button !== 0 || steps.length < 2) return;
+    if (!editing || saving || e.button !== 0 || steps.length < 2) return;
     if ((e.target as HTMLElement).closest('button, input, textarea, select, a, label')) return;
     // Captured at once, so a press that leaves the card sideways still delivers its pointerup.
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -141,6 +144,7 @@ export function ProposedPlanPane({ review, accountId }: { review: PlanReview; ac
               index={i}
               step={step}
               editing={editing}
+              locked={saving}
               error={stepErrors[i + 1]}
               projects={projects}
               models={models}
@@ -158,7 +162,7 @@ export function ProposedPlanPane({ review, accountId }: { review: PlanReview; ac
         })}
 
         {editing && (
-          <button type="button" className="plan-pane__add" disabled={steps.length >= MAX_STEPS} onClick={review.add}>
+          <button type="button" className="plan-pane__add" disabled={saving || steps.length >= MAX_STEPS} onClick={review.add}>
             <Icon name="plus" size={13} />
             <span>Add a session to the plan</span>
           </button>

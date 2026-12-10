@@ -12,11 +12,16 @@
 // out of view still names itself on its children; one that was removed leaves them as ordinary
 // top-level rows (FR-25).
 //
-// Queued fleet steps are not sessions: they come back as placeholders keyed by orchestrator and
-// are painted right after its nested children — no cursor stop, no band count.
+// Queued fleet steps are not sessions: they come back as placeholders keyed by the row they
+// follow — the orchestrator's LAST nested child, or the orchestrator itself when none nests — so
+// they never sit between it and its children. No cursor stop, no band count.
+//
+// `step n` and the nesting order use the fleet's one numbering rule (src/lib/fleet-steps), the
+// same the Fleet pane's cards are numbered by.
 
 import type { SessionId, SessionMeta } from '../../../contract/common';
 import type { FleetState } from '../../../contract/orchestrator';
+import { fleetStepNumberOf, fleetStepNumbers } from '../../lib/fleet-steps';
 import type { RosterGroupTier } from './group-tier';
 import type { RosterStateNode } from './state-groups';
 
@@ -34,7 +39,7 @@ export interface RosterPlacement {
   nested: ReadonlySet<SessionId>;
   /** Child id → its `via <name> · step n` line, for a child painted away from its orchestrator. */
   via: ReadonlyMap<SessionId, string>;
-  /** Orchestrator id → its queued steps, painted after its nested children. */
+  /** Row id → the queued steps painted right after it: its orchestrator's last nested child, or the orchestrator. */
   queued: ReadonlyMap<SessionId, QueuedPlaceholder[]>;
 }
 
@@ -42,10 +47,6 @@ type Fleets = Readonly<Record<SessionId, FleetState | undefined>>;
 
 export function viaLine(orchestratorName: string, step?: number): string {
   return step === undefined ? `via ${orchestratorName}` : `via ${orchestratorName} · step ${step}`;
-}
-
-function stepIndexOf(fleet: FleetState | undefined, childId: SessionId): number | undefined {
-  return fleet?.steps.find((s) => s.sessionId === childId)?.index;
 }
 
 function queuedOf(fleet: FleetState | undefined): QueuedPlaceholder[] {
@@ -71,6 +72,7 @@ function nestList(
   orchestrators: ReadonlyMap<SessionId, SessionMeta>,
   fleets: Fleets,
   nested: Set<SessionId>,
+  lastNested: Map<SessionId, SessionId>,
 ): SessionMeta[] {
   const inList = new Set(list.map((s) => s.id));
   const childrenOf = new Map<SessionId, SessionMeta[]>();
@@ -89,9 +91,12 @@ function nestList(
     const children = childrenOf.get(s.id);
     if (!children) continue;
     const fleet = fleets[s.id];
-    const order = (c: SessionMeta) => stepIndexOf(fleet, c.id) ?? Number.MAX_SAFE_INTEGER;
+    const numbers = fleetStepNumbers(fleet);
+    const keyOf = new Map(fleet?.steps.map((st) => [st.sessionId, st.key]) ?? []);
+    const order = (c: SessionMeta) => numbers.get(keyOf.get(c.id) ?? '') ?? Number.MAX_SAFE_INTEGER;
     const sorted = [...children].sort((a, b) => order(a) - order(b));
     for (const c of sorted) nested.add(c.id);
+    lastNested.set(s.id, sorted[sorted.length - 1]!.id);
     out.push(...sorted);
   }
   return out;
@@ -108,6 +113,7 @@ export function placeOrchestratorChildren(
   const nested = new Set<SessionId>();
   const via = new Map<SessionId, string>();
   const queued = new Map<SessionId, QueuedPlaceholder[]>();
+  const lastNested = new Map<SessionId, SessionId>();
   if (orchestrators.size === 0) return { nodes, placement: { nested, via, queued } };
 
   let changed = false;
@@ -116,14 +122,14 @@ export function placeOrchestratorChildren(
     let sessions: SessionMeta[];
     if (node.tiers) {
       const nextTiers = node.tiers.map((tier) => {
-        const reordered = nestList(tier.sessions, orchestrators, fleets, nested);
+        const reordered = nestList(tier.sessions, orchestrators, fleets, nested, lastNested);
         return reordered === tier.sessions ? tier : { ...tier, sessions: reordered };
       });
       if (nextTiers.some((t, i) => t !== node.tiers![i])) tiers = nextTiers;
       // Keep the band's flat list in the painted (tier) order too.
       sessions = tiers === node.tiers ? node.sessions : nextTiers.flatMap((t) => t.sessions);
     } else {
-      sessions = nestList(node.sessions, orchestrators, fleets, nested);
+      sessions = nestList(node.sessions, orchestrators, fleets, nested, lastNested);
     }
     if (sessions === node.sessions && tiers === node.tiers) return node;
     changed = true;
@@ -134,12 +140,12 @@ export function placeOrchestratorChildren(
     for (const s of node.sessions) {
       if (s.orchestrator) {
         const q = queuedOf(fleets[s.id]);
-        if (q.length > 0) queued.set(s.id, q);
+        if (q.length > 0) queued.set(lastNested.get(s.id) ?? s.id, q);
         continue;
       }
       if (!s.parentId || nested.has(s.id)) continue;
       const parent = orchestrators.get(s.parentId);
-      if (parent) via.set(s.id, viaLine(parent.name, stepIndexOf(fleets[parent.id], s.id)));
+      if (parent) via.set(s.id, viaLine(parent.name, fleetStepNumberOf(fleets[parent.id], s.id)));
     }
   }
 

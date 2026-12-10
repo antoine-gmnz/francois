@@ -4,7 +4,7 @@
 // overflow chip that opens the full project menu. Pure — ScopeChips.tsx renders it.
 
 import { sessionInProject } from '../../lib/session-scope';
-import type { SessionMeta } from '../../../contract/common';
+import type { SessionId, SessionMeta } from '../../../contract/common';
 import { statusNeedsAttention } from '../../../contract/fleet-board';
 import type { ProjectId, ProjectMeta } from '../../../contract/projects';
 
@@ -37,6 +37,8 @@ export function scopeChips(
   activeProjectId: ProjectId | null,
   max: number,
   pinnedIds: readonly ProjectId[] = [],
+  /** orchestrator FR-21: sessions that need you without a blocked status (a pending plan). */
+  attentionIds: ReadonlySet<SessionId> = new Set(),
 ): ScopeChipsView {
   const all: ScopeChip[] = projects.map((project) => {
     const mine = sessions.filter((s) => sessionInProject(s, project.id));
@@ -44,7 +46,7 @@ export function scopeChips(
       id: project.id,
       name: project.name,
       count: mine.length,
-      attention: mine.some((s) => statusNeedsAttention(s.status)),
+      attention: mine.some((s) => statusNeedsAttention(s.status) || attentionIds.has(s.id)),
     };
   });
   const pinned = pinnedIds

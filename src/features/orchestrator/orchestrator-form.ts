@@ -36,6 +36,8 @@ export interface OrchestratorForm {
 }
 
 export type LimitKey = 'maxParallel' | 'maxSessions' | 'tokenBudget';
+/** The three limits — the modal's form and the Fleet's mid-run Limits popover (FR-27) both step them. */
+export type LimitValues = Pick<OrchestratorForm, LimitKey>;
 
 /** FR-2's ranges. `maxSessions` additionally must be ≥ `maxParallel`. */
 export const LIMIT_BOUNDS: Record<LimitKey, { min: number; max: number }> = {
@@ -86,7 +88,7 @@ function nextRung(value: number, dir: 1 | -1): number {
 }
 
 /** Whether the − / + of a stepper does anything (it renders disabled otherwise). */
-export function canStepLimit(form: OrchestratorForm, key: LimitKey, dir: 1 | -1): boolean {
+export function canStepLimit(form: LimitValues, key: LimitKey, dir: 1 | -1): boolean {
   const { min, max } = LIMIT_BOUNDS[key];
   const floor = key === 'maxSessions' ? Math.max(min, form.maxParallel) : min;
   return dir > 0 ? form[key] < max : form[key] > floor;
@@ -97,7 +99,7 @@ export function canStepLimit(form: OrchestratorForm, key: LimitKey, dir: 1 | -1)
  * sessions up with it; *Max sessions* never steps below parallel — so no click
  * sequence can produce the FR-2 `maxSessions < maxParallel` refusal.
  */
-export function stepLimit(form: OrchestratorForm, key: LimitKey, dir: 1 | -1): OrchestratorForm {
+export function stepLimit<T extends LimitValues>(form: T, key: LimitKey, dir: 1 | -1): T {
   if (!canStepLimit(form, key, dir)) return form;
   if (key === 'tokenBudget') return { ...form, tokenBudget: nextRung(form.tokenBudget, dir) };
   const next = form[key] + dir;
@@ -117,6 +119,15 @@ function inRange(v: number, key: LimitKey): boolean {
   return Number.isInteger(v) && v >= LIMIT_BOUNDS[key].min && v <= LIMIT_BOUNDS[key].max;
 }
 
+/** FR-2's limit checks (re-run by FR-27 on every mid-run change); null = valid. */
+export function validateLimits(limits: LimitValues): string | null {
+  if (!inRange(limits.maxParallel, 'maxParallel') || !inRange(limits.maxSessions, 'maxSessions') || !inRange(limits.tokenBudget, 'tokenBudget')) {
+    return 'Max in parallel is 1–8, max sessions 1–32, token budget 100k–50M.';
+  }
+  if (limits.maxSessions < limits.maxParallel) return 'Max sessions must be at least max in parallel.';
+  return null;
+}
+
 /** FR-2's checks the modal can make before sending anything. Empty object = valid. */
 export function validateOrchestratorForm(form: OrchestratorForm, ctx: { runtime: ClaudeRuntime }): FormErrors {
   const errors: FormErrors = {};
@@ -126,11 +137,8 @@ export function validateOrchestratorForm(form: OrchestratorForm, ctx: { runtime:
   if (!form.name.trim()) errors.name = 'Name the orchestrator.';
   if (form.scope.length === 0) errors.scope = 'Add at least one project.';
   else if (form.scope.length > MAX_SCOPE) errors.scope = `At most ${MAX_SCOPE} projects.`;
-  if (!inRange(form.maxParallel, 'maxParallel') || !inRange(form.maxSessions, 'maxSessions') || !inRange(form.tokenBudget, 'tokenBudget')) {
-    errors.limits = 'Max in parallel is 1–8, max sessions 1–32, token budget 100k–50M.';
-  } else if (form.maxSessions < form.maxParallel) {
-    errors.limits = 'Max sessions must be at least max in parallel.';
-  }
+  const limits = validateLimits(form);
+  if (limits) errors.limits = limits;
   if (ctx.runtime === 'wsl') errors.form = WSL_REFUSAL;
   return errors;
 }

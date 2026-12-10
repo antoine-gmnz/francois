@@ -14,13 +14,15 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import type { SessionId } from '../../../contract/common';
 import { projectList } from '../../lib/api';
 import { useMounted } from '../../lib/hooks/useMounted';
+import { pendingOrchestratorIds } from '../../lib/orchestrator-attention';
+import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { useProjectPins } from '../../lib/projectPinsStore';
 import { useStore } from '../../lib/store';
 import { isCohorteTab } from '../cohorte/tab';
 import { Icon } from '../../ui/Icon';
 import { StateIcon } from '../../ui/StateIcon';
 import { safeCall } from '../projects/projects';
-import { flattenScopeTiers, projectScopeView, scopeFlyoutPlacement, type ScopeRow } from './project-scope';
+import { SCOPE_ROW_LIMIT, flattenScopeTiers, projectScopeView, scopeFlyoutPlacement, type ScopeRow } from './project-scope';
 import './project-scope.css';
 
 /** The sessions flyout's fixed width; its height is derived from its row count. */
@@ -71,7 +73,9 @@ export function ProjectScopePicker({ onClose, position }: { onClose: () => void;
     inputRef.current?.focus();
   }, []);
 
-  const view = projectScopeView(projects, groups, sessions, pinned, query);
+  // orchestrator FR-21: a pending plan needs you — its scope projects show the attention glyph.
+  const fleets = useOrchestratorStore((s) => s.fleets);
+  const view = projectScopeView(projects, groups, sessions, pinned, query, SCOPE_ROW_LIMIT, pendingOrchestratorIds(sessions, fleets));
   const rows = flattenScopeTiers(view);
   const at = rows.length === 0 ? -1 : Math.min(cursor, rows.length - 1);
 

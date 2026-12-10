@@ -6,6 +6,12 @@ import {
   addStep,
   afterLabel,
   anchorCandidates,
+  anchorScanKey,
+  bashInFlight,
+  parseAnchorScan,
+  placePlanCard,
+  rebaseDraft,
+  type PlanPlacementHeld,
   draftFromPlan,
   dropStep,
   editStep,
@@ -454,6 +460,190 @@ describe('saveFailure', () => {
   it('anything else, and no answer at all, is pane-level', () => {
     expect(saveFailure(err('INVALID_INPUT', { step: 0, field: 'steps' }))).toEqual({ kind: 'pane', message: 'm' });
     expect(saveFailure(null)).toEqual({ kind: 'pane', message: 'Could not reach the app core' });
+  });
+  it('a paused fleet says what to do instead of the core’s words', () => {
+    expect(saveFailure(err('CLI_CAPABILITY_DENIED', { reason: 'paused' }))).toEqual({
+      kind: 'pane',
+      message: 'The fleet is paused — resume it to save edits; you can still approve the plan as it is.',
+    });
+  });
+  it('a used-up budget says what to do instead of the core’s words', () => {
+    expect(saveFailure(err('CLI_CAPABILITY_DENIED', { reason: 'budget' }))).toEqual({
+      kind: 'pane',
+      message: 'The token budget is used up — raise it under Limits to save edits.',
+    });
+  });
+  it('a paused/budget reason tied to a step, or under another code, is not rewritten', () => {
+    expect(saveFailure(err('CLI_CAPABILITY_DENIED', { reason: 'budget', step: 2 }))).toEqual({
+      kind: 'step',
+      error: { step: 2, field: 'budget', message: 'm' },
+    });
+    expect(saveFailure(err('INVALID_INPUT', { field: 'paused' }))).toEqual({ kind: 'pane', message: 'm' });
+  });
+});
+
+describe('editStep — a project change re-resolves what the core resolved (finding 3)', () => {
+  const d0 = () =>
+    draftFromPlan(
+      plan([
+        step('api', { projectId: 'p-orbit', branch: 'orch/release/api', baseRef: 'main' }),
+        step('docs', { projectId: 'p-orbit', branch: 'feat/my-own', baseRef: 'main' }),
+      ]),
+    );
+
+  it('clears the resolved baseRef and the default-shaped branch', () => {
+    const d = editStep(d0(), 0, { projectId: 'p-docs', projectName: 'docs' });
+    expect(d.steps[0]!.projectId).toBe('p-docs');
+    expect(d.steps[0]!.baseRef).toBeUndefined();
+    expect(d.steps[0]!.branch).toBeUndefined();
+  });
+
+  it('keeps a branch the agent or the user chose (not the default shape)', () => {
+    const d = editStep(d0(), 1, { projectId: 'p-docs', projectName: 'docs' });
+    expect(d.steps[1]!.branch).toBe('feat/my-own');
+    expect(d.steps[1]!.baseRef).toBeUndefined();
+  });
+
+  it('recognises the default shape even after the step was renamed in the draft', () => {
+    const renamed = editStep(d0(), 0, { name: 'api-v2' });
+    const d = editStep(renamed, 0, { projectId: 'p-docs', projectName: 'docs' });
+    expect(d.steps[0]!.branch).toBeUndefined();
+  });
+
+  it('keeps a baseRef the user edited in this draft', () => {
+    const edited = editStep(d0(), 0, { baseRef: 'release-1' });
+    const d = editStep(edited, 0, { projectId: 'p-docs', projectName: 'docs' });
+    expect(d.steps[0]!.baseRef).toBe('release-1');
+  });
+
+  it('the same project, or a patch without a project, changes nothing', () => {
+    const same = editStep(d0(), 0, { projectId: 'p-orbit' });
+    expect(same.steps[0]!.baseRef).toBe('main');
+    expect(same.steps[0]!.branch).toBe('orch/release/api');
+    expect(editStep(d0(), 0, { task: 't' }).steps[0]!.baseRef).toBe('main');
+  });
+
+  it('the edit marker never reaches the wire nor makes the draft dirty', () => {
+    const p = plan([step('a')]);
+    const d = editStep(editStep(draftFromPlan(p), 0, { baseRef: 'x' }), 0, { baseRef: 'main' });
+    expect(isDirty(d, p)).toBe(false);
+    expect(toEditPlanInput(d).steps[0]).not.toHaveProperty('baseRefEdited');
+  });
+});
+
+describe('rebaseDraft — the core’s answer to a Save (finding 2)', () => {
+  it('keeps the existing keys by position, so an open editor stays on its step', () => {
+    const before = addStep(five(), { config, projects: [] });
+    const answer = { ...plan(before.steps.map(({ key: _k, ...s }) => ({ ...s, baseRef: 'resolved' }))), requestId: 'req-1' };
+    const after = rebaseDraft(before, answer);
+    expect(after.steps.map((s) => s.key)).toEqual(before.steps.map((s) => s.key));
+    expect(after.steps.every((s) => s.baseRef === 'resolved')).toBe(true);
+    expect(after.nextKey).toBe(before.nextKey);
+    expect(isDirty(after, answer)).toBe(false);
+  });
+
+  it('mints fresh keys past nextKey for extra steps, and never lowers nextKey', () => {
+    const before = draftFromPlan(plan([step('a')]));
+    const after = rebaseDraft(before, plan([step('a'), step('b')]));
+    expect(after.steps[0]!.key).toBe(before.steps[0]!.key);
+    expect(after.steps[1]!.key).toBe(`k${before.nextKey}`);
+    expect(after.nextKey).toBe(before.nextKey + 1);
+    const shrunk = rebaseDraft(after, plan([step('a')]));
+    expect(shrunk.nextKey).toBe(after.nextKey);
+  });
+
+  it('keeps the baseRef edit marker by position', () => {
+    const before = editStep(draftFromPlan(plan([step('a')])), 0, { baseRef: 'dev' });
+    const after = rebaseDraft(before, plan([step('a', { baseRef: 'dev' })]));
+    const moved = editStep(after, 0, { projectId: 'p-docs', projectName: 'docs' });
+    expect(moved.steps[0]!.baseRef).toBe('dev');
+  });
+});
+
+describe('bashInFlight', () => {
+  const bash = (blockId: string, isStreaming: boolean, tool = 'Bash'): ConversationBlock =>
+    ({ kind: 'tool', blockId, isStreaming, tool, glyph: '●', glyphColor: '#8b93a3', bodyColor: '#8b93a3', summary: '' }) as ConversationBlock;
+
+  it('round-trips through the scan key with the candidates', () => {
+    const settled = { ...(bash('b1', false) as object), hasDetail: true } as ConversationBlock;
+    const key = anchorScanKey([settled, bash('b2', true)]);
+    expect(parseAnchorScan(key)).toEqual({ bashInFlight: true, candidates: ['b1'] });
+    expect(parseAnchorScan(anchorScanKey([]))).toEqual({ bashInFlight: false, candidates: [] });
+    expect(parseAnchorScan(null)).toEqual({ bashInFlight: false, candidates: [] });
+  });
+
+  it('is the newest Bash row’s streaming flag', () => {
+    expect(bashInFlight([bash('a', false), bash('b', true)])).toBe(true);
+    expect(bashInFlight([bash('a', true), bash('b', false)])).toBe(false);
+    expect(bashInFlight([bash('a', true), bash('r', false, 'Read')])).toBe(true);
+    expect(bashInFlight([])).toBe(false);
+  });
+});
+
+describe('placePlanCard (§10.4 — one placement per request, no jump)', () => {
+  const base = {
+    requestId: 'req-1',
+    rows: [] as { blockId: string; output: string | null | undefined }[],
+    reported: true,
+    bashInFlight: false,
+    expired: false,
+    placed: null as PlanPlacementHeld | null,
+  };
+
+  it('resolves while the spawn row is still running', () => {
+    expect(placePlanCard({ ...base, bashInFlight: true })).toEqual({ kind: 'resolving' });
+  });
+
+  it('resolves until the transcript has reported its rows once', () => {
+    expect(placePlanCard({ ...base, reported: false })).toEqual({ kind: 'resolving' });
+  });
+
+  it('resolves while a candidate’s output is still being read', () => {
+    expect(placePlanCard({ ...base, rows: [{ blockId: 'b1', output: undefined }] })).toEqual({ kind: 'resolving' });
+  });
+
+  it('a settled row naming the request is the anchor', () => {
+    const rows = [
+      { blockId: 'b1', output: 'x' },
+      { blockId: 'b2', output: '{"requestId":"req-1"}' },
+    ];
+    expect(placePlanCard({ ...base, rows })).toEqual({ kind: 'row', blockId: 'b2' });
+  });
+
+  it('settled with no match pins', () => {
+    expect(placePlanCard({ ...base, rows: [{ blockId: 'b1', output: 'x' }] })).toEqual({ kind: 'pinned' });
+  });
+
+  it('a bounded wait pins even while something is still in flight', () => {
+    expect(placePlanCard({ ...base, bashInFlight: true, reported: false, expired: true })).toEqual({ kind: 'pinned' });
+  });
+
+  it('a match wins even once the wait expired', () => {
+    expect(placePlanCard({ ...base, expired: true, rows: [{ blockId: 'b1', output: 'req-1' }] })).toEqual({ kind: 'row', blockId: 'b1' });
+  });
+
+  it('once pinned for a request, stays pinned when a row later names it', () => {
+    const placed: PlanPlacementHeld = { requestId: 'req-1', at: { kind: 'pinned' } };
+    expect(placePlanCard({ ...base, placed, rows: [{ blockId: 'b1', output: 'req-1' }] })).toEqual({ kind: 'pinned' });
+  });
+
+  it('once in a row, stays there while that row is rendered — even if an earlier row matches later', () => {
+    const placed: PlanPlacementHeld = { requestId: 'req-1', at: { kind: 'row', blockId: 'b2' } };
+    const rows = [
+      { blockId: 'b1', output: 'req-1' },
+      { blockId: 'b2', output: 'req-1' },
+    ];
+    expect(placePlanCard({ ...base, placed, rows, bashInFlight: true })).toEqual({ kind: 'row', blockId: 'b2' });
+  });
+
+  it('a held row no longer rendered falls back to pinned, never to nowhere', () => {
+    const placed: PlanPlacementHeld = { requestId: 'req-1', at: { kind: 'row', blockId: 'gone' } };
+    expect(placePlanCard({ ...base, placed, rows: [] })).toEqual({ kind: 'pinned' });
+  });
+
+  it('a placement held for another request is ignored', () => {
+    const placed: PlanPlacementHeld = { requestId: 'req-0', at: { kind: 'pinned' } };
+    expect(placePlanCard({ ...base, placed, bashInFlight: true })).toEqual({ kind: 'resolving' });
   });
 });
 

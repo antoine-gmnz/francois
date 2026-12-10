@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionEvent, SessionMeta, SessionStatus } from '../../../contract/common';
 import type { OrchestratorEvent, PlanStep } from '../../../contract/orchestrator';
-import { derivePlanTrigger, deriveTrigger, type DeriveState, type PlanDeriveState } from './trigger';
+import { derivePlanTrigger, deriveTrigger, forgetPlanTriggers, PLAN_NOTIFIED_CAP, type DeriveState, type PlanDeriveState } from './trigger';
 
 const { listenMock } = vi.hoisted(() => ({ listenMock: vi.fn() }));
 
@@ -15,7 +15,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: listenMock }));
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 function freshPlanState(): PlanDeriveState {
-  return { lastRequest: new Map() };
+  return { lastRequest: new Map(), notified: new Map() };
 }
 
 function freshState(): DeriveState {
@@ -289,6 +289,25 @@ describe('derivePlanTrigger (orchestrator FR-21)', () => {
     expect(derivePlanTrigger(fleetUpdate('o1', 'r2'), state)).not.toBeNull();
     expect(derivePlanTrigger(fleetUpdate('o1'), state)).toBeNull();
     expect(derivePlanTrigger(fleetUpdate('o1', 'r3'), state)).not.toBeNull();
+  });
+
+  it('never fires twice for the same request, even when its pending went away and came back', () => {
+    const state = freshPlanState();
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r1'), state)).not.toBeNull();
+    expect(derivePlanTrigger(fleetUpdate('o1'), state)).toBeNull();
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r1'), state)).toBeNull();
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r2'), state)).not.toBeNull();
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r1'), state)).toBeNull();
+  });
+
+  it('remembers a bounded number of requests, and forgets them with the orchestrator', () => {
+    const state = freshPlanState();
+    for (let i = 0; i <= PLAN_NOTIFIED_CAP; i++) derivePlanTrigger(fleetUpdate('o1', `r${i}`), state);
+    expect(state.notified.get('o1')!.length).toBe(PLAN_NOTIFIED_CAP);
+    forgetPlanTriggers('o1', state);
+    expect(state.notified.has('o1')).toBe(false);
+    expect(state.lastRequest.has('o1')).toBe(false);
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r1'), state)).not.toBeNull();
   });
 
   it('no pending plan yields nothing; orchestrators are tracked independently', () => {

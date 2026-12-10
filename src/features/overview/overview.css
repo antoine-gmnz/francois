@@ -171,6 +171,7 @@
   color: var(--text-muted);
 }
 .ov-card--approval .ov-card__label,
+.ov-card--plan .ov-card__label,
 .ov-card--question .ov-card__label {
   color: var(--state-attention-text);
 }

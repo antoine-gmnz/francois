@@ -10,10 +10,11 @@ import type { PanelTab } from '../../app/appShell';
 import { agentsKill, sessionClearAttachments, sessionCompact, skillsRun } from '../../lib/api';
 import { canOpenShellPane, paneCount, shellPaneEligibleProjects } from '../../lib/layoutStore';
 import { useNotificationsStore } from '../../lib/notificationsStore';
+import { pendingOrchestratorIds, sessionNeedsYou } from '../../lib/orchestrator-attention';
+import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { permissionRulesCapability, sessionCapability, sessionIsRetired } from '../../lib/runtimeCapability';
 import { filterSessionsInProject } from '../../lib/session-scope';
 import { useStore } from '../../lib/store';
-import { statusNeedsAttention } from '../../../contract/fleet-board';
 import { focusedSessionId } from '../../lib/layoutStore';
 import { clearReport, resolveClearProjectId } from '../conversation/attachments';
 import { useBlameStore } from '../code/blame';
@@ -268,7 +269,9 @@ export function registerBuiltinCommands(): void {
       const st = useStore.getState();
       const scoped = filterSessionsInProject(st.sessions, st.activeProjectId);
       // Figma 136:5274: the reason to go there, when there is one.
-      const waiting = scoped.filter((s) => statusNeedsAttention(s.status)).length;
+      // orchestrator FR-21: a pending plan is a session that needs you.
+      const pendingPlans = pendingOrchestratorIds(st.sessions, useOrchestratorStore.getState().fleets);
+      const waiting = scoped.filter((s) => sessionNeedsYou(s, pendingPlans)).length;
       if (waiting > 0) return `${waiting} session${waiting === 1 ? '' : 's'} need${waiting === 1 ? 's' : ''} you`;
       const n = scoped.length;
       return `${n} session${n === 1 ? '' : 's'} across projects`;

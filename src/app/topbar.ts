@@ -53,10 +53,11 @@ export const TOPBAR_DROP_ORDER = [
 ] as const satisfies readonly TopbarItem[];
 
 /**
- * The controls with no place in the order. Kept as data (rather than as an
- * absence) so the invariant "a never-drop is not also droppable" is testable.
+ * The controls with no place in the order. Kept as data (rather than as an absence) so the
+ * invariant "a never-drop is not also droppable" is testable. orchestrator FR-26 adds the two
+ * that stand in for `Stop` on an orchestrator — *Pause fleet / Resume* and *Stop all*.
  */
-export const TOPBAR_NEVER_DROPS = ['projectChip', 'statusPill', 'views', 'stop'] as const;
+export const TOPBAR_NEVER_DROPS = ['projectChip', 'statusPill', 'views', 'stop', 'pauseFleet', 'stopAll'] as const;
 
 export type TopbarTier = 'full' | 'medium' | 'compact';
 

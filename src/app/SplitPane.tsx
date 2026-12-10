@@ -13,7 +13,7 @@ import WorkflowView from '../features/workflows/WorkflowView';
 import { shellPaneEligibleProjects, type PaneSlot, type PaneTab } from '../lib/layoutStore';
 import { useElapsedClock } from '../lib/hooks/useElapsedClock';
 import { useStore } from '../lib/store';
-import { selectSessionPanelOpen } from '../lib/sessionPanelStore';
+import { useSessionPanelOpen } from '../lib/hooks/useSessionPanelOpen';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
@@ -146,7 +146,7 @@ function SessionPaneSection({
   const status = session ? paneStatusText(session.status) : null;
   // The clock ticks only while THIS pane's turn is in flight.
   const clockNow = useElapsedClock(status?.kind === 'clock');
-  const showSessionPanel = useStore(selectSessionPanelOpen);
+  const showSessionPanel = useSessionPanelOpen();
   const toggleSessionPanel = useStore((s) => s.toggleSessionPanel);
   const setShowSessionPanel = useStore((s) => s.setShowSessionPanel);
   // stopPropagation: the pane's own click handler would otherwise re-focus this

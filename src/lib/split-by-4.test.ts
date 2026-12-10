@@ -359,6 +359,16 @@ describe('pane store slice', () => {
     expect(useStore.getState().focusedPaneIndex).toBe(2); // wrapped
   });
 
+  it('focusNextWaitingPane also stops on an orchestrator whose plan waits on you (orchestrator FR-21)', async () => {
+    const useStore = await freshStore();
+    const fleet = [meta('s1', 10, 'running'), meta('s2', 40, 'idle'), meta('s3', 30, 'running')];
+    useStore.setState({ activeSessionId: 's1', mainTab: 'session', sessions: fleet, activeProjectId: null });
+    useStore.getState().setPaneCount(3);
+    useStore.getState().setFocusedPaneIndex(0);
+    useStore.getState().focusNextWaitingPane(new Set(['s3']));
+    expect(useStore.getState().focusedPaneIndex).toBe(2);
+  });
+
   it('focusNextWaitingPane is a no-op when nothing is parked', async () => {
     const useStore = await freshStore();
     useStore.setState({ activeSessionId: 's1', mainTab: 'session', sessions: FLEET, activeProjectId: null });

@@ -31,6 +31,13 @@
 .tab:hover {
   color: var(--text-primary);
 }
+.tab:disabled {
+  cursor: default;
+}
+.tab:disabled:not(.tab--selected),
+.tab:disabled:not(.tab--selected):hover {
+  color: var(--text-disabled);
+}
 .tab--selected,
 .tab--selected:hover {
   background: var(--bg-selected);

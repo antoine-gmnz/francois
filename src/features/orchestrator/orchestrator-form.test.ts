@@ -13,6 +13,7 @@ import {
   scopeAddable,
   stepLimit,
   toCreateInput,
+  validateLimits,
   validateOrchestratorForm,
   type OrchestratorForm,
 } from './orchestrator-form';
@@ -129,6 +130,23 @@ describe('stepLimit — parallel and sessions', () => {
       expect(f.maxParallel).toBeLessThanOrEqual(8);
       expect(f.maxSessions).toBeLessThanOrEqual(32);
     }
+  });
+});
+
+describe('validateLimits / stepLimit on bare limits (FR-27 mid-run)', () => {
+  const limits = { maxParallel: 4, maxSessions: 8, tokenBudget: 3_000_000 };
+
+  it('accepts the defaults and refuses out-of-range or inverted limits', () => {
+    expect(validateLimits(limits)).toBeNull();
+    expect(validateLimits({ ...limits, maxParallel: 9 })).toMatch(/1–8/);
+    expect(validateLimits({ ...limits, tokenBudget: 1 })).toMatch(/100k–50M/);
+    expect(validateLimits({ ...limits, maxSessions: 2 })).toBe('Max sessions must be at least max in parallel.');
+  });
+
+  it('steps a bare limits object and keeps its shape', () => {
+    expect(stepLimit(limits, 'maxParallel', 1)).toEqual({ maxParallel: 5, maxSessions: 8, tokenBudget: 3_000_000 });
+    expect(stepLimit(limits, 'tokenBudget', 1)).toEqual({ ...limits, tokenBudget: 5_000_000 });
+    expect(canStepLimit({ ...limits, maxSessions: 4 }, 'maxSessions', -1)).toBe(false);
   });
 });
 

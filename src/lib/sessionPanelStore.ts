@@ -41,18 +41,26 @@ function write(key: string, value: string): void {
   }
 }
 
+/** orchestrator design brief §Responsive: below this window width an orchestrator's panel stays closed. */
+export const ORCHESTRATOR_PANEL_MIN_WIDTH = 1120;
+
 /**
  * orchestrator FR-26: whether the panel is open for `session`. An orchestrator
  * defaults to CLOSED (its Fleet takes the room) without touching the global,
  * persisted preference every other session reads; once toggled on an
- * orchestrator, its own memory-only override wins for the rest of the run.
+ * orchestrator, its own memory-only override wins for the rest of the run —
+ * except below ORCHESTRATOR_PANEL_MIN_WIDTH of window, where an orchestrator's
+ * panel stays closed whatever was chosen (design brief §Responsive: the
+ * Conductor + Fleet need the room). `windowWidth` omitted = wide.
  */
 export function sessionPanelOpenFor(
   globalOpen: boolean,
   overrides: Readonly<Record<SessionId, boolean>>,
   session: Pick<SessionMeta, 'id' | 'orchestrator'> | null | undefined,
+  windowWidth: number = Number.POSITIVE_INFINITY,
 ): boolean {
   if (!session) return globalOpen;
+  if (session.orchestrator && windowWidth < ORCHESTRATOR_PANEL_MIN_WIDTH) return false;
   const own = overrides[session.id];
   if (own !== undefined) return own;
   return session.orchestrator ? false : globalOpen;
@@ -64,9 +72,9 @@ function panelSession(s: AppState): SessionMeta | null {
   return id === null ? null : (s.sessions.find((x) => x.id === id) ?? null);
 }
 
-/** The panel's effective open state for the focused pane's session — every reader goes through this. */
-export function selectSessionPanelOpen(s: AppState): boolean {
-  return sessionPanelOpenFor(s.showSessionPanel, s.sessionPanelOverrides, panelSession(s));
+/** The panel's effective open state for the focused pane's session — every reader goes through this (`useSessionPanelOpen` passes the window width). */
+export function selectSessionPanelOpen(s: AppState, windowWidth?: number): boolean {
+  return sessionPanelOpenFor(s.showSessionPanel, s.sessionPanelOverrides, panelSession(s), windowWidth);
 }
 
 export interface SessionPanelSlice {

@@ -117,9 +117,16 @@ pub(crate) fn reserve_now(
     Ok(fleet.steps[i].clone())
 }
 
-/// FR-16: drop a queued step.
+/// FR-16: drop a queued step — or clear a failed one off the fleet (§7.4,
+/// §10.11). A failed step's child session, if it has one, is left alone.
 pub(crate) fn drop_step(fleet: &mut PersistedFleet, key: &str) -> Result<(), AppError> {
-    let i = queued_index(fleet, key)?;
+    let i = fleet
+        .steps
+        .iter()
+        .position(|s| {
+            s.key == key && matches!(s.state, FleetStepState::Queued | FleetStepState::Failed)
+        })
+        .ok_or_else(|| not_queued(key))?;
     fleet.steps[i].state = FleetStepState::Dropped;
     Ok(())
 }

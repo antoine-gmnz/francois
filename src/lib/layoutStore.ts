@@ -6,10 +6,10 @@
 import type { StateCreator } from 'zustand';
 import type { ProjectId, SessionId, SessionMeta } from '../../contract/common';
 import type { ShellId } from '../../contract/shell-terminal';
-import { statusNeedsAttention } from '../../contract/fleet-board';
 import { SHELL_CAP } from '../features/shell/shell';
 import { shellDispose } from './api';
 import type { MainTab } from './agentTabStore';
+import { sessionNeedsYou } from './orchestrator-attention';
 import { DEFAULT_ROSTER_WIDTH, parseRosterWidth, ROSTER_WIDTH_STORAGE_KEY } from './rosterWidth';
 import type { AppState } from './store';
 
@@ -787,8 +787,8 @@ export interface LayoutSlice {
   /** FR-12. Also sets focusedPane = 'main'. */
   setFocusedPaneIndex: (index: number) => void;
   /** FR-14: `⌥⇥` — the next pane parked on an approval or a question. Skips
-   *  shell panes — they never wait on you (unbound-panes edge case 8). */
-  focusNextWaitingPane: () => void;
+   *  shell panes — they never wait on you (unbound-panes edge case 8). `pendingIds`: orchestrators whose plan waits on you (FR-21). */
+  focusNextWaitingPane: (pendingIds?: ReadonlySet<SessionId>) => void;
   /**
    * unbound-panes FR-9/FR-7: append (or fill the first empty pane with) a
    * SHELL pane rooted at `projectId`, and focus it. Its PTY is spawned by the
@@ -1081,7 +1081,7 @@ export const createLayoutSlice: StateCreator<AppState, [], [], LayoutSlice> = (s
 
   setFocusedPaneIndex: (index) => set((s) => focusPanePatch(s, index)),
 
-  focusNextWaitingPane: () =>
+  focusNextWaitingPane: (pendingIds) =>
     set((s) => {
       const count = paneCount(s);
       if (count <= 1) return {};
@@ -1090,7 +1090,7 @@ export const createLayoutSlice: StateCreator<AppState, [], [], LayoutSlice> = (s
         const i = (from + k) % count;
         const id = paneSessionIdAt(s, i);
         const meta = id === null ? undefined : s.sessions.find((x) => x.id === id);
-        if (meta && statusNeedsAttention(meta.status)) return focusPanePatch(s, i);
+        if (meta && sessionNeedsYou(meta, pendingIds)) return focusPanePatch(s, i);
       }
       return {};
     }),
