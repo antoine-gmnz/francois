@@ -1,0 +1,3 @@
+# Official brand-kit files are kept byte-identical to the vendor's download
+# (the README records their sha256) — never let git rewrite line endings.
+*.svg -text
