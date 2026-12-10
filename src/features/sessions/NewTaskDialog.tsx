@@ -45,6 +45,7 @@ import { OrchestratorBody, type OrchestratorForm } from '../orchestrator/Orchest
 import { TicketTaskBody } from '../jira/TicketTaskBody';
 import { defaultSegment, jiraSegmentState, readLastSegment, writeLastSegment, type NewTaskSegment } from '../jira/ticket-picker';
 import { hydrateJira, useJiraStore } from '../../lib/jiraStore';
+import { takeTicketTaskRequest } from '../jira/ticket-task-request';
 import { PROJECT_ROOT_MISSING_LINE, abbreviateRoot, newSessionProjectOptions } from '../projects/projects';
 import { AccountField, AccountProviderMark } from './AccountField';
 import { DirectoryField } from './DirectoryField';
@@ -114,7 +115,9 @@ export function NewTaskDialog({
   // From a ticket · Blank task · Orchestrator; the title stays *New task* (decision 5).
   // *Blank task* is the former *Session* body, unchanged.
   const jiraState = useJiraStore((s) => jiraSegmentState(s.settings, s.connection));
-  const [kindChoice, setKindChoice] = useState<NewTaskSegment | null>(() => (seed ? 'blank' : null));
+  // A parked "open on a ticket" request (roster footer, Ticket tab, settings sheet) wins.
+  const [ticketRequest] = useState(() => takeTicketTaskRequest());
+  const [kindChoice, setKindChoice] = useState<NewTaskSegment | null>(() => (ticketRequest ? 'ticket' : seed ? 'blank' : null));
   const kind: NewTaskSegment = kindChoice ?? defaultSegment(readLastSegment(), jiraState);
   const setKind = (k: NewTaskSegment) => {
     setKindChoice(k);
@@ -122,7 +125,13 @@ export function NewTaskDialog({
   };
   // FR-22: the segment needs the connection, which nothing probes at app start.
   useEffect(() => {
-    void hydrateJira();
+    void hydrateJira().then((probed) => {
+      // A failed probe must not leave the segment on "Checking…" forever.
+      const st = useJiraStore.getState();
+      if (!probed && st.settings?.enabled && !st.connection) {
+        st.setConnection({ state: 'error', transport: 'acli', checkedAt: Date.now(), error: { code: 'JIRA_UNREACHABLE', message: 'The Jira connection could not be checked.' } });
+      }
+    });
   }, []);
   // The default is settled once the probe answers, so the body never flips under the user later.
   useEffect(() => {
@@ -400,7 +409,7 @@ export function NewTaskDialog({
         </div>
 
         {kind === 'ticket' ? (
-          <TicketTaskBody state={jiraState} onClose={onClose} onCreated={onCreated} onSubmittingChange={setTicketSubmitting} />
+          <TicketTaskBody state={jiraState} onClose={onClose} onCreated={onCreated} onSubmittingChange={setTicketSubmitting} initialKey={ticketRequest?.key} />
         ) : kind === 'orchestrator' ? (
           <OrchestratorBody
             preferredAccountId={accountId}

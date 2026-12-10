@@ -914,13 +914,16 @@ already named (`jira_get`, FR-17).
 7. **"Already worked" line** (`workedLine`): live (non-terminal) sessions matched on `ticket.id`; a
    session waiting on you wins over a running one; `running` counts from `startedAt`, the others
    from `lastActivityAt`. The line carries the session's state colour — the only colour in a row.
-8. **Keyboard**: the cursor is not the selection. `↑/↓` move the cursor (from the filter or the
-   list), `⏎` selects (fires `jira_get`), `/` focuses the filter, `⌘⏎` starts, `Esc` closes;
-   none of them act inside the brief, name or branch fields. A `jira_get` answer for a key no
+8. **Keyboard**: the cursor is not the selection. `↑/↓` move the cursor and `⏎` selects (fires
+   `jira_get`) **only from the filter or the list** (`listKey` scope); anywhere else — the brief,
+   the switch, the model menu, a segment tab — those keys stay the control's own. `/` focuses the
+   filter from anywhere but a text field, `⌘⏎` starts, `Esc` closes. Re-selecting the loaded
+   ticket keeps its edited draft; selecting another resets the model override. A `jira_get` answer for a key no
    longer selected, and any `superseded` error (JI-2 note 10), are dropped.
 9. **Start** (`jira_start` can take ~30 s after the session is live, JI-4 note 12): the modal
    hands the session over (`onCreated` + close) as soon as its `session.meta` lands in the store
-   — matched on `ticket.id`, not in the roster before the click — and the call runs on. A failed
+   (`upsertSession` appends an unknown id) — matched on `ticket.id`, not in the roster before the
+   click — and the call runs on. A failed
    start write then arrives as an error toast (*Session started, but ORB-412 was not moved in
    Jira — …*). **Retry** for that write is JI-8's (no retry verb in the contract yet).
 10. **Model**: the picker loads the project's default account's catalog and starts on the project
@@ -937,6 +940,17 @@ already named (`jira_get`, FR-17).
 14. **Cross-feature imports** (warn-level ratchet): `jira → sessions` for `ModelPicker`,
     `isStartChord` and `isValidBranchName`, `sessions → jira` for the body. Moving `ModelPicker`
     to `src/ui/` would clear the first; not done here.
-15. **Not verified in a running app**: the layout was checked against the 63 screenshot only;
-    L63 relies on tokens alone. FR-21's *Add a session to <KEY>* entry (preselected ticket,
-    `nextTicketBranch`) is wired by JI-7, which owns the button.
+15. **Opening on a ticket** (FR-21 / FR-25 footer / FR-25d): `requestTicketTask(key?)`
+    (`features/jira/ticket-task-request.ts`) parks the request and opens New task; the dialog
+    takes it once on mount, opens on *From a ticket* and fetches that key's detail. JI-6 / JI-7
+    call it — they need not touch `NewTaskDialog.tsx`.
+16. **FR-21 branch**: a ticket already worked (any session with that `ticket.id` and a worktree)
+    defaults to the oldest session's branch + `-2` (`-3`, …, `nextTicketBranch`, skipping every
+    branch a session holds); that branch does not follow the short name.
+17. **List errors** name their cause (`listErrorLine`): only an unreachable Jira reads *Couldn't
+    reach <site>*; a refused JQL / no mapping / not connected say so, with **Edit in Settings**.
+    A probe that fails outright becomes the `error` state, never an endless *Checking…*.
+18. **Not verified in a running app**: the layout was checked against the 63 screenshot only;
+    L63 and the two component frames were not fetched — light relies on tokens alone. The list
+    pane shrinks to 260 px so the 720 px minimum window still fits (the panel clamps to the
+    viewport).

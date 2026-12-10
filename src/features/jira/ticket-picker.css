@@ -88,7 +88,7 @@
   flex: 1 1 auto;
   min-height: 0;
   height: 640px;
-  max-height: calc(100vh - 220px);
+  max-height: calc(100vh - 260px);
 }
 .ticket-task--state {
   align-items: center;
@@ -114,8 +114,9 @@
 
 .ticket-task__list-pane {
   display: flex;
-  flex: 0 0 400px;
+  flex: 0 1 400px;
   flex-direction: column;
+  min-width: 260px;
   min-height: 0;
   border-right: 1px solid var(--line-subtle);
 }

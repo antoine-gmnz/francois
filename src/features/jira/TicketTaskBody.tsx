@@ -34,6 +34,7 @@ import {
   briefProblem,
   detailMetaLine,
   filterTickets,
+  listErrorLine,
   listKey,
   moveCursor,
   segmentStateLine,
@@ -46,6 +47,7 @@ import {
   withSessionName,
   workedLine,
   type JiraSegmentState,
+  type KeyScope,
   type TicketDraft,
 } from './ticket-picker';
 import './ticket-picker.css';
@@ -66,15 +68,17 @@ export interface TicketTaskBodyProps {
   onClose: () => void;
   onCreated: (meta: SessionMeta) => void;
   onSubmittingChange: (busy: boolean) => void;
+  /** A ticket to select on open (ticket-task-request.ts — FR-21 / FR-25d). */
+  initialKey?: string;
 }
 
-export function TicketTaskBody({ state, onClose, onCreated, onSubmittingChange }: TicketTaskBodyProps): JSX.Element {
+export function TicketTaskBody({ state, onClose, onCreated, onSubmittingChange, initialKey }: TicketTaskBodyProps): JSX.Element {
   const settings = useJiraStore((s) => s.settings);
   const site = useJiraStore((s) => s.connection?.site);
   if (state !== 'ready' || !settings) {
     return <SegmentState state={state} site={site} onClose={onClose} />;
   }
-  return <TicketPicker onClose={onClose} onCreated={onCreated} onSubmittingChange={onSubmittingChange} />;
+  return <TicketPicker onClose={onClose} onCreated={onCreated} onSubmittingChange={onSubmittingChange} initialKey={initialKey} />;
 }
 
 /** FR-22: not connected / no mapping — the state and **Set up Jira**, nothing else. */
@@ -99,7 +103,7 @@ function SegmentState({ state, site, onClose }: { state: JiraSegmentState; site?
   );
 }
 
-function TicketPicker({ onClose, onCreated, onSubmittingChange }: Omit<TicketTaskBodyProps, 'state'>): JSX.Element {
+function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Omit<TicketTaskBodyProps, 'state'>): JSX.Element {
   const settings = useJiraStore((s) => s.settings)!;
   const site = useJiraStore((s) => s.connection?.site);
   const projects = useStore((s) => s.projects);
@@ -136,6 +140,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange }: Omit<TicketTas
   useEffect(() => {
     load(false);
     filterRef.current?.focus();
+    if (initialKey) fetchDetail(initialKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -157,7 +162,10 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange }: Omit<TicketTas
   const latestKey = useRef<string | null>(null);
 
   const fetchDetail = (key: string) => {
+    // Re-selecting the loaded ticket keeps its edited draft.
+    if (latestKey.current === key && detail?.phase !== 'error') return;
     latestKey.current = key;
+    setModelTouched(false);
     setSelectedKey(key);
     setDetail({ phase: 'loading' });
     setDraft(null);
@@ -171,7 +179,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange }: Omit<TicketTas
           return;
         }
         setDetail({ phase: 'ok', data: res.data });
-        setDraft(ticketDraft(res.data, settings));
+        setDraft(ticketDraft(res.data, settings, useStore.getState().sessions));
         setStartTicked(startWritePlan(settings, res.data).defaultOn);
       });
   };
@@ -248,14 +256,8 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange }: Omit<TicketTas
         void start();
         return;
       }
-      const target = e.target as HTMLElement | null;
-      const inFilter = target === filterRef.current;
-      const tag = target?.tagName;
-      const inField = !inFilter && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!target?.isContentEditable);
-      const action = listKey({ key: e.key, inField, inFilter });
+      const action = listKey({ key: e.key, scope: keyScope(e.target as HTMLElement | null) });
       if (!action) return;
-      // ⏎ on a focused button belongs to the button.
-      if (action === 'select' && !inFilter && target !== listRef.current) return;
       e.preventDefault();
       if (action === 'filter') filterRef.current?.focus();
       else if (action === 'up' || action === 'down') setCursor((c) => moveCursor(c, action === 'up' ? -1 : 1, visible.length));
@@ -264,6 +266,14 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange }: Omit<TicketTas
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   });
+
+  const keyScope = (target: HTMLElement | null): KeyScope => {
+    if (target === filterRef.current) return 'filter';
+    if (!target || target === listRef.current || target === document.body) return 'list';
+    const tag = target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return 'field';
+    return 'other';
+  };
 
   useEffect(() => {
     if (cursor < 0) return;
@@ -311,13 +321,13 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange }: Omit<TicketTas
               ))}
             {list.phase === 'error' && (
               <div className="ticket-task__notice">
-                <p className="ticket-task__notice-line">{site ? `Couldn't reach ${site}` : "Couldn't reach Jira"}</p>
+                <p className="ticket-task__notice-line">{listErrorLine(list.error.code, site)}</p>
                 <p className="ticket-task__notice-detail">{list.error.message}</p>
                 <div className="ticket-task__notice-actions">
                   <Button size="sm" onClick={() => load(true)}>
                     Retry
                   </Button>
-                  {list.error.code === 'JIRA_JQL_INVALID' && <EditInSettings onClose={onClose} />}
+                  {list.error.code !== 'JIRA_UNREACHABLE' && <EditInSettings onClose={onClose} />}
                 </div>
               </div>
             )}

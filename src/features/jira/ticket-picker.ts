@@ -8,7 +8,7 @@ import type { SessionMeta, TicketRef } from '../../../contract/common';
 import { formatRelativeTime, isTerminalStatus } from '../../../contract/fleet-board';
 import type { JiraConnection, JiraSettings, JiraStartInput, JiraTicketDetail, JiraTicketSummary, JiraWriteResult } from '../../../contract/jira-tickets';
 import { sessionStateLabel, stateKindForStatus, type StateKind } from '../../ui/state-kind';
-import { renderBranch, renderSessionName } from './jira-settings';
+import { nextTicketBranch, renderBranch, renderSessionName } from './jira-settings';
 
 // ---------------------------------------------------------------- segment (FR-22)
 
@@ -55,6 +55,22 @@ function safeStorage(): Storage | null {
     return typeof localStorage === 'undefined' ? null : localStorage;
   } catch {
     return null;
+  }
+}
+
+/** A list failure's headline (§7): only an unreachable Jira says "Couldn't reach". */
+export function listErrorLine(code: string, site: string | undefined): string {
+  switch (code) {
+    case 'JIRA_JQL_INVALID':
+      return 'Jira refused the query';
+    case 'JIRA_NO_MAPPING':
+      return 'No Jira project is mapped to a Francois project yet';
+    case 'JIRA_NOT_CONNECTED':
+      return 'Jira is not connected';
+    case 'JIRA_CLI_MISSING':
+      return 'The Atlassian CLI (acli) is not installed';
+    default:
+      return site ? `Couldn't reach ${site}` : "Couldn't reach Jira";
   }
 }
 
@@ -128,15 +144,26 @@ export function workedLine(ticketId: string, sessions: readonly SessionMeta[], n
   return { text: `${s.name} · ${sessionStateLabel(s.status).toLowerCase()} ${formatRelativeTime(since, now)}`, kind, sessionId: s.id };
 }
 
-/** `↑/↓` move the cursor, `⏎` selects, `/` focuses the filter — never inside another text field. */
+/** `↑/↓` move the cursor, `⏎` selects, `/` focuses the filter. */
 export type ListAction = 'up' | 'down' | 'select' | 'filter';
 
-export function listKey(e: { key: string; inField: boolean; inFilter: boolean }): ListAction | null {
-  if (e.inField) return null;
+/**
+ * Where the key landed: the filter box, the listbox (or nothing focused), another text field,
+ * or any other control (the brief, a switch, the model menu, a segment tab).
+ */
+export type KeyScope = 'filter' | 'list' | 'field' | 'other';
+
+/**
+ * The list keys act only from the filter or the list: `↑/↓/⏎` anywhere else belong to the control
+ * that has focus (the brief scrolls, a menu moves, a button presses). `/` jumps to the filter from
+ * anywhere but a text field.
+ */
+export function listKey(e: { key: string; scope: KeyScope }): ListAction | null {
+  if (e.key === '/') return e.scope === 'list' || e.scope === 'other' ? 'filter' : null;
+  if (e.scope !== 'filter' && e.scope !== 'list') return null;
   if (e.key === 'ArrowDown') return 'down';
   if (e.key === 'ArrowUp') return 'up';
   if (e.key === 'Enter') return 'select';
-  if (e.key === '/' && !e.inFilter) return 'filter';
   return null;
 }
 
@@ -185,8 +212,18 @@ export interface TicketDraft {
   branchTouched: boolean;
 }
 
-export function ticketDraft(detail: JiraTicketDetail, settings: JiraSettings): TicketDraft {
+/**
+ * FR-24 defaults. FR-21: a ticket already worked (sessions matched on `ticket.id`) defaults to the
+ * first session's branch with `-2` (`-3`, …) — the template's branch is checked out there — and
+ * that branch no longer follows the short name.
+ */
+export function ticketDraft(detail: JiraTicketDetail, settings: JiraSettings, sessions: readonly SessionMeta[] = []): TicketDraft {
   const sessionName = renderSessionName(settings.sessionNameTemplate, detail);
+  const worked = sessions.filter((s) => s.ticket?.id === detail.id && s.worktree?.branch).sort((a, b) => a.startedAt - b.startedAt);
+  if (worked.length > 0) {
+    const taken = sessions.map((s) => s.worktree?.branch).filter((b): b is string => !!b);
+    return { brief: detail.brief, sessionName, branch: nextTicketBranch(worked[0].worktree!.branch, taken), branchTouched: true };
+  }
   return { brief: detail.brief, sessionName, branch: renderBranch(settings.branchTemplate, detail, sessionName), branchTouched: false };
 }
 

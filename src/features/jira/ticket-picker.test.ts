@@ -7,6 +7,7 @@ import {
   defaultSegment,
   filterTickets,
   jiraSegmentState,
+  listErrorLine,
   listKey,
   moveCursor,
   sessionNameProblem,
@@ -205,6 +206,16 @@ describe('ticketDraft + withSessionName (FR-10 / FR-24 short name)', () => {
     const d = withSessionName(ticketDraft(detail(), settings()), detail(), settings(), 'oauth-state-retry');
     expect(d.branch).toBe('fix/ORB-412-oauth-state-retry');
   });
+  it('FR-21: a worked ticket defaults to the first session branch + -2, -3…', () => {
+    const ref = { id: '10001', key: 'ORB-412', url: '', summary: '', type: 'Bug' };
+    const sess = (id: string, startedAt: number, branch: string, ticket = ref) =>
+      ({ id, startedAt, ticket, worktree: { branch, baseRef: 'main' } }) as unknown as SessionMeta;
+    const first = sess('a', 1, 'fix/ORB-412-oauth');
+    const d = ticketDraft(detail(), settings(), [sess('b', 2, 'fix/ORB-412-oauth-2'), first, sess('c', 0, 'other', { ...ref, id: '9' })]);
+    expect(d.branch).toBe('fix/ORB-412-oauth-3');
+    expect(d.branchTouched).toBe(true);
+    expect(withSessionName(d, detail(), settings(), 'renamed').branch).toBe('fix/ORB-412-oauth-3');
+  });
   it('a hand-edited branch is kept', () => {
     const d0 = { ...ticketDraft(detail(), settings()), branch: 'fix/mine', branchTouched: true };
     expect(withSessionName(d0, detail(), settings(), 'other').branch).toBe('fix/mine');
@@ -274,14 +285,31 @@ describe('list keyboard (FR-23 / §3 keys)', () => {
     expect(moveCursor(1, 1, 3)).toBe(2);
     expect(moveCursor(0, 1, 0)).toBe(-1);
   });
-  it('maps keys to list actions, leaving text fields alone', () => {
-    expect(listKey({ key: 'ArrowDown', inField: false, inFilter: false })).toBe('down');
-    expect(listKey({ key: 'ArrowUp', inField: false, inFilter: true })).toBe('up');
-    expect(listKey({ key: 'Enter', inField: false, inFilter: true })).toBe('select');
-    expect(listKey({ key: '/', inField: false, inFilter: false })).toBe('filter');
-    expect(listKey({ key: '/', inField: true, inFilter: false })).toBeNull();
-    expect(listKey({ key: 'ArrowDown', inField: true, inFilter: false })).toBeNull();
-    expect(listKey({ key: 'Enter', inField: true, inFilter: false })).toBeNull();
+  it('acts from the filter or the list only', () => {
+    expect(listKey({ key: 'ArrowDown', scope: 'list' })).toBe('down');
+    expect(listKey({ key: 'ArrowUp', scope: 'filter' })).toBe('up');
+    expect(listKey({ key: 'Enter', scope: 'filter' })).toBe('select');
+    expect(listKey({ key: 'Enter', scope: 'list' })).toBe('select');
+    // the brief, a switch, the model menu keep their own keys
+    expect(listKey({ key: 'ArrowDown', scope: 'other' })).toBeNull();
+    expect(listKey({ key: 'Enter', scope: 'other' })).toBeNull();
+    expect(listKey({ key: 'ArrowDown', scope: 'field' })).toBeNull();
+    expect(listKey({ key: 'Enter', scope: 'field' })).toBeNull();
+  });
+  it('/ focuses the filter, except from a text field', () => {
+    expect(listKey({ key: '/', scope: 'list' })).toBe('filter');
+    expect(listKey({ key: '/', scope: 'other' })).toBe('filter');
+    expect(listKey({ key: '/', scope: 'field' })).toBeNull();
+    expect(listKey({ key: '/', scope: 'filter' })).toBeNull();
+  });
+});
+
+describe('listErrorLine (§7)', () => {
+  it('says "Couldn\'t reach" only when Jira is unreachable', () => {
+    expect(listErrorLine('JIRA_UNREACHABLE', 'acme.atlassian.net')).toBe("Couldn't reach acme.atlassian.net");
+    expect(listErrorLine('INTERNAL', undefined)).toBe("Couldn't reach Jira");
+    expect(listErrorLine('JIRA_JQL_INVALID', 'x')).toBe('Jira refused the query');
+    expect(listErrorLine('JIRA_NO_MAPPING', 'x')).toMatch(/mapped/);
   });
 });
 
