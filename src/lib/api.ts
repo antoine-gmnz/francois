@@ -233,6 +233,20 @@ import type {
     ShellRestartPayload,
     ShellWritePayload,
 } from '../../contract/shell-terminal';
+import type {
+  DecideInput,
+  EditPlanInput,
+  FleetState,
+  OrchestratorConfig,
+  OrchestratorCreateInput,
+  OrchestratorEvent,
+  OrchestratorIdInput,
+  SetLimitsInput,
+  SetPausedInput,
+  SpawnPlan,
+  SpawnRequestState,
+  StepInput,
+} from '../../contract/orchestrator';
 import type { SkillsEvent, SkillsRunRequest } from '../../contract/skills-panel';
 import type { AppEvent, UsageRefreshAck, UsageSnapshot } from '../../contract/usage-bar';
 
@@ -520,6 +534,34 @@ export const workflowsAgent = (runId: WorkflowRunId, agentId: string) =>
 /** FR-9: the script the harness wrote to disk, capped at 200 KB. */
 export const workflowsScript = (runId: WorkflowRunId) =>
   ipc<Result<WorkflowScript>>('workflows_script', { runId });
+
+// orchestrator (§5). Snake_case Tauri commands per the repo's binding (the spec's camelCase
+// verbs are the logical channel names). Every fleet change also arrives as fleet.update.
+export const orchestratorCreate = (input: OrchestratorCreateInput) =>
+  ipc<Result<SessionMeta>>('orchestrator_create', input);
+export const orchestratorConfig = (input: OrchestratorIdInput) =>
+  ipc<Result<OrchestratorConfig>>('orchestrator_config', input);
+export const orchestratorFleet = (input: OrchestratorIdInput) =>
+  ipc<Result<FleetState>>('orchestrator_fleet', input);
+export const orchestratorEditPlan = (input: EditPlanInput) =>
+  ipc<Result<SpawnPlan>>('orchestrator_edit_plan', input);
+export const orchestratorDecide = (input: DecideInput) =>
+  ipc<Result<SpawnRequestState>>('orchestrator_decide', input);
+export const orchestratorStartNow = (input: StepInput) =>
+  ipc<Result<FleetState>>('orchestrator_start_now', input);
+export const orchestratorDropStep = (input: StepInput) =>
+  ipc<Result<FleetState>>('orchestrator_drop_step', input);
+export const orchestratorSetPaused = (input: SetPausedInput) =>
+  ipc<Result<FleetState>>('orchestrator_set_paused', input);
+export const orchestratorStopAll = (input: OrchestratorIdInput) =>
+  ipc<Result<FleetState>>('orchestrator_stop_all', input);
+export const orchestratorSetLimits = (input: SetLimitsInput) =>
+  ipc<Result<FleetState>>('orchestrator_set_limits', input);
+
+/** Subscribe to francois://orchestrator/event (fleet.update, orchestrator §5). */
+export function onOrchestratorEvent(cb: (e: OrchestratorEvent) => void): Promise<UnlistenFn> {
+  return stream<OrchestratorEvent>('francois://orchestrator/event', cb);
+}
 
 /** Subscribe to francois://workflows/event (workflow.detail, FR-6/FR-23). */
 export function onWorkflowEvent(cb: (e: WorkflowDetailEvent) => void): Promise<UnlistenFn> {

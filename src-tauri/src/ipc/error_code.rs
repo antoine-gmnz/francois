@@ -47,6 +47,14 @@ pub enum ErrorCode {
     CliCallerInvalid,
     /// cli-companion FR-21: the spawn gate refuses
     CliCapabilityDenied,
+    /// orchestrator: the id is not an orchestrator session
+    OrchNotOrchestrator,
+    /// orchestrator: edit/decide on a request that left awaitingApproval
+    OrchRequestNotPending,
+    /// orchestrator: startNow/drop on a non-queued step
+    OrchStepNotQueued,
+    /// orchestrator FR-16: detail `{ limit: 'parallel' | 'budget' }`
+    OrchLimitReached,
     /// usage bar: the CLI ran but returned no parseable meters
     UsageUnavailable,
     /// session-questions: answer arrived for a question that is not pending
@@ -319,6 +327,10 @@ impl ErrorCode {
         ErrorCode::CliCallerRequired,
         ErrorCode::CliCallerInvalid,
         ErrorCode::CliCapabilityDenied,
+        ErrorCode::OrchNotOrchestrator,
+        ErrorCode::OrchRequestNotPending,
+        ErrorCode::OrchStepNotQueued,
+        ErrorCode::OrchLimitReached,
         ErrorCode::UsageUnavailable,
         ErrorCode::QuestionNotPending,
         ErrorCode::PermissionNotPending,
@@ -466,6 +478,10 @@ impl ErrorCode {
             ErrorCode::CliCallerRequired => "CLI_CALLER_REQUIRED",
             ErrorCode::CliCallerInvalid => "CLI_CALLER_INVALID",
             ErrorCode::CliCapabilityDenied => "CLI_CAPABILITY_DENIED",
+            ErrorCode::OrchNotOrchestrator => "ORCH_NOT_ORCHESTRATOR",
+            ErrorCode::OrchRequestNotPending => "ORCH_REQUEST_NOT_PENDING",
+            ErrorCode::OrchStepNotQueued => "ORCH_STEP_NOT_QUEUED",
+            ErrorCode::OrchLimitReached => "ORCH_LIMIT_REACHED",
             ErrorCode::UsageUnavailable => "USAGE_UNAVAILABLE",
             ErrorCode::QuestionNotPending => "QUESTION_NOT_PENDING",
             ErrorCode::PermissionNotPending => "PERMISSION_NOT_PENDING",

@@ -511,6 +511,16 @@ export interface SessionMeta {
   allowGit: boolean;
   /** audit C4: present ⇔ the current turn is waiting out a provider retry. */
   retry?: SessionRetry;
+  /** orchestrator FR-19: the orchestrator that spawned this session; set at creation only. */
+  parentId?: SessionId;
+  /** orchestrator FR-1: present ⇔ this session is an orchestrator; set at creation only. */
+  orchestrator?: OrchestratorMarker;
+}
+
+/** orchestrator FR-1: presence on SessionMeta = the session kind. Kept tiny, because SessionMeta
+ *  rides every session.meta event and sessions.list row (decision 2026-08-25). */
+export interface OrchestratorMarker {
+  scope: ProjectId[]; // the header's `orchestrator / orbit · docs · infra`, and FR-28
 }
 
 /** The id of a Claude Code on the web session — `'session_…'` or `'cse_…'`. */
