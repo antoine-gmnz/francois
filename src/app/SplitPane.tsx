@@ -5,7 +5,7 @@ import { formatContextTokens, formatElapsed } from '../../contract/conversation-
 import { isBusyStatus } from '../../contract/fleet-board';
 import AgentView from '../features/agents/AgentView';
 import { agentIdFromTab, tabIdFor, tabsForSession, workflowIdFromTab } from '../lib/agent-tab';
-import ConversationView from '../features/conversation/ConversationView';
+import SessionConversation from './SessionConversation';
 import DiffView from '../features/diff/DiffView';
 import ProjectPickerPopover from '../features/projects/ProjectPickerPopover';
 import { projectMarker } from '../features/projects/projectMarker';
@@ -13,6 +13,7 @@ import WorkflowView from '../features/workflows/WorkflowView';
 import { shellPaneEligibleProjects, type PaneSlot, type PaneTab } from '../lib/layoutStore';
 import { useElapsedClock } from '../lib/hooks/useElapsedClock';
 import { useStore } from '../lib/store';
+import { selectSessionPanelOpen } from '../lib/sessionPanelStore';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
@@ -145,8 +146,9 @@ function SessionPaneSection({
   const status = session ? paneStatusText(session.status) : null;
   // The clock ticks only while THIS pane's turn is in flight.
   const clockNow = useElapsedClock(status?.kind === 'clock');
-  const showSessionPanel = useStore((s) => s.showSessionPanel);
+  const showSessionPanel = useStore(selectSessionPanelOpen);
   const toggleSessionPanel = useStore((s) => s.toggleSessionPanel);
+  const setShowSessionPanel = useStore((s) => s.setShowSessionPanel);
   // stopPropagation: the pane's own click handler would otherwise re-focus this
   // pane AFTER the action has already moved focus.
   const stop = (fn: () => void) => (e: React.MouseEvent) => {
@@ -227,8 +229,13 @@ function SessionPaneSection({
               // The panel follows the focused pane: on an unfocused pane the
               // click focuses it (which is what shows ITS panel), and only
               // opens the panel if it was closed.
-              if (!focused) onFocus();
-              if (focused || !showSessionPanel) toggleSessionPanel();
+              // orchestrator FR-26: the open state is per focused session, so
+              // focus first and then OPEN for this pane's session — toggling
+              // would read the previously focused session's state.
+              if (!focused) {
+                onFocus();
+                setShowSessionPanel(true);
+              } else toggleSessionPanel();
             })}
           >
             <Icon name="panel-right" size={13} />
@@ -268,7 +275,7 @@ function SessionPaneSection({
         ) : runId !== null ? (
           <WorkflowView key={runId} runId={runId} sessionId={session.id} />
         ) : tab === 'session' ? (
-          <ConversationView
+          <SessionConversation
             key={session.id}
             sessionId={session.id}
             inert={!focused}

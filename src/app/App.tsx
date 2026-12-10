@@ -36,6 +36,7 @@ import { basename } from '../lib/path';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { clampRosterWidth } from '../lib/rosterWidth';
 import { useStore } from '../lib/store';
+import { selectSessionPanelOpen } from '../lib/sessionPanelStore';
 import './app.css';
 import AppBar from './AppBar';
 import { dividerGridArea, isAppScopedTab, isPanelTab, PANEL_TABS, paneGridArea, shellColumns, showsPanes } from './appShell';
@@ -326,7 +327,7 @@ function AppShell() {
   // redesign "Graphite & Signal": the session header and the right-hand session
   // panel belong to the Sessions view; the OVERVIEW dashboard takes the whole
   // workspace.
-  const showSessionPanel = useStore((s) => s.showSessionPanel);
+  const showSessionPanel = useStore(selectSessionPanelOpen);
   const sessionView = !isAppScopedTab(mainTab);
   const codeView = mainTab === 'code' && !settingsOpen;
 

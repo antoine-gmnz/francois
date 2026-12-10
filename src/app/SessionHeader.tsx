@@ -33,6 +33,7 @@ import { useElapsedClock } from '../lib/hooks/useElapsedClock';
 import { useWindowWidth } from '../lib/hooks/useWindowWidth';
 import { sessionCapability } from '../lib/runtimeCapability';
 import { useStore, type MainTab } from '../lib/store';
+import { selectSessionPanelOpen } from '../lib/sessionPanelStore';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
@@ -72,7 +73,7 @@ export default function SessionHeader({
   const clockNow = useElapsedClock(busy);
   const setFocusedPane = useStore((s) => s.setFocusedPane);
   const setSessionSettingsId = useStore((s) => s.setSessionSettingsId);
-  const showSessionPanel = useStore((s) => s.showSessionPanel);
+  const showSessionPanel = useStore(selectSessionPanelOpen);
   const toggleSessionPanel = useStore((s) => s.toggleSessionPanel);
   // Split panes carry their own tab strips; a view control here would be a third,
   // ambiguous one, so it steps aside while split.
