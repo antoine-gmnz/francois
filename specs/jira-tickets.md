@@ -44,7 +44,7 @@ the picker opens and never stored.
 
 - **Goals**
   - Domain `jira`, core module `src-tauri/src/jira/`, contract `contract/jira-tickets.ts`, a
-    `JiraClient` trait with `AcliClient` as its only v1 implementation.
+    `JiraClient` trait with `RestClient` (REST v3 + API token) as its only implementation (§10.0).
   - Settings › App › **Jira** (Figma 66): connection, Jira project ↔ Francois project mapping,
     the one JQL, the branch / session name templates, the criteria source and the four writes.
   - New task modal: a **From a ticket** segment (Figma 63) with the ticket list, the editable
@@ -754,7 +754,39 @@ only for a session's own state. **Corrections to the mocks** are listed in the d
 
 ## Remediation
 
-(Empty until a review returns findings.)
+**Ship review of L0–L8, 2026-12-11** (adversarial review of `origin/main...jira/fran-29b-rest-transport`).
+The six invariants (writes gated in the core and only on a click, no guessed status, token never
+in the webview/logs/a model, unmapped projects never shown, ticket-less sessions unchanged, ticket
+text only in its own session) hold, with one gap, fixed:
+
+1. **BLOCKING, fixed in L7** — the write gate checked the mapping on the key stored at start, which
+   a move never rewrites, so a ticket moved to an unmapped project still got every hand-back write
+   (§7 *moved*). `writes.rs` now reads the issue the id names and gates on its live project
+   (`notMapped`); the same read stops `jira_start` trusting a webview id/key pair, and a deleted
+   ticket posts nothing on any line (§7 *deleted*). The Hand back dialog disables its lines from
+   `movedTo`. Tests: `a_ticket_moved_to_an_unmapped_project_gets_no_hand_back_write`,
+   `a_start_on_an_issue_of_an_unmapped_project_is_not_mapped`, `hand-back.test.ts` §7 moved.
+2. **Fixed in L6** — the evidence reader took the last assistant block anywhere after the report
+   prompt, so a prompt queued during the report turn had its reply read as the report. It now
+   stops at the next user block (`a_queued_turn_after_the_report_is_never_read_as_its_reply`).
+
+**Open, non-blocking — follow-ups:**
+- **FR-35 `activeMs` and FR-38 `TicketWork.pr` are not accumulated / persisted by the core yet**
+  (JI-7/JI-8 stacking note 1194): the worklog field starts empty, the header's *· 1h 05 active*
+  and the roster's `PR #n` never show. The acceptance rows for FR-35/FR-38 (§9, §11) are deferred
+  to a follow-up ticket.
+- The report send checks *busy* and then sends under a separate lock, so a turn starting in
+  between queues the report prompt (decision 2026-10-08 says never queued). Make `do_send` refuse
+  with `SESSION_BUSY` for a `Brief` source under the same lock.
+- A comment/worklog whose response is lost (15 s timeout) reads `JIRA_UNREACHABLE` and Retry may
+  post it twice; word the line *may have been posted — check Jira* or check before retrying.
+- The token file `<config>/jira/<site>.token` is user-only but readable by any session running as
+  that user (keychain follow-up; consider a default permission-guardrails deny on that path).
+- `jira_status`/`jira_test` do not check `settings.enabled` in the core (FR-11b is UI-enforced);
+  `francois sessions` (CLI) lists each session's `ticket.summary`/`url`; `jira-work.json` keeps
+  Jira's error text in `lastWrites[].error`; a superseded `jira_get` is shown as an error by the
+  Hand back dialog and a stuck loader by the Ticket tab; three commands take typed args that
+  reject instead of resolving to `Result` on a malformed payload.
 
 ## Build notes — JI-2 (FRAN-29), 2026-12-10
 

@@ -49,7 +49,7 @@ export interface JiraWriteSettings {
 }
 
 export interface JiraSettings {
-  enabled: boolean;                               // default true; false = Disconnect (FR-11b)
+  enabled: boolean;                               // default true; false = Turn off (FR-11b)
   mappings: JiraProjectMapping[];
   jql: string;
   branchTemplate: string;                         // default '{type}/{key}-{slug}'
