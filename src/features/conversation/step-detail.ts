@@ -8,6 +8,7 @@
 import type { ClaudeRuntime } from '../../../contract/common';
 import type { StepDetail, StepOutput } from '../../../contract/command-inspect';
 import { formatFileSize } from './attachments';
+import type { DiffLine, DiffLineKind } from './step-syntax';
 
 /** `12:06:41` — local wall clock with seconds (the transcript's own formatClock
  *  (transcript-turns.ts) stops at minutes; a step is commonly sub-minute). */
@@ -154,4 +155,76 @@ export function stepOutputFooter(output: StepOutput, showAll: boolean): StepOutp
     return { kind: 'folded', count: lines.length - STEP_OUTPUT_TAIL_LINES, showAllLink: true };
   }
   return null;
+}
+
+// ---------- FRAN-46 (TC-5): the detail inline, on one surface ----------
+
+/**
+ * The timing the detail's header used to carry, now the step row's tooltip:
+ * `12:06:41 · 4.2s`. The clock is the block's own stamp; the duration only
+ * exists once something has measured it (a fetched record, a settled runtime
+ * call) — the row never fetches on hover just to fill it in.
+ */
+export function stepTiming(at: number | undefined, durationMs?: number): string | null {
+  if (at === undefined) return null;
+  const clock = formatStepClock(at);
+  return durationMs === undefined ? clock : `${clock} · ${formatStepDuration(durationMs)}`;
+}
+
+/** The step row's tooltip: the full call, then its timing on a line of its own. */
+export function stepRowTitle(call: string, timing: string | null): string {
+  return timing === null ? call : `${call}\n${timing}`;
+}
+
+/** One line of an inline diff, with its file line number when one is known. */
+export interface NumberedDiffLine {
+  kind: DiffLineKind;
+  text: string;
+  no?: number;
+}
+
+const HUNK_START = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+
+/**
+ * A unified diff, as the inline detail shows it: file headers dropped (the
+ * step row already names the file), the `+`/`-`/` ` column stripped (the tint
+ * says it), and a line number read off the hunk headers — the new side for
+ * context and additions, the old side for removals. Lines before any hunk
+ * header carry no number rather than a guessed one.
+ */
+export function numberDiffLines(lines: DiffLine[]): NumberedDiffLine[] {
+  const out: NumberedDiffLine[] = [];
+  let oldNo: number | null = null;
+  let newNo: number | null = null;
+  for (const l of lines) {
+    if (l.kind === 'header') continue;
+    if (l.kind === 'hunk') {
+      const m = HUNK_START.exec(l.text);
+      oldNo = m ? Number(m[1]) : null;
+      newNo = m ? Number(m[2]) : null;
+      out.push({ kind: 'hunk', text: l.text });
+      continue;
+    }
+    const text = l.text.slice(1);
+    let no: number | null = null;
+    if (l.kind === 'remove') {
+      no = oldNo;
+      if (oldNo !== null) oldNo++;
+    } else {
+      no = newNo;
+      if (newNo !== null) newNo++;
+      if (l.kind === 'context' && oldNo !== null) oldNo++;
+    }
+    out.push(no === null ? { kind: l.kind, text } : { kind: l.kind, text, no });
+  }
+  return out;
+}
+
+/**
+ * A Claude Code Edit/MultiEdit/Write diff (step-syntax claudeEditDiffLines)
+ * without the path header it leads with. Its fragments carry no file line
+ * numbers, so none are invented.
+ */
+export function editDiffBody(lines: DiffLine[]): NumberedDiffLine[] {
+  return lines[0]?.kind === 'header' ? lines.slice(1) : lines;
 }

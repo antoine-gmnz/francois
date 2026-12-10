@@ -974,25 +974,27 @@
   min-width: 0;
 }
 
-/* ── design 9a: the tool rail ──────────────────────────────────────────────
-   A run of consecutive tool calls hangs off one vertical rail inside the turn's
-   content column. 7a made this a hairline-divided card; under the flat
-   treatment a card would be a second surface floating in the turn, where the
-   rail reads as "this is what that paragraph did". */
-/* redesign: a run of tool calls is ONE card on --bg-rail with a --line-subtle
-   edge, each call a row divided from the next by a 1px --line-subtle rule
-   (Figma "Tool group" / "Transcript / Tool row" 128:122). */
+/* ── FRAN-45 (TC-4): the step thread ─────────────────────────────────────────
+   A run of consecutive tool calls is a thread, not a card (Figma "Step thread",
+   T1 · Transcript / Calm): no surface, no edge, no rule between rows — one 1px
+   --line-default spine behind a 5px dot per step. The spine runs from the
+   first dot's centre to the last one's (14px = row padding 5 + half the 18px
+   line), through the dot slot's centre (4px = half the 9px slot, minus half
+   the 1px line). */
 .toolrail {
   position: relative;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  background: var(--bg-rail);
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--radius-6);
 }
-.toolrail > * + * {
-  border-top: 1px solid var(--line-subtle);
+.toolrail::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 14px;
+  bottom: 14px;
+  width: 1px;
+  background: var(--line-default);
+  pointer-events: none;
 }
 
 /* plan-view: the latest TodoWrite checklist — the same card surface as the
@@ -1053,111 +1055,187 @@
   }
 }
 
-/* One call: glyph · tool · target · result. The result stopped being a
-   ` · 14 failed` tail on a sentence and became chips at the right edge, so a
-   column of calls can be scanned for the one that went wrong without reading
-   any of them. */
+/* One step: dot · verb · path · caret … figure. The verb is UI type, the path
+   mono, the figure mono at the right edge — type carries the hierarchy the
+   frames used to. */
 .toolrow {
-  display: grid;
-  grid-template-columns: 14px minmax(34px, max-content) minmax(0, 1fr) auto;
-  /* The row is one line, always — design 16a's disclosure costs no height. An
-     overflowing child spills into an implicit COLUMN rather than opening a
-     second row, which is what used to put the chevron on its own line under
-     the glyph and make an expandable row taller than an inert one. */
-  grid-auto-flow: column;
+  position: relative;
+  display: flex;
   align-items: center;
-  column-gap: var(--space-10);
-  padding: var(--space-8) var(--space-12);
-  font: var(--type-mono);
-}
-.toolrow:hover {
-  background: var(--bg-card);
+  gap: var(--space-10);
+  min-width: 0;
+  padding: 5px 0;
 }
 /* command-inspect (design 16a): only a row with `hasDetail` (FR-12) gets the
-   click affordance — an inert row (no record, or a pre-feature session) stays
-   byte-identical: no cursor change, no disclosure, no fill on hover. */
+   click affordance — an inert row stays inert: no cursor, no caret. */
 .toolrow--expandable {
   cursor: pointer;
 }
 .toolrow--expandable:focus-visible {
   outline: 1px solid var(--border-focus);
-  outline-offset: -1px;
+  outline-offset: 2px;
+  border-radius: var(--radius-4);
 }
-.toolrow--open {
-  background: var(--bg-card);
-}
-.toolrow--open .toolrow__target {
+.toolrow--expandable:hover .toolrow__name,
+.toolrow--open .toolrow__name {
   color: var(--text-primary);
 }
-/* The right edge, as one grid cell: meta chips, then the disclosure. */
-.toolrow__meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-7);
-  min-width: 0;
+
+/* The dot slot is 9px wide so the live halo fits it; the dot itself is 5px,
+   --text-faint once settled. Opaque, so the spine passes behind it. The colour
+   TRANSITIONS rather than animates: a row that settles in front of you
+   cross-fades cyan → grey ("Step settles", 160ms), while a row restored from
+   history was never cyan and so never moves. */
+.toolrow__dot {
+  position: relative;
+  flex: 0 0 9px;
+  height: 18px;
 }
-.toolrow__disclosure {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  font-size: var(--font-size-10-5);
-  line-height: 1;
-  color: var(--text-faint);
-  white-space: nowrap;
-  /* Hidden, not absent: the width stays reserved so hovering a row never
-     shifts the chips it sits beside. */
+.toolrow__dot::before,
+.toolrow__dot::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border-radius: 50%;
+  translate: -50% -50%;
+}
+.toolrow__dot::after {
+  width: 5px;
+  height: 5px;
+  background: var(--text-faint);
+  transition: background-color 160ms var(--ease-calm);
+}
+/* The live halo: 9px of --tint-running behind the dot, breathing 60 → 100%
+   over 2.4s. Opacity only, on a pseudo-element, so the loop is compositor
+   work — no JS, no layout, no paint per frame. */
+.toolrow__dot::before {
+  width: 9px;
+  height: 9px;
+  background: var(--tint-running);
   opacity: 0;
+  transition: opacity 160ms var(--ease-calm);
 }
-.toolrow--expandable:hover .toolrow__disclosure,
-.toolrow--open .toolrow__disclosure {
+.toolrow--live .toolrow__dot::after {
+  background: var(--state-running);
+}
+.toolrow--live .toolrow__dot::before {
   opacity: 1;
+  animation: step-breathe 2.4s var(--ease-calm) infinite alternate;
 }
-.toolrow__chevron {
-  display: inline-block;
-  transition: transform 0.12s ease;
+@keyframes step-breathe {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 1;
+  }
 }
-.toolrow--open .toolrow__chevron {
-  transform: rotate(180deg);
-}
-.toolrow__glyph {
-  font-size: var(--font-size-11);
-}
-/* `Read  services/billing/src/charge.ts  176 lines` — the verb in Mono Medium
-   primary, the target muted, the outcome faint. */
+
 .toolrow__name {
-  font: var(--type-mono-medium);
-  color: var(--text-primary);
+  position: relative;
+  flex-shrink: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  font: var(--type-ui);
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 .toolrow__target {
+  min-width: 0;
   font: var(--type-mono);
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A call still in flight has no result yet — it says so with the shared Caret
-   loader (src/ui/Loaders.tsx), not with an empty chip. */
-.toolrow--live .toolrow__target {
-  color: var(--text-hint);
+/* The step in flight reads first: its verb steps up to primary medium and a
+   slow band of light crosses it every 1.8s ("Running" in the motion spec).
+   The band is a translated pseudo-element — transform only, never an animated
+   background-position, which would repaint the label on every frame. */
+.toolrow--live .toolrow__name {
+  font: var(--type-ui-medium);
+  color: var(--text-primary);
+}
+.toolrow--live .toolrow__name::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--state-running) 32%, transparent) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: step-sweep 1.8s var(--ease-calm) infinite;
+  pointer-events: none;
+}
+@keyframes step-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* ▸ when there is a detail to open; it turns to ▾ as the detail unfolds. */
+.toolrow__caret {
+  flex-shrink: 0;
+  font: var(--type-ui);
+  font-size: var(--font-size-11);
+  color: var(--text-faint);
+  transition: transform 240ms var(--ease-calm);
+}
+.toolrow--open .toolrow__caret {
+  transform: rotate(90deg);
+}
+
+/* The right edge: the figure, then any image chip. Never shrinks — the path
+   is the one thing in the row that gives way, so a long target truncates
+   instead of pushing the figure past the row's edge. */
+.toolrow__meta {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-7);
+  margin-left: auto;
+  padding-left: var(--space-10);
 }
 .toolrow__chips {
   display: flex;
   align-items: center;
-  gap: var(--space-5);
+  gap: var(--space-10);
   font: var(--type-mono);
+}
+/* "Step settles": the figure slides in 4px from the right as the step lands.
+   Only on a row seen in flight (Block.tsx `toolrow--settled`). */
+.toolrow--settled .toolrow__chips {
+  animation: step-figure-in 160ms var(--ease-calm) both;
+}
+@keyframes step-figure-in {
+  from {
+    opacity: 0;
+    transform: translateX(4px);
+  }
+}
+.toolrow__elapsed {
+  font: var(--type-mono);
+  color: var(--state-running);
+  font-variant-numeric: tabular-nums;
 }
 .toolrow__chip {
   padding: 1px var(--space-5);
   border-radius: var(--radius-sm);
   white-space: nowrap;
 }
-/* +11 −6 reads as the figure it is (faint); only a failure takes a fill. */
+/* +11 −6 in the success/danger text colours — a figure, not a fill. */
 .toolrow__chip--add,
 .toolrow__chip--del {
   padding: 0;
-  color: var(--text-faint);
+}
+.toolrow__chip--add {
+  color: var(--state-success-text);
+}
+.toolrow__chip--del {
+  color: var(--state-danger-text);
 }
 .toolrow__chip--error {
   background: var(--tint-danger);
@@ -1173,15 +1251,27 @@
   text-overflow: ellipsis;
   color: var(--state-danger-text);
 }
-/* The ordinary outcome — `12 lines`, `no matches`. No fill: a chip on every row
-   would make the failures stop standing out, which is the whole point of them. */
+/* The ordinary outcome — `176 lines`, `no matches`. No fill: a chip on every
+   row would make the failures stop standing out, which is the whole point. */
 .toolrow__chip--plain {
+  padding: 0;
   color: var(--text-faint);
 }
 /* pi-transcript-events: a call that ended 'cancelled'/'unknown' — not a
    failure, not an ordinary success either. */
 .toolrow__chip--warn {
   color: var(--warn);
+}
+/* Reduced motion: the global rule (styles.css) shortens every animation to a
+   single near-instant run; the two loops are switched off outright so the
+   live row holds still — the cyan dot alone marks it. */
+@media (prefers-reduced-motion: reduce) {
+  .toolrow--live .toolrow__dot::before {
+    animation: none;
+  }
+  .toolrow--live .toolrow__name::after {
+    display: none;
+  }
 }
 
 /* subagent dispatch banner (FR-7). */
@@ -1391,46 +1481,42 @@
   cursor: pointer;
 }
 
-/* ── command-inspect (design 16a "Unfolds in place") ─────────────────────────
-   The unfolded step record — a sibling of its row inside .toolrail's flex
-   column, never a modal/overlay/portal (FR-14). It hangs under its row on the
-   row's own open fill (--bg-card) with no rule between them, so row + record
-   read as one unit, and sits inset as a terminal-dark card: header, the `$`
-   line (or generic input JSON), output strip, output body + fold footer.
-   No accent — a record is not "the live thing". Colour inside it is syntax
-   (the .syn--* tones below) and ANSI (the .ansi-* palette), never state. */
-.toolrail > .step-detail-wrap {
-  border-top: 0;
-}
-/* Open and close are one motion, played both ways: the record's height grows
-   out of its row (`0fr` → `1fr` on a one-row grid, so nothing is measured —
-   the inner box's `min-height: 0` is what lets the row shrink below its
-   content) while the card fades in on top of it. ToolRow mounts the wrap only
-   once it has content (Block.tsx), so the grow always plays against the real
-   record rather than an empty box. Reduced motion is handled globally
-   (styles.css). */
+/* ── FRAN-46 (TC-5): the step detail, inline on one surface ────────────────
+   The unfolded step — a sibling of its row in the thread, never a
+   modal/overlay/portal (command-inspect FR-14). Indented 19px so it hangs
+   under the step's verb, clear of the spine, and drawn as ONE --bg-card block,
+   10px radius, no border: no header strip, no OUTPUT band, no rule anywhere in
+   it (Figma "Diff indent" / "Diff"). Code needs a ground; nothing else does.
+   No accent — a record is not "the live thing". Colour inside it is syntax,
+   ANSI and diff tint, plus the danger tone of a non-clean outcome.
+
+   Motion ("Expand / collapse"): the height animates over 240ms (`0fr` → `1fr`
+   on a one-row grid, so nothing is measured — the inner box's `min-height: 0`
+   lets the row shrink below its content), the content fades in over 160ms
+   starting 60ms later, and the row's caret turns ▸ → ▾ alongside. Growing a
+   box below the row only pushes what is under it, so the reading position
+   above never jumps. Reduced motion is handled globally (styles.css). */
 .step-detail-wrap {
   display: grid;
   grid-template-rows: 1fr;
-  background: var(--bg-card);
-  padding: var(--space-2) var(--space-12) var(--space-12);
-  animation: step-detail-expand 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  padding: var(--space-4) 0 var(--space-10) 19px;
+  animation: step-detail-expand 240ms var(--ease-calm) both;
 }
 .step-detail-wrap__inner {
   min-height: 0;
   overflow: hidden;
 }
 .step-detail-wrap .step-detail {
-  animation: step-detail-fade 160ms var(--ease-out) 40ms both;
+  animation: step-detail-fade 160ms var(--ease-calm) 60ms both;
 }
-/* ToolRow keeps a closed record mounted for STEP_DETAIL_EXIT_MS (Block.tsx) —
-   keep these durations at or under it. */
+/* ToolRow keeps a closed record mounted for STEP_DETAIL_EXIT_MS (240ms,
+   Block.tsx) — keep these durations at or under it. */
 .step-detail-wrap--closing {
   pointer-events: none;
-  animation: step-detail-collapse 160ms cubic-bezier(0.4, 0, 0.6, 1) forwards;
+  animation: step-detail-collapse 240ms var(--ease-calm) forwards;
 }
 .step-detail-wrap--closing .step-detail {
-  animation: step-detail-fade 120ms cubic-bezier(0.4, 0, 1, 1) reverse forwards;
+  animation: step-detail-fade 120ms var(--ease-calm) reverse forwards;
 }
 @keyframes step-detail-expand {
   from {
@@ -1444,7 +1530,6 @@
     grid-template-rows: 0fr;
     padding-top: 0;
     padding-bottom: 0;
-    background: transparent;
   }
 }
 @keyframes step-detail-fade {
@@ -1459,67 +1544,10 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  padding: var(--space-10) 0;
   font-family: var(--font-mono);
-  background: var(--bg-terminal);
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--radius-6);
-}
-/* Metadata strip: tool tag · description · cwd · runtime … clock · duration ·
-   outcome. Wraps onto a second line rather than cropping a long cwd. */
-.step-detail__header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  row-gap: var(--space-3);
-  padding: var(--space-7) var(--space-12);
-  background: var(--bg-rail);
-  border-bottom: 1px solid var(--line-subtle);
-  font: var(--type-mono-small);
-  overflow-wrap: anywhere;
-}
-.step-detail__header-seg {
-  color: var(--text-faint);
-}
-/* The tool is a tag, tinted in --hue-purple — the family ToolRow's Bash tone
-   already sits in (StepDetail carries no per-tool glyphColor of its own). */
-.step-detail__header-seg--tool {
-  display: inline-block;
-  padding: 1px var(--space-5);
-  border-radius: var(--radius-4);
-  background: color-mix(in srgb, var(--hue-purple) 16%, transparent);
-  color: var(--hue-purple);
-  font-size: var(--font-size-10);
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-/* The tool input's own `description` — prose in a row of metadata, so it is
-   set in the UI face, reads brighter than the cwd and runtime around it, and
-   keeps its capitalisation (a sentence the model wrote, not a field name). */
-.step-detail__header-seg--description {
-  color: var(--text-secondary);
-  font-family: var(--font-ui);
-  font-size: var(--font-size-12);
-}
-/* Only ever rendered on a non-clean result (stepHeaderGroups), so the tint
-   always reads as attention. */
-.step-detail__header-seg--outcome {
-  display: inline-block;
-  padding: 1px var(--space-5);
-  border-radius: var(--radius-4);
-  background: var(--tint-danger);
-  color: var(--state-danger-text);
-}
-.step-detail__header-sep {
-  padding: 0 var(--space-2);
-  color: var(--text-disabled);
-}
-.step-detail__header-right {
-  display: inline-flex;
-  align-items: center;
-  margin-left: auto;
-  flex-shrink: 0;
-  padding-left: var(--space-12);
+  background: var(--bg-card);
+  border-radius: 10px;
 }
 /* The command: prompt · code · actions. The code WRAPS (pre-wrap) and keeps
    every character the model wrote — heredocs, `\` continuations, alignment. */
@@ -1528,7 +1556,7 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
   column-gap: var(--space-10);
-  padding: var(--space-12) var(--space-14);
+  padding: 0 var(--space-14) var(--space-6);
   font: var(--type-mono-code);
 }
 .step-detail__prompt {
@@ -1554,7 +1582,7 @@
   gap: var(--space-2);
   margin: -3px -6px 0 0;
   opacity: 0.5;
-  transition: opacity var(--dur-base) var(--ease-out);
+  transition: opacity var(--dur-base) var(--ease-calm);
 }
 .step-detail__cmd:hover .step-detail__actions,
 .step-detail__actions:focus-within {
@@ -1572,15 +1600,16 @@
   color: var(--text-faint);
   cursor: pointer;
   transition:
-    background var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out);
+    background var(--dur-fast) var(--ease-calm),
+    color var(--dur-fast) var(--ease-calm);
 }
 .step-detail__action:hover {
   background: var(--bg-selected);
   color: var(--text-primary);
 }
 .step-detail__action:focus-visible,
-.step-detail__show-all:focus-visible {
+.step-detail__show-all:focus-visible,
+.step-detail__inspect:focus-visible {
   outline: 1px solid var(--border-focus);
   outline-offset: 0;
 }
@@ -1588,48 +1617,27 @@
 .step-detail__action--done:hover {
   color: var(--state-success-text);
 }
-/* A generic tool's pretty-printed input, set like the command band. */
+/* A generic tool's pretty-printed input. */
 .step-detail__json {
   margin: 0;
-  padding: var(--space-12) var(--space-14);
+  padding: var(--space-4) var(--space-14);
   font: var(--type-mono);
-  color: var(--text-primary);
+  color: var(--text-secondary);
   tab-size: 8;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.step-detail__label {
-  font: var(--type-label);
-  font-size: var(--font-size-10);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-.step-detail__output-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-10);
-  padding: var(--space-6) var(--space-14);
-  background: var(--bg-rail);
-  border-top: 1px solid var(--line-subtle);
-  border-bottom: 1px solid var(--line-subtle);
-  font: var(--type-mono-small);
-  color: var(--text-faint);
-}
-/* Captured output is terminal output, so it is set as terminal output on the
-   SHELL tab's ground, with `tab-size: 8` so an indented log keeps its columns.
-   Colour comes from the bytes themselves (./ansi.ts + the .ansi-* palette).
-
-   A line too wide for the band WRAPS — a horizontal scrollbar in the flow of
-   the transcript hides why a command failed with no hint there is anything to
-   the right. `show all` can reveal a whole 64 KB capture, so the body caps its
+/* Captured output, set as terminal output straight on the surface, with
+   `tab-size: 8` so an indented log keeps its columns. Colour comes from the
+   bytes themselves (./ansi.ts + the .ansi-* palette). A line too wide WRAPS —
+   a horizontal scrollbar in the flow of the transcript hides why a command
+   failed. `show all` can reveal a whole 64 KB capture, so the body caps its
    height and scrolls vertically instead of shoving the transcript away. */
 .step-detail__output-body {
   margin: 0;
   max-height: 480px;
   overflow-y: auto;
-  padding: var(--space-10) var(--space-14);
+  padding: var(--space-4) var(--space-14);
   font-family: var(--font-mono);
   font-size: var(--font-size-12);
   line-height: 1.5;
@@ -1638,57 +1646,121 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* command-inspect: a Codex Edit's output is a real unified diff — coloured
-   with the SAME tokens the DIFF tab uses (diff.css), so a Codex edit's output
-   band and a `git diff` never disagree about what red and green mean. */
+/* The inline diff (Figma "Diff"): 20px Mono lines, a right-aligned
+   --text-faint number column when the diff has one, removed lines on
+   --tint-danger and added ones on --tint-success, full-bleed to the surface's
+   edges so the tint reads as the line. */
+.step-detail__diff {
+  max-height: 480px;
+  overflow-y: auto;
+  font: 400 12px/20px var(--font-mono);
+}
 .step-detail__diff-line {
+  display: flex;
+  gap: var(--space-14);
+  padding: 0 var(--space-14);
   white-space: pre;
 }
-.step-detail__diff-line--header {
+.step-detail__diff-no {
+  flex: 0 0 18px;
+  text-align: right;
+  color: var(--text-faint);
+  user-select: none;
+}
+.step-detail__diff-text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.step-detail__diff-line--header,
+.step-detail__diff-line--hunk {
   color: var(--text-faint);
 }
-.step-detail__diff-line--hunk {
-  background: var(--tint-info);
-  color: var(--state-info);
-}
 .step-detail__diff-line--add {
-  background: var(--diff-add-bg);
-  color: var(--diff-add-text);
+  background: var(--tint-success);
+  color: var(--state-success-text);
 }
 .step-detail__diff-line--remove {
-  background: var(--diff-remove-bg);
-  color: var(--diff-remove-text);
+  background: var(--tint-danger);
+  color: var(--state-danger-text);
 }
 .step-detail__diff-line--context {
-  color: var(--diff-context-text);
+  color: var(--text-muted);
 }
+/* Hidden or dropped lines, said in one faint line — no fill, no rule. */
 .step-detail__fold {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-8);
-  padding: var(--space-5) var(--space-6) var(--space-5) var(--space-14);
-  background: var(--bg-rail);
-  border-top: 1px solid var(--line-subtle);
+  gap: var(--space-10);
+  padding: var(--space-4) var(--space-14) 0;
   font: var(--type-mono-small);
   color: var(--text-faint);
 }
-.step-detail__show-all {
-  padding: var(--space-3) var(--space-8);
+.step-detail__show-all,
+.step-detail__inspect {
+  padding: 0;
   border: 0;
-  border-radius: var(--radius-4);
-  background: var(--bg-selected);
+  background: none;
   font: var(--type-mono-small);
-  color: var(--text-secondary);
+  color: var(--text-muted);
   cursor: pointer;
 }
-.step-detail__show-all:hover {
-  background: var(--bg-strong);
+.step-detail__show-all:hover,
+.step-detail__inspect:hover {
   color: var(--text-primary);
+  text-decoration: underline;
+}
+/* A non-clean outcome (`exit 1`, `failed`) — an error is a state, so it keeps
+   its colour even with the header gone. */
+.step-detail__outcome {
+  padding: var(--space-4) var(--space-14) 0;
+  font: var(--type-mono-small);
+  color: var(--state-danger-text);
+}
+/* "Inspect" — command-inspect's "what actually ran", kept one step away: a
+   discreet link that shows on hover, and on keyboard focus (it is a real
+   button in the tab order, so it is never only reachable by mouse). */
+.step-detail__foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-4) var(--space-14) 0;
+}
+.step-detail__inspect {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-calm);
+}
+.step-detail:hover .step-detail__inspect,
+.step-detail__inspect:focus-visible,
+.step-detail__inspect[aria-expanded='true'] {
+  opacity: 1;
+}
+/* The record behind Inspect: tool · description · cwd · runtime · totals,
+   then whatever the calm view left out — on the same surface, no band. */
+.step-detail__record {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-top: var(--space-8);
+}
+.step-detail__meta {
+  padding: 0 var(--space-14);
+  font: var(--type-mono-small);
+  color: var(--text-faint);
+  overflow-wrap: anywhere;
+}
+.step-detail__meta-seg--tool {
+  color: var(--text-muted);
+}
+.step-detail__meta-seg--description {
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+}
+.step-detail__meta-sep {
+  color: var(--text-disabled);
 }
 .step-detail__loading,
 .step-detail__error {
-  padding: var(--space-8) var(--space-2);
+  padding: var(--space-8) 0;
   font: var(--type-mono-small);
   color: var(--text-faint);
 }
