@@ -23,6 +23,10 @@ pub struct TurnContext {
     /// `Session` (unchanged) rather than off this snapshot.
     #[allow(dead_code)]
     pub(crate) allow_git: bool,
+    /// orchestrator FR-5: snapshot of `Session.orchestrator.is_some()` — the
+    /// control channel auto-allows the `francois` grammar for this turn only
+    /// when set. Never true for a child (`parent_id`) or an ordinary session.
+    pub(crate) orchestrator: bool,
     /// The saved native resume anchor. A rejected resume fails the turn
     /// explicitly; nothing retries it fresh (process-session-continuity FR-5).
     pub(crate) resume: Option<String>,

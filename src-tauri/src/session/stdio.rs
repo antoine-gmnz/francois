@@ -3,7 +3,7 @@
 //! turn execution: spawning the CLI and reading its NDJSON stream.
 
 use crate::session::{
-    decide_control_request, now_ms, uuid, ControlDecision, PendingPermission, PendingQuestion,
+    decide_control_request_for, now_ms, uuid, ControlDecision, PendingPermission, PendingQuestion,
 };
 
 use crate::session::application::RuntimeEvent;
@@ -190,7 +190,7 @@ pub fn handle_control_request(
     pending_perms: &Arc<Mutex<HashMap<String, PendingPermission>>>,
 ) {
     let settings = env.settings(session_id);
-    match decide_control_request(v, settings.allow_git) {
+    match decide_control_request_for(v, settings.allow_git, settings.orchestrator) {
         ControlDecision::Permission {
             request_id,
             tool_name,

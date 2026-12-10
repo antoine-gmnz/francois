@@ -53,6 +53,7 @@ pub(crate) fn build_turn_context(
             worktree_distro: s.worktree_distro.clone(),
             account_id: s.account_id.clone(),
             allow_git: s.allow_git,
+            orchestrator: s.orchestrator.is_some(),
             resume,
             // session-profiles FR-13: both ride EVERY turn of this session,
             // snapshotted at creation — never re-read from the profile.
