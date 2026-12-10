@@ -31,6 +31,8 @@ import { ArrivalLedgerContext } from './useArrive';
 import { sessionIsRetired } from '../../lib/runtimeCapability';
 import { useStore } from '../../lib/store';
 import { assistantSpeaker, userTurnInitials } from './turn-speaker';
+import { subagentRuns } from './subagent-line';
+import { SubagentRunsContext } from './subagent-runs-context';
 
 // transcript-perf: this component now owns ONLY the transcript's own state
 // (the reducer, hydration, the worktree/resume/limit banners) plus the
@@ -181,6 +183,8 @@ export default function ConversationView({
     prevItemsRef.current = next;
     return next;
   }, [rendered]);
+  // FRAN-47: which subagent dispatches fold into one line (./SubagentLine).
+  const subagentLines = useMemo(() => ({ sessionId, runs: subagentRuns(items) }), [sessionId, items]);
   useEffect(() => {
     onRenderedBlocks?.(rendered);
   }, [rendered, onRenderedBlocks]);
@@ -281,6 +285,7 @@ export default function ConversationView({
                 {earlierRow.visible && (
                   <EarlierBlocksRow count={earlierRow.count} onActivate={activateEarlier} inert={inert} />
                 )}
+                <SubagentRunsContext.Provider value={subagentLines}>
                 {items.map((item) => (
                   // FRAN-42: a standalone card (approval, question, command
                   // output) arrives as a whole; a turn arrives piece by piece
@@ -324,6 +329,7 @@ export default function ConversationView({
                     )}
                   </Arrive>
                 ))}
+                </SubagentRunsContext.Provider>
               </>
             )}
           </div>

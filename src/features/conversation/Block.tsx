@@ -37,6 +37,7 @@ import Markdown, { StreamingMarkdown } from './MarkdownView';
 import PermissionCard from '../permissions/PermissionCard';
 import QuestionCard from '../questions/QuestionCard';
 import StepDetailPanel from './StepDetailPanel';
+import { SubagentLine } from './SubagentLine';
 import { Caret, LOADER_DELAY_MS, LoaderCaret } from '../../ui/Loaders';
 import { toolResultChips } from './transcript-turns';
 import { ToolTarget } from './CodeLinks';
@@ -109,7 +110,7 @@ function BlockImpl({
   }
 
   if (block.kind === 'subagent') {
-    return <SubagentBanner b={block} />;
+    return <SubagentBanner b={block} sessionId={sessionId} />;
   }
 
   // thinking-blocks: the collapsed "Thought" disclosure (ThinkingBlock.tsx).
@@ -186,26 +187,12 @@ function NoticeRowImpl({ b }: { b: NoticeConversationBlock }) {
 export const NoticeRow = memo(NoticeRowImpl);
 
 /**
- * design-refresh FR-7: dispatch renders as a purple-tinted banner, not a bare
- * glyph row — bold agent name, soft bg from --hue-purple. It stays a banner
- * rather than a rail row under 9a: a dispatch hands the work to someone else,
- * which is a different kind of event from a tool the reply ran itself.
+ * FRAN-47 (TC-6): a dispatch is one calm line — marks, `N subagents`, the
+ * names, `View →` — no longer the purple banner (see ./SubagentLine). Kept
+ * under this name because the turn renderer imports it.
  */
-function SubagentBannerImpl({ b }: { b: SubagentConversationBlock }) {
-  return (
-    <div className="block-subagent">
-      <span className="block-glyph" style={{ color: toneVar(b.glyphColor) }}>
-        {b.glyph}
-      </span>
-      <div className="block-content block-body" style={{ color: toneVar(b.bodyColor) }}>
-        Dispatched subagent <span className="block-subagent__name">{b.agentName}</span>
-        {/* The model the dispatch named — shown only when it differs from the
-            session default, i.e. only when the dispatch named one at all. */}
-        {b.agentModel && <span className="block-subagent__model">{b.agentModel}</span>}
-        {b.meta && <span className="block-meta"> · {b.meta}</span>}
-      </div>
-    </div>
-  );
+function SubagentBannerImpl({ b, sessionId }: { b: SubagentConversationBlock; sessionId?: SessionId }) {
+  return <SubagentLine b={b} sessionId={sessionId} />;
 }
 export const SubagentBanner = memo(SubagentBannerImpl);
 
