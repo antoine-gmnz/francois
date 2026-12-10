@@ -8,9 +8,25 @@
 // is a separate cyan dot (--state-running: the live thing), so state never
 // recolours a vendor's mark. Size and asset URL vary at runtime, hence the two
 // inline custom properties (the same trade Icon.tsx makes).
+//
+// FRAN-49 (TC-8): `live` also brings the mark itself alive — each provider plays
+// its own CSS loop (provider-mark.css) — and the live → not-live edge plays one
+// 280ms pop while the dot's halo fades. The phase is decided by provider-mark.ts
+// (`nextMarkPhase`); the pop is settled on a TIMER, not `animationend`, which
+// never fires under `display: none` (a held pane would replay it when shown).
 
-import type { CSSProperties } from 'react';
-import { providerMarkAsset, providerMarkLabel, providerMonogram, type ProviderKind } from './provider-mark';
+import { useEffect, useState, type CSSProperties } from 'react';
+import {
+  initialMarkPhase,
+  MARK_LAND_MS,
+  nextMarkPhase,
+  providerMarkAsset,
+  providerMarkClassName,
+  providerMarkLabel,
+  providerMonogram,
+  type MarkPhase,
+  type ProviderKind,
+} from './provider-mark';
 import './provider-mark.css';
 
 export type ProviderMarkSize = 12 | 16 | 24;
@@ -18,7 +34,8 @@ export type ProviderMarkSize = 12 | 16 | 24;
 export interface ProviderMarkProps {
   provider: ProviderKind;
   size?: ProviderMarkSize;
-  /** The session is running right now: adds the --state-running dot. */
+  /** The provider is writing right now: the --state-running dot plus the mark's
+   *  own loop. Pass it for ONE mark per active turn — history stays still. */
   live?: boolean;
   className?: string;
   /** Accessible label; defaults to the vendor's name. Pass '' when a visible label sits beside it. */
@@ -28,12 +45,10 @@ export interface ProviderMarkProps {
 export function ProviderMark({ provider, size = 16, live = false, className, title }: ProviderMarkProps): JSX.Element {
   const asset = providerMarkAsset(provider);
   const label = title ?? providerMarkLabel(provider);
-  const classes = ['provider-mark', `provider-mark--${size}`, live ? 'provider-mark--live' : '', className ?? '']
-    .filter(Boolean)
-    .join(' ');
+  const phase = useMarkPhase(live);
   return (
     <span
-      className={classes}
+      className={providerMarkClassName(provider, size, phase, className)}
       style={{ '--provider-mark-size': `${size}px` } as CSSProperties}
       role={label ? 'img' : undefined}
       aria-label={label || undefined}
@@ -48,10 +63,26 @@ export function ProviderMark({ provider, size = 16, live = false, className, tit
         />
       ) : (
         <span className="provider-mark__monogram" aria-hidden="true">
-          {providerMonogram(provider)}
+          <span className="provider-mark__letter">{providerMonogram(provider)}</span>
         </span>
       )}
-      {live && <span className="provider-mark__live" aria-hidden="true" />}
+      {/* Kept through the landing so its halo can fade rather than vanish. */}
+      {phase !== 'idle' && <span className="provider-mark__live" aria-hidden="true" />}
     </span>
   );
+}
+
+/** live / landing / idle for this mount. Derived during render (React's
+ *  "adjust state on a prop change" pattern), so the pop starts on the same
+ *  commit `live` drops — never one frame late — and a mount never pops. */
+function useMarkPhase(live: boolean): MarkPhase {
+  const [phase, setPhase] = useState<MarkPhase>(() => initialMarkPhase(live));
+  const next = nextMarkPhase(phase, live);
+  if (next !== phase) setPhase(next);
+  useEffect(() => {
+    if (phase !== 'landing') return undefined;
+    const t = setTimeout(() => setPhase('idle'), MARK_LAND_MS);
+    return () => clearTimeout(t);
+  }, [phase]);
+  return next;
 }

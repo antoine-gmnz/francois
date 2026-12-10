@@ -12,6 +12,9 @@
 html[data-hidden='1'] [style*='animation'],
 html[data-hidden='1'] .state-icon--running,
 html[data-hidden='1'] .status-dot--pulsing,
+html[data-hidden='1'] .provider-mark--live *,
+html[data-hidden='1'] .provider-mark--live *::before,
+html[data-hidden='1'] .provider-mark--live *::after,
 html[data-hidden='1'] .fr-slabs i,
 html[data-hidden='1'] .fr-caret::before,
 html[data-hidden='1'] .fr-stitch::after,
@@ -67,6 +70,21 @@ html[data-hidden='1'] .fr-orbit i {
 @keyframes arrive-fade {
   from {
     opacity: 0;
+  }
+}
+
+/* ── Live breathe (T1 · Motion spec, "Running · breathe 2.4s, loop"): the halo
+   of the one live thing breathes 60 → 100 %. Opacity only, and 0%/100% are
+   the halo's own rest opacity (1), so reduced motion — which cuts every
+   animation to one ~0ms pass above — leaves a still halo. One keyframe for
+   every live dot in the app (ProviderMark, StateIcon, StatusDot). */
+@keyframes live-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
   }
 }
 

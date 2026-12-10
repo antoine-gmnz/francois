@@ -115,3 +115,43 @@ export function providerMarkAsset(provider: ProviderKind): string {
   if (!OFFICIAL_MARKS.includes(provider)) return '';
   return URLS[`${provider}.svg`] ?? '';
 }
+
+// ── FRAN-49 (TC-8) — the live mark ─────────────────────────────────────────
+// A mark has three motion phases. `live` loops its provider's own @keyframes
+// while the provider writes; `landing` is the single 280ms pop when the turn
+// finishes (live → not live, observed by THIS mount — never at mount, so a
+// restored or re-mounted mark of a finished turn never pops); `idle` is still.
+// All the motion is CSS (provider-mark.css) — this only names the phase.
+
+export type MarkPhase = 'idle' | 'live' | 'landing';
+
+/** The pop's length (Figma 361:36718, "Turn lands · 280ms, single overshoot"). */
+export const MARK_LAND_MS = 280;
+
+/** The phase a mark first renders in: live or still — never mid-pop. */
+export function initialMarkPhase(live: boolean): MarkPhase {
+  return live ? 'live' : 'idle';
+}
+
+/**
+ * The next phase when `live` is read again. Only the live → not-live edge
+ * lands; a landing mark stays landing until its timer settles it (so a
+ * re-render mid-pop never restarts or cuts it), and going live again wins.
+ */
+export function nextMarkPhase(phase: MarkPhase, live: boolean): MarkPhase {
+  if (live) return 'live';
+  return phase === 'live' ? 'landing' : phase;
+}
+
+/** The mark's classes: size, provider (which loop it plays), and phase. */
+export function providerMarkClassName(
+  provider: ProviderKind,
+  size: number,
+  phase: MarkPhase,
+  className?: string,
+): string {
+  const parts = ['provider-mark', `provider-mark--${size}`, `provider-mark--${provider}`];
+  if (phase !== 'idle') parts.push(`provider-mark--${phase}`);
+  if (className) parts.push(className);
+  return parts.join(' ');
+}

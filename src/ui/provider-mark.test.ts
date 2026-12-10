@@ -5,9 +5,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Account } from '../../contract/multi-account';
 import {
+  initialMarkPhase,
+  MARK_LAND_MS,
+  nextMarkPhase,
   OFFICIAL_MARKS,
   PROVIDER_KINDS,
   providerMarkAsset,
+  providerMarkClassName,
   providerMarkLabel,
   providerMonogram,
   providerOf,
@@ -98,5 +102,41 @@ describe('provider mark assets', () => {
 
   it('every provider has a human label', () => {
     for (const p of PROVIDER_KINDS) expect(providerMarkLabel(p).length, p).toBeGreaterThan(0);
+  });
+});
+
+// FRAN-49 (TC-8): a mark is still at rest, loops while live, and pops once on
+// the turn's live → done edge — never at mount, never in a loop.
+describe('live mark phases', () => {
+  it('mounts live or still, never mid-pop', () => {
+    expect(initialMarkPhase(true)).toBe('live');
+    expect(initialMarkPhase(false)).toBe('idle');
+  });
+
+  it('pops only on the live → not-live edge', () => {
+    expect(nextMarkPhase('live', false)).toBe('landing');
+    expect(nextMarkPhase('idle', false)).toBe('idle');
+  });
+
+  it('a landing mark keeps landing until settled (a re-render never restarts it)', () => {
+    expect(nextMarkPhase('landing', false)).toBe('landing');
+  });
+
+  it('going live again wins over any phase', () => {
+    for (const p of ['idle', 'live', 'landing'] as const) expect(nextMarkPhase(p, true)).toBe('live');
+  });
+
+  it('the pop is the spec’s 280ms', () => {
+    expect(MARK_LAND_MS).toBe(280);
+  });
+
+  it('classes carry size, provider and a non-idle phase', () => {
+    expect(providerMarkClassName('claude', 16, 'idle')).toBe('provider-mark provider-mark--16 provider-mark--claude');
+    expect(providerMarkClassName('grok', 12, 'live')).toBe(
+      'provider-mark provider-mark--12 provider-mark--grok provider-mark--live',
+    );
+    expect(providerMarkClassName('codex', 24, 'landing', 'x')).toBe(
+      'provider-mark provider-mark--24 provider-mark--codex provider-mark--landing x',
+    );
   });
 });
