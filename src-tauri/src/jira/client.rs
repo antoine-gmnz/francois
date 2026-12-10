@@ -78,7 +78,6 @@ pub struct ChangelogEntry {
 pub trait JiraClient: Send + Sync {
     /// The signed-in user and site. `JIRA_CLI_MISSING` / `JIRA_NOT_CONNECTED` classify FR-4.
     fn whoami(&self) -> Result<Whoami, AppError>;
-    #[allow(dead_code)] // Settings › Jira "Map a Jira project" (JI-3, FRAN-30)
     fn projects(&self) -> Result<Vec<JiraProjectRef>, AppError>;
     fn search(&self, jql: &str, max: u32) -> Result<SearchPage, AppError>;
     fn issue(&self, id_or_key: &str) -> Result<Issue, AppError>;

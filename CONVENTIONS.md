@@ -91,7 +91,7 @@ that owns the feature — never in a new top-level file.
 - **frontend** (`src/`): `src/features/<feature>/` holds that feature's components, its
   pure helpers, its tests, **and its stylesheet** together (`accounts`, `agents`,
   `cloud-sessions`, `code`, `cohorte`, `commands`, `context`, `conversation`, `diff`,
-  `extensions`, `github`, `mcp`,
+  `extensions`, `github`, `jira`, `mcp`,
   `notifications`, `orchestrator`, `overview`, `palette`, `permissions`, `profiles`, `projects`,
   `questions`, `remote`, `sessions`, `shell`, `skills`, `update`, `usage`,
   `workflows`).

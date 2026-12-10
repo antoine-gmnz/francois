@@ -1,0 +1,106 @@
+// jira-tickets §6 / FR-6 / FR-11b (JI-3): the Jira store and the channel binding of its reads.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { JiraConnection, JiraSettings } from '../../contract/jira-tickets';
+
+const calls: Array<{ cmd: string; args: unknown }> = [];
+const listens: string[] = [];
+let replies: Record<string, unknown> = {};
+
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (cmd: string, args: unknown) => {
+    calls.push({ cmd, args });
+    return Promise.resolve(replies[cmd] ?? { ok: true, data: null });
+  },
+}));
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: (channel: string) => {
+    listens.push(channel);
+    return Promise.resolve(() => {});
+  },
+}));
+
+const settings: JiraSettings = {
+  enabled: true,
+  mappings: [
+    { jiraProjectKey: 'ORB', projectId: 'p1' },
+    { jiraProjectKey: 'A_1', projectId: 'p1', baseBranch: 'develop' },
+  ],
+  jql: 'project = ORB',
+  branchTemplate: '{type}/{key}-{slug}',
+  sessionNameTemplate: '{slug}',
+  criteriaSource: { kind: 'section', heading: 'Acceptance criteria' },
+  writes: {
+    startTransition: true,
+    startStatus: null,
+    handBackTransition: true,
+    handBackStatus: null,
+    handBackComment: true,
+    worklog: false,
+  },
+};
+const connected: JiraConnection = { state: 'connected', transport: 'acli', site: 'acme.atlassian.net', checkedAt: 1 };
+
+beforeEach(() => {
+  calls.length = 0;
+  listens.length = 0;
+  replies = {};
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
+});
+
+describe('jira channel binding', () => {
+  it('maps each logical channel onto its snake_case command', async () => {
+    const api = await import('./api');
+    await api.jiraStatus();
+    await api.jiraTest();
+    await api.jiraSettings();
+    await api.jiraSaveSettings(settings);
+    await api.jiraProjects();
+    await api.jiraProjectStatuses();
+    await api.jiraList({ jql: 'project = X', countOnly: true });
+    expect(calls.map((c) => c.cmd)).toEqual([
+      'jira_status',
+      'jira_test',
+      'jira_settings',
+      'jira_save_settings',
+      'jira_projects',
+      'jira_project_statuses',
+      'jira_list',
+    ]);
+    expect(calls[3].args).toEqual({ settings });
+    expect(calls[6].args).toEqual({ jql: 'project = X', countOnly: true });
+    await api.onJiraEvent(() => {});
+    expect(listens).toEqual(['francois://jira/event']);
+  });
+});
+
+describe('useJiraStore', () => {
+  it('hydrates settings and connection, counts mappings, and reads enabled', async () => {
+    const { useJiraStore, hydrateJira, mappingCount, jiraEnabled } = await import('./jiraStore');
+    useJiraStore.setState({ connection: null, settings: null });
+    expect(mappingCount(useJiraStore.getState())).toBe(0);
+    expect(jiraEnabled(useJiraStore.getState())).toBe(false);
+
+    replies = { jira_settings: { ok: true, data: settings }, jira_status: { ok: true, data: connected } };
+    await hydrateJira();
+    expect(mappingCount(useJiraStore.getState())).toBe(2);
+    expect(jiraEnabled(useJiraStore.getState())).toBe(true);
+    expect(useJiraStore.getState().connection).toEqual(connected);
+  });
+
+  it('Disconnect (enabled = false) turns every Jira surface off', async () => {
+    const { useJiraStore, jiraEnabled } = await import('./jiraStore');
+    useJiraStore.getState().setSettings({ ...settings, enabled: false });
+    expect(jiraEnabled(useJiraStore.getState())).toBe(false);
+  });
+
+  it('a failed read leaves the store as it was; a connection event replaces the probe', async () => {
+    const { useJiraStore, hydrateJira } = await import('./jiraStore');
+    useJiraStore.setState({ connection: connected, settings });
+    replies = { jira_settings: { ok: false, error: { code: 'INTERNAL', message: 'x' } } };
+    await hydrateJira();
+    expect(useJiraStore.getState().settings).toEqual(settings);
+    const out: JiraConnection = { state: 'signed-out', transport: 'acli', checkedAt: 2 };
+    useJiraStore.getState().applyEvent({ type: 'connection', connection: out });
+    expect(useJiraStore.getState().connection).toEqual(out);
+  });
+});

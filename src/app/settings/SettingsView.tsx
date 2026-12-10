@@ -21,11 +21,13 @@ import CohorteSettingsPage from '../../features/cohorte/CohorteSettingsPage';
 import { onCohorteSettingsRequest, takeCohorteSettingsRequest } from '../../features/cohorte/settings-request';
 import McpServersPage from '../../features/mcp/McpServersPage';
 import { mcpReferenceSessionId } from '../../features/mcp/mcp-settings';
+import JiraSettingsPage from '../../features/jira/JiraSettingsPage';
 import { useMcpServers } from '../../features/mcp/useMcpServers';
 import { isPaletteOpen } from '../../features/palette/palette';
 import ProjectSettingsPage from '../../features/projects/ProjectSettingsPage';
 import SettingsProjectPicker from '../../features/projects/SettingsProjectPicker';
 import { useProjectSettings } from '../../features/projects/useProjectSettings';
+import { mappingCount, useJiraStore } from '../../lib/jiraStore';
 import { useStore } from '../../lib/store';
 import { SettingsNavGroup, SettingsNavItem } from '../../ui/Settings';
 import { flagsForPage, resolveSettingsPage, type SettingsFlags, type SettingsPage } from './settings-nav';
@@ -110,6 +112,7 @@ export default function SettingsView({ home, paneSessionId }: SettingsViewProps)
   const skillsCount = useStore((s) => (refSessionId ? (s.panelCounts.get(refSessionId)?.skills ?? 0) : 0));
   const profilesCount = useStore((s) => s.profiles.length);
   const extensionsCount = useStore((s) => s.extensions.filter((x) => x.enabled).length);
+  const jiraMappings = useJiraStore(mappingCount);
   const accounts = useStore((s) => s.accounts);
   const connectedProviders = useMemo(
     () => splitRail(providerGroups(accounts, accountSessionCounts(accounts, sessions))).connected.length,
@@ -160,6 +163,7 @@ export default function SettingsView({ home, paneSessionId }: SettingsViewProps)
         </SettingsNavGroup>
         <SettingsNavGroup label="App">
           <SettingsNavItem label="Accounts" count={connectedProviders} selected={page === 'accounts'} onSelect={() => go('accounts')} />
+          <SettingsNavItem label="Jira" count={jiraMappings} selected={page === 'jira'} onSelect={() => go('jira')} />
           <SettingsNavItem
             label="Extensions"
             count={extensionsCount}
@@ -184,6 +188,7 @@ export default function SettingsView({ home, paneSessionId }: SettingsViewProps)
           )}
           {page === 'cohorte' && <CohorteSettingsPage project={selectedProject ?? null} />}
           {page === 'accounts' && <AccountsPage />}
+          {page === 'jira' && <JiraSettingsPage home={home} />}
         </div>
       </main>
     </div>

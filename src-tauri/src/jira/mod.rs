@@ -11,12 +11,15 @@
 //!  * `slug`       — `{slug}` (FR-15).
 //!  * `jql`        — the `(<jql>) AND project in (…)` wrapper (FR-16).
 //!  * `status`     — the transition preview, never guessed (FR-33).
+//!  * `settings`   — Settings › Jira (JI-3, FR-7–FR-12): save validation, the one `jira.json`
+//!    write, the orphan sweep, the status names offered to the write pickers.
 //!  * `connection` — the connection probe → `JiraConnection` (FR-4).
 //!  * `tickets`    — list + detail over any client, the per-verb gates and the list cache (FR-5, FR-16, FR-17).
 //!  * `commands`   — the Tauri command surface.
 //!
 //! Confidentiality (FR-5, FR-39): no ticket text reaches a log line, and nothing in this module
-//! writes the list or a detail to disk. The only file it touches is `jira.json`, read-only here.
+//! writes the list or a detail to disk. The only file it touches is `jira.json`, written by
+//! `settings` alone.
 
 mod acli;
 mod adf;
@@ -27,6 +30,7 @@ mod connection;
 mod criteria;
 mod jql;
 mod json;
+mod settings;
 mod slug;
 mod status;
 mod tickets;
@@ -223,6 +227,13 @@ pub struct JiraStatus {
     pub category: StatusCategory,
 }
 
+/// Status names per mapped Jira project key (FR-11), contract `JiraStatusesData`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct JiraStatusesData {
+    pub by_project: BTreeMap<String, Vec<JiraStatus>>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct JiraTicketSummary {
@@ -357,7 +368,7 @@ pub fn project_of(key: &str) -> &str {
 
 /// Reads `jira.json` from `dir`. A missing file is the defaults; unknown fields are ignored; a
 /// file that is not a settings document is `INTERNAL` (never silently replaced by defaults,
-/// which would drop the user's mappings on the next save). Writing is JI-3's (FRAN-30).
+/// which would drop the user's mappings on the next save). Writing is `settings::save_settings`.
 pub fn load_settings(dir: &Path) -> Result<JiraSettings, AppError> {
     let path = dir.join(SETTINGS_FILE);
     let raw = match std::fs::read(&path) {
@@ -410,6 +421,8 @@ mod tests {
                 .filter_map(|m| src.find(m))
                 .min()
                 .map_or(src.as_str(), |i| &src[..i]);
+            // `settings.rs` writes `jira.json` and nothing else (FR-7); it still never logs.
+            let is_settings = path.file_name().and_then(|n| n.to_str()) == Some("settings.rs");
             for banned in [
                 "println!",
                 "eprintln!",
@@ -423,6 +436,9 @@ mod tests {
                 "OpenOptions",
                 "write_atomic",
             ] {
+                if is_settings && banned == "write_atomic" {
+                    continue;
+                }
                 assert!(!prod.contains(banned), "{} uses {banned}", path.display());
             }
             checked += 1;

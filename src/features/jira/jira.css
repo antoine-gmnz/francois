@@ -1,0 +1,277 @@
+/* jira-tickets — Settings › App › Jira (Figma 66 `338:32331`, light L66 `343:33728`).
+   Graphite & Signal: colour is state only — the plug is green when connected, red on an error,
+   neutral otherwise. Jira's own colours are never rendered. Tokens only; both themes. */
+
+.jira-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-32);
+  max-width: 680px;
+}
+
+.jira-settings__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+.jira-settings__eyebrow {
+  margin: 0;
+  color: var(--text-secondary);
+  font: var(--type-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+.jira-settings__lede {
+  margin: 0;
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.jira-settings__hint {
+  margin: 0;
+  color: var(--text-faint);
+  font: var(--type-small);
+}
+.jira-settings__hint code {
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+}
+.jira-settings__error {
+  margin: 0;
+  color: var(--state-danger-text);
+  font: var(--type-small);
+}
+.jira-settings__footer {
+  margin: 0;
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+
+/* ── connection card ── */
+.jira-conn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-14) var(--space-16);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-6);
+  background: var(--bg-rail);
+}
+.jira-conn__icon {
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin-top: 1px;
+  color: var(--state-idle);
+}
+.jira-conn__icon--ok {
+  color: var(--state-success);
+}
+.jira-conn__icon--bad {
+  color: var(--state-danger);
+}
+.jira-conn__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.jira-conn__title {
+  color: var(--text-primary);
+  font: var(--type-ui-medium);
+}
+.jira-conn__detail {
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.jira-conn__hint {
+  color: var(--text-secondary);
+  font: var(--type-small);
+}
+
+/* ── projects ↔ repositories ── */
+.jira-map {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-6);
+  background: var(--bg-rail);
+}
+.jira-map__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 0.9fr) 32px;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: 44px;
+  padding: var(--space-6) var(--space-14);
+  border-bottom: 1px solid var(--line-subtle);
+}
+.jira-map__row--head {
+  min-height: 34px;
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.jira-map__row--add {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
+}
+.jira-map__jira,
+.jira-map__project {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.jira-map__name {
+  overflow: hidden;
+  color: var(--text-primary);
+  font: var(--type-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jira-map__project .settings-select {
+  width: auto;
+  flex-shrink: 0;
+}
+.jira-map__select {
+  height: 30px;
+}
+.jira-map__root {
+  overflow: hidden;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jira-map__branch {
+  height: 30px;
+}
+.jira-map__actions {
+  display: flex;
+  justify-content: flex-end;
+  color: var(--text-muted);
+}
+.jira-map__add-actions {
+  display: flex;
+  gap: var(--space-8);
+}
+.jira-map__add {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 38px;
+  padding: 0 var(--space-14);
+  border: none;
+  background: none;
+  color: var(--text-primary);
+  font: var(--type-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.jira-map__add:hover:not(:disabled) {
+  background: var(--bg-raised);
+}
+.jira-map__add:disabled {
+  color: var(--text-disabled);
+  cursor: default;
+}
+.jira-map__add:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+
+/* Figma "Jira / Ticket key" (338:32107): neutral in every state, never coloured by type. */
+.jira-key {
+  flex-shrink: 0;
+  padding: 3px 7px;
+  border: 1px solid var(--line-default);
+  border-radius: var(--radius-4);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  font: var(--type-mono-small);
+}
+
+/* ── JQL ── */
+.jira-jql {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.jira-jql__box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.jira-jql__input {
+  padding-right: 128px;
+}
+.jira-jql__count {
+  position: absolute;
+  right: var(--space-12);
+  color: var(--text-muted);
+  font: var(--type-small);
+  pointer-events: none;
+}
+
+/* ── templates and criteria ── */
+.jira-templates,
+.jira-criteria {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-12);
+}
+.jira-templates .jira-settings__hint {
+  grid-column: 1 / -1;
+}
+.jira-preview {
+  overflow: hidden;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── writes ── */
+.jira-writes {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-6);
+  background: var(--bg-rail);
+}
+.jira-writes__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-10) var(--space-14);
+  border-bottom: 1px solid var(--line-subtle);
+}
+.jira-writes__row:last-child {
+  border-bottom: none;
+}
+.jira-writes__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.jira-writes__title {
+  color: var(--text-primary);
+  font: var(--type-ui);
+}
+.jira-writes__lead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+}
+.jira-writes__lead .settings-select {
+  width: auto;
+}
+.jira-writes__status {
+  height: 26px;
+  font: var(--type-ui);
+}
+.jira-writes__description {
+  color: var(--text-muted);
+  font: var(--type-small);
+}

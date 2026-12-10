@@ -1,0 +1,67 @@
+// jira-tickets §6 — the frontend mirror of the core's Jira state: the connection probe and the
+// saved settings. A STANDALONE store (the cohorteStore precedent): nothing about Jira belongs on
+// the app store. JI-3 (FRAN-30) owns connection + settings; later steps add TicketWork and the
+// last list's count. Memory only — `jira.json` in the core is the one persisted copy (FR-7).
+
+import { create } from 'zustand';
+import type { JiraConnection, JiraEvent, JiraSettings } from '../../contract/jira-tickets';
+import { jiraSettings, jiraStatus, onJiraEvent } from './api';
+
+export interface JiraStoreState {
+  connection: JiraConnection | null;
+  /** Null until hydrated. */
+  settings: JiraSettings | null;
+  setConnection: (c: JiraConnection) => void;
+  setSettings: (s: JiraSettings) => void;
+  applyEvent: (e: JiraEvent) => void;
+}
+
+export const useJiraStore = create<JiraStoreState>((set) => ({
+  connection: null,
+  settings: null,
+  setConnection: (connection) => set({ connection }),
+  setSettings: (settings) => set({ settings }),
+  applyEvent: (e) => {
+    if (e.type === 'connection') set({ connection: e.connection });
+  },
+}));
+
+/** Settings › Jira's nav count (FR-6): the number of mappings. */
+export function mappingCount(s: JiraStoreState): number {
+  return s.settings?.mappings.length ?? 0;
+}
+
+/**
+ * FR-11b: every Jira surface (segment, roster footer, Ticket tab writes, bridge) reads this —
+ * false while unhydrated, so nothing Jira-shaped flashes before the settings are known.
+ */
+export function jiraEnabled(s: JiraStoreState): boolean {
+  return s.settings?.enabled ?? false;
+}
+
+/** One-shot reads of the settings and the cached probe; failures leave the store as it was. */
+export async function hydrateJira(): Promise<void> {
+  const [settings, connection] = await Promise.all([jiraSettings().catch(() => null), jiraStatus().catch(() => null)]);
+  const st = useJiraStore.getState();
+  if (settings?.ok) st.setSettings(settings.data);
+  if (connection?.ok) st.setConnection(connection.data);
+}
+
+let started = false;
+
+/**
+ * Idempotent — called once from App's mount effect. The one subscriber to `francois://jira/event`
+ * (spec §6: every Jira event goes through one router), plus the settings read the Settings nav's
+ * count and FR-11b's gating need. The connection probe (an `acli` spawn) waits for a surface
+ * that shows it.
+ */
+export function initJiraFeed(): void {
+  if (started) return;
+  started = true;
+  void onJiraEvent((e) => useJiraStore.getState().applyEvent(e)).catch(() => {});
+  void jiraSettings()
+    .then((r) => {
+      if (r.ok) useJiraStore.getState().setSettings(r.data);
+    })
+    .catch(() => {});
+}

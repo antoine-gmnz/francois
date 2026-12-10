@@ -752,3 +752,40 @@ Decisions taken while building §4.1/§4.3. Notes 3, 4, 9 and 10 **change or nar
     string), so FRAN tickets need `Critères d'acceptation` set in Settings; a leading `[ ]` /
     `[x]` (also escaped) is read as a checkbox, per research §4.
 
+
+## Build notes — JI-3 (FRAN-30), 2026-12-10
+
+1. **Status pickers under `acli` (FR-11).** `acli` has no workflow/status endpoint (research §1),
+   so `jira_projectStatuses` offers the statuses **seen** on each mapped project's 100 most
+   recently updated issues (`project in (…) ORDER BY updated DESC`), per project, deduplicated,
+   ordered by category. Real names from that project, never an English default; a status no issue
+   has reached yet is missing until one does. The saved name is always offered even when absent
+   from the sample. Swapping the transport for a workflow read changes only this command.
+2. **Preselection runs in the frontend** (`features/jira/jira-settings.ts` `preselectStatuses`,
+   unit-tested), not the core: it needs the statuses read, and the core's save never calls Jira.
+   It fires once — after the save that adds the first mapping, when both statuses are still empty
+   — and the preselected names are then saved and shown like any other edit.
+3. **Command names are the spec's** (`jira_settings`, `jira_save_settings`, `jira_projects`,
+   `jira_project_statuses`), not the ticket's working names (`jira_settings_get` /
+   `jira_settings_set`). `jira_save_settings` takes `{ settings }`.
+4. **Save validation (core, `jira/settings.rs`)**: FR-8 keys, one Francois project per Jira key
+   (`INVALID_INPUT { field: 'mappings' }`), unknown project → `PROJECT_NOT_FOUND`; base branch
+   blank → absent, whitespace refused; FR-9 the JQL must survive the wrapper locally
+   (`JIRA_JQL_INVALID`), and the page dry-runs it against Jira first when connected, saving
+   nothing on Jira's refusal; FR-10 unknown placeholders / unmatched braces / empty templates
+   refused (`{summary}` session name only); FR-12 heading non-empty, field id `customfield_\d+`.
+   A save clears the list cache and re-probes the connection unless Jira was just turned off.
+5. **Orphan sweep (FR-8)** happens on every read (`jira_settings` and every command that loads
+   the settings), against the live project registry; the file is rewritten on the next save.
+6. **Settings routing**: App › Jira is owned by the `accountsOpen` flag, like Accounts
+   (`settings-nav.ts` `isAppPage`). The nav count is the number of mappings.
+7. **One subscriber** to `francois://jira/event`: `initJiraFeed()` (`src/lib/jiraStore.ts`), called
+   from App's mount next to `initCohorteFeed`. It also reads the settings (no `acli` spawn); the
+   connection probe runs when the Settings page opens.
+8. **Unmap** is a direct `×` per row (the mock's `⋯` menu would hold only that one action).
+   Without a connection the *Map a Jira project* row takes a typed key instead of a list.
+9. **A transition write with no picked status** shows its switch off and disabled with *Pick a
+   status — this write stays off until one is chosen*; the stored boolean is kept.
+10. **Disconnect copy** (FR-11b): *Jira is turned off in Francois* + `acli jira auth logout`;
+    sign-in hint `acli jira auth login --web` for `cli-missing` / `signed-out`. Errors show the
+    `AppError.message` only, never its `detail`.

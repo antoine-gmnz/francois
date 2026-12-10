@@ -7,6 +7,7 @@ import CodeBackground from '../features/code/CodeBackground';
 import CodeView from '../features/code/CodeView';
 import CohorteActionsMenu from '../features/cohorte/CohorteActionsMenu';
 import { initCohorteFeed } from '../features/cohorte/cohorteFeed';
+import { initJiraFeed } from '../lib/jiraStore';
 import { registerCohortePaletteCommands } from '../features/cohorte/cohortePaletteCommands';
 import { useCohorteActionsShortcut } from '../features/cohorte/useCohorteActionsShortcut';
 import { useCohorteWatch } from '../features/cohorte/useCohorteWatch';
@@ -204,6 +205,7 @@ function AppShell() {
     initAudioCues();
     // cohorte-native-v4 FR-20: ONE app-wide subscription to francois://cohorte/event.
     initCohorteFeed();
+    initJiraFeed();
     // orchestrator FR-21: ONE app-wide subscription to francois://orchestrator/event — feeds the
     // orchestratorStore and the trigger source above (after the sinks, so none misses a plan).
     initOrchestratorFeed();

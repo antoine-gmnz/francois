@@ -1,0 +1,117 @@
+// jira-tickets FR-11 (JI-3) — Settings › Jira · WHAT FRANCOIS MAY WRITE TO JIRA (Figma 66): the
+// four switches in fixed order, the two transition targets picked from the workflows' own status
+// names. A transition with no picked status reads *pick a status* and stays off (never guessed).
+
+import type { ReactNode } from 'react';
+import type { JiraSettings, JiraStatusesData, JiraWriteSettings } from '../../../contract/jira-tickets';
+import { SettingsSelect } from '../../ui/Settings';
+import { Switch } from '../../ui/Switch';
+import { statusOptions } from './jira-settings';
+
+export interface JiraWritesProps {
+  settings: JiraSettings;
+  /** Null when not read (signed out, off, failed): the picker then offers the saved name only. */
+  statuses: JiraStatusesData | null;
+  error: string | null;
+  onSave: (next: JiraSettings) => void;
+}
+
+export default function JiraWrites({ settings, statuses, error, onSave }: JiraWritesProps): JSX.Element {
+  const w = settings.writes;
+  const set = (patch: Partial<JiraWriteSettings>) => onSave({ ...settings, writes: { ...w, ...patch } });
+  return (
+    <section className="jira-settings__section" aria-label="What Francois may write to Jira">
+      <h2 className="jira-settings__eyebrow">What Francois may write to Jira</h2>
+      <p className="jira-settings__lede">
+        Every write is shown before it happens and posted as you. Francois never closes, deletes or reassigns tickets, and never edits a
+        description.
+      </p>
+      <div className="jira-writes">
+        <TransitionRow
+          lead="Start work moves the ticket to"
+          description="The one write that happens on Start — unticked per ticket in the picker"
+          status={w.startStatus}
+          on={w.startTransition}
+          statuses={statuses}
+          onStatus={(startStatus) => set({ startStatus })}
+          onToggle={(startTransition) => set({ startTransition })}
+        />
+        <TransitionRow
+          lead="Hand back moves the ticket to"
+          description="Status names are read from each project's workflow"
+          status={w.handBackStatus}
+          on={w.handBackTransition}
+          statuses={statuses}
+          onStatus={(handBackStatus) => set({ handBackStatus })}
+          onToggle={(handBackTransition) => set({ handBackTransition })}
+        />
+        <WriteRow title="Hand back posts a summary comment" description="Drafted by the session, edited by you">
+          <Switch label="Hand back posts a summary comment" on={w.handBackComment} onChange={(handBackComment) => set({ handBackComment })} />
+        </WriteRow>
+        <WriteRow title="Log work time" description="From the sessions' active time">
+          <Switch label="Log work time" on={w.worklog} onChange={(worklog) => set({ worklog })} />
+        </WriteRow>
+      </div>
+      {error && <p className="jira-settings__error">{error}</p>}
+    </section>
+  );
+}
+
+function WriteRow({ title, description, children }: { title: ReactNode; description: string; children: ReactNode }): JSX.Element {
+  return (
+    <div className="jira-writes__row">
+      <div className="jira-writes__text">
+        <span className="jira-writes__title">{title}</span>
+        <span className="jira-writes__description">{description}</span>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function TransitionRow({
+  lead,
+  description,
+  status,
+  on,
+  statuses,
+  onStatus,
+  onToggle,
+}: {
+  lead: string;
+  description: string;
+  status: string | null;
+  on: boolean;
+  statuses: JiraStatusesData | null;
+  onStatus: (s: string | null) => void;
+  onToggle: (on: boolean) => void;
+}): JSX.Element {
+  const options = statuses ? statusOptions(statuses.byProject) : [];
+  if (status && !options.some((o) => o.name === status)) options.unshift({ name: status, missingIn: [] });
+  const picked = status !== null;
+  return (
+    <WriteRow
+      title={
+        <span className="jira-writes__lead">
+          {lead}
+          <SettingsSelect
+            className={picked ? 'jira-writes__status' : 'jira-writes__status settings-input--unset'}
+            aria-label={`${lead} status`}
+            value={status ?? ''}
+            onChange={(e) => onStatus(e.target.value || null)}
+          >
+            <option value="">pick a status</option>
+            {options.map((o) => (
+              <option key={o.name} value={o.name}>
+                {o.missingIn.length ? `${o.name} — not in ${o.missingIn.join(', ')}` : o.name}
+              </option>
+            ))}
+          </SettingsSelect>
+        </span>
+      }
+      description={picked ? description : 'Pick a status — this write stays off until one is chosen'}
+    >
+      <Switch label={lead} on={picked && on} disabled={!picked} onChange={onToggle} />
+    </WriteRow>
+  );
+}

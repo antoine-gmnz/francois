@@ -17,6 +17,15 @@ import type {
   CohorteTicketsData,
   CohorteTicketsPayload,
 } from '../../contract/cohorte-native-v4';
+import type {
+  JiraConnection,
+  JiraEvent,
+  JiraListData,
+  JiraListInput,
+  JiraProjectRef,
+  JiraSettings,
+  JiraStatusesData,
+} from '../../contract/jira-tickets';
 import type { OpenTargetRequest, OpenTargetResponse } from '../../contract/open-target';
 import type { SessionProjectHealthResponse, SessionTrustFolderResponse } from '../../contract/claude-project-health';
 import type { ContextBreakdownResponse } from '../../contract/token-viewer';
@@ -806,6 +815,23 @@ export const cohorteConfirmCancel = (p: CohorteConfirmCancelPayload) => ipc<Resu
 /** Subscribe to francois://cohorte/event. */
 export function onCohorteEvent(cb: (e: CohorteEvent) => void): Promise<UnlistenFn> {
   return stream<CohorteEvent>('francois://cohorte/event', cb);
+}
+
+// ---------- jira-tickets (francois:jira:*) ----------
+
+export const jiraStatus = () => ipc<Result<JiraConnection>>('jira_status');
+/** Re-probe (the connection card's Test). */
+export const jiraTest = () => ipc<Result<JiraConnection>>('jira_test');
+export const jiraSettings = () => ipc<Result<JiraSettings>>('jira_settings');
+/** Validates, writes jira.json, returns what was saved (FR-7). */
+export const jiraSaveSettings = (settings: JiraSettings) => ipc<Result<JiraSettings>>('jira_save_settings', { settings });
+export const jiraProjects = () => ipc<Result<JiraProjectRef[]>>('jira_projects');
+export const jiraProjectStatuses = () => ipc<Result<JiraStatusesData>>('jira_project_statuses');
+export const jiraList = (input: JiraListInput = {}) => ipc<Result<JiraListData>>('jira_list', input);
+
+/** Subscribe to francois://jira/event. */
+export function onJiraEvent(cb: (e: JiraEvent) => void): Promise<UnlistenFn> {
+  return stream<JiraEvent>('francois://jira/event', cb);
 }
 
 // ---------- github-page (francois:github:*) ----------

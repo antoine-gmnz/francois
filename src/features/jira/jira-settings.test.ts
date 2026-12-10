@@ -1,0 +1,190 @@
+// jira-tickets FR-8–FR-11, FR-15 (JI-3, FRAN-30): the pure half of Settings › Jira.
+import { describe, expect, it } from 'vitest';
+import type { JiraConnection, JiraProjectMapping, JiraStatus } from '../../../contract/jira-tickets';
+import {
+  addMapping,
+  branchType,
+  connectionView,
+  isProjectKey,
+  mappingProblem,
+  PREVIEW_TICKET,
+  preselectStatuses,
+  renderBranch,
+  renderSessionName,
+  slug,
+  statusOptions,
+  templateProblem,
+  unmappedProjects,
+} from './jira-settings';
+
+const m = (jiraProjectKey: string, projectId: string, baseBranch?: string): JiraProjectMapping =>
+  baseBranch === undefined ? { jiraProjectKey, projectId } : { jiraProjectKey, projectId, baseBranch };
+
+describe('slug (FR-15)', () => {
+  it('lowercases, collapses runs, trims and cuts at the last dash before 40', () => {
+    expect(slug('OAuth state lost when the callback is retried twice', 'ORB-412')).toBe('oauth-state-lost-when-the-callback-is');
+    expect(slug('  Fix: état -- perdu!! ', 'K-1')).toBe('fix-tat-perdu');
+    expect(slug('snake_case_name', 'K-1')).toBe('snake-case-name');
+  });
+
+  it('cuts hard at 40 without a dash, and exactly on a dash', () => {
+    expect(slug('a'.repeat(60), 'K-1')).toBe('a'.repeat(40));
+    expect(slug(`${'b'.repeat(40)} tail`, 'K-1')).toBe('b'.repeat(40));
+  });
+
+  it('falls back to the key lowercased, never with an underscore', () => {
+    expect(slug('ÉÉÉ !!!', 'ORB-412')).toBe('orb-412');
+    expect(slug('', 'A_1-7')).toBe('a-1-7');
+  });
+});
+
+describe('template rendering (FR-10)', () => {
+  it('maps Bug to fix and every other type to feat', () => {
+    expect(branchType('Bug')).toBe('fix');
+    expect(branchType('bug')).toBe('fix');
+    expect(branchType('Story')).toBe('feat');
+    expect(branchType('Tâche')).toBe('feat');
+  });
+
+  it('renders the spec examples, keys with digits and underscores verbatim', () => {
+    const bug = { key: 'ORB-412', type: 'Bug', summary: 'OAuth state lost when the callback is retried twice' };
+    const name = renderSessionName('{slug}', bug);
+    expect(name).toBe('oauth-state-lost-when-the-callback-is');
+    expect(renderBranch('{type}/{key}-{slug}', bug, name)).toBe('fix/ORB-412-oauth-state-lost-when-the-callback-is');
+
+    const story = { key: 'A_1-7', type: 'Story', summary: 'Add 2FA to the login page' };
+    const storyName = renderSessionName('{slug}', story);
+    expect(storyName).toBe('add-2fa-to-the-login-page');
+    expect(renderBranch('{type}/{key}-{slug}', story, storyName)).toBe('feat/A_1-7-add-2fa-to-the-login-page');
+  });
+
+  it('takes the branch slug from the resolved session name, so an edited short name flows in', () => {
+    expect(renderBranch('{type}/{key}-{slug}', PREVIEW_TICKET, 'oauth-state-retry')).toBe('feat/ORB-412-oauth-state-retry');
+  });
+
+  it('offers {summary} to the session name only, verbatim', () => {
+    expect(renderSessionName('{key} {summary}', { key: 'A1-3', type: 'Task', summary: 'Do It' })).toBe('A1-3 Do It');
+  });
+});
+
+describe('templateProblem (FR-10: unknown placeholders are refused)', () => {
+  it('accepts the defaults and known placeholders', () => {
+    expect(templateProblem('{type}/{key}-{slug}', 'branch')).toBeNull();
+    expect(templateProblem('{slug}', 'sessionName')).toBeNull();
+    expect(templateProblem('{key} {summary}', 'sessionName')).toBeNull();
+  });
+
+  it('names the unknown placeholder, the unmatched brace, and the empty template', () => {
+    expect(templateProblem('{type}/{summary}', 'branch')).toBe('Unknown placeholder {summary}.');
+    expect(templateProblem('{assignee}', 'sessionName')).toBe('Unknown placeholder {assignee}.');
+    expect(templateProblem('{key', 'branch')).toBe('Unmatched { in the template.');
+    expect(templateProblem('key}', 'branch')).toBe('Unmatched } in the template.');
+    expect(templateProblem('  ', 'branch')).toBe('The template cannot be empty.');
+  });
+});
+
+describe('mapping table (FR-8)', () => {
+  it('validates keys against ^[A-Z][A-Z0-9_]{0,49}$', () => {
+    expect(isProjectKey('ORB')).toBe(true);
+    expect(isProjectKey('A_1')).toBe(true);
+    expect(isProjectKey('A1')).toBe(true);
+    expect(isProjectKey('1A')).toBe(false);
+    expect(isProjectKey('orb')).toBe(false);
+    expect(isProjectKey(`A${'B'.repeat(50)}`)).toBe(false);
+  });
+
+  it('a Jira project maps to one Francois project; a Francois project may take several', () => {
+    expect(mappingProblem([m('ORB', 'p1'), m('DOC', 'p1')], ['p1'])).toBeNull();
+    expect(mappingProblem([m('ORB', 'p1'), m('ORB', 'p2')], ['p1', 'p2'])).toBe(
+      'ORB is already mapped — a Jira project maps to one Francois project.',
+    );
+  });
+
+  it('refuses a bad key and an unknown project', () => {
+    expect(mappingProblem([m('orb', 'p1')], ['p1'])).toBe('"orb" is not a Jira project key.');
+    expect(mappingProblem([m('ORB', 'gone')], ['p1'])).toBe('ORB is mapped to a project that no longer exists.');
+  });
+
+  it('addMapping refuses a second mapping of the same Jira project and leaves the list alone', () => {
+    const list = [m('ORB', 'p1')];
+    expect(addMapping(list, m('ORB', 'p2'))).toBe(list);
+    expect(addMapping(list, m('DOC', 'p1'))).toEqual([m('ORB', 'p1'), m('DOC', 'p1')]);
+  });
+
+  it('Map a Jira project lists the visible projects minus the mapped ones', () => {
+    const all = [
+      { key: 'ORB', name: 'Orbit' },
+      { key: 'DOC', name: 'Docs' },
+      { key: 'INF', name: 'Infra' },
+    ];
+    expect(unmappedProjects(all, [m('DOC', 'p1')]).map((p) => p.key)).toEqual(['ORB', 'INF']);
+  });
+});
+
+const st = (name: string, category: JiraStatus['category']): JiraStatus => ({ name, category });
+
+describe('status pickers (FR-11)', () => {
+  it('preselects the only in-progress status and a status named In Review / En revue', () => {
+    expect(
+      preselectStatuses({ ORB: [st('To Do', 'todo'), st('In Progress', 'inProgress'), st('in review', 'inProgress')] }),
+    ).toEqual({ startStatus: null, handBackStatus: 'in review' });
+    expect(preselectStatuses({ FRAN: [st('À faire', 'todo'), st('En cours', 'inProgress'), st('Terminé', 'done')] })).toEqual({
+      startStatus: 'En cours',
+      handBackStatus: null,
+    });
+    expect(preselectStatuses({ A: [st('En cours', 'inProgress')], B: [st('En cours', 'inProgress'), st('En revue', 'inProgress')] })).toEqual({
+      startStatus: null,
+      handBackStatus: 'En revue',
+    });
+  });
+
+  it('counts the same name across projects once, and leaves both empty when nothing is unambiguous', () => {
+    expect(preselectStatuses({ A: [st('Doing', 'inProgress')], B: [st('Doing', 'inProgress')] }).startStatus).toBe('Doing');
+    expect(preselectStatuses({})).toEqual({ startStatus: null, handBackStatus: null });
+  });
+
+  it('offers the union of names, each marked with the projects that lack it', () => {
+    expect(statusOptions({ ORB: [st('In Progress', 'inProgress'), st('In Review', 'inProgress')], FRAN: [st('In Progress', 'inProgress')] })).toEqual([
+      { name: 'In Progress', missingIn: [] },
+      { name: 'In Review', missingIn: ['FRAN'] },
+    ]);
+  });
+});
+
+describe('connectionView (FR-4, FR-11b — readable, never a raw error)', () => {
+  const base = { transport: 'acli' as const, checkedAt: 0 };
+  const view = (c: Partial<JiraConnection>, enabled = true) => connectionView({ ...base, state: 'connected', ...c }, enabled, 120_000);
+
+  it('connected: the user, the site and the transport line', () => {
+    const v = view({ site: 'acme.atlassian.net', user: { accountId: 'a', displayName: 'Antoine G.' } });
+    expect(v.tone).toBe('ok');
+    expect(v.title).toBe('Connected as Antoine G.');
+    expect(v.detail).toBe('acme.atlassian.net · signed in through the Atlassian CLI (acli) · checked 2 min ago');
+    expect(v.hint).toBeNull();
+  });
+
+  it('cli-missing and signed-out say what to do, in words', () => {
+    const missing = view({ state: 'cli-missing' });
+    expect(missing.tone).toBe('off');
+    expect(missing.title).toBe('The Atlassian CLI is not installed');
+    expect(missing.hint).toContain('acli jira auth login');
+    const out = view({ state: 'signed-out' });
+    expect(out.title).toBe('Not signed in to Jira');
+    expect(out.hint).toContain('acli jira auth login');
+  });
+
+  it('error shows the message, never the raw detail', () => {
+    const v = view({ state: 'error', error: { code: 'JIRA_UNREACHABLE', message: 'Could not reach Jira.', detail: { stderr: 'x' } } });
+    expect(v.tone).toBe('bad');
+    expect(v.title).toBe("Couldn't reach Jira");
+    expect(v.detail).toContain('Could not reach Jira.');
+    expect(v.detail).not.toContain('stderr');
+  });
+
+  it('turned off: says so and how to sign out of the transport itself', () => {
+    const v = view({ site: 'acme.atlassian.net' }, false);
+    expect(v.tone).toBe('off');
+    expect(v.title).toBe('Jira is turned off in Francois');
+    expect(v.hint).toContain('acli jira auth logout');
+  });
+});
