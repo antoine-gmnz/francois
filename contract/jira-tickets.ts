@@ -1,0 +1,167 @@
+// contract/jira-tickets.ts — canonical payload shapes for the Jira integration (frontend <-> core).
+// Authored from specs/jira-tickets.md §5 (frozen 2026-12-10); implementers import read-only.
+// `Result<T>` (from ./common) wraps every invoke(). The JiraErrorCode members below are also
+// declared in contract/error-code.ts, which is the union the core is compile-checked against.
+import type { AppError, JiraIssueId, JiraKey, ProjectId, SessionId, SessionMeta, TicketRef } from './common';
+
+// JiraIssueId, JiraKey and TicketRef live in common.ts (below), next to the SessionMeta that
+// carries TicketRef; this file imports them and never redefines them.
+export type { JiraIssueId, JiraKey, TicketRef };
+
+export type JiraConnectionState = 'cli-missing' | 'signed-out' | 'connected' | 'error';
+export interface JiraConnection {
+  state: JiraConnectionState;
+  transport: 'acli';
+  site?: string;                                  // 'acme.atlassian.net'
+  user?: { accountId: string; displayName: string };
+  checkedAt: number;
+  error?: AppError;                               // state === 'error'
+}
+
+export interface JiraProjectMapping {
+  jiraProjectKey: string;                         // ^[A-Z][A-Z0-9_]{0,49}$
+  projectId: ProjectId;
+  baseBranch?: string;                            // omitted ⇒ the repo's default branch
+}
+
+export type CriteriaSource =
+  | { kind: 'section'; heading: string }          // default { heading: 'Acceptance criteria' }
+  | { kind: 'field'; fieldId: string };           // 'customfield_10042'
+
+export interface JiraWriteSettings {
+  startTransition: boolean;                       // default true
+  startStatus: string | null;                     // picked from the workflows (FR-11); null ⇒ write disabled
+  handBackTransition: boolean;                    // default true
+  handBackStatus: string | null;                  // idem
+  handBackComment: boolean;                       // default true
+  worklog: boolean;                               // default false
+}
+
+export interface JiraSettings {
+  enabled: boolean;                               // default true; false = Disconnect (FR-11b)
+  mappings: JiraProjectMapping[];
+  jql: string;
+  branchTemplate: string;                         // default '{type}/{key}-{slug}'
+  sessionNameTemplate: string;                    // default '{slug}'
+  criteriaSource: CriteriaSource;
+  writes: JiraWriteSettings;
+}
+
+export interface JiraProjectRef { key: string; name: string }
+/** Status names per mapped Jira project key, read from each project's workflow (FR-11). */
+export interface JiraStatusesData { byProject: Record<string, JiraStatus[]> }
+
+export interface JiraStatus { name: string; category: 'todo' | 'inProgress' | 'done' }
+
+export interface JiraTicketSummary {
+  id: JiraIssueId;
+  key: JiraKey;
+  url: string;
+  summary: string;
+  type: string;
+  status: JiraStatus;
+  priority?: string;
+  sprint?: string;
+  points?: number;
+  projectId: ProjectId;                           // the mapped Francois project
+}
+
+export interface JiraComment { id: string; author: string; createdAt: number; body: string }
+
+export interface JiraTicketDetail extends JiraTicketSummary {
+  reporter?: { accountId: string; displayName: string };
+  createdAt: number;
+  description: string;                            // plain text / markdown per the transport
+  criteria: string[];                             // FR-13
+  criteriaSource: CriteriaSource;
+  comments: JiraComment[];                        // last 10, oldest first
+  brief: string;                                  // FR-14 draft
+  /** Resolved names for the two transitions from the CURRENT status (FR-33). */
+  transitions: { start: TransitionPreview; handBack: TransitionPreview };
+  /** Present when the requested key now resolves to another key (moved, §7). */
+  movedTo?: JiraKey;
+}
+
+export interface TransitionPreview {
+  from: string;
+  to: string;
+  available: boolean;                             // false ⇒ notInWorkflow
+  reason?: 'notInWorkflow' | 'already';
+}
+
+export type JiraWriteKind = 'startTransition' | 'handBackTransition' | 'handBackComment' | 'worklog';
+export interface JiraWriteResult {
+  kind: JiraWriteKind;
+  outcome: 'done' | 'skipped' | 'failed';
+  reason?: 'notInWorkflow' | 'already' | 'disabled' | 'notMapped' | 'noStatus'; // noStatus: none picked (FR-11)
+  error?: AppError;                               // outcome === 'failed'
+  at: number;
+}
+
+export interface CriterionState {
+  text: string;
+  checked: boolean;
+  proposal?: { sessionId: SessionId; met: boolean; evidence: string; at: number };
+}
+
+export interface TicketWork {
+  ticketId: JiraIssueId;
+  key: JiraKey;
+  sessionIds: SessionId[];                        // oldest first
+  criteria: CriterionState[];
+  activeMs: number;                               // FR-35
+  pr: { url: string; number: number; state: 'open' | 'closed' | 'merged' | 'draft' } | null;
+  lastWrites: JiraWriteResult[];
+}
+
+// ---- requests ----
+export interface JiraListInput {
+  jql?: string;        // Settings dry run (never cached)
+  countOnly?: boolean;
+  refresh?: boolean;   // FR-23 Refresh: bypass the core's short in-memory list cache (JI-2 build note 9)
+}
+export interface JiraListData { tickets: JiraTicketSummary[]; total: number; truncated: boolean }
+export interface JiraKeyInput { key: JiraKey }
+export interface JiraTicketInput { ticketId: JiraIssueId }
+
+export interface JiraStartInput {
+  ticket: TicketRef;                              // from the modal's jira_get — no Jira call at create (FR-18)
+  brief: string;                                  // 1 B..64 KiB, as edited
+  branch: string;
+  sessionName: string;                            // 1..60 chars, the modal's short name
+  modelId?: string;                               // omitted ⇒ project default
+  startTransition: boolean;                       // the modal's per-ticket switch
+}
+export interface JiraStartData { session: SessionMeta; writes: JiraWriteResult[] }
+
+export interface SetCriterionInput { ticketId: JiraIssueId; index: number; checked: boolean }
+export interface RequestReportInput { sessionId: SessionId; handBack: boolean }
+
+export interface JiraHandBackInput {
+  ticketId: JiraIssueId;
+  sessionId: SessionId;
+  transition?: true;
+  comment?: { body: string };
+  worklog?: { seconds: number };                  // >= 60
+}
+export interface JiraHandBackData { writes: JiraWriteResult[] }
+
+// ---- events ----
+export type JiraEvent =
+  | { type: 'connection'; connection: JiraConnection }
+  | { type: 'work.update'; work: TicketWork }
+  | { type: 'report'; sessionId: SessionId; ticketId: JiraIssueId;
+      proposals: { index: number; met: boolean; evidence: string }[];
+      handBackDraft?: string }
+  | { type: 'report.failed'; sessionId: SessionId; ticketId: JiraIssueId; reason: 'busy' | 'noBlock' | 'malformed' };
+
+export type JiraErrorCode =
+  | 'JIRA_CLI_MISSING'        // acli not on the login-shell PATH
+  | 'JIRA_NOT_CONNECTED'      // acli has no usable login
+  | 'JIRA_UNREACHABLE'        // network / site down / timeout
+  | 'JIRA_JQL_INVALID'        // detail: { message }
+  | 'JIRA_NO_MAPPING'         // list with zero mappings
+  | 'JIRA_PROJECT_NOT_MAPPED' // detail: { projectKey }
+  | 'JIRA_TICKET_NOT_FOUND'   // deleted, or no permission
+  | 'JIRA_WRITE_FAILED'       // detail: { kind, message }
+  | 'JIRA_OUTPUT_INVALID';

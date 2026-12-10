@@ -1,0 +1,258 @@
+//! FR-2: the `JiraClient` trait. Synchronous (no `tokio`, decision 2026-08-24) and object-safe.
+//! Every core path talks to it; tests use the in-memory [`fake::FakeClient`]. The types here are
+//! transport-neutral: `AcliClient` (FR-3) is the only place that knows how they are fetched.
+
+use super::{JiraProjectRef, StatusCategory, UserRef};
+use crate::ipc::AppError;
+use serde_json::{Map, Value};
+
+/// One issue as the core needs it. `description` and custom `fields` stay raw JSON (ADF or
+/// text): criteria extraction (FR-13) and the brief (FR-14) read them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Issue {
+    pub id: String,
+    pub key: String,
+    /// `https://<site>/browse/<KEY>`; empty when the payload carried no `self` link.
+    pub url: String,
+    pub summary: String,
+    pub type_name: String,
+    pub status: Status,
+    pub priority: Option<String>,
+    pub project_key: String,
+    pub reporter: Option<UserRef>,
+    pub created_at: Option<i64>,
+    pub description: Value,
+    pub sprint: Option<String>,
+    pub points: Option<f64>,
+    pub fields: Map<String, Value>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Status {
+    pub name: String,
+    pub category: StatusCategory,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Comment {
+    pub id: String,
+    pub author: String,
+    pub created_at: i64,
+    /// ADF document or plain text.
+    pub body: Value,
+}
+
+/// A transition offered from the issue's current status (FR-33 matches on `to.name`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Transition {
+    pub id: String,
+    pub name: String,
+    pub to: Status,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SearchPage {
+    pub issues: Vec<Issue>,
+    /// Jira's total when the transport reports one.
+    pub total: Option<u32>,
+    /// `Some(false)` when Jira says more pages exist.
+    pub is_last: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Whoami {
+    pub site: Option<String>,
+    pub user: Option<UserRef>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+#[allow(dead_code)] // read by jira-cohorte-bridge's requester-move proposal (CP4)
+pub struct ChangelogEntry {
+    pub at: i64,
+    pub field: String,
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+/// FR-2, exactly these methods. Write methods are called from `writes.rs` only (FR-30, JI-8).
+pub trait JiraClient: Send + Sync {
+    /// The signed-in user and site. `JIRA_CLI_MISSING` / `JIRA_NOT_CONNECTED` classify FR-4.
+    fn whoami(&self) -> Result<Whoami, AppError>;
+    #[allow(dead_code)] // Settings › Jira "Map a Jira project" (JI-3, FRAN-30)
+    fn projects(&self) -> Result<Vec<JiraProjectRef>, AppError>;
+    fn search(&self, jql: &str, max: u32) -> Result<SearchPage, AppError>;
+    fn issue(&self, id_or_key: &str) -> Result<Issue, AppError>;
+    /// The newest `max` comments, returned oldest first.
+    fn comments(&self, id: &str, max: u32) -> Result<Vec<Comment>, AppError>;
+    fn transitions(&self, id: &str) -> Result<Vec<Transition>, AppError>;
+    /// Moves the issue to the status named `to_status`. `acli` transitions by target status
+    /// name, never by transition id (research §2), and FR-33 resolves by name too.
+    #[allow(dead_code)] // writes.rs (JI-8, FRAN-35)
+    fn transition(&self, id: &str, to_status: &str) -> Result<(), AppError>;
+    #[allow(dead_code)] // writes.rs (JI-8, FRAN-35)
+    fn add_comment(&self, id: &str, body: &str) -> Result<(), AppError>;
+    #[allow(dead_code)] // writes.rs (JI-8, FRAN-35)
+    fn add_worklog(&self, id: &str, seconds: u64, started: i64) -> Result<(), AppError>;
+    #[allow(dead_code)] // jira-cohorte-bridge
+    fn changelog(&self, id: &str, since: i64) -> Result<Vec<ChangelogEntry>, AppError>;
+}
+
+#[cfg(test)]
+pub mod fake {
+    //! The in-memory client every core test runs against. It records each call so a test can
+    //! assert what was (or was not) asked of Jira.
+
+    use super::*;
+    use crate::ipc::ErrorCode;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    pub struct FakeClient {
+        pub whoami: Option<Result<Whoami, AppError>>,
+        pub search: Option<Result<SearchPage, AppError>>,
+        pub issues: HashMap<String, Issue>,
+        pub issue_error: Option<AppError>,
+        pub comments: HashMap<String, Vec<Comment>>,
+        /// `None` = the transport cannot list transitions.
+        pub transitions: Option<HashMap<String, Vec<Transition>>>,
+        pub calls: Mutex<Vec<String>>,
+    }
+
+    impl FakeClient {
+        pub fn calls(&self) -> Vec<String> {
+            self.calls.lock().unwrap().clone()
+        }
+        fn record(&self, call: String) {
+            self.calls.lock().unwrap().push(call);
+        }
+    }
+
+    fn unsupported() -> AppError {
+        AppError::new(ErrorCode::RuntimeUnsupported, "fake: unsupported")
+    }
+
+    impl JiraClient for FakeClient {
+        fn whoami(&self) -> Result<Whoami, AppError> {
+            self.record("whoami".into());
+            self.whoami.clone().unwrap_or_else(|| Ok(Whoami::default()))
+        }
+        fn projects(&self) -> Result<Vec<JiraProjectRef>, AppError> {
+            self.record("projects".into());
+            Ok(Vec::new())
+        }
+        fn search(&self, jql: &str, max: u32) -> Result<SearchPage, AppError> {
+            self.record(format!("search {max} {jql}"));
+            self.search.clone().unwrap_or_else(|| {
+                Ok(SearchPage {
+                    issues: Vec::new(),
+                    total: Some(0),
+                    is_last: Some(true),
+                })
+            })
+        }
+        fn issue(&self, id_or_key: &str) -> Result<Issue, AppError> {
+            self.record(format!("issue {id_or_key}"));
+            if let Some(e) = &self.issue_error {
+                return Err(e.clone());
+            }
+            self.issues
+                .get(id_or_key)
+                .cloned()
+                .ok_or_else(|| AppError::new(ErrorCode::JiraTicketNotFound, "fake: no such issue"))
+        }
+        fn comments(&self, id: &str, max: u32) -> Result<Vec<Comment>, AppError> {
+            self.record(format!("comments {id} {max}"));
+            let mut all = self.comments.get(id).cloned().unwrap_or_default();
+            all.sort_by_key(|c| c.created_at);
+            let skip = all.len().saturating_sub(max as usize);
+            Ok(all.split_off(skip))
+        }
+        fn transitions(&self, id: &str) -> Result<Vec<Transition>, AppError> {
+            self.record(format!("transitions {id}"));
+            match &self.transitions {
+                Some(map) => Ok(map.get(id).cloned().unwrap_or_default()),
+                None => Err(unsupported()),
+            }
+        }
+        fn transition(&self, id: &str, to_status: &str) -> Result<(), AppError> {
+            self.record(format!("transition {id} {to_status}"));
+            Ok(())
+        }
+        fn add_comment(&self, id: &str, _body: &str) -> Result<(), AppError> {
+            self.record(format!("add_comment {id}"));
+            Ok(())
+        }
+        fn add_worklog(&self, id: &str, seconds: u64, _started: i64) -> Result<(), AppError> {
+            self.record(format!("add_worklog {id} {seconds}"));
+            Ok(())
+        }
+        fn changelog(&self, id: &str, _since: i64) -> Result<Vec<ChangelogEntry>, AppError> {
+            self.record(format!("changelog {id}"));
+            Ok(Vec::new())
+        }
+    }
+
+    /// Lets a test keep a handle on the fake it gave away as a `Box<dyn JiraClient>`.
+    impl JiraClient for std::sync::Arc<FakeClient> {
+        fn whoami(&self) -> Result<Whoami, AppError> {
+            (**self).whoami()
+        }
+        fn projects(&self) -> Result<Vec<JiraProjectRef>, AppError> {
+            (**self).projects()
+        }
+        fn search(&self, jql: &str, max: u32) -> Result<SearchPage, AppError> {
+            (**self).search(jql, max)
+        }
+        fn issue(&self, id_or_key: &str) -> Result<Issue, AppError> {
+            (**self).issue(id_or_key)
+        }
+        fn comments(&self, id: &str, max: u32) -> Result<Vec<Comment>, AppError> {
+            (**self).comments(id, max)
+        }
+        fn transitions(&self, id: &str) -> Result<Vec<Transition>, AppError> {
+            (**self).transitions(id)
+        }
+        fn transition(&self, id: &str, to_status: &str) -> Result<(), AppError> {
+            (**self).transition(id, to_status)
+        }
+        fn add_comment(&self, id: &str, body: &str) -> Result<(), AppError> {
+            (**self).add_comment(id, body)
+        }
+        fn add_worklog(&self, id: &str, seconds: u64, started: i64) -> Result<(), AppError> {
+            (**self).add_worklog(id, seconds, started)
+        }
+        fn changelog(&self, id: &str, since: i64) -> Result<Vec<ChangelogEntry>, AppError> {
+            (**self).changelog(id, since)
+        }
+    }
+
+    #[test]
+    fn the_trait_is_object_safe() {
+        let fake = FakeClient::default();
+        let client: &dyn JiraClient = &fake;
+        assert!(client.whoami().is_ok());
+        assert_eq!(fake.calls(), vec!["whoami".to_string()]);
+    }
+
+    #[test]
+    fn fake_comments_are_the_newest_n_oldest_first() {
+        let mut fake = FakeClient::default();
+        fake.comments.insert(
+            "1".into(),
+            (0..15)
+                .rev()
+                .map(|i| Comment {
+                    id: i.to_string(),
+                    author: "a".into(),
+                    created_at: i,
+                    body: Value::Null,
+                })
+                .collect(),
+        );
+        let got = fake.comments("1", 10).unwrap();
+        assert_eq!(got.len(), 10);
+        assert_eq!(got[0].created_at, 5);
+        assert_eq!(got[9].created_at, 14);
+    }
+}

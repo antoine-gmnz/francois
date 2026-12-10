@@ -302,6 +302,24 @@ pub enum ErrorCode {
     CohorteConfirmBusy,
     /// cohorte-native-v4
     CohorteConfirmGone,
+    /// jira-tickets
+    JiraCliMissing,
+    /// jira-tickets
+    JiraNotConnected,
+    /// jira-tickets
+    JiraUnreachable,
+    /// jira-tickets
+    JiraJqlInvalid,
+    /// jira-tickets
+    JiraNoMapping,
+    /// jira-tickets
+    JiraProjectNotMapped,
+    /// jira-tickets
+    JiraTicketNotFound,
+    /// jira-tickets
+    JiraWriteFailed,
+    /// jira-tickets
+    JiraOutputInvalid,
 }
 
 impl ErrorCode {
@@ -453,6 +471,15 @@ impl ErrorCode {
         ErrorCode::CohortePersonOnly,
         ErrorCode::CohorteConfirmBusy,
         ErrorCode::CohorteConfirmGone,
+        ErrorCode::JiraCliMissing,
+        ErrorCode::JiraNotConnected,
+        ErrorCode::JiraUnreachable,
+        ErrorCode::JiraJqlInvalid,
+        ErrorCode::JiraNoMapping,
+        ErrorCode::JiraProjectNotMapped,
+        ErrorCode::JiraTicketNotFound,
+        ErrorCode::JiraWriteFailed,
+        ErrorCode::JiraOutputInvalid,
     ];
 
     /// The wire spelling — identical to what `Serialize` produces (pinned by
@@ -604,6 +631,15 @@ impl ErrorCode {
             ErrorCode::CohortePersonOnly => "COHORTE_PERSON_ONLY",
             ErrorCode::CohorteConfirmBusy => "COHORTE_CONFIRM_BUSY",
             ErrorCode::CohorteConfirmGone => "COHORTE_CONFIRM_GONE",
+            ErrorCode::JiraCliMissing => "JIRA_CLI_MISSING",
+            ErrorCode::JiraNotConnected => "JIRA_NOT_CONNECTED",
+            ErrorCode::JiraUnreachable => "JIRA_UNREACHABLE",
+            ErrorCode::JiraJqlInvalid => "JIRA_JQL_INVALID",
+            ErrorCode::JiraNoMapping => "JIRA_NO_MAPPING",
+            ErrorCode::JiraProjectNotMapped => "JIRA_PROJECT_NOT_MAPPED",
+            ErrorCode::JiraTicketNotFound => "JIRA_TICKET_NOT_FOUND",
+            ErrorCode::JiraWriteFailed => "JIRA_WRITE_FAILED",
+            ErrorCode::JiraOutputInvalid => "JIRA_OUTPUT_INVALID",
         }
     }
 }

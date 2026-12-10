@@ -66,6 +66,8 @@ fn main() {
         // every detect/refresh (`resolve`, `cohorte_refresh`), and in each
         // poller on a kick and at most every 5 s — not on every 500 ms tick.
         .manage(cohorte::CohorteState::default())
+        // jira-tickets (JI-2): the acli-backed client, the connection probe and the list cache.
+        .manage(std::sync::Arc::new(francois::jira::JiraState::default()))
         .setup(|app| {
             diagnostics::install_panic_log(app.handle());
             // core-architecture-wave3 FR-9: the crate root is the one place that
@@ -345,6 +347,10 @@ fn main() {
             cohorte::cohorte_confirm_start,
             cohorte::cohorte_confirm_input,
             cohorte::cohorte_confirm_cancel,
+            francois::jira::jira_status,
+            francois::jira::jira_test,
+            francois::jira::jira_list,
+            francois::jira::jira_get,
             diff::diff_get_summary,
             diff::diff_get_file_diff,
             diff::diff_stage_all,

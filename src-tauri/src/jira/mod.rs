@@ -1,0 +1,703 @@
+//! jira-tickets (FRAN-29 / JI-2): the Jira domain. It reads a ticket list through one JQL query
+//! and reads one ticket's detail, always through the `JiraClient` trait.
+//!
+//! Module map (this file owns the shared data model, per the core convention):
+//!  * `client`     — the `JiraClient` trait (FR-2) and its transport-neutral types.
+//!  * `acli`       — `AcliClient`, the only v1 implementation (FR-3). Nothing else knows the transport.
+//!  * `json`       — Jira's issue / comment / transition JSON → the client types.
+//!  * `adf`        — Atlassian Document Format (or plain text) → blocks → text.
+//!  * `criteria`   — `extract_criteria` (FR-13) and the criteria-section strip the brief uses.
+//!  * `brief`      — the session's first message (FR-14).
+//!  * `slug`       — `{slug}` (FR-15).
+//!  * `jql`        — the `(<jql>) AND project in (…)` wrapper (FR-16).
+//!  * `status`     — the transition preview, never guessed (FR-33).
+//!  * `connection` — the connection probe → `JiraConnection` (FR-4).
+//!  * `tickets`    — list + detail over any client, the per-verb gates and the list cache (FR-5, FR-16, FR-17).
+//!  * `commands`   — the Tauri command surface.
+//!
+//! Confidentiality (FR-5, FR-39): no ticket text reaches a log line, and nothing in this module
+//! writes the list or a detail to disk. The only file it touches is `jira.json`, read-only here.
+
+mod acli;
+mod adf;
+mod brief;
+mod client;
+mod commands;
+mod connection;
+mod criteria;
+mod jql;
+mod json;
+mod slug;
+mod status;
+mod tickets;
+
+pub use commands::*;
+
+use crate::ipc::{AppError, ErrorCode};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// `francois:jira:event` on Tauri (conventions: `francois://<domain>/event`).
+pub const EVENT_CHANNEL: &str = "francois://jira/event";
+/// FR-7: the one settings file, in the app data dir.
+pub const SETTINGS_FILE: &str = "jira.json";
+/// FR-16: one query, at most 50 rows.
+pub const LIST_MAX: u32 = 50;
+/// FR-14 / FR-17: the brief and the detail carry the last 10 comments.
+pub const COMMENTS_MAX: u32 = 10;
+pub const DEFAULT_JQL: &str =
+    "assignee = currentUser() AND sprint in openSprints() AND statusCategory != Done";
+pub const DEFAULT_HEADING: &str = "Acceptance criteria";
+
+// ---------- contract mirror (contract/jira-tickets.ts) ----------
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UserRef {
+    pub account_id: String,
+    pub display_name: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConnectionState {
+    CliMissing,
+    SignedOut,
+    Connected,
+    Error,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Transport {
+    Acli,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct JiraConnection {
+    pub state: ConnectionState,
+    pub transport: Transport,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user: Option<UserRef>,
+    pub checked_at: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<AppError>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct JiraProjectMapping {
+    pub jira_project_key: String,
+    pub project_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_branch: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum CriteriaSource {
+    Section {
+        heading: String,
+    },
+    Field {
+        #[serde(rename = "fieldId")]
+        field_id: String,
+    },
+}
+
+impl Default for CriteriaSource {
+    fn default() -> Self {
+        CriteriaSource::Section {
+            heading: DEFAULT_HEADING.to_string(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct JiraWriteSettings {
+    pub start_transition: bool,
+    pub start_status: Option<String>,
+    pub hand_back_transition: bool,
+    pub hand_back_status: Option<String>,
+    pub hand_back_comment: bool,
+    pub worklog: bool,
+}
+
+impl Default for JiraWriteSettings {
+    fn default() -> Self {
+        JiraWriteSettings {
+            start_transition: true,
+            start_status: None,
+            hand_back_transition: true,
+            hand_back_status: None,
+            hand_back_comment: true,
+            worklog: false,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct JiraSettings {
+    pub enabled: bool,
+    pub mappings: Vec<JiraProjectMapping>,
+    pub jql: String,
+    pub branch_template: String,
+    pub session_name_template: String,
+    pub criteria_source: CriteriaSource,
+    pub writes: JiraWriteSettings,
+}
+
+impl Default for JiraSettings {
+    fn default() -> Self {
+        JiraSettings {
+            enabled: true,
+            mappings: Vec::new(),
+            jql: DEFAULT_JQL.to_string(),
+            branch_template: "{type}/{key}-{slug}".to_string(),
+            session_name_template: "{slug}".to_string(),
+            criteria_source: CriteriaSource::default(),
+            writes: JiraWriteSettings::default(),
+        }
+    }
+}
+
+impl JiraSettings {
+    /// The Francois project a Jira project key is mapped to. A key that fails the FR-8 pattern
+    /// never matches, so a hand-edited `jira.json` cannot smuggle one into the JQL.
+    pub fn project_for(&self, jira_key: &str) -> Option<&JiraProjectMapping> {
+        if !is_project_key(jira_key) {
+            return None;
+        }
+        self.mappings
+            .iter()
+            .find(|m| m.jira_project_key == jira_key)
+    }
+
+    /// The mapped keys that pass FR-8, de-duplicated, in mapping order.
+    pub fn mapped_keys(&self) -> Vec<String> {
+        let mut keys: Vec<String> = Vec::new();
+        for m in &self.mappings {
+            if is_project_key(&m.jira_project_key) && !keys.contains(&m.jira_project_key) {
+                keys.push(m.jira_project_key.clone());
+            }
+        }
+        keys
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct JiraProjectRef {
+    pub key: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum StatusCategory {
+    Todo,
+    InProgress,
+    Done,
+}
+
+impl StatusCategory {
+    /// Jira's `statusCategory.key` (`new|indeterminate|done`). Keyed on the category key, never
+    /// on a display name, which is localised (research §3). Jira's `undefined` reads as to-do.
+    pub fn from_jira_key(key: &str) -> StatusCategory {
+        match key {
+            "indeterminate" => StatusCategory::InProgress,
+            "done" => StatusCategory::Done,
+            _ => StatusCategory::Todo,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct JiraStatus {
+    pub name: String,
+    pub category: StatusCategory,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct JiraTicketSummary {
+    pub id: String,
+    pub key: String,
+    pub url: String,
+    pub summary: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub status: JiraStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sprint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub points: Option<f64>,
+    pub project_id: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct JiraComment {
+    pub id: String,
+    pub author: String,
+    pub created_at: i64,
+    pub body: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PreviewReason {
+    NotInWorkflow,
+    Already,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct TransitionPreview {
+    pub from: String,
+    pub to: String,
+    pub available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<PreviewReason>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DetailTransitions {
+    pub start: TransitionPreview,
+    pub hand_back: TransitionPreview,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct JiraTicketDetail {
+    #[serde(flatten)]
+    pub summary: JiraTicketSummary,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reporter: Option<UserRef>,
+    pub created_at: i64,
+    pub description: String,
+    pub criteria: Vec<String>,
+    pub criteria_source: CriteriaSource,
+    pub comments: Vec<JiraComment>,
+    pub brief: String,
+    pub transitions: DetailTransitions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_to: Option<String>,
+}
+
+/// `TicketRef` (contract/ticket-ref.ts, re-exported by common.ts). Mirrored here so the contract
+/// shape is pinned by a round-trip test now; `SessionMeta.ticket` (FR-19) lands with JI-4.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))] // JI-4 (FRAN-31) puts it on SessionMeta
+pub struct TicketRef {
+    pub id: String,
+    pub key: String,
+    pub url: String,
+    pub summary: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct JiraListData {
+    pub tickets: Vec<JiraTicketSummary>,
+    pub total: u32,
+    pub truncated: bool,
+}
+
+/// The `JiraEvent` variants this ticket emits. `work.update` / `report` / `report.failed` land
+/// with the tickets that produce them (JI-7, JI-8).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(tag = "type")]
+pub enum JiraEvent {
+    #[serde(rename = "connection")]
+    Connection { connection: JiraConnection },
+}
+
+// ---------- validation ----------
+
+/// FR-8: `^[A-Z][A-Z0-9_]{0,49}$`.
+pub fn is_project_key(key: &str) -> bool {
+    let b = key.as_bytes();
+    !b.is_empty()
+        && b.len() <= 50
+        && b[0].is_ascii_uppercase()
+        && b[1..]
+            .iter()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'_')
+}
+
+/// An issue key: a valid project key, `-`, a positive number (`ORB-412`, `A_1-7`).
+pub fn is_issue_key(key: &str) -> bool {
+    match key.rsplit_once('-') {
+        Some((project, num)) => {
+            is_project_key(project)
+                && !num.is_empty()
+                && num.len() <= 18
+                && num.bytes().all(|c| c.is_ascii_digit())
+                && !num.starts_with('0')
+        }
+        None => false,
+    }
+}
+
+/// The project prefix of an issue key (`ORB-412` → `ORB`).
+pub fn project_of(key: &str) -> &str {
+    key.rsplit_once('-').map(|(p, _)| p).unwrap_or(key)
+}
+
+// ---------- persistence (FR-7) ----------
+
+/// Reads `jira.json` from `dir`. A missing file is the defaults; unknown fields are ignored; a
+/// file that is not a settings document is `INTERNAL` (never silently replaced by defaults,
+/// which would drop the user's mappings on the next save). Writing is JI-3's (FRAN-30).
+pub fn load_settings(dir: &Path) -> Result<JiraSettings, AppError> {
+    let path = dir.join(SETTINGS_FILE);
+    let raw = match std::fs::read(&path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(JiraSettings::default()),
+        Err(_) => {
+            return Err(AppError::new(
+                ErrorCode::Internal,
+                "Could not read the Jira settings.",
+            ))
+        }
+    };
+    serde_json::from_slice(&raw)
+        .map_err(|_| AppError::new(ErrorCode::Internal, "The Jira settings file is not valid."))
+}
+
+/// Per-project lookup of the mapped Francois project, keyed by Jira project key.
+pub(crate) fn mapping_index(settings: &JiraSettings) -> BTreeMap<String, String> {
+    settings
+        .mappings
+        .iter()
+        .filter(|m| is_project_key(&m.jira_project_key))
+        .map(|m| (m.jira_project_key.clone(), m.project_id.clone()))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// FR-5 / FR-39: no ticket text reaches a log line, and neither the list nor a detail is
+    /// written to disk — the module (outside its tests) has no log call and no file write.
+    #[test]
+    fn the_module_neither_logs_nor_writes_files() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/jira");
+        let mut checked = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                continue;
+            }
+            let src = std::fs::read_to_string(&path)
+                .unwrap()
+                .replace("\r\n", "\n");
+            // Production code ends where the test module starts (a test-only `impl` above it is
+            // scanned too, which is stricter, never looser).
+            let prod = ["#[cfg(test)]\nmod ", "#[cfg(test)]\npub mod "]
+                .iter()
+                .filter_map(|m| src.find(m))
+                .min()
+                .map_or(src.as_str(), |i| &src[..i]);
+            for banned in [
+                "println!",
+                "eprintln!",
+                "print!(",
+                "dbg!",
+                "log::",
+                "tracing::",
+                "append_log",
+                "fs::write",
+                "File::create",
+                "OpenOptions",
+                "write_atomic",
+            ] {
+                assert!(!prod.contains(banned), "{} uses {banned}", path.display());
+            }
+            checked += 1;
+        }
+        assert!(checked >= 12, "{checked}");
+    }
+
+    #[test]
+    fn project_keys_follow_fr8() {
+        for ok in ["ORB", "A1", "A_1", "FRAN", "X"] {
+            assert!(is_project_key(ok), "{ok}");
+        }
+        for bad in ["", "orb", "1A", "_A", "A-1", "ORB ", &"A".repeat(51)] {
+            assert!(!is_project_key(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn issue_keys_carry_a_valid_project_and_a_number() {
+        for ok in ["ORB-412", "A_1-7", "A1-1", "FRAN-29"] {
+            assert!(is_issue_key(ok), "{ok}");
+        }
+        for bad in [
+            "ORB",
+            "ORB-",
+            "ORB-0",
+            "ORB-01",
+            "orb-1",
+            "ORB-1a",
+            "-1",
+            "ORB-1 OR x",
+        ] {
+            assert!(!is_issue_key(bad), "{bad}");
+        }
+        assert_eq!(project_of("A_1-7"), "A_1");
+    }
+
+    #[test]
+    fn settings_default_and_round_trip_in_the_contract_shape() {
+        let s = JiraSettings::default();
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!(
+            v,
+            json!({
+                "enabled": true,
+                "mappings": [],
+                "jql": DEFAULT_JQL,
+                "branchTemplate": "{type}/{key}-{slug}",
+                "sessionNameTemplate": "{slug}",
+                "criteriaSource": { "kind": "section", "heading": "Acceptance criteria" },
+                "writes": {
+                    "startTransition": true, "startStatus": null,
+                    "handBackTransition": true, "handBackStatus": null,
+                    "handBackComment": true, "worklog": false
+                }
+            })
+        );
+        let back: JiraSettings = serde_json::from_value(v).unwrap();
+        assert_eq!(back, s);
+    }
+
+    #[test]
+    fn a_field_criteria_source_uses_field_id() {
+        let src = CriteriaSource::Field {
+            field_id: "customfield_10042".into(),
+        };
+        let v = serde_json::to_value(&src).unwrap();
+        assert_eq!(
+            v,
+            json!({ "kind": "field", "fieldId": "customfield_10042" })
+        );
+        assert_eq!(serde_json::from_value::<CriteriaSource>(v).unwrap(), src);
+    }
+
+    #[test]
+    fn partial_settings_fill_in_defaults_and_ignore_unknown_fields() {
+        let s: JiraSettings = serde_json::from_value(json!({
+            "mappings": [{ "jiraProjectKey": "ORB", "projectId": "p1" }],
+            "somethingNew": 1
+        }))
+        .unwrap();
+        assert_eq!(s.jql, DEFAULT_JQL);
+        assert_eq!(s.mappings[0].base_branch, None);
+        assert!(s.enabled);
+    }
+
+    #[test]
+    fn load_settings_reads_defaults_when_missing_and_refuses_garbage() {
+        let dir = std::env::temp_dir().join(format!("jira-settings-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(load_settings(&dir).unwrap(), JiraSettings::default());
+        std::fs::write(dir.join(SETTINGS_FILE), b"not json").unwrap();
+        assert_eq!(load_settings(&dir).unwrap_err().code, ErrorCode::Internal);
+        std::fs::write(
+            dir.join(SETTINGS_FILE),
+            br#"{"mappings":[{"jiraProjectKey":"ORB","projectId":"p1","baseBranch":"main"}]}"#,
+        )
+        .unwrap();
+        let s = load_settings(&dir).unwrap();
+        assert_eq!(
+            s.project_for("ORB").unwrap().base_branch.as_deref(),
+            Some("main")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_invalid_mapping_key_is_never_mapped() {
+        let s = JiraSettings {
+            mappings: vec![
+                JiraProjectMapping {
+                    jira_project_key: "ORB".into(),
+                    project_id: "p1".into(),
+                    base_branch: None,
+                },
+                JiraProjectMapping {
+                    jira_project_key: "x) OR (1=1".into(),
+                    project_id: "p2".into(),
+                    base_branch: None,
+                },
+                JiraProjectMapping {
+                    jira_project_key: "ORB".into(),
+                    project_id: "p3".into(),
+                    base_branch: None,
+                },
+            ],
+            ..JiraSettings::default()
+        };
+        assert_eq!(s.mapped_keys(), vec!["ORB".to_string()]);
+        assert!(s.project_for("x) OR (1=1").is_none());
+    }
+
+    #[test]
+    fn status_categories_key_on_jira_category_keys() {
+        assert_eq!(StatusCategory::from_jira_key("new"), StatusCategory::Todo);
+        assert_eq!(
+            StatusCategory::from_jira_key("indeterminate"),
+            StatusCategory::InProgress
+        );
+        assert_eq!(StatusCategory::from_jira_key("done"), StatusCategory::Done);
+        assert_eq!(
+            StatusCategory::from_jira_key("undefined"),
+            StatusCategory::Todo
+        );
+        assert_eq!(
+            serde_json::to_value(StatusCategory::InProgress).unwrap(),
+            json!("inProgress")
+        );
+    }
+
+    #[test]
+    fn connection_serializes_in_the_contract_shape() {
+        let c = JiraConnection {
+            state: ConnectionState::CliMissing,
+            transport: Transport::Acli,
+            site: None,
+            user: None,
+            checked_at: 5,
+            error: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&c).unwrap(),
+            json!({ "state": "cli-missing", "transport": "acli", "checkedAt": 5 })
+        );
+        let connected = JiraConnection {
+            state: ConnectionState::Connected,
+            site: Some("acme.atlassian.net".into()),
+            user: Some(UserRef {
+                account_id: "a".into(),
+                display_name: "Antoine G.".into(),
+            }),
+            ..c
+        };
+        let v = serde_json::to_value(&connected).unwrap();
+        assert_eq!(v["user"]["displayName"], "Antoine G.");
+        assert_eq!(
+            serde_json::from_value::<JiraConnection>(v).unwrap(),
+            connected
+        );
+    }
+
+    #[test]
+    fn ticket_detail_flattens_its_summary_and_round_trips() {
+        let d = JiraTicketDetail {
+            summary: JiraTicketSummary {
+                id: "10087".into(),
+                key: "FRAN-27".into(),
+                url: "https://x.atlassian.net/browse/FRAN-27".into(),
+                summary: "Spike".into(),
+                kind: "Task".into(),
+                status: JiraStatus {
+                    name: "À faire".into(),
+                    category: StatusCategory::Todo,
+                },
+                priority: Some("Medium".into()),
+                sprint: None,
+                points: None,
+                project_id: "p1".into(),
+            },
+            reporter: None,
+            created_at: 1,
+            description: "d".into(),
+            criteria: vec!["a".into()],
+            criteria_source: CriteriaSource::default(),
+            comments: vec![JiraComment {
+                id: "1".into(),
+                author: "A".into(),
+                created_at: 2,
+                body: "b".into(),
+            }],
+            brief: "brief".into(),
+            transitions: DetailTransitions {
+                start: TransitionPreview {
+                    from: "À faire".into(),
+                    to: "En cours".into(),
+                    available: true,
+                    reason: None,
+                },
+                hand_back: TransitionPreview {
+                    from: "À faire".into(),
+                    to: "In Review".into(),
+                    available: false,
+                    reason: Some(PreviewReason::NotInWorkflow),
+                },
+            },
+            moved_to: None,
+        };
+        let v = serde_json::to_value(&d).unwrap();
+        assert_eq!(v["type"], "Task");
+        assert_eq!(v["projectId"], "p1");
+        assert_eq!(v["status"]["category"], "todo");
+        assert_eq!(v["transitions"]["handBack"]["reason"], "notInWorkflow");
+        assert!(v.get("movedTo").is_none());
+        assert!(v.get("summary").unwrap().is_string());
+        assert_eq!(serde_json::from_value::<JiraTicketDetail>(v).unwrap(), d);
+    }
+
+    #[test]
+    fn ticket_ref_and_list_data_round_trip() {
+        let r = TicketRef {
+            id: "1".into(),
+            key: "A_1-7".into(),
+            url: "u".into(),
+            summary: "s".into(),
+            kind: "Bug".into(),
+        };
+        let v = serde_json::to_value(&r).unwrap();
+        assert_eq!(
+            v,
+            json!({"id":"1","key":"A_1-7","url":"u","summary":"s","type":"Bug"})
+        );
+        assert_eq!(serde_json::from_value::<TicketRef>(v).unwrap(), r);
+        let l = JiraListData {
+            tickets: vec![],
+            total: 0,
+            truncated: false,
+        };
+        let v = serde_json::to_value(&l).unwrap();
+        assert_eq!(v, json!({"tickets":[],"total":0,"truncated":false}));
+    }
+
+    #[test]
+    fn connection_event_is_tagged() {
+        let e = JiraEvent::Connection {
+            connection: JiraConnection {
+                state: ConnectionState::SignedOut,
+                transport: Transport::Acli,
+                site: None,
+                user: None,
+                checked_at: 1,
+                error: None,
+            },
+        };
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(v["type"], "connection");
+        assert_eq!(v["connection"]["state"], "signed-out");
+    }
+}

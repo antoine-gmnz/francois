@@ -700,3 +700,55 @@ only for a session's own state. **Corrections to the mocks** are listed in the d
 ## Remediation
 
 (Empty until a review returns findings.)
+
+## Build notes — JI-2 (FRAN-29), 2026-12-10
+
+Decisions taken while building §4.1/§4.3. Notes 3, 4, 9 and 10 **change or narrow FR behaviour**
+(an FR-2 signature, the transition previews under `acli`, an additive `refresh?` on
+`JiraListInput`, a stale-request error); the rest are implementation choices.
+
+1. **Transport stays `acli`.** JI-0 recommends REST + API token (research §Recommendation) but
+   is marked *BLOCKED (partially)*, and this spec lists REST as a non-goal with "no secret" in
+   FR-3/FR-7/§10.8/§10.12. Changing transport needs a re-freeze; the trait keeps the seam.
+2. **No authenticated `acli --json` capture exists.** `AcliClient` reads success payloads as
+   Jira's own JSON (the REST v3 fixtures), tolerantly (`{issues}` or a bare array, etc.). This
+   is unverified against a live `acli` — re-capture before relying on it.
+3. **What `acli` cannot do is a typed error, never a guess:** `transitions` and `changelog` →
+   `RUNTIME_UNSUPPORTED`; `add_worklog` → `JIRA_WRITE_FAILED { kind: 'worklog' }`. `jira_get`
+   then previews both transitions as `available: false` **without** a reason (claiming
+   `notInWorkflow` would itself be a guess). In practice FR-31/FR-32 cannot run on `acli`.
+4. **FR-2 `transition(id, …)` takes the target status *name*:** `acli` transitions by name,
+   never by transition id, and FR-33 resolves by name.
+5. **Write success is `successCount == totalCount`**, never the exit code (`acli` exits 0 on a
+   failed write). A generic `view` failure is decided by a one-row `issue = "<KEY>"` search,
+   whose failures name their cause (signed out, offline, or Jira saying no such issue).
+6. **Files**: FR-1's list plus `json.rs`, `adf.rs`, `slug.rs`, `jql.rs`, `status.rs`,
+   `connection.rs`, `tickets.rs` (one concern each). Fixtures stay where JI-0 put them,
+   `src-tauri/tests/fixtures/jira/`, not `src/jira/fixtures/`.
+7. **Commands are the spec's** (`jira_status`, `jira_test`, `jira_list`, `jira_get`), not the
+   ticket's working names (`jira_detect`, `jira_tickets`, `jira_ticket`); the error code is
+   `JIRA_PROJECT_NOT_MAPPED`, not `JIRA_PROJECT_UNMAPPED`.
+8. **`TicketRef` / `JiraIssueId` / `JiraKey` live in `contract/ticket-ref.ts`**, re-exported by
+   `common.ts`, because `common.ts` would otherwise cross the 1000-line cap (the `error-code.ts`
+   precedent). `SessionMeta.ticket` is in the contract; its Rust field lands with JI-4.
+9. **List cache** (the ticket's "short memory cache"): memory only, 30 s, keyed by the wrapped
+   query + mappings, settings query only (a dry run always asks Jira). FR-23's **Refresh** must
+   bypass it, so `JiraListInput` gains an additive `refresh?: boolean` (contract); JI-3's save
+   must call `ListCache::clear` too.
+10. **FR-5 stale requests**: a request overtaken while waiting for its verb's gate resolves
+    `INTERNAL` with `detail: { superseded: true }` — the frontend ignores it.
+11. **Unbalanced parentheses / an unterminated quote** in the JQL are refused locally as
+    `JIRA_JQL_INVALID`; mapped keys are quoted in the wrapper.
+12. **Disabled (`enabled: false`)**: `jira_list` / `jira_get` return `JIRA_NOT_CONNECTED` with no
+    spawn; `jira_status` still probes (FR-11b's wording for the card is JI-3's).
+13. **`{slug}` fallback**: the key lowercased with `_` → `-`, so §7's "`{slug}` never contains `_`"
+    holds for `A_1-7`.
+14. **Sprint / points** are best effort and detail-only: a custom field holding Jira Software
+    sprint objects, and `customfield_10016` (Jira Cloud's *Story point estimate*) when numeric.
+    The list asks for no custom field (their ids vary per site), so list rows carry neither.
+16. **Probes are serialised** (FR-5): one `auth status` at a time; a re-probe after an auth
+    failure is skipped while one runs, and never happens when Jira is turned off.
+15. **Criteria default heading stays `Acceptance criteria`** (the spec's one configurable
+    string), so FRAN tickets need `Critères d'acceptation` set in Settings; a leading `[ ]` /
+    `[x]` (also escaped) is read as a checkbox, per research §4.
+
