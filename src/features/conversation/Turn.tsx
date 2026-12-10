@@ -27,6 +27,7 @@ import { arriveClass, arriveStyle, useArrive } from './useArrive';
 import { thinkingDurationMs } from './thinking-blocks';
 import type { AssistantSpeaker } from './turn-speaker';
 import { ProviderMark } from '../../ui/ProviderMark';
+import type { ProviderKind } from '../../ui/provider-mark';
 import './conversation.css';
 
 /** A reply's label until the session meta names its vendor. */
@@ -48,6 +49,8 @@ function TurnImpl({
   rowOverride,
   userInitials,
   speaker,
+  userLabel,
+  userMark,
 }: {
   turn: TranscriptTurn;
   /** The session's model, shown on a reply. Absent on an agent trail or before meta lands. */
@@ -67,13 +70,18 @@ function TurnImpl({
   userInitials?: string;
   /** FRAN-44: the vendor behind the replies (mark + name); absent ⇒ the generic label. */
   speaker?: AssistantSpeaker | null;
+  /** FRAN-55: a prompt someone else sent — the drill-in's `Task from <parent>` in place of `You`. */
+  userLabel?: string;
+  /** FRAN-55: the sender's provider mark, drawn in place of the initials avatar. */
+  userMark?: ProviderKind;
 }) {
   const startedAt = turnStartedAt(turn);
   // A reply states what it cost; a prompt states its clock, in its label.
   const meta = turnMeta(turn, now);
   // Decided once, at mount: the class must not drop off mid-animation when the
   // stamp ages past the window on a later render.
-  const [sent] = useState(() => isFreshPrompt(turn, Date.now()));
+  // A delegated task (userMark) was never typed here, so it never plays the send.
+  const [sent] = useState(() => userMark === undefined && isFreshPrompt(turn, Date.now()));
   // FRAN-42: a brand-new turn's gutter and header land with its first block
   // (same id, same stagger index) rather than popping in above a fading body.
   // A sent prompt already plays its own land animation — never both.
@@ -89,12 +97,17 @@ function TurnImpl({
         <span className={'turn__rule-v' + arriveClass(headArrive)} style={arriveStyle(headArrive)} aria-hidden="true" />
         <div className="turn__col">
           <div className={'turn__head' + arriveClass(headArrive)} style={arriveStyle(headArrive)}>
-            {userInitials !== undefined && userInitials !== '' && (
-              <span className="turn__avatar" aria-hidden="true">
-                {userInitials}
-              </span>
+            {userMark !== undefined ? (
+              <ProviderMark provider={userMark} size={16} title="" />
+            ) : (
+              userInitials !== undefined &&
+              userInitials !== '' && (
+                <span className="turn__avatar" aria-hidden="true">
+                  {userInitials}
+                </span>
+              )
             )}
-            <span className="turn__who">You</span>
+            <span className="turn__who">{userLabel ?? 'You'}</span>
             {startedAt !== null && <span className="turn__clock">{formatClock(startedAt)}</span>}
           </div>
           <div className="turn__body">{body}</div>
