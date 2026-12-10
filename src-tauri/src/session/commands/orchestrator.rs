@@ -18,12 +18,14 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
 
-/// What `create_session_impl` needs on top of a plain create: the id the
-/// scratch directory is named after, and the kind (FR-1, FR-3).
+/// What `create_session_impl` needs on top of a plain create. For an
+/// orchestrator (`orchestrator_create`): the id its scratch directory is named
+/// after and its kind (FR-1, FR-3). For a child (the fleet pump, FR-12/FR-19):
+/// only `parent_id`, which a webview must never be able to set.
 pub(crate) struct CreatePreset {
-    pub id: String,
-    pub marker: OrchestratorMarker,
-    pub config: OrchestratorConfig,
+    pub id: Option<String>,
+    pub kind: Option<(OrchestratorMarker, OrchestratorConfig)>,
+    pub parent_id: Option<String>,
 }
 
 /// FR-2: `true` when a live session already carries `name`.
@@ -117,11 +119,14 @@ pub fn orchestrator_create(
     }
     let goal = input.config.goal.clone();
     let preset = CreatePreset {
-        id: id.clone(),
-        marker: OrchestratorMarker {
-            scope: input.config.scope.clone(),
-        },
-        config: input.config,
+        id: Some(id.clone()),
+        kind: Some((
+            OrchestratorMarker {
+                scope: input.config.scope.clone(),
+            },
+            input.config,
+        )),
+        parent_id: None,
     };
     let created = crate::session::create_session_impl(
         app.clone(),

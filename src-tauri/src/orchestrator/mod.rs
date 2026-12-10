@@ -11,17 +11,16 @@
 //!  * `argv.rs` — FR-11's canonical plan command line, pure.
 //!  * `branch.rs` — the plan-time branch check (FR-7/FR-10), pure.
 //!  * `fleet.rs` — accepted steps and the `FleetState` view, pure.
+//!  * `queue.rs` — FR-14..FR-18: which steps start, settle, drop, pure.
 //!  * `gate.rs` — `OrchestratorGate` (FR-6..FR-11, FR-13) over `GateHost`.
+//!  * `allow.rs` — FR-5's `francois` auto-allow grammar, pure.
 //!
 //! Everything here depends only on leaves (`ipc`, `cli::gate`); `session`
 //! depends on it, never the reverse. The commands that need the engine
 //! (`orchestrator_create`, `orchestrator_config`, the FR-2 validation ladder,
 //! the FR-27 guards) therefore live in `session/commands/orchestrator.rs` and
 //! `orchestrator_validate.rs` — the conventions gate forbids the cycle.
-// reason: OR-1..OR-4 land the model, persistence, create and the gate; the
-// queue and fleet commands (OR-5, FRAN-21) are the first callers of the rest.
-#![allow(dead_code)]
-
+pub(crate) mod allow;
 pub(crate) mod argv;
 pub(crate) mod branch;
 pub(crate) mod fleet;
@@ -29,6 +28,7 @@ pub(crate) mod gate;
 pub(crate) mod persist;
 pub(crate) mod policy;
 pub(crate) mod prompt;
+pub(crate) mod queue;
 pub(crate) mod turn;
 
 use crate::cli::gate::SpawnRequestId;
@@ -197,6 +197,7 @@ pub(crate) struct FleetState {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // reason: the contract's request shape; the commands take the flat wire args (typed in the serde round-trip test)
 pub(crate) struct OrchestratorIdInput {
     pub orchestrator_id: SessionId,
 }
@@ -243,6 +244,7 @@ pub(crate) struct DecideInput {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // reason: the contract's request shape; the commands take the flat wire args (typed in the serde round-trip test)
 pub(crate) struct StepInput {
     pub orchestrator_id: SessionId,
     pub step_key: String,
@@ -250,6 +252,7 @@ pub(crate) struct StepInput {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // reason: the contract's request shape; the commands take the flat wire args (typed in the serde round-trip test)
 pub(crate) struct SetPausedInput {
     pub orchestrator_id: SessionId,
     pub paused: bool,
@@ -257,6 +260,7 @@ pub(crate) struct SetPausedInput {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // reason: the contract's request shape; the commands take the flat wire args (typed in the serde round-trip test)
 pub(crate) struct SetLimitsInput {
     pub orchestrator_id: SessionId,
     pub limits: OrchestratorLimits,

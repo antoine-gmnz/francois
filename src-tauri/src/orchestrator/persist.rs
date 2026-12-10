@@ -192,3 +192,23 @@ mod tests {
         assert_eq!(parse_record(&rec), (None, None, None));
     }
 }
+
+#[cfg(test)]
+mod reserved_tests {
+    use super::super::testutil::*;
+    use super::*;
+
+    #[test]
+    fn a_reservation_that_never_became_a_child_fails_on_restart() {
+        let f = normalize_on_load(
+            PersistedFleet {
+                config: config(),
+                paused: false,
+                steps: vec![step(1, FleetStepState::Active, None)],
+            },
+            |_| true, // even if every turn "survived", there is no child to ask about
+        );
+        assert_eq!(f.steps[0].state, FleetStepState::Failed);
+        assert!(f.steps[0].error.is_some());
+    }
+}

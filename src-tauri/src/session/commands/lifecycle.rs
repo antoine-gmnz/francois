@@ -669,7 +669,10 @@ pub(crate) fn create_session_impl(
             }
 
             let now = now_ms();
-            let id = preset.as_ref().map_or_else(uuid, |p| p.id.clone());
+            let id = preset
+                .as_ref()
+                .and_then(|p| p.id.clone())
+                .unwrap_or_else(uuid);
             let name = name.unwrap_or_else(|| basename(&cwd));
             // pi-models-metrics: never the Claude context-window fallback for
             // Pi (`resolve_model_display` reads the Anthropic-shaped
@@ -736,16 +739,21 @@ pub(crate) fn create_session_impl(
                 ..session
             };
             // orchestrator FR-1/FR-2: the kind is stamped here, once.
-            let session = match &preset {
-                Some(p) => session.into_orchestrator(p.marker.clone(), p.config.clone()),
+            let session = match preset.as_ref().and_then(|p| p.kind.as_ref()) {
+                Some((marker, config)) => session.into_orchestrator(marker.clone(), config.clone()),
                 None => session,
+            };
+            // orchestrator FR-19: a child's parent, stamped here and nowhere else.
+            let session = Session {
+                parent_id: preset.as_ref().and_then(|p| p.parent_id.clone()),
+                ..session
             };
             let meta_before = session.meta(&app);
             {
                 let mut map = engine.sessions.lock().unwrap_or_else(|p| p.into_inner());
                 // orchestrator FR-2: the name is unique among live sessions, checked
                 // under the SAME lock as the insert so two creates cannot both pass.
-                if preset.is_some()
+                if preset.as_ref().is_some_and(|p| p.kind.is_some())
                     && super::orchestrator::name_taken(
                         map.values()
                             .filter(|s| !status::is_terminal(&s.status))
@@ -841,6 +849,12 @@ pub fn session_remove(
                 if let Some(gate) = crate::session::gate_of(&app) {
                     gate.deny_pending_of(&session_id, "orchestrator removed");
                 }
+                // FR-25: its fleet record goes with it; children keep a dangling parentId.
+                crate::session::orchestrator_pump::on_orchestrator_removed(&session_id);
+            }
+            if let Some(parent) = &session.parent_id {
+                // FR-14/FR-25: removing a child fails its step if still active.
+                crate::session::orchestrator_pump::on_child_removed(&app, parent, &session_id);
             }
             persist(&app, &engine);
             if let Some(path) = transcript_path(&app, &session_id) {

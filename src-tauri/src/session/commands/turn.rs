@@ -465,10 +465,12 @@ pub fn session_compact(
     emit(
         &app,
         SessionEvent::Status {
-            session_id,
+            session_id: session_id.clone(),
             status: status::IDLE.into(),
         },
     );
+    // orchestrator FR-14: a /compact turn leaving `busy` settles a child too.
+    crate::session::orchestrator_pump::on_child_progress(&app, &session_id);
     ok(None)
 }
 

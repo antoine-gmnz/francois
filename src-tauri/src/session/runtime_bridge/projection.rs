@@ -205,6 +205,7 @@ fn apply_projected(
                 });
             }
             env.publish_meta(id);
+            env.child_progress(id); // orchestrator FR-17: the fleet's token meter
         }
         RuntimeEvent::Usage {
             context_used_tokens,
@@ -261,6 +262,7 @@ fn apply_projected(
                     limit_tokens: limit,
                 });
             }
+            env.child_progress(id); // orchestrator FR-17: the fleet's token meter
         }
         RuntimeEvent::CostReported { thread_total_usd } => {
             // audit C2: the thread's running total REPLACES the persisted
