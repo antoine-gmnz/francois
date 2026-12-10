@@ -10,7 +10,7 @@ import {
   type UserConversationBlock,
 } from '../../../contract/conversation-view';
 import { foldTranscript } from './transcript-fold';
-import { blockSearchText, densityHint, findMatches, foldTally, resolveRevealTarget, revealPlan } from './transcript-reveal';
+import { blockSearchText, densityHint, densityHintParts, findMatches, foldTally, resolveRevealTarget, revealPlan } from './transcript-reveal';
 import { groupTurns, type TranscriptItem } from './transcript-turns';
 
 // ---------- fixtures ----------
@@ -87,11 +87,11 @@ describe('resolveRevealTarget', () => {
     expect(resolveRevealTarget(items, { kind: 'path', path: 'parser.ts.bak' })).toBeNull();
   });
 
-  it('lands a subagent on its dispatch, nearest in time when the description repeats', () => {
-    const runs = transcript([ask('u', 'go'), dispatch('d1', 'Review the diff', 1_000), prose('p', 'then'), dispatch('d2', 'Review the diff', 9_000), dispatch('d3', 'Write tests', 9_100)]);
-    expect(resolveRevealTarget(runs, { kind: 'dispatch', workflow: false, match: 'Review the diff', at: 8_000 })).toBe('d2');
-    expect(resolveRevealTarget(runs, { kind: 'dispatch', workflow: false, match: 'Review the diff', at: 1_200 })).toBe('d1');
-    expect(resolveRevealTarget(runs, { kind: 'dispatch', workflow: false, match: 'Unknown task', at: 1_000 })).toBeNull();
+  it('lands a subagent on its dispatch (by type), nearest in time when the type repeats', () => {
+    const runs = transcript([ask('u', 'go'), dispatch('d1', 'reviewer', 1_000), prose('p', 'then'), dispatch('d2', 'reviewer', 9_000), dispatch('d3', 'test-writer', 9_100)]);
+    expect(resolveRevealTarget(runs, { kind: 'dispatch', workflow: false, match: 'reviewer', at: 8_000 })).toBe('d2');
+    expect(resolveRevealTarget(runs, { kind: 'dispatch', workflow: false, match: 'reviewer', at: 1_200 })).toBe('d1');
+    expect(resolveRevealTarget(runs, { kind: 'dispatch', workflow: false, match: 'explorer', at: 1_000 })).toBeNull();
   });
 
   it('lands a workflow run on its Workflow call, by name when it can', () => {
@@ -143,6 +143,12 @@ describe('foldTally + densityHint', () => {
     expect(densityHint('focus', { steps: 1, turns: 0 })).toBe('Focus · 1 step folded · v for Detailed');
     expect(densityHint('focus', { steps: 0, turns: 9 })).toBe('Focus · 9 turns folded · v for Detailed');
     expect(densityHint('focus', { steps: 0, turns: 0 })).toBeNull();
+  });
+
+  it('splits into the parts the foot line draws (mode, what folded, the other density)', () => {
+    expect(densityHintParts('focus', { steps: 9, turns: 2 })).toEqual({ mode: 'Focus', folded: '9 steps and 2 turns folded', other: 'Detailed' });
+    expect(densityHintParts('detailed', { steps: 9, turns: 2 })).toEqual({ mode: 'Detailed', folded: null, other: 'Focus' });
+    expect(densityHintParts('focus', { steps: 0, turns: 0 })).toBeNull();
   });
 
   it('in Detailed, names the way back', () => {

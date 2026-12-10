@@ -14,7 +14,7 @@ export type RevealTarget =
   | { kind: 'block'; blockId: string }
   /** The latest step that touched this file (an edit wins over a read). */
   | { kind: 'path'; path: string }
-  /** The dispatch of a subagent (its description) or a Workflow run (its name), nearest in time to `at`. */
+  /** The dispatch of a subagent (its type — the block's summary) or a Workflow run (its name), nearest in time to `at`. */
   | { kind: 'dispatch'; workflow: boolean; match: string; at: number };
 
 type Listener = (target: RevealTarget) => void;

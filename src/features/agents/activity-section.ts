@@ -22,7 +22,7 @@ export interface ActivityItem {
   stoppable: boolean;
   /** Whether a click has a tab to open (a workflow needs its transcript dir). */
   openable: boolean;
-  /** FRAN-62: what names its dispatch in the transcript — a subagent's description, a workflow's name. */
+  /** FRAN-62: what names its dispatch in the transcript — a subagent's type (the core's Task/Agent summary), a workflow's name. */
   match: string;
 }
 
@@ -38,7 +38,7 @@ function agentItem(agent: AgentInfo): ActivityItem {
     phases: [],
     stoppable: agent.status === 'running',
     openable: true,
-    match: agent.task,
+    match: agent.name,
   };
 }
 

@@ -56,22 +56,31 @@
   cursor: default;
 }
 
-/* The foot line: "Focus · 9 steps and 2 turns folded · v for Detailed". A
-   button — the switch is one click away as well as one key. */
+/* The foot line (Figma 391:40768): "Focus · 9 steps and 2 turns folded ·
+   press [v] for Detailed", left-aligned under the last turn. A button — the
+   switch is one click away as well as one key. */
 .conv-density-hint {
-  display: block;
-  margin: 12px auto 4px;
-  padding: 2px 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 16px 0 4px;
+  padding: 2px 0;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-4);
   color: var(--text-faint);
   font: var(--type-mono-small);
+  white-space: pre;
   cursor: pointer;
 }
-.conv-density-hint:hover {
+.conv-density-hint__mode {
   color: var(--text-muted);
-  background: var(--bg-card);
+  font-family: var(--font-ui);
+}
+.conv-density-hint:hover:not(:disabled) {
+  color: var(--text-muted);
+}
+.conv-density-hint:disabled {
+  cursor: default;
 }
 
 /* The block a reveal landed on: one surface step, fading back. */

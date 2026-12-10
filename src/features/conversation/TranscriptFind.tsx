@@ -19,7 +19,7 @@ export function TranscriptFind({
 }: {
   query: string;
   onQuery: (q: string) => void;
-  /** The current hit, 0-based; meaningless when `count` is 0. */
+  /** The current hit, 0-based; -1 before the first Enter (nothing revealed yet). */
   index: number;
   count: number;
   onStep: (delta: 1 | -1) => void;
@@ -32,7 +32,8 @@ export function TranscriptFind({
     input.current?.focus();
     input.current?.select();
   }, [focusSeq]);
-  const status = query.trim() === '' ? '' : count === 0 ? 'No matches' : `${index + 1} / ${count}`;
+  const status =
+    query.trim() === '' ? '' : count === 0 ? 'No matches' : index === -1 ? `${count} ${count === 1 ? 'match' : 'matches'} · ⏎` : `${index + 1} / ${count}`;
   return (
     <div className="transcript-find" role="search">
       <input

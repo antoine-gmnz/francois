@@ -37,8 +37,9 @@ import { foldTranscript } from './transcript-fold';
 import { EarlierTurnsLabel, TurnDigestRow } from './TurnDigest';
 import { resolveDensity, useDensityStore, useSessionDensity } from '../../lib/densityStore';
 import { onRevealRequest, type RevealTarget } from '../../lib/transcriptReveal';
-import { densityHint, findMatches, foldTally, resolveRevealTarget, revealPlan } from './transcript-reveal';
+import { densityHint, densityHintParts, findMatches, foldTally, resolveRevealTarget, revealPlan } from './transcript-reveal';
 import { TranscriptFind } from './TranscriptFind';
+import { Kbd } from '../../ui/Kbd';
 import { showToast } from '../../lib/toast';
 
 // transcript-perf: this component now owns ONLY the transcript's own state
@@ -279,7 +280,11 @@ export default function ConversationView({
     );
     setReveal(null);
     if (el === undefined) return;
-    el.scrollIntoView({ block: 'center' });
+    // The scroller alone moves (scrollIntoView would also scroll the shell's
+    // overflow-hidden ancestors): the block lands centred, or at the top if taller.
+    const box = el.getBoundingClientRect();
+    const view = scroller.getBoundingClientRect();
+    scroller.scrollTop += box.top - view.top - Math.max(0, (scroller.clientHeight - box.height) / 2);
     el.classList.remove('conv-reveal-hit');
     void el.offsetWidth; // restart the flash on a second hit of the same block
     el.classList.add('conv-reveal-hit');
@@ -290,8 +295,11 @@ export default function ConversationView({
   }, [reveal, visible, scrollRef]);
 
   // ⌘F: the transcript's own search — the webview's find cannot see folded blocks.
+  // `index` is -1 until the reader steps (Enter / ↑↓): typing only counts —
+  // revealing on every keystroke would reopen a digest per intermediate query.
   const [find, setFind] = useState<{ query: string; index: number; focusSeq: number } | null>(null);
-  const matches = useMemo(() => (find === null ? NO_MATCHES : findMatches(items, find.query)), [items, find]);
+  const findText = find?.query ?? null;
+  const matches = useMemo(() => (findText === null ? NO_MATCHES : findMatches(items, findText)), [items, findText]);
   useEffect(() => {
     if (!visible || inert) return;
     const onKey = (e: KeyboardEvent) => {
@@ -300,23 +308,16 @@ export default function ConversationView({
       // Settings (and its modals) cover the transcript; the CODE tab has its own ⌘F.
       if (st.projectsOpen || st.accountsOpen) return;
       e.preventDefault();
-      setFind((f) => ({ query: f?.query ?? '', index: f?.index ?? 0, focusSeq: (f?.focusSeq ?? 0) + 1 }));
+      setFind((f) => ({ query: f?.query ?? '', index: f?.index ?? -1, focusSeq: (f?.focusSeq ?? 0) + 1 }));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [visible, inert]);
-  const findQuery = useCallback(
-    (query: string) => {
-      setFind((f) => (f === null ? f : { ...f, query, index: 0 }));
-      const first = findMatches(latest.current.items, query)[0];
-      if (first !== undefined) revealBlock(first);
-    },
-    [revealBlock],
-  );
+  const findQuery = useCallback((query: string) => setFind((f) => (f === null ? f : { ...f, query, index: -1 })), []);
   const findStep = useCallback(
     (delta: 1 | -1) => {
       if (find === null || matches.length === 0) return;
-      const index = (find.index + delta + matches.length) % matches.length;
+      const index = find.index === -1 ? (delta === 1 ? 0 : matches.length - 1) : (find.index + delta + matches.length) % matches.length;
       setFind({ ...find, index });
       revealBlock(matches[index]!);
     },
@@ -329,9 +330,12 @@ export default function ConversationView({
     const keep = new Set<string>();
     if (overrideId !== null) keep.add(overrideId);
     if (planBlockId !== null) keep.add(planBlockId);
-    return densityHint(density, foldTally(entries, keep));
+    const tally = foldTally(entries, keep);
+    const parts = densityHintParts(density, tally);
+    return parts === null ? null : { ...parts, label: densityHint(density, tally)! };
   }, [density, entries, overrideId, planBlockId]);
-  const densityAnchorRef = useRef<ViewportAnchor[] | null>(null);
+  // The rows to hold in place across a flip; 'tail' when the reader was following the bottom.
+  const densityAnchorRef = useRef<ViewportAnchor[] | 'tail' | null>(null);
   const shownDensity = useRef(density);
   useEffect(
     () =>
@@ -340,8 +344,8 @@ export default function ConversationView({
         // of the viewport, so the same text is still under the reader after.
         const scroller = scrollRef.current;
         if (resolveDensity(next, sessionId) === resolveDensity(prev, sessionId)) return;
-        if (scroller === null || isPinned) return;
-        densityAnchorRef.current = viewportAnchor(scroller);
+        if (scroller === null) return;
+        densityAnchorRef.current = isPinned ? 'tail' : viewportAnchor(scroller);
       }),
     [scrollRef, isPinned, sessionId],
   );
@@ -351,7 +355,8 @@ export default function ConversationView({
     densityAnchorRef.current = null;
     if (shownDensity.current === density) return;
     shownDensity.current = density;
-    if (anchors !== null && scroller !== null) {
+    if (scroller !== null && anchors === 'tail') scroller.scrollTop = scroller.scrollHeight;
+    else if (scroller !== null && anchors !== null && anchors !== 'tail') {
       for (const a of anchors) {
         const el = scroller.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(a.id)}"]`);
         if (el === null) continue;
@@ -530,9 +535,23 @@ export default function ConversationView({
                 </SubagentRunsContext.Provider>
                 {/* FRAN-62: what Focus folded, and the way to Detailed — one key or one click. */}
                 {hint !== null && (
-                  <button type="button" className="conv-density-hint" onClick={toggleDensity} disabled={inert}>
-                    {hint}
+                  // .conv-item: the reading column's width cap, so the line sits flush under the last turn.
+                  <div className="conv-item">
+                  <button
+                    type="button"
+                    className="conv-density-hint"
+                    onClick={toggleDensity}
+                    disabled={inert}
+                    aria-label={hint.label}
+                    title={`Switch to ${hint.other}`}
+                  >
+                    <span className="conv-density-hint__mode">{hint.mode}</span>
+                    {hint.folded !== null && <span> · {hint.folded}</span>}
+                    <span> · press </span>
+                    <Kbd keys="v" />
+                    <span> for {hint.other}</span>
                   </button>
+                  </div>
                 )}
               </>
             )}

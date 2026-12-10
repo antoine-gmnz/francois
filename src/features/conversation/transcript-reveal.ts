@@ -96,8 +96,9 @@ export function resolveRevealTarget(items: readonly TranscriptItem[], target: Re
     }
     return editStep ?? anyStep;
   }
-  // A dispatch: the subagent block naming its description, or the Workflow call
-  // naming its run — several can share a name, so the nearest in time wins.
+  // A dispatch: the subagent block naming its type (the core summarises a
+  // Task/Agent call by `subagent_type`), or the Workflow call naming its run —
+  // several can share a name, so the nearest in time wins.
   const want = target.match.trim().toLowerCase();
   const candidates = blocks.filter((b): b is ToolConversationBlock | SubagentConversationBlock =>
     target.workflow ? b.kind === 'tool' && b.tool === 'Workflow' : b.kind === 'subagent',
@@ -107,7 +108,8 @@ export function resolveRevealTarget(items: readonly TranscriptItem[], target: Re
     const text = b.kind === 'subagent' ? b.agentName : b.summary;
     return text.toLowerCase().includes(want);
   });
-  // A workflow's summary may not carry its name; a subagent's always carries its description.
+  // A Workflow call has no summary rule (the core falls back to its first
+  // string field), so its name may be cut off: then any Workflow call, by time.
   const pool = named.length > 0 ? named : target.workflow ? candidates : [];
   let best: ToolConversationBlock | SubagentConversationBlock | null = null;
   let bestGap = Infinity;
@@ -173,12 +175,27 @@ export function foldTally(entries: readonly TranscriptEntry[], keep?: ReadonlySe
   return { steps, turns };
 }
 
-/** The transcript's foot line: what Focus folded and how to see it all; null when Focus folded nothing. */
-export function densityHint(density: TranscriptDensity, tally: FoldTally): string | null {
-  if (density === 'detailed') return 'Detailed · v for Focus';
+export interface DensityHint {
+  mode: 'Focus' | 'Detailed';
+  /** `9 steps and 2 turns folded`; null in Detailed. */
+  folded: string | null;
+  /** The density `v` switches to. */
+  other: 'Focus' | 'Detailed';
+}
+
+/** The transcript's foot line (Figma 391:40768): what Focus folded and the way to the other density; null when Focus folded nothing. */
+export function densityHintParts(density: TranscriptDensity, tally: FoldTally): DensityHint | null {
+  if (density === 'detailed') return { mode: 'Detailed', folded: null, other: 'Focus' };
   const parts: string[] = [];
   if (tally.steps > 0) parts.push(`${tally.steps} ${tally.steps === 1 ? 'step' : 'steps'}`);
   if (tally.turns > 0) parts.push(`${tally.turns} ${tally.turns === 1 ? 'turn' : 'turns'}`);
   if (parts.length === 0) return null;
-  return `Focus · ${parts.join(' and ')} folded · v for Detailed`;
+  return { mode: 'Focus', folded: `${parts.join(' and ')} folded`, other: 'Detailed' };
+}
+
+/** The foot line as one string — `Focus · 9 steps and 2 turns folded · v for Detailed` (the button's accessible name). */
+export function densityHint(density: TranscriptDensity, tally: FoldTally): string | null {
+  const h = densityHintParts(density, tally);
+  if (h === null) return null;
+  return [h.mode, h.folded, `v for ${h.other}`].filter((p) => p !== null).join(' · ');
 }

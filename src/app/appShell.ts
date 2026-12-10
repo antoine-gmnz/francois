@@ -362,12 +362,13 @@ export function buildShortcutActions(ctx: ShortcutActionsContext): Record<string
       ctx.closeAgentTab(id);
     }
   };
-  // FRAN-62: `v` flips the transcript's density — only while the transcript is
-  // what has the keyboard (the main pane, on SESSION). The caller already
-  // suppresses it in the composer and every other typing target.
+  // FRAN-62: `v` flips the transcript's density — only while the focused pane
+  // shows SESSION. Not gated on `getFocusedPane()`: that starts on 'sidebar'
+  // and a mouse click into the transcript never moves it, like `d`/`t`/`o`.
+  // The caller already suppresses it in the composer and every typing target.
   const toggleDensity = () => {
     const sessionId = ctx.getActiveSessionId();
-    if (sessionId === null || ctx.getFocusedPane() !== 'main' || ctx.getMainTab() !== 'session') return;
+    if (sessionId === null || ctx.getMainTab() !== 'session') return;
     ctx.preventDefault();
     ctx.toggleDensity(sessionId);
   };

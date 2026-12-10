@@ -214,7 +214,7 @@ describe('buildShortcutActions', () => {
   });
 
   // FRAN-62: `v` flips the density of the transcript that has the keyboard.
-  it('v/V toggles the focused session density only on the main pane SESSION tab', () => {
+  it('v/V toggles the focused session density on the SESSION tab', () => {
     const { ctx, spies } = fakeCtx({ getActiveSessionId: () => 's1', getFocusedPane: () => 'main', getMainTab: () => 'session' });
     buildShortcutActions(ctx).v();
     buildShortcutActions(ctx).V();
@@ -223,9 +223,14 @@ describe('buildShortcutActions', () => {
     expect(spies.preventDefault).toHaveBeenCalledTimes(2);
   });
 
-  it('v does nothing from the roster, another tab, or with no session', () => {
+  it('v still works after a mouse click into the transcript left focusedPane on the roster', () => {
+    const { ctx, spies } = fakeCtx({ getActiveSessionId: () => 's1', getFocusedPane: () => 'sidebar', getMainTab: () => 'session' });
+    buildShortcutActions(ctx).v();
+    expect(spies.toggleDensity).toHaveBeenCalledWith('s1');
+  });
+
+  it('v does nothing on another tab or with no session', () => {
     for (const overrides of [
-      { getActiveSessionId: () => 's1', getFocusedPane: () => 'sidebar' as const, getMainTab: () => 'session' as const },
       { getActiveSessionId: () => 's1', getFocusedPane: () => 'main' as const, getMainTab: () => 'diff' as const },
       { getActiveSessionId: () => null, getFocusedPane: () => 'main' as const, getMainTab: () => 'session' as const },
     ]) {
