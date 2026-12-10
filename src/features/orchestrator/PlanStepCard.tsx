@@ -6,7 +6,10 @@
 import { forwardRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { PlanStep } from '../../../contract/orchestrator';
 import type { PermissionMode, ProjectId } from '../../../contract/common';
+import { plannedStepProvider } from '../../lib/account-provider';
+import { useStore } from '../../lib/store';
 import { Icon } from '../../ui/Icon';
+import { ProviderMark } from '../../ui/ProviderMark';
 import { IconButton } from '../../ui/IconButton';
 import { StateIcon } from '../../ui/StateIcon';
 import { CHILD_PERMISSION_OPTIONS } from './orchestrator-form';
@@ -49,6 +52,7 @@ const PERMISSION_CHOICES: { value: PermissionMode; label: string }[] = CHILD_PER
 
 export const PlanStepCard = forwardRef<HTMLDivElement, PlanStepCardProps>(function PlanStepCard(props, ref) {
   const { index, step, editing, error, projects, models, onEdit, onDrop } = props;
+  const provider = useStore((s) => plannedStepProvider(s.projects, s.accounts, step.projectId));
   const locked = props.locked === true;
   const [open, setOpen] = useState(false);
   const fieldsOpen = editing && open;
@@ -210,6 +214,8 @@ export const PlanStepCard = forwardRef<HTMLDivElement, PlanStepCardProps>(functi
               </span>
               <span className="plan-chip">
                 <span className="plan-chip__label">Model</span>
+                {/* FRAN-56: the provider this step will run on, beside its model. */}
+                <ProviderMark provider={provider} size={12} />
                 <span className="plan-chip__value">{step.modelLabel || step.modelId}</span>
               </span>
             </div>

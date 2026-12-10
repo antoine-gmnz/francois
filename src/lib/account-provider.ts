@@ -3,7 +3,7 @@
 // by the accounts vault, the new-task picker and the orchestrator's fleet, so
 // it lives here rather than in one feature. Pure.
 
-import type { AccountId, AgentRuntime } from '../../contract/common';
+import type { AccountId, AgentRuntime, ProjectDefaults } from '../../contract/common';
 import { DEFAULT_ACCOUNT_ID, type Account } from '../../contract/multi-account';
 import { providerOf, type ProviderKind } from '../ui/provider-mark';
 
@@ -57,4 +57,19 @@ export function projectDefaultAccount(accounts: readonly Account[], projectAccou
 /** The provider an account's sessions run on — what a picker or a planned step marks. */
 export function accountProvider(account: Account): ProviderKind {
   return providerOf(accountRuntime(account), account);
+}
+
+/**
+ * FRAN-56: the provider a PLANNED orchestrator step will run on — its project's
+ * default account (the core spawns children there), Claude before the registry
+ * hydrates. Once the child exists, mark it with `sessionProvider` instead.
+ */
+export function plannedStepProvider(
+  projects: readonly { id: string; defaults: Pick<ProjectDefaults, 'accountId'> }[],
+  accounts: readonly Account[],
+  projectId: string,
+): ProviderKind {
+  const project = projects.find((p) => p.id === projectId);
+  const account = projectDefaultAccount(accounts, project?.defaults.accountId);
+  return account ? accountProvider(account) : 'claude';
 }
