@@ -87,6 +87,46 @@ describe('jira channel binding', () => {
   });
 });
 
+describe('jira channel binding — Ticket tab (JI-7)', () => {
+  it('binds jira_work, jira_set_criterion and jira_request_report flat', async () => {
+    const api = await import('./api');
+    calls.length = 0;
+    await api.jiraWork('10042');
+    await api.jiraSetCriterion({ ticketId: '10042', index: 1, checked: true });
+    await api.jiraRequestReport({ sessionId: 's1', handBack: false });
+    expect(calls).toEqual([
+      { cmd: 'jira_work', args: { ticketId: '10042' } },
+      { cmd: 'jira_set_criterion', args: { ticketId: '10042', index: 1, checked: true } },
+      { cmd: 'jira_request_report', args: { sessionId: 's1', handBack: false } },
+    ]);
+  });
+});
+
+describe('useJiraStore — work and reports (JI-7)', () => {
+  const work = { ticketId: '10042', key: 'ORB-412', sessionIds: ['s1'], criteria: [{ text: 'a', checked: false }], activeMs: 0, pr: null, lastWrites: [] };
+
+  it('a work.update replaces that ticket record; setWork does too', async () => {
+    const { useJiraStore } = await import('./jiraStore');
+    useJiraStore.setState({ work: {}, reports: {} });
+    useJiraStore.getState().applyEvent({ type: 'work.update', work });
+    expect(useJiraStore.getState().work['10042']).toEqual(work);
+    const ticked = { ...work, criteria: [{ text: 'a', checked: true }] };
+    useJiraStore.getState().setWork(ticked);
+    expect(useJiraStore.getState().work['10042'].criteria[0].checked).toBe(true);
+  });
+
+  it('report / report.failed record the last report state per session', async () => {
+    const { useJiraStore } = await import('./jiraStore');
+    useJiraStore.setState({ work: {}, reports: {} });
+    useJiraStore.getState().markReportPending('s1');
+    expect(useJiraStore.getState().reports.s1).toEqual({ state: 'pending' });
+    useJiraStore.getState().applyEvent({ type: 'report.failed', sessionId: 's1', ticketId: '10042', reason: 'noBlock' });
+    expect(useJiraStore.getState().reports.s1).toEqual({ state: 'failed', reason: 'noBlock' });
+    useJiraStore.getState().applyEvent({ type: 'report', sessionId: 's1', ticketId: '10042', proposals: [{ index: 0, met: true, evidence: 'e' }] });
+    expect(useJiraStore.getState().reports.s1).toEqual({ state: 'done', count: 1 });
+  });
+});
+
 describe('useJiraStore', () => {
   it('hydrates settings and connection, counts mappings, and reads enabled', async () => {
     const { useJiraStore, hydrateJira, mappingCount, jiraEnabled } = await import('./jiraStore');

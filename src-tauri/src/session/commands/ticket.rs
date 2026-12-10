@@ -134,7 +134,18 @@ pub fn jira_start(
         let plan = start::validate(input, &settings)?;
         let data = start::run(
             &plan,
-            |p| create(&app, &engine, p),
+            |p| {
+                let session = create(&app, &engine, p)?;
+                // FR-20: the work record is created with the session (before the brief, so a
+                // brief that fails to send still leaves the ticket's record).
+                let _ = crate::jira::work_ensure(
+                    &app,
+                    &p.ticket.id,
+                    &p.ticket.key,
+                    &ticket_session_ids(&engine, &p.ticket.id),
+                );
+                Ok(session)
+            },
             // `Brief`: raw (never intercepted) and capability-free, so every runtime gets it.
             |id, brief| {
                 ipc_result(do_send(
@@ -180,6 +191,101 @@ pub fn jira_ticket_sessions(
         .filter_map(|id| engine.with_session(&id, |s| s.meta(&app)))
         .collect::<Vec<_>>();
     ok(metas)
+}
+
+/// francois:jira:work — `JiraTicketInput { ticketId }` → `TicketWork`. Its sessions are the live
+/// engine's (oldest first); a ticket whose sessions predate the record gets one now. No session
+/// and no record ⇒ `JIRA_TICKET_NOT_FOUND`.
+#[tauri::command(async)]
+pub fn jira_work(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    ticket_id: String,
+) -> IpcResult<crate::jira::work::TicketWork> {
+    let ticket_id = ticket_id.trim();
+    let ids = ticket_session_ids(&engine, ticket_id);
+    let key = ids
+        .first()
+        .and_then(|id| engine.with_session(id, |s| s.ticket.as_ref().map(|t| t.key.clone())))
+        .flatten();
+    match key {
+        Some(key) => crate::jira::work_ensure(&app, ticket_id, &key, &ids).into(),
+        None => AppError::new(
+            ErrorCode::JiraTicketNotFound,
+            "No session works this ticket.",
+        )
+        .into(),
+    }
+}
+
+/// francois:jira:requestReport — `RequestReportInput { sessionId, handBack }` (FR-27). Sends the
+/// session the core-authored report turn and parks the request; the reply is read when that
+/// turn settles (`ticket_report`). Refused while the session is busy — never queued for later
+/// (decision 2026-10-08 *nothing auto-sent*). `handBack: true` (FR-37's draft) is JI-8's.
+#[tauri::command(async)]
+pub fn jira_request_report(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    session_id: String,
+    hand_back: Option<bool>,
+) -> IpcResult<()> {
+    let invalid = |msg: &str, field: &str| {
+        AppError::with_detail(
+            ErrorCode::InvalidInput,
+            msg,
+            serde_json::json!({ "field": field }),
+        )
+    };
+    let run = || -> Result<(), AppError> {
+        if hand_back == Some(true) {
+            return Err(invalid(
+                "The hand-back draft is not available yet.",
+                "handBack",
+            ));
+        }
+        let (ticket, busy) = engine
+            .with_session(&session_id, |s| {
+                (s.ticket.clone(), crate::session::status::is_busy(&s.status))
+            })
+            .ok_or_else(|| AppError::new(ErrorCode::SessionNotFound, "No such session."))?;
+        let ticket = ticket.ok_or_else(|| invalid("This session works no ticket.", "sessionId"))?;
+        if busy {
+            return Err(AppError::new(
+                ErrorCode::SessionBusy,
+                "The session is busy — ask again when its turn ends.",
+            ));
+        }
+        let (prompt, _) = crate::jira::report_prompt(&app, &ticket.id).ok_or_else(|| {
+            invalid(
+                "No acceptance criteria are known for this ticket yet.",
+                "sessionId",
+            )
+        })?;
+        let block_id = uuid();
+        crate::session::ticket_report::park(
+            &session_id,
+            crate::session::ticket_report::PendingReport {
+                ticket_id: ticket.id.clone(),
+                block_id: block_id.clone(),
+            },
+        );
+        // Raw and capability-free, like the brief: every runtime can answer it.
+        let sent = ipc_result(do_send(
+            &app,
+            &session_id,
+            prompt,
+            block_id,
+            SendSource::Brief,
+        ));
+        if sent.is_err() {
+            crate::session::ticket_report::drop_request(&session_id);
+        }
+        sent.map(|_| ())
+    };
+    match run() {
+        Ok(()) => ok(()),
+        Err(e) => e.into(),
+    }
 }
 
 #[cfg(test)]

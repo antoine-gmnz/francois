@@ -20,11 +20,15 @@
 //!    so this module never reaches into `session` (no `jira <-> session` module cycle).
 //!  * `writes`     — the only caller of a `JiraClient` write method (FR-30); JI-4 adds the start
 //!    transition (FR-31, FR-33).
+//!  * `work`       — the ticket work record, `jira-work.json` (JI-7, FR-20/FR-26/FR-27): criteria
+//!    checks aligned by text, set only by the user; session proposals in memory.
+//!  * `report`     — FR-27's core-authored report prompt and the pure ```francois-criteria parser.
 //!  * `commands`   — the Tauri command surface.
 //!
 //! Confidentiality (FR-5, FR-39): no ticket text reaches a log line, and nothing in this module
-//! writes the list or a detail to disk. The only file it touches is `jira.json`, written by
-//! `settings` alone.
+//! writes the list or a detail to disk. The only files it touches are `jira.json` (written by
+//! `settings` alone) and `jira-work.json` (written by `work` alone: ids, keys, session ids,
+//! check state and criteria strings, FR-39).
 
 mod acli;
 mod adf;
@@ -35,11 +39,13 @@ mod connection;
 mod criteria;
 mod jql;
 mod json;
+pub mod report;
 mod settings;
 mod slug;
 pub mod start;
 mod status;
 mod tickets;
+pub mod work;
 mod writes;
 
 pub use commands::*;
@@ -371,13 +377,41 @@ pub struct JiraListData {
     pub truncated: bool,
 }
 
-/// The `JiraEvent` variants this ticket emits. `work.update` / `report` / `report.failed` land
-/// with the tickets that produce them (JI-7, JI-8).
+/// contract `report.failed.reason`.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ReportFailedReason {
+    #[allow(dead_code)]
+    // decided before the turn is sent: `jira_request_report` returns SESSION_BUSY
+    Busy,
+    NoBlock,
+    Malformed,
+}
+
+/// contract `JiraEvent`.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type")]
 pub enum JiraEvent {
     #[serde(rename = "connection")]
     Connection { connection: JiraConnection },
+    /// FR-20: a work record changed (a check, Jira's criteria, a proposal, its sessions).
+    #[serde(rename = "work.update")]
+    WorkUpdate { work: work::TicketWork },
+    /// FR-27: a session's report was read. `handBackDraft` is JI-8's (FR-37).
+    #[serde(rename = "report", rename_all = "camelCase")]
+    Report {
+        session_id: String,
+        ticket_id: String,
+        proposals: Vec<work::ProposalInput>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        hand_back_draft: Option<String>,
+    },
+    #[serde(rename = "report.failed", rename_all = "camelCase")]
+    ReportFailed {
+        session_id: String,
+        ticket_id: String,
+        reason: ReportFailedReason,
+    },
 }
 
 // ---------- validation ----------
@@ -469,8 +503,12 @@ mod tests {
                 .filter_map(|m| src.find(m))
                 .min()
                 .map_or(src.as_str(), |i| &src[..i]);
-            // `settings.rs` writes `jira.json` and nothing else (FR-7); it still never logs.
-            let is_settings = path.file_name().and_then(|n| n.to_str()) == Some("settings.rs");
+            // `settings.rs` writes `jira.json` and nothing else (FR-7), `work.rs` writes
+            // `jira-work.json` and nothing else (FR-20, FR-39); both still never log.
+            let is_settings = matches!(
+                path.file_name().and_then(|n| n.to_str()),
+                Some("settings.rs" | "work.rs")
+            );
             for banned in [
                 "println!",
                 "eprintln!",
@@ -746,6 +784,39 @@ mod tests {
         };
         let v = serde_json::to_value(&l).unwrap();
         assert_eq!(v, json!({"tickets":[],"total":0,"truncated":false}));
+    }
+
+    #[test]
+    fn work_and_report_events_match_the_contract() {
+        let w = work::TicketWork::new("10042", "ORB-412");
+        let v = serde_json::to_value(JiraEvent::WorkUpdate { work: w }).unwrap();
+        assert_eq!(v["type"], "work.update");
+        assert_eq!(v["work"]["ticketId"], "10042");
+        let v = serde_json::to_value(JiraEvent::Report {
+            session_id: "s".into(),
+            ticket_id: "1".into(),
+            proposals: vec![work::ProposalInput {
+                index: 0,
+                met: true,
+                evidence: "e".into(),
+            }],
+            hand_back_draft: None,
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            json!({"type":"report","sessionId":"s","ticketId":"1","proposals":[{"index":0,"met":true,"evidence":"e"}]})
+        );
+        let v = serde_json::to_value(JiraEvent::ReportFailed {
+            session_id: "s".into(),
+            ticket_id: "1".into(),
+            reason: ReportFailedReason::NoBlock,
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            json!({"type":"report.failed","sessionId":"s","ticketId":"1","reason":"noBlock"})
+        );
     }
 
     #[test]

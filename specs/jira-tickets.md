@@ -999,3 +999,52 @@ Frontend only: no Rust, no contract change.
    on a ticket session closes the sheet and calls `requestTicketTask(key)` (FR-21 path).
 8. **Not verified in a running app**: checked against the 64 screenshot only; light relies on
    tokens.
+
+## Build notes — JI-7 (FRAN-34), 2026-12-10
+
+1. **`jira/work.rs` is the record** (FR-20): `jira-work.json`, one `TicketWork` per issue id,
+   loaded lazily, written atomically after a mutation that changed something; exempted with
+   `settings.rs` in the confidentiality test. Created by `jira_start` right after the session
+   (before the brief, so a brief that fails still leaves it), and lazily by `jira_work` for a
+   ticket session that predates JI-7. Dropped with its last session (`session_remove`).
+   `sessionIds` is re-derived from the live engine on every `jira_work` (JI-4 note 5).
+   An unreadable file loads as empty rather than refusing every Jira surface.
+2. **Criteria reach the record only through `jira_get`** (FR-18 makes no Jira call): every
+   successful `jira_get` re-aligns the record by text (`align_criteria`: a check — and a
+   proposal — survives only on an item whose text is unchanged; identical texts keep independent
+   checks) and emits `work.update`. So the tab can show known criteria while Jira is unreachable.
+3. **FR-39 / persistence**: checks persist; **proposals are memory only** (the file must hold
+   ids, keys, session ids, check state and criteria strings only — evidence is none of those).
+   A restart keeps every tick and drops pending proposals.
+4. **Only a click ticks** (FR-26): `jira_set_criterion` is the only path that sets `checked`;
+   `apply_proposals` never touches it (tested, core and front). The tab's three states —
+   `confirmed` (ticked), `proposed` (unticked + a `met` proposal, shows **Tick**), `unchecked` —
+   and the `n / m` counter count ticks only.
+5. **Ask for evidence** (FR-27, `handBack: false` only — `true` is JI-8's FR-37 and is refused
+   `INVALID_INPUT { field: 'handBack' }` for now): refused `SESSION_BUSY` while a turn runs (never
+   queued), `INVALID_INPUT` without known criteria. The core sends `report::prompt` (raw, like
+   the brief) and parks the request keyed by session + the prompt's block id
+   (`session/ticket_report.rs`). Every turn end already passes through
+   `orchestrator_pump::on_child_progress`; that is the one seam the hook sits on. A request is
+   settled by the first progress call after its own user block is buffered and the session is
+   no longer busy; it reads the last assistant block **after** that user block, so an earlier
+   reply is never taken for it. `jira::report_arrived` parses (last ```` ```francois-criteria ````
+   block, ≤ 32 items, evidence cut to 500 chars, out-of-range indices dropped, a later item for an
+   index wins) and emits `report` + `work.update`, or `report.failed { noBlock | malformed }`.
+   Known gap: a report turn whose preflight fails never buffers its user block, so its request
+   stays parked (memory only) until the next request on that session or its removal.
+6. **The prompt is visible** in the transcript as a user message (it is a real turn).
+7. **Pull request line** reads `TicketWork.pr` (FR-38, JI-8) — *none yet* until then; no second
+   `gh` probe from the tab.
+8. **Jira unreachable / ticket deleted / unmapped**: the header shows one *Not refreshed — …*
+   line (`refreshErrorLine`), comments say *Comments not refreshed*, and the criteria, checks
+   and links (all local) stay. A `superseded` read is dropped.
+9. **Hand back seam** (`features/jira/hand-back-request.ts`): `requestHandBack({ ticketId, key,
+   sessionId })` → the listener JI-8's modal registers with `onHandBackRequest`. With no listener
+   (this branch) the button toasts *Hand back is not available in this build yet.* The button is
+   always enabled and turns primary when `n == m` (never with no criteria).
+10. **FR-29b default tab**: the first time a ticket session's panel renders in this app run
+    (memory-only set), the panel switches to Ticket; the persisted tab stays a global preference.
+11. **Merge point with JI-8**: JI-8 adds `lastWrites`/`activeMs`/`pr` updates and FR-37's
+    `handBack: true` to the same `work.rs` / `jira_request_report` — expect a conflict there.
+12. **Not verified in a running app**: layout from the 64 screenshot; light relies on tokens.

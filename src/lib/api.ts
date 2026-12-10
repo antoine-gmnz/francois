@@ -28,6 +28,9 @@ import type {
   JiraStartInput,
   JiraStatusesData,
   JiraTicketDetail,
+  RequestReportInput,
+  SetCriterionInput,
+  TicketWork,
 } from '../../contract/jira-tickets';
 import type { OpenTargetRequest, OpenTargetResponse } from '../../contract/open-target';
 import type { SessionProjectHealthResponse, SessionTrustFolderResponse } from '../../contract/claude-project-health';
@@ -838,6 +841,13 @@ export const jiraStart = (input: JiraStartInput) => ipc<Result<JiraStartData>>('
 /** JI-4: the sessions working one ticket, matched on Jira's issue id, oldest first. */
 export const jiraTicketSessions = (ticketId: string) =>
   ipc<Result<SessionMeta[]>>('jira_ticket_sessions', { ticketId });
+
+/** FR-20: the ticket's work record (criteria checks, sessions). */
+export const jiraWork = (ticketId: string) => ipc<Result<TicketWork>>('jira_work', { ticketId });
+/** FR-26: the only way a criterion is ticked — a user click. */
+export const jiraSetCriterion = (input: SetCriterionInput) => ipc<Result<TicketWork>>('jira_set_criterion', input);
+/** FR-27: ask the session for evidence; its reply arrives as a `report` event. */
+export const jiraRequestReport = (input: RequestReportInput) => ipc<Result<null>>('jira_request_report', input);
 
 /** Subscribe to francois://jira/event. */
 export function onJiraEvent(cb: (e: JiraEvent) => void): Promise<UnlistenFn> {

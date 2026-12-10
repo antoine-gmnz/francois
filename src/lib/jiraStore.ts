@@ -7,6 +7,12 @@ import { create } from 'zustand';
 import type { JiraConnection, JiraEvent, JiraSettings, TicketWork } from '../../contract/jira-tickets';
 import { jiraSettings, jiraStatus, onJiraEvent } from './api';
 
+/** FR-27: where a session's last report request stands. */
+export type ReportState =
+  | { state: 'pending' }
+  | { state: 'done'; count: number }
+  | { state: 'failed'; reason: 'busy' | 'noBlock' | 'malformed' };
+
 export interface JiraStoreState {
   connection: JiraConnection | null;
   /** Null until hydrated. */
@@ -18,7 +24,11 @@ export interface JiraStoreState {
   lastListCount: number | null;
   /** FR-20: the ticket work records by issue id — hydrated by `jira_work`, updated by `work.update`. */
   work: Readonly<Record<string, TicketWork>>;
+  /** FR-27: the last *Ask for evidence* per session — memory only, for the tab's one-line notice. */
+  reports: Readonly<Record<string, ReportState>>;
   setConnection: (c: JiraConnection) => void;
+  setWork: (w: TicketWork) => void;
+  markReportPending: (sessionId: string) => void;
   setSettings: (s: JiraSettings) => void;
   setLastListCount: (n: number) => void;
   applyEvent: (e: JiraEvent) => void;
@@ -29,12 +39,17 @@ export const useJiraStore = create<JiraStoreState>((set) => ({
   settings: null,
   lastListCount: null,
   work: {},
+  reports: {},
+  setWork: (w) => set((s) => ({ work: { ...s.work, [w.ticketId]: w } })),
+  markReportPending: (sessionId) => set((s) => ({ reports: { ...s.reports, [sessionId]: { state: 'pending' } } })),
   setConnection: (connection) => set({ connection }),
   setLastListCount: (lastListCount) => set({ lastListCount }),
   setSettings: (settings) => set({ settings }),
   applyEvent: (e) => {
     if (e.type === 'connection') set({ connection: e.connection });
     else if (e.type === 'work.update') set((s) => ({ work: { ...s.work, [e.work.ticketId]: e.work } }));
+    else if (e.type === 'report') set((s) => ({ reports: { ...s.reports, [e.sessionId]: { state: 'done', count: e.proposals.length } } }));
+    else if (e.type === 'report.failed') set((s) => ({ reports: { ...s.reports, [e.sessionId]: { state: 'failed', reason: e.reason } } }));
   },
 }));
 

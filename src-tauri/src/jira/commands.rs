@@ -8,6 +8,8 @@ use super::acli::AcliClient;
 use super::connection::{self, ConnectionCache};
 use super::settings as store;
 use super::tickets::Service;
+use super::work::{ProposalInput, TicketWork, WorkStore};
+use super::ReportFailedReason;
 use super::{
     load_settings, JiraConnection, JiraEvent, JiraListData, JiraProjectRef, JiraSettings,
     JiraStatusesData, JiraTicketDetail, EVENT_CHANNEL,
@@ -19,6 +21,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 pub struct JiraState {
     service: Service,
     connection: ConnectionCache,
+    /// FR-20: `jira-work.json`, loaded on first use.
+    work: WorkStore,
 }
 
 impl Default for JiraState {
@@ -26,6 +30,7 @@ impl Default for JiraState {
         JiraState {
             service: Service::new(Box::new(AcliClient::default())),
             connection: ConnectionCache::default(),
+            work: WorkStore::default(),
         }
     }
 }
@@ -53,6 +58,10 @@ fn settings(app: &AppHandle) -> Result<JiraSettings, AppError> {
         load_settings(&data_dir(app)?)?,
         &project_ids(app),
     ))
+}
+
+fn emit_work(app: &AppHandle, work: TicketWork) {
+    let _ = app.emit(EVENT_CHANNEL, JiraEvent::WorkUpdate { work });
 }
 
 fn emit_connection(app: &AppHandle, connection: &JiraConnection) {
@@ -134,6 +143,31 @@ pub fn jira_get(
 ) -> IpcResult<JiraTicketDetail> {
     let result = settings(&app).and_then(|s| state.service.get(&s, key.trim()));
     after(&app, &result);
+    // FR-26: Jira's current criteria re-align a recorded ticket's checks (by text). This is the
+    // only way the criteria reach the record — `jira_start` makes no Jira call (FR-18).
+    if let (Ok(detail), Ok(dir)) = (&result, data_dir(&app)) {
+        if let Some(work) = state.work.align(&dir, &detail.summary.id, &detail.criteria) {
+            emit_work(&app, work);
+        }
+    }
+    result.into()
+}
+
+/// francois:jira:setCriterion — `SetCriterionInput { ticketId, index, checked }`. The only way a
+/// criterion is ticked (FR-26): a user click.
+#[tauri::command(async)]
+pub fn jira_set_criterion(
+    app: AppHandle,
+    state: State<'_, Arc<JiraState>>,
+    ticket_id: String,
+    index: usize,
+    checked: bool,
+) -> IpcResult<TicketWork> {
+    let result =
+        data_dir(&app).and_then(|dir| state.work.set_criterion(&dir, &ticket_id, index, checked));
+    if let Ok(work) = &result {
+        emit_work(&app, work.clone());
+    }
     result.into()
 }
 
@@ -225,4 +259,95 @@ pub fn start_write(
         after::<()>(app, &Err(e.clone()));
     }
     r
+}
+
+// ---------- the work record, for the session side (`session::commands::ticket`) ----------
+
+fn work_store(app: &AppHandle) -> Result<(Arc<JiraState>, std::path::PathBuf), AppError> {
+    Ok((
+        app.state::<Arc<JiraState>>().inner().clone(),
+        data_dir(app)?,
+    ))
+}
+
+/// FR-20: the record for `ticket_id`, created if needed, its sessions set to `session_ids`
+/// (oldest first). Emits `work.update` when it changed.
+pub fn work_ensure(
+    app: &AppHandle,
+    ticket_id: &str,
+    key: &str,
+    session_ids: &[String],
+) -> Result<TicketWork, AppError> {
+    let (state, dir) = work_store(app)?;
+    let before = state.work.get(&dir, ticket_id);
+    let work = state.work.ensure(&dir, ticket_id, key, session_ids)?;
+    if before.as_ref() != Some(&work) {
+        emit_work(app, work.clone());
+    }
+    Ok(work)
+}
+
+/// FR-20: a session was removed; the record goes with its last session.
+pub fn work_session_removed(app: &AppHandle, ticket_id: &str, session_id: &str) {
+    if let Ok((state, dir)) = work_store(app) {
+        if let Some(work) = state.work.session_removed(&dir, ticket_id, session_id) {
+            emit_work(app, work);
+        }
+    }
+}
+
+/// FR-27: the report turn for a recorded ticket, and how many criteria it numbers. `None` when
+/// there is no record or no known criteria (they arrive with the Ticket tab's `jira_get`).
+pub fn report_prompt(app: &AppHandle, ticket_id: &str) -> Option<(String, usize)> {
+    let (state, dir) = work_store(app).ok()?;
+    let work = state.work.get(&dir, ticket_id)?;
+    if work.criteria.is_empty() {
+        return None;
+    }
+    let texts: Vec<String> = work.criteria.iter().map(|c| c.text.clone()).collect();
+    Some((super::report::prompt(&work.key, &texts), texts.len()))
+}
+
+/// FR-27: the final assistant text of a report turn arrived. Parses it, records the proposals
+/// (never a tick) and emits `report` + `work.update`, or `report.failed`.
+pub fn report_arrived(app: &AppHandle, ticket_id: &str, session_id: &str, text: Option<&str>) {
+    let Ok((state, dir)) = work_store(app) else {
+        return;
+    };
+    let failed = |reason| {
+        let _ = app.emit(
+            EVENT_CHANNEL,
+            JiraEvent::ReportFailed {
+                session_id: session_id.to_string(),
+                ticket_id: ticket_id.to_string(),
+                reason,
+            },
+        );
+    };
+    let Some(len) = state.work.get(&dir, ticket_id).map(|w| w.criteria.len()) else {
+        return failed(ReportFailedReason::NoBlock);
+    };
+    let proposals: Vec<ProposalInput> = match text.map(|t| super::report::parse(t, len)) {
+        Some(Ok(p)) => p,
+        Some(Err(super::report::ReportFailure::Malformed)) => {
+            return failed(ReportFailedReason::Malformed)
+        }
+        _ => return failed(ReportFailedReason::NoBlock),
+    };
+    let Ok(work) = state
+        .work
+        .propose(&dir, ticket_id, session_id, &proposals, now_ms())
+    else {
+        return failed(ReportFailedReason::NoBlock);
+    };
+    let _ = app.emit(
+        EVENT_CHANNEL,
+        JiraEvent::Report {
+            session_id: session_id.to_string(),
+            ticket_id: ticket_id.to_string(),
+            proposals,
+            hand_back_draft: None,
+        },
+    );
+    emit_work(app, work);
 }
