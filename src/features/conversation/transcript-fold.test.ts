@@ -430,7 +430,7 @@ describe('digestOutcome — the last telling figure of the turn', () => {
 
   it('lines changed, then tests pass, in green', () => {
     expect(
-      digestOutcome(blocks(tool('e1', 'Edit', 'a.ts', '+40 −0'), tool('e2', 'Write', 'b.ts', '+8 −0'), tool('b1', 'Bash', 'npm test -- auth', '12 lines'), prose('a', 'All good.'))),
+      digestOutcome(blocks(tool('e1', 'Edit', 'a.ts', '+40 −0'), tool('e2', 'MultiEdit', 'b.ts', '+8 −0'), tool('w', 'Write', 'c.ts', '30 lines'), tool('b1', 'Bash', 'npm test -- auth', '12 lines'), prose('a', 'All good.'))),
     ).toEqual([
       { tone: 'add', text: '+48' },
       { tone: 'pass', text: 'tests pass' },
@@ -458,6 +458,23 @@ describe('digestOutcome — the last telling figure of the turn', () => {
     expect(digestOutcome(blocks(tool('g', 'Grep', 'withRetry', '14 matches · 5 files'), prose('a', 'There are 14 call sites; see `v1.2` notes.')))).toEqual([
       { tone: 'plain', text: '14 call sites' },
     ]);
+  });
+
+  it.each([
+    'cat vitest.config.ts',
+    'npm i -D vitest',
+    'grep jest package.json',
+    'git commit -m "fix jest"',
+    'npm test -- --reporter=dot 2>&1 | tail -5',
+    'npm test; echo done',
+    'npm test || true',
+    'npx vitest run src/features/conversation/transcript-fold.test',
+  ])('never claims "tests pass" off %s', (cmd) => {
+    expect(digestOutcome(blocks(tool('b1', 'Bash', cmd, '5 lines'), prose('a', 'Done.')))).toEqual([]);
+  });
+
+  it.each(['npm test', 'cd src-tauri && cargo test --quiet', 'CI=1 npx vitest run', 'pytest -q'])('claims "tests pass" off a clean %s', (cmd) => {
+    expect(digestOutcome(blocks(tool('b1', 'Bash', cmd, '5 lines')))).toEqual([{ tone: 'pass', text: 'tests pass' }]);
   });
 
   it('nothing to claim, nothing shown', () => {

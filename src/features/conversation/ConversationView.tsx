@@ -138,6 +138,7 @@ export default function ConversationView({
     setPinned,
     scrollRef,
     onScroll,
+    recheckPin,
     jumpToLatest,
     newSinceUnpin,
     earlierRow,
@@ -214,11 +215,8 @@ export default function ConversationView({
         else next.add(promptId);
         return next;
       });
-      // Reading an old turn is leaving the tail: the next streamed block must
-      // not follow to the bottom and pull the reopened turn away.
-      setPinned(false);
     },
-    [setPinned],
+    [],
   );
   useLayoutEffect(() => {
     const anchor = digestAnchorRef.current;
@@ -227,6 +225,10 @@ export default function ConversationView({
     if (anchor === null || scroller === null) return;
     const row = scroller.querySelector<HTMLElement>(`[data-digest-id="${CSS.escape(anchor.id)}"]`);
     if (row !== null) scroller.scrollTop += row.getBoundingClientRect().top - anchor.top;
+    // No scroll event reports this reflow: a reopened turn that pushed the tail
+    // off screen stops the follow, a fold back to the bottom resumes it.
+    recheckPin();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- recheckPin is rebuilt every render; only a toggle should run this
   }, [openedTurns, scrollRef]);
 
   // session-questions FR-20 / permission-guardrails FR-23: whether the

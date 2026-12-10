@@ -36,6 +36,18 @@ export function followDecision(
 }
 
 /**
+ * FRAN-61: the pin after a reflow the USER caused without scrolling — a folded
+ * turn reopened or folded back. No scroll event says where the view ended up,
+ * so it is judged by position alone: off the bottom stops following (the next
+ * streamed block must not pull the reopened turn away), back at it follows.
+ */
+export function pinAfterReflow(now: ScrollSample & { client: number }, pinned: boolean): FollowDecision {
+  const dist = now.height - now.top - now.client;
+  if (pinned) return dist > PIN_BAND_PX ? 'unpin' : null;
+  return dist <= PIN_BAND_PX ? 'repin' : null;
+}
+
+/**
  * How many blocks landed after `anchorId` — the last block on screen when the
  * user scrolled away. An id, never an index: an earlier page prepended or the
  * render window widening must not inflate the count. 0 when nothing is

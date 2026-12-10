@@ -1,7 +1,7 @@
 // FRAN-50 (TC-9): follow the tail until the user scrolls up, then count what
 // lands below and offer the way back.
 import { describe, expect, it } from 'vitest';
-import { countBlocksAfter, followDecision, jumpPillLabel } from './follow-tail';
+import { countBlocksAfter, followDecision, jumpPillLabel, pinAfterReflow } from './follow-tail';
 
 describe('followDecision', () => {
   const at = (top: number, height = 1000, client = 400) => ({ top, height, client });
@@ -60,5 +60,20 @@ describe('jumpPillLabel', () => {
     expect(jumpPillLabel(3)).toBe('↓ 3 new');
     expect(jumpPillLabel(1)).toBe('↓ 1 new');
     expect(jumpPillLabel(0)).toBe('↓ latest');
+  });
+});
+
+describe('pinAfterReflow (FRAN-61)', () => {
+  it('a reopened turn that pushed the tail off screen stops following', () => {
+    expect(pinAfterReflow({ top: 0, height: 2000, client: 600 }, true)).toBe('unpin');
+  });
+  it('still at the bottom keeps following', () => {
+    expect(pinAfterReflow({ top: 1400, height: 2000, client: 600 }, true)).toBeNull();
+  });
+  it('folded back to the bottom follows again', () => {
+    expect(pinAfterReflow({ top: 390, height: 1000, client: 600 }, false)).toBe('repin');
+  });
+  it('folded back but still reading above stays put', () => {
+    expect(pinAfterReflow({ top: 0, height: 1000, client: 600 }, false)).toBeNull();
   });
 });

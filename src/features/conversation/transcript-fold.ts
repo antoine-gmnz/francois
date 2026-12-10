@@ -353,12 +353,36 @@ function digestExchange(items: readonly TranscriptItem[]): TurnDigest {
   };
 }
 
-const TEST_COMMAND = /\b(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test|npx\s+(?:vitest|jest)|vitest|jest|cargo\s+(?:test|nextest)|pytest|go\s+test|dotnet\s+test|mvn\s+(?:\S+\s+)*test|gradlew?\s+test|rspec|mix\s+test)\b/;
-const PR_COMMAND = /\b(?:gh\s+pr\s+create|glab\s+mr\s+create)\b/;
+const TEST_RUNNER = /^(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test|npx\s+(?:vitest|jest)|vitest|jest|cargo\s+(?:test|nextest)|pytest|go\s+test|dotnet\s+test|mvn\s+(?:\S+\s+)*test|\.?\/?gradlew?\s+test|rspec|mix\s+test)\b/;
+const PR_COMMAND = /^(?:gh\s+pr\s+create|glab\s+mr\s+create)\b/;
+/** The core caps a shell summary at 60 characters (tools.rs `summary_command`); at the cap the tail is unknown. */
+const SHELL_SUMMARY_CAP = 60;
+
+/** `cd x && FOO=1 cmd args` → `cmd args`: the last `&&` link, leading env assignments dropped. */
+function lastLink(cmd: string): string {
+  const links = cmd.split('&&');
+  return links[links.length - 1]!.trim().replace(/^(?:\w+=\S*\s+)+/, '');
+}
+
+/**
+ * What a settled shell step proves. "tests pass" only when a test runner is in
+ * command position as the LAST thing the line ran — its exit status is then
+ * the step's — so a pipe, `;` or `||` after it, a runner merely named
+ * (`cat vitest.config.ts`) or a summary cut at the cap claims nothing.
+ */
+function shellCheck(b: ToolConversationBlock): 'pr' | 'tests' | null {
+  const cmd = b.summary.trim();
+  if (cmd.length >= SHELL_SUMMARY_CAP || /[|;]/.test(cmd)) return null;
+  const link = lastLink(cmd);
+  if (PR_COMMAND.test(link)) return 'pr';
+  if (TEST_RUNNER.test(link)) return 'tests';
+  return null;
+}
 
 /**
  * The digest's outcome — the last telling figure of the turn. Lines changed
- * (`+48`, `−3`) when it edited anything, then whichever check came LAST: a
+ * (`+48`, `−3`) by its edits — a Write's meta is its line count, not a delta,
+ * so it adds nothing, as on the work line — then whichever check came LAST: a
  * pull request opened, or a test run that did not fail ("tests pass", green —
  * never claimed on anything weaker). With neither change nor check, the last
  * figure the answer stated (`14 call sites`). Nothing to claim reads nothing.
@@ -380,9 +404,10 @@ export function digestOutcome(blocks: readonly ConversationBlock[]): DigestChip[
       removed += delta[1];
     }
     if (!SHELL_TOOLS.has(b.tool)) continue;
+    const kind = shellCheck(b);
     const failed = isFailedStep(b);
-    if (PR_COMMAND.test(b.summary)) check = failed ? check : { tone: 'pass', text: 'PR opened' };
-    else if (TEST_COMMAND.test(b.summary)) check = failed ? null : { tone: 'pass', text: 'tests pass' };
+    if (kind === 'pr' && !failed) check = { tone: 'pass', text: 'PR opened' };
+    else if (kind === 'tests') check = failed ? null : { tone: 'pass', text: 'tests pass' };
   }
   const chips: DigestChip[] = [];
   if (added > 0) chips.push({ tone: 'add', text: `+${added}` });

@@ -6,7 +6,7 @@
 //
 // The fold and every string are pure (./transcript-fold); DOM assembly only.
 
-import { useId } from 'react';
+import { memo, useId } from 'react';
 import { ProviderMark } from '../../ui/ProviderMark';
 import type { ProviderKind } from '../../ui/provider-mark';
 import { formatClock } from './transcript-turns';
@@ -26,7 +26,7 @@ export function EarlierTurnsLabel({ count, from, to }: { count: number; from: nu
   );
 }
 
-export function TurnDigestRow({
+function TurnDigestRowImpl({
   digest,
   open,
   provider,
@@ -74,3 +74,22 @@ export function TurnDigestRow({
     </div>
   );
 }
+
+// transcript-perf FR-2: the fold rebuilds every digest on each streamed flush,
+// so the row compares what it draws rather than the digest's identity.
+export const TurnDigestRow = memo(TurnDigestRowImpl, (a, b) => {
+  const x = a.digest;
+  const y = b.digest;
+  return (
+    a.open === b.open &&
+    a.provider === b.provider &&
+    a.inert === b.inert &&
+    a.onToggle === b.onToggle &&
+    x.promptId === y.promptId &&
+    x.ask === y.ask &&
+    x.at === y.at &&
+    x.preview === y.preview &&
+    x.outcome.length === y.outcome.length &&
+    x.outcome.every((c, i) => c.tone === y.outcome[i]!.tone && c.text === y.outcome[i]!.text)
+  );
+});
