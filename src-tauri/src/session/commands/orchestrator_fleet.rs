@@ -49,6 +49,7 @@ pub(crate) fn set_limits_in_engine(
 pub(crate) fn stop_all_in_engine(engine: &Engine, id: &str) -> Result<Vec<String>, AppError> {
     check(engine, id)?;
     engine.set_paused(id, true)?;
+    engine.revert_reserved_steps(id)?;
     let mut targets = vec![id.to_string()];
     targets.extend(engine.busy_children(id));
     let state = EngineState(engine);
@@ -179,6 +180,7 @@ mod tests {
         o.fleet.as_mut().unwrap().steps = vec![
             step(1, FleetStepState::Active, Some("busy")),
             step(2, FleetStepState::Queued, None),
+            step(3, FleetStepState::Active, None), // reserved, child not created yet
         ];
         let e = test_engine_with(o);
         for (id, st) in [("busy", "running"), ("calm", "idle")] {
@@ -226,7 +228,14 @@ mod tests {
             })
             .unwrap();
         assert_eq!(mp, 1);
-        assert_eq!(states, [FleetStepState::Active, FleetStepState::Queued]);
+        assert_eq!(
+            states,
+            [
+                FleetStepState::Active,
+                FleetStepState::Queued,
+                FleetStepState::Active
+            ]
+        );
     }
 
     #[test]
@@ -256,5 +265,15 @@ mod tests {
         // Stop all never starts or drops anything itself.
         let queued = e.with_session("o", |s| s.fleet.as_ref().unwrap().steps[1].state);
         assert_eq!(queued, Some(FleetStepState::Queued));
+        // A reservation with no child yet goes back to the queue, so the pump
+        // that reserved it creates nothing after Stop all.
+        let reserved = e.with_session("o", |s| s.fleet.as_ref().unwrap().steps[2].state);
+        assert_eq!(reserved, Some(FleetStepState::Queued));
+        let kept = e.with_session("o", |s| s.fleet.as_ref().unwrap().steps[0].state);
+        assert_eq!(
+            kept,
+            Some(FleetStepState::Active),
+            "a running child's step stays"
+        );
     }
 }

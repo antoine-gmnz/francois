@@ -260,3 +260,17 @@ fn attach_records_the_child_on_an_active_step_only() {
     assert!(!attach_session(&mut f, "r1:2", "kid"));
     assert!(f.steps[1].session_id.is_none());
 }
+
+#[test]
+fn reverting_reservations_requeues_only_active_steps_with_no_child_yet() {
+    let mut f = fleet(vec![
+        step(1, Active, None),
+        step(2, Active, Some("c2")),
+        step(3, Queued, None),
+        step(4, Done, Some("c4")),
+        step(5, Failed, None),
+    ]);
+    assert_eq!(revert_reserved(&mut f), 1);
+    assert_eq!(states(&f), [Queued, Active, Queued, Done, Failed]);
+    assert_eq!(revert_reserved(&mut f), 0);
+}

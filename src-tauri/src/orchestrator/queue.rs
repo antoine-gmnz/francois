@@ -124,6 +124,20 @@ pub(crate) fn drop_step(fleet: &mut PersistedFleet, key: &str) -> Result<(), App
     Ok(())
 }
 
+/// FR-18: *Stop all* takes back every reservation whose child does not exist
+/// yet (`active`, no `sessionId`), so the pump that made it creates nothing
+/// afterwards. Steps with a child are the brakes' business.
+pub(crate) fn revert_reserved(fleet: &mut PersistedFleet) -> usize {
+    let mut n = 0;
+    for s in &mut fleet.steps {
+        if s.state == FleetStepState::Active && s.session_id.is_none() {
+            s.state = FleetStepState::Queued;
+            n += 1;
+        }
+    }
+    n
+}
+
 fn active_by_key<'a>(fleet: &'a mut PersistedFleet, key: &str) -> Option<&'a mut FleetStep> {
     fleet
         .steps

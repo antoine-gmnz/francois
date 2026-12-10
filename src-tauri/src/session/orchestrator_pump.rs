@@ -154,6 +154,11 @@ impl Engine {
             .unwrap_or(false)
     }
 
+    /// FR-18: take back the reservations that have no child yet.
+    pub(crate) fn revert_reserved_steps(&self, orchestrator_id: &str) -> Result<usize, AppError> {
+        self.fleet_op(orchestrator_id, queue::revert_reserved)
+    }
+
     /// FR-18: the children of `orchestrator_id` with a turn in flight — found
     /// by `parentId`, not by step, so a user-continued child is braked too.
     pub(crate) fn busy_children(&self, orchestrator_id: &str) -> Vec<String> {
@@ -338,13 +343,14 @@ fn start_step(
         return Ok(()); // the step went away; the child is an ordinary session now
     }
     changed(app, orchestrator_id);
-    // `Skill` sends the text raw: a task starting with `/` is not a command.
+    // `Typed`, like a user's own first message: `Skill` would also demand the
+    // `skills` capability, which a Codex or Grok child may not have.
     ipc_result(super::do_send(
         app,
         &child_id,
         ps.task.clone(),
         uuid(),
-        super::SendSource::Skill,
+        super::SendSource::Typed,
     ))
     .map(|_| ())
 }
