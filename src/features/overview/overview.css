@@ -198,6 +198,13 @@
   min-width: 0;
 }
 
+.ov-card__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
 .ov-card__name {
   font: var(--type-title);
   letter-spacing: var(--tracking-title);

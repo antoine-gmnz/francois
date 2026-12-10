@@ -424,6 +424,7 @@ export default function Sidebar({ home }: { home: string }) {
           projectDefaultModelId={(session) =>
             projects.find((p) => p.id === session.projectId)?.defaults.modelId ?? null
           }
+          projectAccountIdOf={(session) => projects.find((p) => p.id === session.projectId)?.defaults.accountId}
           paneLabelOf={(session) => {
             if (panes <= 1) return null;
             const indices = paneIndicesOf({ activeSessionId, mainTab: 'session', extraPanes }, session.id);

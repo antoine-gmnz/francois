@@ -476,3 +476,10 @@
 /* FR-4's consent copy: the one warning this section carries, so it earns the
    attention tone rather than the neutral faint text every other note uses. */
 /* ── pi-provider-auth: a card's per-provider auth observations (FR-7) ───── */
+
+/* FRAN-57: the new-task ACCOUNT label carries the selected account's mark. */
+.account-field__label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}

@@ -23,6 +23,7 @@ import {
   providerSpec,
   resolveSelectedProvider,
   splitRail,
+  providerTileMark,
 } from './providers';
 
 function claude(over: Partial<Account> = {}): Account {
@@ -399,6 +400,19 @@ describe('the catalog itself', () => {
   it('names a CLI in prose exactly when there is one to name', () => {
     for (const spec of PROVIDERS) {
       if (spec.cliTool) expect(spec.cliName).toBe(spec.cliTool);
+    }
+  });
+});
+
+describe('providerTileMark (FRAN-57)', () => {
+  it('Anthropic and OpenAI draw their provider mark', () => {
+    expect(providerTileMark('anthropic')).toBe('claude');
+    expect(providerTileMark('openai')).toBe('openai');
+  });
+
+  it('every other provider keeps its monogram until it has an official mark', () => {
+    for (const id of ['google', 'moonshot', 'openrouter', 'deepseek', 'xai', 'qwen', 'custom'] as const) {
+      expect(providerTileMark(id)).toBeNull();
     }
   });
 });

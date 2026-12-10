@@ -27,6 +27,8 @@ import { useMounted } from '../../lib/hooks/useMounted';
 import { useTimedError } from '../../lib/hooks/useTimedError';
 import { useStore } from '../../lib/store';
 import { LoaderCaret } from '../../ui/Loaders';
+import { ProviderMark } from '../../ui/ProviderMark';
+import { sessionProvider } from '../../ui/provider-mark';
 import { Radio } from '../../ui/Radio';
 import { Tab, TabGroup } from '../../ui/Tab';
 import { effortLevels } from './run-chip';
@@ -53,6 +55,7 @@ export function RunSettingsPopover({
   const { error, setError, schedule } = useTimedError();
   const project = useStore((s) => s.projects.find((p) => p.id === session.projectId) ?? null);
   const { models } = useModelCatalog(session.accountId);
+  const provider = useStore((s) => sessionProvider(session, s.accounts));
   // The bypass line reads "On for N min" — keep it current while it is showing.
   useElapsedClock(session.permissionMode === 'bypassPermissions', 30_000);
 
@@ -111,7 +114,11 @@ export function RunSettingsPopover({
       className={exiting ? 'run-settings run-settings--exiting' : 'run-settings'}
       style={position ? { right: position.right, top: position.top } : { visibility: 'hidden' }}
     >
-      <div className="run-settings__section">Model</div>
+      {/* FRAN-57: the provider mark before the MODEL title. */}
+      <div className="run-settings__section run-settings__section--model">
+        <ProviderMark provider={provider} size={12} />
+        Model
+      </div>
       <div role="radiogroup" aria-label="Model" className="run-settings__group" title={modelCap.available ? undefined : modelCap.reason}>
         {families.map((family) => {
           const selectedVersion = family.versions.find((v) => v.model.id === session.model.id) ?? null;

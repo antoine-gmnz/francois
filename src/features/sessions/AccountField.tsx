@@ -10,8 +10,10 @@
 import type { AccountId } from '../../../contract/common';
 import type { Account } from '../../../contract/multi-account';
 import { accountFieldOptions, accountNeedsLogin, findAccount } from '../accounts/accounts';
+import { accountProvider } from '../../lib/account-provider';
 import '../accounts/accounts.css';
 import { accountIsRetired } from '../../lib/runtimeCapability';
+import { ProviderMark } from '../../ui/ProviderMark';
 
 export interface AccountFieldProps {
   accounts: Account[];
@@ -28,7 +30,12 @@ export function AccountField({ accounts, accountId, fromProject, onChange, unava
   const needsLogin = !accountIsRetired(selected) && selected !== null && accountNeedsLogin(selected);
   return (
     <div>
-      <label className="new-session-modal__label">ACCOUNT</label>
+      {/* FRAN-57: the selected account's provider mark — the runtime this
+          choice picks — beside the label. */}
+      <label className="new-session-modal__label account-field__label">
+        ACCOUNT
+        <AccountProviderMark account={selected} />
+      </label>
       {/* The caret is ours, not the platform's — see __field--select. */}
       <div className="new-session-modal__select">
         <select
@@ -62,4 +69,10 @@ export function AccountField({ accounts, accountId, fromProject, onChange, unava
       {fromProject && !needsLogin && <div className="new-session-modal__hint">from project defaults</div>}
     </div>
   );
+}
+
+/** FRAN-57: the 12px mark of the provider an account runs on; nothing for none or a retired one. */
+export function AccountProviderMark({ account }: { account: Account | null }): JSX.Element | null {
+  if (!account || accountIsRetired(account)) return null;
+  return <ProviderMark provider={accountProvider(account)} size={12} />;
 }

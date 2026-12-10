@@ -19,6 +19,8 @@ import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { useInlineDecision } from '../../lib/hooks/useInlineDecision';
 import type { RosterAsk } from '../../lib/rosterStore';
 import { useStore } from '../../lib/store';
+import { ProviderMark } from '../../ui/ProviderMark';
+import { sessionProvider } from '../../ui/provider-mark';
 import { StateIcon } from '../../ui/StateIcon';
 import {
   askOutput,
@@ -47,6 +49,7 @@ export function OverviewCard({ session, kind, derived, projectName, now, onOpen 
   const since = useStore((s) => s.runningSince.get(session.id));
   const activity = useStore((s) => s.sessionActivity.get(session.id));
   const parked = useStore((s) => (kind === 'approval' ? s.pendingAsk.get(session.id) : undefined));
+  const provider = useStore((s) => sessionProvider(session, s.accounts));
   const planSize = useOrchestratorStore((s) => (kind === 'plan' ? s.fleets[session.id]?.pending?.steps.length : undefined));
 
   const age = kind === 'running' ? formatElapsed(now - (since ?? session.lastActivityAt)) : formatRelativeTime(session.lastActivityAt, now);
@@ -72,7 +75,11 @@ export function OverviewCard({ session, kind, derived, projectName, now, onOpen 
       </div>
 
       <div className="ov-card__name-block">
-        <span className="ov-card__name truncate">{session.name}</span>
+        {/* FRAN-57: the provider mark before the name, on every card. */}
+        <span className="ov-card__title">
+          <ProviderMark provider={provider} size={16} />
+          <span className="ov-card__name truncate">{session.name}</span>
+        </span>
         <span className="ov-card__where truncate">{cardWhere(projectName, session)}</span>
       </div>
 

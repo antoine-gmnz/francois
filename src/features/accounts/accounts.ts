@@ -25,7 +25,11 @@ import type {
 import { DEFAULT_ACCOUNT_ID } from '../../../contract/multi-account';
 import type { UsageSnapshot } from '../../../contract/usage-bar';
 import { accountList, onAccountEvent } from '../../lib/api';
-import { accountIsRetired } from '../../lib/runtimeCapability';
+import { accountIsRetired, sessionIsRetired } from '../../lib/runtimeCapability';
+import { sessionProvider, type ProviderKind } from '../../ui/provider-mark';
+import { accountRuntime, defaultAccount, projectDefaultAccount } from '../../lib/account-provider';
+
+export { defaultAccount };
 import { meterChipViews, sessionResetLabel, type MeterChipView } from '../usage/usage';
 
 // ---------------------------------------------------------------- the feed
@@ -158,20 +162,6 @@ export function findAccount(accounts: Account[], id: AccountId | undefined): Acc
 }
 
 /**
- * FR-4: exactly one account carries isDefault. The two fallbacks are defensive,
- * for the window before the registry hydrates and for a core that somehow
- * cleared every flag: the built-in row, then the first row, then null.
- */
-export function defaultAccount(accounts: Account[]): Account | null {
-  return (
-    accounts.find((a) => a.isDefault) ??
-    accounts.find((a) => a.id === DEFAULT_ACCOUNT_ID) ??
-    accounts[0] ??
-    null
-  );
-}
-
-/**
  * FR-18/FR-20: the new-session modal's ACCOUNT value. `preferred` is the
  * project's snapshot default; one naming a removed account falls back to the
  * isDefault account rather than sending an id the core would refuse.
@@ -276,6 +266,26 @@ export function sessionAccountBadge(accounts: Account[], session: SessionMeta): 
   return { text: accountBadgeText(account), title: email ? `${label} · ${email}` : label };
 }
 
+/**
+ * FRAN-57 (UN-5): the roster draws a session's provider mark ONLY when its
+ * runtime differs from its project's default — the account the project names,
+ * else the isDefault one — the same "nothing repeats" rule the account badge
+ * and the model chip follow. A roster where every session is on the default
+ * therefore gains nothing.
+ */
+export function rosterProviderMark(
+  accounts: Account[],
+  session: SessionMeta,
+  projectAccountId: AccountId | undefined,
+): ProviderKind | null {
+  // A retired (Pi) session is read-only data: no vendor to name.
+  if (sessionIsRetired(session)) return null;
+  const fallback = projectDefaultAccount(accounts, projectAccountId);
+  const defaultRuntime: AgentRuntime = fallback ? accountRuntime(fallback) : 'claude-code';
+  if (session.agentRuntime === defaultRuntime) return null;
+  return sessionProvider(session, accounts);
+}
+
 /** Design brief: the status-bar chip truncates at ~18 chars with an ellipsis. */
 export function statusChipLabel(label: string, max = 18): string {
   if (label.length <= max) return label;
@@ -328,29 +338,6 @@ export function accountUsageProbeable(account: Account): boolean {
   return runtimeCapabilities(accountRuntime(account)).usageBar.available;
 }
 
-/**
- * The `AgentRuntime` an account's sessions run on — the frontend mirror of the
- * core's `AgentRuntime::from_account_kind` (multi-provider-seam FR-13a).
- *
- * The one place in `src/` allowed to map a kind to a runtime, for the same
- * reason `runtimeCapability.ts` is the one place allowed to read the table: FR-23
- * forbids components branching on the runtime, not helpers deriving it. Total
- * over `AccountKind`, so a fifth kind fails to typecheck here.
- */
-function accountRuntime(account: Account): AgentRuntime {
-  switch (account.kind) {
-    case 'claude-code-oauth':
-      return 'claude-code';
-    case 'openai-compatible':
-      return 'francois';
-    case 'codex-cli':
-      return 'codex';
-    case 'grok-cli':
-      return 'grok';
-    case 'pi':
-      return 'pi';
-  }
-}
 
 /**
  * multi-provider-codex FR-25: does this row's action say *Sign in* (never

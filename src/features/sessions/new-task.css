@@ -356,3 +356,7 @@
 .new-task__footer-note--error {
   color: var(--state-danger-text);
 }
+/* FRAN-57: the account item's provider mark sits on the item's centre line. */
+.new-task__recap-item .provider-mark {
+  align-self: center;
+}

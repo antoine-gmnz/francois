@@ -25,6 +25,10 @@
 .run-chip__chip--open {
   background: var(--bg-raised);
 }
+/* FRAN-57: the provider mark leads the chip's phrase. */
+.run-chip__mark {
+  margin-right: var(--space-6);
+}
 /* The parts read as one phrase: `Opus 5 · low · bypass`. */
 .run-chip__effort-tag::before,
 .run-chip__mode::before,
@@ -68,6 +72,11 @@
   font: var(--type-label);
   letter-spacing: var(--tracking-label);
   text-transform: uppercase;
+}
+.run-settings__section--model {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
 }
 .run-settings__group {
   display: flex;
