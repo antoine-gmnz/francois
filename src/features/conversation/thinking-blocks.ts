@@ -8,6 +8,7 @@
 
 import type { SessionEvent } from '../../../contract/common';
 import type { ConversationBlock, ThinkingConversationBlock } from '../../../contract/conversation-view';
+import { formatTurnDuration } from './transcript-turns';
 
 export type ThinkingAction =
   | { t: 'thinkingStart'; blockId: string }
@@ -58,34 +59,30 @@ export const THINKING_EVENT_HANDLERS = {
 
 /** What the disclosure row states. A live block has no text yet (the core
  *  sends it whole at the end), so it only says it is thinking — the caret
- *  beside it carries the "still going". A settled one is a past thought. */
-export function thinkingLabel(b: ThinkingConversationBlock): string {
-  return b.isStreaming ? 'Thinking' : 'Thought';
+ *  beside it carries the "still going". A settled one is a past thought,
+ *  timed when its span can be claimed (FRAN-44: "Thought for 6s"). */
+export function thinkingLabel(b: ThinkingConversationBlock, durationMs?: number | null): string {
+  if (b.isStreaming) return 'Thinking';
+  if (durationMs === undefined || durationMs === null) return 'Thought';
+  return durationMs < 1000 ? 'Thought for <1s' : `Thought for ${formatTurnDuration(durationMs)}`;
 }
 
-/** Whitespace-separated words in a thought. */
-export function thinkingWordCount(text: string): number {
-  const t = text.trim();
-  return t === '' ? 0 : t.split(/\s+/).length;
-}
-
-/** The row's size figure — "214 words", "1.2k words". Derived from the text
- *  alone, so it reads the same after a reload (the stream carries no duration). */
-export function thinkingMeta(text: string): string {
-  const n = thinkingWordCount(text);
-  const figure = n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(n);
-  return `${figure} ${n === 1 ? 'word' : 'words'}`;
-}
-
-/** Longest preview the collapsed row ever receives; CSS ellipsizes it to one
- *  line, this only keeps a long thought out of the DOM twice. */
-const PREVIEW_MAX = 240;
-
-/** The collapsed row's one-line preview: the thought with its line breaks and
- *  runs of whitespace folded to single spaces, capped at PREVIEW_MAX. */
-export function thinkingPreview(text: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > PREVIEW_MAX ? `${flat.slice(0, PREVIEW_MAX).trimEnd()}…` : flat;
+/**
+ * FRAN-44: how long the model thought. The stream carries no duration, so it
+ * is the gap between the thought's own stamp and the next stamped block —
+ * which survives a reload because both stamps are the core's. Null whenever
+ * that cannot be claimed: no stamp, nothing stamped after it, or a negative gap.
+ */
+export function thinkingDurationMs(blocks: readonly ConversationBlock[], index: number): number | null {
+  const b = blocks[index];
+  if (b === undefined || b.kind !== 'thinking' || b.at === undefined) return null;
+  for (let i = index + 1; i < blocks.length; i++) {
+    const next = blocks[i]!;
+    const at = 'at' in next ? next.at : undefined;
+    if (at === undefined) continue;
+    return at >= b.at ? at - b.at : null;
+  }
+  return null;
 }
 
 /** Whether the row can open: only a settled block with something in it. */

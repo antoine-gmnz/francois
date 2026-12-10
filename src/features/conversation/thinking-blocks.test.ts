@@ -13,7 +13,7 @@ import {
   type TranscriptAction,
   type TranscriptState,
 } from './conversation-blocks';
-import { thinkingExpandable, thinkingLabel, thinkingMeta, thinkingPreview, thinkingWordCount } from './thinking-blocks';
+import { thinkingDurationMs, thinkingExpandable, thinkingLabel } from './thinking-blocks';
 import { groupTurns, turnIsStreaming } from './transcript-turns';
 
 const S0: TranscriptState = { blocks: [], windowSize: RENDER_WINDOW };
@@ -147,6 +147,7 @@ describe('thinking disclosure helpers', () => {
   it('a live block says it is thinking and cannot open', () => {
     const b = { kind: 'thinking', blockId: 'k', isStreaming: true, text: '' } as const;
     expect(thinkingLabel(b)).toBe('Thinking');
+    expect(thinkingLabel(b, 6000)).toBe('Thinking');
     expect(thinkingExpandable(b)).toBe(false);
   });
   it('a settled block reads as a past thought and opens', () => {
@@ -154,38 +155,44 @@ describe('thinking disclosure helpers', () => {
     expect(thinkingLabel(b)).toBe('Thought');
     expect(thinkingExpandable(b)).toBe(true);
   });
-});
-
-describe('thinkingWordCount', () => {
-  it('counts whitespace-separated words across lines', () => {
-    expect(thinkingWordCount('one two\n\nthree\tfour  ')).toBe(4);
-  });
-  it('is zero for empty or blank text', () => {
-    expect(thinkingWordCount('')).toBe(0);
-    expect(thinkingWordCount('  \n ')).toBe(0);
+  it('FRAN-44: a settled block with a known span states how long it thought', () => {
+    const b = { kind: 'thinking', blockId: 'k', isStreaming: false, text: 'x' } as const;
+    expect(thinkingLabel(b, 6400)).toBe('Thought for 6s');
+    expect(thinkingLabel(b, 92_000)).toBe('Thought for 1m 32s');
+    expect(thinkingLabel(b, 300)).toBe('Thought for <1s');
+    expect(thinkingLabel(b, null)).toBe('Thought');
   });
 });
 
-describe('thinkingMeta', () => {
-  it('pluralises the word count', () => {
-    expect(thinkingMeta('one')).toBe('1 word');
-    expect(thinkingMeta('one two')).toBe('2 words');
+describe('thinkingDurationMs (FRAN-44)', () => {
+  const think = (at?: number): ConversationBlock => ({
+    kind: 'thinking',
+    blockId: 'k',
+    isStreaming: false,
+    text: 'x',
+    ...(at !== undefined ? { at } : {}),
   });
-  it('abbreviates thousands', () => {
-    expect(thinkingMeta(Array(1240).fill('w').join(' '))).toBe('1.2k words');
+  const reply = (id: string, at?: number): ConversationBlock => ({
+    kind: 'assistant',
+    blockId: id,
+    isStreaming: false,
+    glyph: '●',
+    glyphColor: '#8b93a3',
+    bodyColor: '#c3c9d4',
+    text: 'y',
+    ...(at !== undefined ? { at } : {}),
   });
-});
 
-describe('thinkingPreview', () => {
-  it('collapses newlines and runs of whitespace onto one line', () => {
-    expect(thinkingPreview('  First line.\n\n  Second   line.\n')).toBe('First line. Second line.');
+  it('spans from the thought to the next stamped block', () => {
+    expect(thinkingDurationMs([think(1000), reply('a', 7000)], 0)).toBe(6000);
   });
-  it('is empty-safe', () => {
-    expect(thinkingPreview('')).toBe('');
+  it('skips unstamped blocks to the next one that carries a stamp', () => {
+    expect(thinkingDurationMs([think(1000), reply('a'), reply('b', 4000)], 0)).toBe(3000);
   });
-  it('caps a long thought so the row never carries the whole text', () => {
-    const p = thinkingPreview('a '.repeat(500));
-    expect(p.length).toBeLessThanOrEqual(241);
-    expect(p.endsWith('…')).toBe(true);
+  it('is null when it cannot be claimed — no stamp, nothing after, or time ran backwards', () => {
+    expect(thinkingDurationMs([think(), reply('a', 7000)], 0)).toBeNull();
+    expect(thinkingDurationMs([think(1000)], 0)).toBeNull();
+    expect(thinkingDurationMs([think(5000), reply('a', 4000)], 0)).toBeNull();
+    expect(thinkingDurationMs([reply('a', 1000), reply('b', 2000)], 0)).toBeNull();
   });
 });

@@ -1,35 +1,34 @@
-// thinking-blocks (IMPROVEMENTS C1): the model's extended thinking, as a
-// collapsed disclosure inside the reply it precedes. Figma: "Transcript /
-// Thinking" (283:30601) — three states:
+// thinking-blocks (IMPROVEMENTS C1), FRAN-44 (Figma T1 · "Thinking" 360:36542):
+// the model's extended thinking, as one quiet line inside the reply it precedes.
 //
-//   Thinking  — live. Cyan spark + caret; the core has not sent the text yet,
+//   Thinking  — live. Cyan dot + caret; the core has not sent the text yet,
 //               so there is nothing to open and no figure to show.
-//   Collapsed — settled, the default. Spark, "Thought", a word count and a
-//               one-line preview of the thought, so the row says something
-//               before it is opened. No fill until hovered.
-//   Open      — the row on the rail surface, the thought under a 1px rule
-//               aligned with the label.
+//   Collapsed — settled, the default. "• Thought for 6s ▸" in --text-faint,
+//               no fill: a thought is context for the answer, never louder
+//               than the prose under it. The span comes from the core's stamps
+//               when the transcript carries them (a reload), else from this
+//               row's own clock if it watched the thought live; with neither
+//               it reads "Thought" rather than inventing a figure.
+//   Open      — the thought under a 1px rule aligned with the label.
 //
-// Collapsed by default — a thought is context for the answer, not the answer —
-// and the whole row is a real <button>, so click, Enter and Space all work and
-// the state is announced. The preview is aria-hidden: the button's name stays
-// "Thought, 214 words".
+// The whole row is a real <button>, so click, Enter and Space all work and the
+// state is announced.
 
-import { memo, useState } from 'react';
-import { Sparkle } from 'lucide-react';
+import { memo, useEffect, useRef, useState } from 'react';
 import type { ThinkingConversationBlock } from '../../../contract/conversation-view';
 import { Caret } from '../../ui/Loaders';
-import { thinkingExpandable, thinkingLabel, thinkingMeta, thinkingPreview } from './thinking-blocks';
+import { thinkingExpandable, thinkingLabel } from './thinking-blocks';
 import './conversation.css';
 
-function ThinkingBodyImpl({ b }: { b: ThinkingConversationBlock }) {
+function ThinkingBodyImpl({ b, durationMs }: { b: ThinkingConversationBlock; durationMs?: number | null }) {
   const [open, setOpen] = useState(false);
-  const label = thinkingLabel(b);
+  const liveMs = useLiveThinkingMs(b.isStreaming);
+  const label = thinkingLabel(b, durationMs ?? liveMs);
   if (!thinkingExpandable(b)) {
     return (
       <div className={'thinking' + (b.isStreaming ? ' thinking--live' : '')}>
         <div className="thinking__row">
-          <Sparkle className="thinking__icon" size={14} aria-hidden="true" />
+          <span className="thinking__dot" aria-hidden="true" />
           <span className="thinking__label">{label}</span>
           {b.isStreaming && <Caret />}
         </div>
@@ -46,12 +45,8 @@ function ThinkingBodyImpl({ b }: { b: ThinkingConversationBlock }) {
         aria-controls={bodyId}
         onClick={() => setOpen((v) => !v)}
       >
-        <Sparkle className="thinking__icon" size={14} aria-hidden="true" />
+        <span className="thinking__dot" aria-hidden="true" />
         <span className="thinking__label">{label}</span>
-        <span className="thinking__meta">{thinkingMeta(b.text)}</span>
-        <span className="thinking__preview" aria-hidden="true">
-          {open ? '' : thinkingPreview(b.text)}
-        </span>
         <span className="thinking__caret" aria-hidden="true">
           ▸
         </span>
@@ -63,6 +58,26 @@ function ThinkingBodyImpl({ b }: { b: ThinkingConversationBlock }) {
       )}
     </div>
   );
+}
+
+/**
+ * FRAN-44: live blocks carry no stamp (the core stamps what it persists), so a
+ * thought watched as it streams is timed here — from the first render that saw
+ * it streaming to the render that saw it settle. A block restored settled was
+ * never watched and gets null, leaving the stamps (or "Thought") to speak.
+ */
+function useLiveThinkingMs(isStreaming: boolean): number | null {
+  const startedAt = useRef<number | null>(isStreaming ? Date.now() : null);
+  const [ms, setMs] = useState<number | null>(null);
+  useEffect(() => {
+    if (isStreaming) {
+      startedAt.current ??= Date.now();
+    } else if (startedAt.current !== null) {
+      setMs(Date.now() - startedAt.current);
+      startedAt.current = null;
+    }
+  }, [isStreaming]);
+  return ms;
 }
 
 export const ThinkingBody = memo(ThinkingBodyImpl);
