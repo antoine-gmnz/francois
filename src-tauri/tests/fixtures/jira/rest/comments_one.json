@@ -1,0 +1,45 @@
+{
+  "startAt": 0,
+  "maxResults": 100,
+  "total": 1,
+  "comments": [
+    {
+      "self": "https://thebidouilleagency.atlassian.net/rest/api/3/issue/10087/comment/10100",
+      "id": "10100",
+      "author": {
+        "self": "https://thebidouilleagency.atlassian.net/rest/api/3/user?accountId=557058:00000000-0000-0000-0000-000000000002",
+        "accountId": "557058:00000000-0000-0000-0000-000000000002",
+        "displayName": "Commenter Two",
+        "active": true,
+        "timeZone": "Europe/Paris",
+        "accountType": "atlassian"
+      },
+      "body": {
+        "type": "doc",
+        "version": 1,
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Spike FRAN-27 : commentaire de test, à supprimer."
+              }
+            ]
+          }
+        ]
+      },
+      "updateAuthor": {
+        "self": "https://thebidouilleagency.atlassian.net/rest/api/3/user?accountId=557058:00000000-0000-0000-0000-000000000002",
+        "accountId": "557058:00000000-0000-0000-0000-000000000002",
+        "displayName": "Commenter Two",
+        "active": true,
+        "timeZone": "Europe/Paris",
+        "accountType": "atlassian"
+      },
+      "created": "2026-12-10T12:00:00.000+0100",
+      "updated": "2026-12-10T12:00:00.000+0100",
+      "jsdPublic": true
+    }
+  ]
+}
