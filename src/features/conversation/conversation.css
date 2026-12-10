@@ -904,23 +904,63 @@
   flex-direction: column;
   gap: var(--space-9);
 }
+/* FRAN-43 (Figma T1 · "User turn" 360:36534): the prompt is no longer a card.
+   A 2px rule runs down its left edge, 14px off the column; the column holds
+   the label row and the text, 4px apart. */
+.turn--user {
+  grid-template-columns: 2px minmax(0, 1fr);
+  column-gap: var(--space-14);
+  align-items: stretch;
+}
+.turn__rule-v {
+  width: 2px;
+  border-radius: 1px;
+  background: var(--line-default);
+}
 .turn--user .turn__col {
-  gap: var(--space-6);
-  padding: var(--space-12) var(--space-14);
+  gap: var(--space-4);
+}
+.turn--user .turn__head {
+  gap: var(--space-8);
+}
+.turn__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
   background: var(--bg-card);
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--radius-6);
+  font: 500 var(--font-size-9)/12px var(--font-ui);
+  color: var(--text-secondary);
+}
+.turn--user .turn__who {
+  font: var(--type-small-medium);
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text-muted);
+}
+.turn__clock {
+  font: var(--type-mono);
+  color: var(--text-faint);
+}
+.turn--user .block-user__body {
+  font: var(--type-prose);
+  color: var(--text-primary);
 }
 /* A prompt that was just sent lands: it rises into place with a slight
-   overshoot, and its border flashes the ivory of the Send button that launched
-   it before settling back to the hairline. Transform + opacity only, so it
-   never reflows the transcript. Only `turn--sent` (Turn.tsx) — never a restored
-   or remounted turn. The global reduce-motion override in styles.css flattens it. */
+   overshoot, and its rule flashes the ivory of the Send button that launched
+   it before settling back to the hairline. Transform + opacity only on the
+   column, so it never reflows the transcript. Only `turn--sent` (Turn.tsx) —
+   never a restored or remounted turn. The global reduce-motion override in
+   styles.css flattens it. */
 .turn--sent .turn__col {
-  transform-origin: 100% 100%;
-  animation:
-    turn-sent-land 240ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both,
-    turn-sent-flash 520ms var(--ease-out) both;
+  transform-origin: 0% 100%;
+  animation: turn-sent-land 240ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+.turn--sent .turn__rule-v {
+  animation: turn-sent-flash 520ms var(--ease-out) both;
 }
 @keyframes turn-sent-land {
   from {
@@ -930,7 +970,7 @@
 }
 @keyframes turn-sent-flash {
   from {
-    border-color: var(--action-primary);
+    background: var(--action-primary);
   }
 }
 

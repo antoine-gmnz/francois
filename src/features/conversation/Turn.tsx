@@ -28,9 +28,9 @@ import type { ToolRowOverride } from './ConversationView';
 import { arriveClass, arriveStyle, useArrive } from './useArrive';
 import './conversation.css';
 
-/** The gutter glyph — the who, carried by a mark rather than by a second label. */
-const GUTTER = { user: '›', assistant: '⏺' } as const;
-const WHO = { user: 'You', assistant: 'Francois' } as const;
+/** The reply's gutter glyph — the who, carried by a mark rather than by a second label. */
+const GUTTER = '⏺';
+const WHO = 'Francois';
 
 // transcript-perf FR-2/FR-4: wrapped in React.memo. `now` is only ever
 // dereferenced by a STREAMING turn's `turnMeta` (turnSpanMs falls back to the
@@ -46,6 +46,7 @@ function TurnImpl({
   onOpenShell,
   planBlockId,
   rowOverride,
+  userInitials,
 }: {
   turn: TranscriptTurn;
   /** The session's model, shown on a reply. Absent on an agent trail or before meta lands. */
@@ -61,12 +62,12 @@ function TurnImpl({
   planBlockId?: string;
   /** orchestrator §10.4: a node drawn in place of one of this turn's tool rows. */
   rowOverride?: ToolRowOverride | null;
+  /** FRAN-43: the session account's initials for a prompt's avatar; '' or absent draws none. */
+  userInitials?: string;
 }) {
   const startedAt = turnStartedAt(turn);
+  // A reply states what it cost; a prompt states its clock, in its label.
   const meta = turnMeta(turn, now);
-  // A prompt is stamped with the wall clock it was sent at; a reply with what it
-  // cost. Same slot, because they answer the same question about the turn.
-  const right = turn.role === 'user' ? (startedAt === null ? '' : formatClock(startedAt)) : meta;
   // Decided once, at mount: the class must not drop off mid-animation when the
   // stamp ages past the window on a later render.
   const [sent] = useState(() => isFreshPrompt(turn, Date.now()));
@@ -75,23 +76,45 @@ function TurnImpl({
   // A sent prompt already plays its own land animation — never both.
   const headArrive = useArrive(turn.blocks[0]?.blockId ?? '', sent);
 
+  const body = renderBody(turn.blocks, sessionId, onOpenShell, planBlockId, turnIsStreaming(turn), rowOverride ?? null, sent);
+
+  if (turn.role === 'user') {
+    // FRAN-43: no card. A 2px rule down the left edge and a quiet label
+    // (initials · You · clock) are what set a prompt apart from the reply.
+    return (
+      <div className={`turn turn--user${sent ? ' turn--sent' : ''}`}>
+        <span className={'turn__rule-v' + arriveClass(headArrive)} style={arriveStyle(headArrive)} aria-hidden="true" />
+        <div className="turn__col">
+          <div className={'turn__head' + arriveClass(headArrive)} style={arriveStyle(headArrive)}>
+            {userInitials !== undefined && userInitials !== '' && (
+              <span className="turn__avatar" aria-hidden="true">
+                {userInitials}
+              </span>
+            )}
+            <span className="turn__who">You</span>
+            {startedAt !== null && <span className="turn__clock">{formatClock(startedAt)}</span>}
+          </div>
+          <div className="turn__body">{body}</div>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className={`turn turn--${turn.role}${sent ? ' turn--sent' : ''}`}>
+    <div className="turn turn--assistant">
       <span className={'turn__gutter' + arriveClass(headArrive)} style={arriveStyle(headArrive)}>
-        {GUTTER[turn.role]}
+        {GUTTER}
       </span>
       <div className="turn__col">
         <div className={'turn__head' + arriveClass(headArrive)} style={arriveStyle(headArrive)}>
-          <span className="turn__who">{WHO[turn.role]}</span>
-          {turn.role === 'assistant' && model !== undefined && model !== '' && (
-            <span className="turn__model">{model}</span>
-          )}
+          <span className="turn__who">{WHO}</span>
+          {model !== undefined && model !== '' && <span className="turn__model">{model}</span>}
           {/* The rule spans whatever the labels leave — it is what makes the
               header a header rather than a line of text above the body. */}
           <span className="turn__rule" />
-          {right !== '' && <span className="turn__meta">{right}</span>}
+          {meta !== '' && <span className="turn__meta">{meta}</span>}
         </div>
-        <div className="turn__body">{renderBody(turn.blocks, sessionId, onOpenShell, planBlockId, turnIsStreaming(turn), rowOverride ?? null, sent)}</div>
+        <div className="turn__body">{body}</div>
       </div>
     </div>
   );
