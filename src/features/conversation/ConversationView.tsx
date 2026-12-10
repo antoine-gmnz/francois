@@ -92,6 +92,8 @@ export interface ConversationViewProps {
   aboveComposer?: ReactNode;
   composerPlaceholder?: string;
   onRenderedBlocks?: (blocks: readonly ConversationBlock[]) => void;
+  /** FRAN-56: a role name the reply header shows in place of the vendor's (`Orchestrator`). */
+  speakerName?: string;
 }
 
 export interface ToolRowOverride {
@@ -110,6 +112,7 @@ export default function ConversationView({
   aboveComposer,
   composerPlaceholder,
   onRenderedBlocks,
+  speakerName,
 }: ConversationViewProps) {
   const meta = useSessionMeta(sessionId);
   // FRAN-43: resolved once here so every Turn receives a string, never the Account.
@@ -117,8 +120,8 @@ export default function ConversationView({
   const userInitials = useMemo(() => userTurnInitials(accounts, meta?.accountId), [accounts, meta?.accountId]);
   // FRAN-44: memoised on its inputs so every Turn keeps the same object reference.
   const speaker = useMemo(
-    () => assistantSpeaker(accounts, meta?.agentRuntime, meta?.accountId),
-    [accounts, meta?.agentRuntime, meta?.accountId],
+    () => assistantSpeaker(accounts, meta?.agentRuntime, meta?.accountId, speakerName),
+    [accounts, meta?.agentRuntime, meta?.accountId, speakerName],
   );
   const {
     state,

@@ -40,6 +40,7 @@ import {
   queuedLine,
   startNowRefusal,
   tokenMeter,
+  fleetMarkLive,
   type FleetCard,
   type FleetCountKey,
 } from './fleet-view';
@@ -249,8 +250,8 @@ function FleetRow({ card, fleet, now, open, onToggle }: { card: FleetCard; fleet
       <div className="fleet-row__head" onClick={onToggle}>
         <button type="button" className="fleet-row__toggle" aria-expanded={open} aria-controls={bodyId}>
           <StateIcon kind={glyph} size={13} />
-          {/* FRAN-56: which provider runs this child — static here. */}
-          <ProviderMark provider={provider} size={16} />
+          {/* FRAN-56: which provider runs this child — alive while it writes (TC-8). */}
+          <ProviderMark provider={provider} size={16} live={fleetMarkLive(card)} />
           <span className="fleet-row__name truncate">{step.step.name}</span>
           <span className="fleet-row__where truncate">{step.step.projectName}</span>
           <span className="fleet-row__preview">{open ? '' : preview}</span>
