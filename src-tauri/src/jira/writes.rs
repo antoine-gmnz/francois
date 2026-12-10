@@ -354,12 +354,14 @@ mod tests {
 
     /// Mapped ORB, hand-back status picked, every hand-back switch on (worklog is off by default).
     fn hb_settings(status: Option<&str>) -> JiraSettings {
-        let mut s = JiraSettings::default();
-        s.mappings = vec![JiraProjectMapping {
-            jira_project_key: "ORB".into(),
-            project_id: "p1".into(),
-            base_branch: None,
-        }];
+        let mut s = JiraSettings {
+            mappings: vec![JiraProjectMapping {
+                jira_project_key: "ORB".into(),
+                project_id: "p1".into(),
+                base_branch: None,
+            }],
+            ..JiraSettings::default()
+        };
         s.writes.hand_back_status = status.map(String::from);
         s.writes.worklog = true;
         s

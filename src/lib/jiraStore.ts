@@ -4,6 +4,7 @@
 // last list's count. Memory only — `jira.json` in the core is the one persisted copy (FR-7).
 
 import { create } from 'zustand';
+import type { SessionId } from '../../contract/common';
 import type { JiraConnection, JiraEvent, JiraSettings, TicketWork } from '../../contract/jira-tickets';
 import { jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
 
@@ -26,6 +27,12 @@ export interface JiraStoreState {
   work: Readonly<Record<string, TicketWork>>;
   /** FR-27: the last *Ask for evidence* per session — memory only, for the tab's one-line notice. */
   reports: Readonly<Record<string, ReportState>>;
+  /**
+   * FR-37 (JI-8): the hand-back draft each session last reported (`report.handBackDraft`), or why
+   * its report failed. The Hand back modal reads it; memory only.
+   */
+  handBackDrafts: Record<SessionId, HandBackDraft>;
+  clearHandBackDraft: (sessionId: SessionId) => void;
   setConnection: (c: JiraConnection) => void;
   setWork: (w: TicketWork) => void;
   markReportPending: (sessionId: string) => void;
@@ -33,6 +40,8 @@ export interface JiraStoreState {
   setLastListCount: (n: number) => void;
   applyEvent: (e: JiraEvent) => void;
 }
+
+export type HandBackDraft = { text: string; at: number } | { failed: 'busy' | 'noBlock' | 'malformed'; at: number };
 
 export const useJiraStore = create<JiraStoreState>((set) => ({
   connection: null,
@@ -42,14 +51,31 @@ export const useJiraStore = create<JiraStoreState>((set) => ({
   reports: {},
   setWork: (w) => set((s) => ({ work: { ...s.work, [w.ticketId]: w } })),
   markReportPending: (sessionId) => set((s) => ({ reports: { ...s.reports, [sessionId]: { state: 'pending' } } })),
+  handBackDrafts: {},
+  clearHandBackDraft: (sessionId) =>
+    set((s) => {
+      const { [sessionId]: _gone, ...rest } = s.handBackDrafts;
+      return { handBackDrafts: rest };
+    }),
   setConnection: (connection) => set({ connection }),
   setLastListCount: (lastListCount) => set({ lastListCount }),
   setSettings: (settings) => set({ settings }),
   applyEvent: (e) => {
     if (e.type === 'connection') set({ connection: e.connection });
     else if (e.type === 'work.update') set((s) => ({ work: { ...s.work, [e.work.ticketId]: e.work } }));
-    else if (e.type === 'report') set((s) => ({ reports: { ...s.reports, [e.sessionId]: { state: 'done', count: e.proposals.length } } }));
-    else if (e.type === 'report.failed') set((s) => ({ reports: { ...s.reports, [e.sessionId]: { state: 'failed', reason: e.reason } } }));
+    else if (e.type === 'report') {
+      set((s) => ({ reports: { ...s.reports, [e.sessionId]: { state: 'done', count: e.proposals.length } } }));
+      if (e.handBackDraft !== undefined) {
+        const draft: HandBackDraft = { text: e.handBackDraft, at: Date.now() };
+        set((s) => ({ handBackDrafts: { ...s.handBackDrafts, [e.sessionId]: draft } }));
+      }
+    } else if (e.type === 'report.failed') {
+      const draft: HandBackDraft = { failed: e.reason, at: Date.now() };
+      set((s) => ({
+        reports: { ...s.reports, [e.sessionId]: { state: 'failed', reason: e.reason } },
+        handBackDrafts: { ...s.handBackDrafts, [e.sessionId]: draft },
+      }));
+    }
   },
 }));
 

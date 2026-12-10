@@ -8,6 +8,7 @@ import CodeView from '../features/code/CodeView';
 import CohorteActionsMenu from '../features/cohorte/CohorteActionsMenu';
 import { initCohorteFeed } from '../features/cohorte/cohorteFeed';
 import { initJiraFeed } from '../lib/jiraStore';
+import HandBackHost from '../features/jira/HandBackDialog';
 import { registerCohortePaletteCommands } from '../features/cohorte/cohortePaletteCommands';
 import { useCohorteActionsShortcut } from '../features/cohorte/useCohorteActionsShortcut';
 import { useCohorteWatch } from '../features/cohorte/useCohorteWatch';
@@ -522,6 +523,9 @@ function AppShell() {
           roster button) — nothing is pending then. `onCreated` runs BEFORE the
           modal's own `onClose`, so clearing there is what makes the rollback
           below stand down once a session actually exists. */}
+      {/* jira-tickets FR-36 (JI-8): the one Hand back modal, opened by requestHandBack(). */}
+      <HandBackHost />
+
       {newSessionOpen && (
         <SessionSettingsSheet
           mode="create"

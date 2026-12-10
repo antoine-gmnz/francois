@@ -20,6 +20,8 @@ import type {
 import type {
   JiraConnection,
   JiraEvent,
+  JiraHandBackData,
+  JiraHandBackInput,
   JiraListData,
   JiraListInput,
   JiraProjectRef,
@@ -848,6 +850,12 @@ export const jiraWork = (ticketId: string) => ipc<Result<TicketWork>>('jira_work
 export const jiraSetCriterion = (input: SetCriterionInput) => ipc<Result<TicketWork>>('jira_set_criterion', input);
 /** FR-27: ask the session for evidence; its reply arrives as a `report` event. */
 export const jiraRequestReport = (input: RequestReportInput) => ipc<Result<null>>('jira_request_report', input);
+
+/**
+ * JI-8: the hand-back writes (transition, comment, worklog) — sent only from a click in the Hand
+ * back modal; each line present only if ticked. Per-line failures are results, not errors.
+ */
+export const jiraHandBack = (input: JiraHandBackInput) => ipc<Result<JiraHandBackData>>('jira_hand_back', input);
 
 /** Subscribe to francois://jira/event. */
 export function onJiraEvent(cb: (e: JiraEvent) => void): Promise<UnlistenFn> {

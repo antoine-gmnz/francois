@@ -1059,3 +1059,59 @@ Frontend only: no Rust, no contract change.
     `handBack: true` to the same `work.rs` / `jira_request_report` — expect a conflict there.
 12. **Not verified in a running app**: layout checked against the 64 and L64 screenshots only
     (L64 adds no colour beyond tokens); nothing was rendered.
+
+## Build notes — JI-8 (FRAN-35), 2026-12-10
+
+1. **Core (`jira/writes.rs`)**: `hand_back_transition`, `comment`, `worklog`, plus `hand_back`
+   running them in the fixed order transition → comment → worklog with no early return (a failed
+   line never stops the next, nothing rolled back). Each write is gated **in the core** before any
+   client call: Jira off or its Settings switch off ⇒ `skipped/disabled`; the key's project no
+   longer mapped ⇒ `skipped/notMapped`; no hand-back status ⇒ `skipped/noStatus`. Start and
+   hand-back transitions share one FR-33 resolver, so a retried transition that already landed
+   reads `skipped/already` (idempotent). FR-30's grep test scans every production slice of
+   `src-tauri/src` for `.transition(` / `.add_comment(` / `.add_worklog(` outside `writes.rs`.
+2. **The PR link is composed by the modal, not the core** (FR-34 departure). The contract carries
+   no PR URL, and FRAN-35 requires *the comment shown is exactly the one posted*: the modal
+   appends `Pull request: <url>` (`composeComment`, unless the body already holds it) before
+   sending, shows it under the field (`+ Pull request: …`) and, after the run, the exact posted
+   body; the core posts the body byte for byte (tested against the fake's captured body).
+3. **`jira_hand_back`** lives in `session/commands/ticket.rs` beside `jira_start` (`jira` never
+   names `session`): it writes only to the session's own `ticket` — a `ticketId` that is not that
+   session's is `INVALID_INPUT { field: 'ticketId' }`, an unknown session `SESSION_NOT_FOUND`;
+   an empty / over-16 KiB comment or a worklog under 60 s is `INVALID_INPUT { field }` before any
+   write. **Retry** is the same verb with one line (no new contract). A session cannot reach this
+   verb: it is only invoked from the modal's click.
+4. **PR line (FR-36.1)**: `create-pr.ts` reused; it gains an optional `{ titlePrefix }` so the title
+   starts with `<KEY>: ` (Figma 65) — without it the prompt is byte-identical (tested), so the
+   Changes panel and the palette are unchanged. `requestCreatePr` resolves on accept, so the modal
+   waits on the sessions store (`waitSettled`: busy → idle, or a 3 s grace if it never turns busy),
+   then FR-38 is `github_list_pulls { state: 'all' }` filtered on `head === branch` client-side
+   (the core has no `--head` filter). A busy session fails the line *<session> is busy — Retry*
+   without sending.
+5. **Not built here — `TicketWork` / `jira-work.json` / `jira_work` / `activeMs` (FR-20, FR-35) and
+   `lastWrites`**: JI-7 (parallel) owns the record, and two `work.rs` would collide. Consequences:
+   the worklog line has no default (*Log time on <KEY>*, typed as `1h 05m`), the summary line
+   shows only `s sessions · f files +a −d` (criteria `k / m` and commits have no source on this
+   branch), and hand-back results are not persisted, so JI-6's *Handed back · <status> · PR #n*
+   line has nothing to read yet. Whoever lands `TicketWork` should record `JiraHandBackData.writes`
+   into `lastWrites` in `jira_hand_back`.
+6. **Draft comment (FR-37)**: on open, an idle session is asked through `jira_request_report
+   { handBack: true }` (wrapper `jiraRequestReport`; **the verb is JI-7's and does not exist on
+   this branch**, so it currently fails and the field reads *No draft from the session — write
+   the comment yourself*). `report.handBackDraft` / `report.failed` land in
+   `jiraStore.handBackDrafts` (the one event router); a draft older than the opening is ignored;
+   *Write it yourself* drops the pending one. Busy ⇒ refused in place, never auto-sent.
+7. **Entry point**: `requestHandBack(sessionId)` (`features/jira/hand-back-request.ts`) is the one
+   way in; `HandBackHost` is mounted once in `App`. JI-7's Ticket tab footer calls it. Interim:
+   a `<KEY> · Hand back <KEY>…` row under the session panel's tab strip for a ticket session while
+   Jira is on (remove it once the Ticket tab lands).
+8. **Start-write Retry (JI-5 note 9)** is not wired: the start toast still has no Retry. The core
+   seam exists (`writes::start_transition`) but no verb re-runs it alone; add one (or a
+   `startTransition` line on `jira_hand_back`) with the contract owner.
+9. **Unverified against a live `acli`**: `add_worklog` is always `JIRA_WRITE_FAILED` under `acli`
+   (JI-2 note 3), so the worklog line fails until the transport changes; the comment goes through
+   `--body=<text>` as argv — a 16 KiB multi-line body is untested on Windows when `acli` resolves
+   to a `.cmd` shim (≈ 8K command-line cap).
+10. **Cross-feature import** (warn-level ratchet): `jira → diff` for `requestCreatePr`, as FR-36
+    requires reuse "as is". Layout checked against the 65 screenshot only (L65 not fetched; light
+    relies on tokens); not rendered in a running app.

@@ -173,3 +173,28 @@ describe('useJiraStore', () => {
     expect(useJiraStore.getState().connection).toEqual(out);
   });
 });
+
+describe('hand-back drafts (FR-37, JI-8)', () => {
+  it('keeps the last draft or failure per session, and clears it', async () => {
+    const { useJiraStore } = await import('./jiraStore');
+    const st = () => useJiraStore.getState();
+    // Earlier tests' report events share this store; start from no drafts.
+    useJiraStore.setState({ handBackDrafts: {} });
+    st().applyEvent({ type: 'report', sessionId: 's1', ticketId: '1', proposals: [] });
+    expect(st().handBackDrafts.s1).toBeUndefined();
+    st().applyEvent({ type: 'report', sessionId: 's1', ticketId: '1', proposals: [], handBackDraft: 'Fixed.' });
+    expect(st().handBackDrafts.s1).toMatchObject({ text: 'Fixed.' });
+    st().applyEvent({ type: 'report.failed', sessionId: 's2', ticketId: '1', reason: 'busy' });
+    expect(st().handBackDrafts.s2).toMatchObject({ failed: 'busy' });
+    st().clearHandBackDraft('s1');
+    expect(st().handBackDrafts.s1).toBeUndefined();
+    expect(st().handBackDrafts.s2).toBeDefined();
+  });
+
+  it('binds the hand-back verb to jira_hand_back and sends only what it is given', async () => {
+    const { jiraHandBack } = await import('./api');
+    calls.length = 0;
+    await jiraHandBack({ ticketId: '1', sessionId: 's1', comment: { body: 'x' } });
+    expect(calls).toEqual([{ cmd: 'jira_hand_back', args: { ticketId: '1', sessionId: 's1', comment: { body: 'x' } } }]);
+  });
+});
