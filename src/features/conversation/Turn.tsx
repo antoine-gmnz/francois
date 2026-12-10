@@ -7,8 +7,8 @@
 // The grouping and every derived string are pure (./transcript-turns,
 // ./turn-speaker, ./thinking-blocks); this file is DOM assembly only.
 
-import { memo, useState } from 'react';
-import { AssistantBody, SubagentBanner, ToolRail, UserBody } from './Block';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
+import { AssistantBody, SubagentBanner, ToolRail, ToolRow, UserBody } from './Block';
 import { Arrive } from './Arrive';
 import { PlanCard } from './PlanCard';
 import { ThinkingBody } from './ThinkingBlock';
@@ -27,6 +27,10 @@ import { arriveClass, arriveStyle, useArrive } from './useArrive';
 import { thinkingDurationMs } from './thinking-blocks';
 import type { AssistantSpeaker } from './turn-speaker';
 import { ProviderMark } from '../../ui/ProviderMark';
+import { DEFAULT_DENSITY, foldTurn, type FoldSegment, type TranscriptDensity } from './transcript-fold';
+import { FoldPinContext } from './fold-pin';
+import { FailedStep, WorkLine } from './WorkLine';
+import { useFoldingOut } from './useFoldingOut';
 import './conversation.css';
 
 /** A reply's label until the session meta names its vendor. */
@@ -48,6 +52,7 @@ function TurnImpl({
   rowOverride,
   userInitials,
   speaker,
+  density = DEFAULT_DENSITY,
 }: {
   turn: TranscriptTurn;
   /** The session's model, shown on a reply. Absent on an agent trail or before meta lands. */
@@ -67,6 +72,8 @@ function TurnImpl({
   userInitials?: string;
   /** FRAN-44: the vendor behind the replies (mark + name); absent ⇒ the generic label. */
   speaker?: AssistantSpeaker | null;
+  /** FRAN-60: Focus folds finished steps into one work line; Detailed is the full thread. FRAN-62 owns the switch. */
+  density?: TranscriptDensity;
 }) {
   const startedAt = turnStartedAt(turn);
   // A reply states what it cost; a prompt states its clock, in its label.
@@ -79,7 +86,47 @@ function TurnImpl({
   // A sent prompt already plays its own land animation — never both.
   const headArrive = useArrive(turn.blocks[0]?.blockId ?? '', sent);
 
-  const body = renderBody(turn.blocks, sessionId, onOpenShell, planBlockId, turnIsStreaming(turn), rowOverride ?? null, sent);
+  const live = turnIsStreaming(turn);
+  // FRAN-60: live blocks carry no stamp, so the turn times what it watched —
+  // from the first render that saw it streaming to the one that saw it stop.
+  const watched = useWatchedSpan(live);
+  // Sticky choices: what the user opened stays open as events arrive — the
+  // work line's own flag, and the visible steps they opened (pinned).
+  const [workOpen, setWorkOpen] = useState(false);
+  const toggleWork = useCallback(() => setWorkOpen((o) => !o), []);
+  const [pinned, setPinned] = useState<ReadonlySet<string>>(EMPTY_SET);
+  const pin = useCallback((id: string) => setPinned((p) => (p.has(id) ? p : new Set(p).add(id))), []);
+  const overrideId = rowOverride?.blockId;
+  const keep = useMemo(() => {
+    const ids = new Set<string>();
+    if (planBlockId !== undefined) ids.add(planBlockId);
+    if (overrideId !== undefined) ids.add(overrideId);
+    return ids;
+  }, [planBlockId, overrideId]);
+  const fold = useMemo(
+    () =>
+      turn.role === 'user'
+        ? null
+        : foldTurn(turn.blocks, { density, live, now, pinned, keep, startedAt: watched.start, endedAt: watched.end }),
+    [turn.role, turn.blocks, density, live, now, pinned, keep, watched.start, watched.end],
+  );
+  const work = fold?.segments.find((s) => s.kind === 'work');
+  const liveSteps = useMemo(
+    () => (fold === null ? [] : fold.segments.flatMap((s) => (s.kind === 'block' && s.block.kind === 'tool' && s.block.isStreaming ? [s.block] : []))),
+    [fold],
+  );
+  const leaving = useFoldingOut(liveSteps, work?.kind === 'work' ? work.steps : NO_STEPS);
+
+  const ctx: BodyCtx = { sessionId, onOpenShell, planBlockId, live, rowOverride: rowOverride ?? null, sent, blocks: turn.blocks };
+  const body =
+    fold === null
+      ? renderBody(turn.blocks.map((b, index) => ({ kind: 'block', block: b, index, failed: false })), ctx)
+      : renderBody(fold.segments, ctx, {
+          focus: density === 'focus',
+          workOpen,
+          toggleWork,
+          leaving,
+        });
 
   if (turn.role === 'user') {
     // FRAN-43: no card. A 2px rule down the left edge and a quiet label
@@ -123,7 +170,9 @@ function TurnImpl({
           <span className="turn__rule" />
           {meta !== '' && <span className="turn__meta">{meta}</span>}
         </div>
-        <div className="turn__body">{body}</div>
+        <FoldPinContext.Provider value={density === 'focus' ? pin : null}>
+          <div className="turn__body">{body}</div>
+        </FoldPinContext.Provider>
       </div>
     </div>
   );
@@ -131,21 +180,44 @@ function TurnImpl({
 
 export default memo(TurnImpl);
 
+const EMPTY_SET: ReadonlySet<string> = new Set();
+const NO_STEPS: never[] = [];
+
+/** FRAN-60: when this turn was seen streaming, and when it was seen to stop. */
+function useWatchedSpan(live: boolean): { start: number | undefined; end: number | undefined } {
+  const span = useRef<{ start: number | undefined; end: number | undefined }>({ start: undefined, end: undefined });
+  if (live && span.current.start === undefined) span.current = { start: Date.now(), end: undefined };
+  else if (!live && span.current.start !== undefined && span.current.end === undefined) span.current = { ...span.current, end: Date.now() };
+  return span.current;
+}
+
+interface BodyCtx {
+  sessionId: string;
+  onOpenShell: (() => void) | undefined;
+  planBlockId: string | undefined;
+  live: boolean;
+  rowOverride: ToolRowOverride | null;
+  sent: boolean;
+  blocks: TurnBlock[];
+}
+
+interface FocusCtx {
+  focus: boolean;
+  workOpen: boolean;
+  toggleWork: () => void;
+  /** Steps sliding into the work line right now (WorkLine.useFoldingOut). */
+  leaving: ToolConversationBlock[];
+}
+
 /**
- * Lay the turn's blocks out, collapsing each run of consecutive tool calls onto
- * one rail. Prose and dispatches break a run — they are what the run is being
- * indented UNDER, so folding them in would lose the ordering that makes a turn
- * readable as "said this, did that, then said this".
+ * Lay the turn's segments out, collapsing each run of consecutive visible tool
+ * calls onto one rail. Prose and dispatches break a run — they are what the run
+ * is being indented UNDER, so folding them in would lose the ordering that
+ * makes a turn readable as "said this, did that, then said this". In Focus
+ * (FRAN-60) the finished steps arrive already folded into one `work` segment.
  */
-function renderBody(
-  blocks: TurnBlock[],
-  sessionId: string,
-  onOpenShell: (() => void) | undefined,
-  planBlockId: string | undefined,
-  live: boolean,
-  rowOverride: ToolRowOverride | null,
-  sent: boolean,
-) {
+function renderBody(segments: FoldSegment[], ctx: BodyCtx, focus?: FocusCtx) {
+  const { sessionId, onOpenShell, planBlockId, live, rowOverride, sent, blocks } = ctx;
   // FRAN-42: every piece but the rail sits in an <Arrive> (always rendered, so
   // the tree never changes shape); a rail's rows arrive one by one inside it
   // (ToolRow), which is what lets a row appended to an existing rail fade in.
@@ -161,8 +233,35 @@ function renderBody(
     out.push(<ToolRail key={`rail:${run[0]!.blockId}`} blocks={run} sessionId={sessionId} onOpenShell={onOpenShell} />);
     run = [];
   };
-  for (let i = 0; i < blocks.length; i++) {
-    const b = blocks[i]!;
+  for (const seg of segments) {
+    if (seg.kind === 'work') {
+      flush();
+      // Keyed by the turn, not by a step: the line keeps its open state (and
+      // the rows open inside it) however many steps fold in after it opened.
+      out.push(
+        <WorkLine
+          key="work"
+          steps={seg.steps}
+          summary={seg.summary}
+          blocks={blocks}
+          open={focus?.workOpen ?? false}
+          onToggle={focus?.toggleWork ?? noop}
+          sessionId={sessionId}
+          onOpenShell={onOpenShell}
+        />,
+      );
+      for (const b of focus?.leaving ?? []) {
+        out.push(
+          <div key={`fold:${b.blockId}`} className="work-fold-out" aria-hidden="true">
+            <div className="work-fold-out__inner toolrail">
+              <ToolRow b={b} />
+            </div>
+          </div>,
+        );
+      }
+      continue;
+    }
+    const b = seg.block;
     // plan-view: the latest plan breaks the run and stands as its own card;
     // an earlier one stays a compact row on the rail.
     if (b.kind === 'tool' && b.blockId === planBlockId && b.plan !== undefined) {
@@ -175,6 +274,12 @@ function renderBody(
       out.push(piece(b.blockId, <div className="turn__override">{rowOverride.node}</div>));
       continue;
     }
+    // FRAN-60 · Errors: in Focus a failed step stands alone, with its first error line.
+    if (b.kind === 'tool' && seg.failed && focus?.focus === true) {
+      flush();
+      out.push(piece(b.blockId, <FailedStep b={b} sessionId={sessionId} onOpenShell={onOpenShell} />));
+      continue;
+    }
     if (b.kind === 'tool') {
       run.push(b);
       continue;
@@ -182,9 +287,11 @@ function renderBody(
     flush();
     if (b.kind === 'user') out.push(piece(b.blockId, <UserBody b={b} />));
     else if (b.kind === 'assistant') out.push(piece(b.blockId, <AssistantBody b={b} />));
-    else if (b.kind === 'thinking') out.push(piece(b.blockId, <ThinkingBody b={b} durationMs={thinkingDurationMs(blocks, i)} />));
+    else if (b.kind === 'thinking') out.push(piece(b.blockId, <ThinkingBody b={b} durationMs={thinkingDurationMs(blocks, seg.index)} />));
     else out.push(piece(b.blockId, <SubagentBanner b={b} />));
   }
   flush();
   return out;
 }
+
+function noop() {}
