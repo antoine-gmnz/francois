@@ -12,6 +12,7 @@
 // queue (FRAN-18+) are the first callers of most of these types.
 #![allow(dead_code)]
 
+pub(crate) mod allow;
 pub(crate) mod persist;
 
 use crate::cli::gate::SpawnRequestId;

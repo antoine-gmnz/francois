@@ -83,6 +83,7 @@ pub(super) fn context(generation: u64, resume: Option<&str>) -> TurnContext {
         worktree_distro: None,
         account_id: "fixture-account".into(),
         allow_git: false,
+        orchestrator: false,
         resume: resume.map(String::from),
         system_prompt: None,
         extra_args: vec![],
