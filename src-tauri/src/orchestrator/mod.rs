@@ -7,17 +7,27 @@
 //!    and the FR-24 restart normalisation.
 //!  * `prompt.rs` — FR-4's appended text, pure.
 //!  * `turn.rs` — the per-turn argv (FR-3/FR-4), pure.
+//!  * `policy.rs` — FR-7 checks and FR-8 resolution over a snapshot, pure.
+//!  * `argv.rs` — FR-11's canonical plan command line, pure.
+//!  * `branch.rs` — the plan-time branch check (FR-7/FR-10), pure.
+//!  * `fleet.rs` — accepted steps and the `FleetState` view, pure.
+//!  * `gate.rs` — `OrchestratorGate` (FR-6..FR-11, FR-13) over `GateHost`.
 //!
 //! Everything here depends only on leaves (`ipc`, `cli::gate`); `session`
 //! depends on it, never the reverse. The commands that need the engine
 //! (`orchestrator_create`, `orchestrator_config`, the FR-2 validation ladder,
 //! the FR-27 guards) therefore live in `session/commands/orchestrator.rs` and
 //! `orchestrator_validate.rs` — the conventions gate forbids the cycle.
-// reason: OR-1 lands the model and persistence only; the commands, gate and
-// queue (FRAN-18+) are the first callers of most of these types.
+// reason: OR-1..OR-4 land the model, persistence, create and the gate; the
+// queue and fleet commands (OR-5, FRAN-21) are the first callers of the rest.
 #![allow(dead_code)]
 
+pub(crate) mod argv;
+pub(crate) mod branch;
+pub(crate) mod fleet;
+pub(crate) mod gate;
 pub(crate) mod persist;
+pub(crate) mod policy;
 pub(crate) mod prompt;
 pub(crate) mod turn;
 

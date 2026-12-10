@@ -137,7 +137,8 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   session gets `detail.reason: 'notOrchestrator'`. The tree is one level deep in v1.
 - **FR-7 Policy checks.** The gate checks the whole request before parking or creating anything.
   The first failure refuses the entire request with `CLI_CAPABILITY_DENIED`,
-  `detail: { reason, step? }`. The checks are:
+  `detail: { reason, step? }`. The checks run **in the order listed below, each across every
+  step in plan order**, and the first failure wins (§10.7). The checks are:
   - **`scope`**: `step.project` must resolve to a scope project, by id or by name
     (case-insensitive). An omitted `project` is allowed only when the scope holds exactly one
     project.
@@ -148,6 +149,14 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   - **`budget`**: `tokensUsed` must be below `tokenBudget`.
   - **`pending`**: no other request from the same orchestrator may already be `awaitingApproval`.
   - **`paused`**: the fleet must not be paused.
+
+  After the policy checks and FR-8 resolution, a **branch shape check** runs on every worktree
+  step's resolved branch (agent-supplied or the default `orch/…/<step>`): it must satisfy
+  `git check-ref-format --branch` (no `..`; no ASCII control character, space, `~ ^ : ? * [ \`;
+  no leading or trailing `/`, no `//`; no component starting with `.` or ending in `.lock`; no
+  `@{`; not `@`; no trailing `.`; and no leading `-`) and be unique within the plan. A failure is
+  `INVALID_INPUT` with `detail: { step, field: 'branch' }` — a shape error, not a
+  `GateDeniedReason` — and the whole request is refused with nothing parked (§10.8).
 - **FR-8 Resolution.** Each accepted step resolves against `childDefaults`: `model ?? defaults.modelId ??
   project default`, `permissionMode ?? defaults.permissionMode`,
   `worktree ?? defaults.worktree`, `baseRef ?? defaults.baseRef ?? project default branch`, and
@@ -160,7 +169,9 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   core runs cli-companion FR-22's shape checks and FR-7's policy checks on **every** step before
   writing, and any failure rejects the whole edit. `after` holds indexes into the **new** order.
   The frontend remaps them on reorder and strips a dropped step from its dependents. The core
-  rejects a dangling or forward reference. An edited plan re-renders its argv (FR-11).
+  rejects a dangling or forward reference. FR-7's branch shape check runs on the edited plan
+  too, and a failure (`INVALID_INPUT { step, field: 'branch' }`) leaves the pending plan
+  unchanged. An edited plan re-renders its argv (FR-11).
 - **FR-11 Canonical argv.** The card shows the plan as a `francois` command line. It is rendered
   by the core from the **resolved** request, never echoed from what the agent typed:
   `francois session spawn --parent <name>` followed by the flags whose value is identical across
@@ -544,6 +555,21 @@ The full brief will be authored to `specs/design/orchestrator.md` on freeze.
 6. **Approve is `⌘⏎` while the plan card or PROPOSED PLAN has focus.** *Edit plan* puts the
    PROPOSED PLAN pane into edit mode (pencil, ×, drag, *+ Add*). Until then the cards are
    read-only.
+7. **Check order (2026-12-10).** FR-7's checks run in their listed order — `scope`,
+   `escalation`, `model`, `limit`, `budget`, `pending`, `paused` — each across every step in plan
+   order, and the first failure wins. So an out-of-scope step is reported as `scope` even when
+   the fleet is also paused, and the agent always fixes the most specific problem first.
+8. **Branches are validated at plan time (2026-12-10).** The resolved branch of every worktree
+   step is checked against `git check-ref-format` rules and for uniqueness within the plan when
+   the plan is submitted and on every Edit plan, not first at worktree creation (FR-12). A bad
+   branch then comes back to the agent as `INVALID_INPUT { step, field: 'branch' }` and it can
+   re-plan, instead of a step failing after approval. The check is pure (no `git` call), so it
+   cannot see branches already used by other worktrees: that stays FR-12's
+   `WORKTREE_BRANCH_IN_USE` (§7.4).
+9. **Approving a stale plan (2026-12-10).** The FR-7 checks run when a plan is submitted and when
+   it is edited, not again at approval. A plan parked before the limits were lowered, the fleet
+   was paused or the budget ran out is still accepted on approve. Its steps join the fleet
+   `queued`, and the FR-15 queue decides when — or whether — they start.
 
 ## Rollback
 

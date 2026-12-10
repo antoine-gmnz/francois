@@ -1,0 +1,165 @@
+//! orchestrator §6: the pure halves of the fleet the gate touches — turning an
+//! accepted plan into `FleetStep`s, and the `FleetState` view (with its
+//! memory-only meters, FR-17/FR-23) the `fleet.update` event carries.
+
+use super::persist::PersistedFleet;
+use super::{FleetMeters, FleetState, FleetStep, FleetStepState, SpawnPlan};
+
+/// FR-12 (the part OR-4 owns): every step of an accepted plan joins the fleet
+/// as `queued`, keyed `${requestId}:${index}`, its `after` turned into keys.
+/// Starting them is the queue's (FR-15, OR-5).
+pub(crate) fn queued_steps(plan: &SpawnPlan) -> Vec<FleetStep> {
+    let key = |i: u32| format!("{}:{i}", plan.request_id);
+    plan.steps
+        .iter()
+        .zip(1u32..)
+        .map(|(step, index)| FleetStep {
+            key: key(index),
+            request_id: plan.request_id.clone(),
+            index,
+            step: step.clone(),
+            state: FleetStepState::Queued,
+            session_id: None,
+            after_keys: step.after.iter().map(|&a| key(a)).collect(),
+            error: None,
+        })
+        .collect()
+}
+
+/// FR-7 `limit`: started, done or queued steps count; dropped and failed don't.
+pub(crate) fn live_steps(steps: &[FleetStep]) -> u32 {
+    let n = steps
+        .iter()
+        .filter(|s| {
+            matches!(
+                s.state,
+                FleetStepState::Queued | FleetStepState::Active | FleetStepState::Done
+            )
+        })
+        .count();
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// FR-17: the sum of the children's cumulative input + output tokens. A
+/// `None` counter counts as 0 and makes the sum partial.
+pub(crate) fn sum_tokens(
+    children: impl IntoIterator<Item = (Option<u64>, Option<u64>)>,
+) -> (u64, bool) {
+    children
+        .into_iter()
+        .fold((0, false), |(sum, partial), (i, o)| {
+            (
+                sum.saturating_add(i.unwrap_or(0))
+                    .saturating_add(o.unwrap_or(0)),
+                partial || i.is_none() || o.is_none(),
+            )
+        })
+}
+
+/// The `FleetState` of an orchestrator.
+pub(crate) fn state_of(
+    orchestrator_id: &str,
+    fleet: &PersistedFleet,
+    pending: Option<SpawnPlan>,
+    (tokens_used, tokens_partial): (u64, bool),
+) -> FleetState {
+    let limits = &fleet.config.limits;
+    let active = fleet
+        .steps
+        .iter()
+        .filter(|s| s.state == FleetStepState::Active)
+        .count();
+    FleetState {
+        orchestrator_id: orchestrator_id.to_string(),
+        paused: fleet.paused,
+        pending,
+        steps: fleet.steps.clone(),
+        meters: FleetMeters {
+            active: u32::try_from(active).unwrap_or(u32::MAX),
+            max_parallel: limits.max_parallel,
+            sessions: live_steps(&fleet.steps),
+            max_sessions: limits.max_sessions,
+            tokens_used,
+            tokens_partial,
+            token_budget: limits.token_budget,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::orchestrator::testutil::{config, plan_step, step};
+
+    fn plan() -> SpawnPlan {
+        let mut b = plan_step("b");
+        b.after = vec![1];
+        SpawnPlan {
+            request_id: "r9".into(),
+            orchestrator_id: "o".into(),
+            created_at: 1,
+            steps: vec![plan_step("a"), b],
+            argv: String::new(),
+        }
+    }
+
+    #[test]
+    fn an_accepted_plan_joins_the_fleet_queued_with_keyed_dependencies() {
+        let steps = queued_steps(&plan());
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0].key, "r9:1");
+        assert_eq!(steps[1].key, "r9:2");
+        assert_eq!(steps[1].index, 2);
+        assert_eq!(steps[1].after_keys, vec!["r9:1".to_string()]);
+        assert!(steps.iter().all(|s| s.state == FleetStepState::Queued
+            && s.session_id.is_none()
+            && s.request_id == "r9"));
+    }
+
+    #[test]
+    fn live_steps_skip_dropped_and_failed() {
+        let steps = vec![
+            step(1, FleetStepState::Queued, None),
+            step(2, FleetStepState::Active, Some("c")),
+            step(3, FleetStepState::Done, Some("d")),
+            step(4, FleetStepState::Failed, None),
+            step(5, FleetStepState::Dropped, None),
+        ];
+        assert_eq!(live_steps(&steps), 3);
+    }
+
+    #[test]
+    fn tokens_sum_input_and_output_and_flag_unknown_counters() {
+        assert_eq!(
+            sum_tokens([(Some(10), Some(5)), (Some(1), Some(1))]),
+            (17, false)
+        );
+        assert_eq!(sum_tokens([(Some(10), None)]), (10, true));
+        assert_eq!(sum_tokens(std::iter::empty()), (0, false));
+    }
+
+    #[test]
+    fn state_of_carries_limits_and_counts_into_the_meters() {
+        let fleet = PersistedFleet {
+            config: config(),
+            paused: true,
+            steps: vec![
+                step(1, FleetStepState::Active, Some("c")),
+                step(2, FleetStepState::Queued, None),
+                step(3, FleetStepState::Failed, None),
+            ],
+        };
+        let s = state_of("o", &fleet, Some(plan()), (42, true));
+        assert_eq!(s.orchestrator_id, "o");
+        assert!(s.paused);
+        assert_eq!(s.pending.unwrap().request_id, "r9");
+        assert_eq!(s.steps.len(), 3);
+        let m = s.meters;
+        assert_eq!((m.active, m.sessions), (1, 2));
+        assert_eq!(
+            (m.max_parallel, m.max_sessions, m.token_budget),
+            (4, 8, 3_000_000)
+        );
+        assert_eq!((m.tokens_used, m.tokens_partial), (42, true));
+    }
+}

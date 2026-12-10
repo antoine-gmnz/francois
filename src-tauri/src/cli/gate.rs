@@ -69,6 +69,16 @@ pub(crate) enum SpawnRequestState {
     },
 }
 
+impl SpawnRequestState {
+    pub(crate) fn request_id(&self) -> &SpawnRequestId {
+        match self {
+            Self::AwaitingApproval { request_id }
+            | Self::Accepted { request_id, .. }
+            | Self::Denied { request_id, .. } => request_id,
+        }
+    }
+}
+
 /// The authenticated caller of a spawn: the session whose token was presented
 /// (FR-13). The parent of every spawned session (FR-23).
 #[derive(Clone, Debug, PartialEq)]
@@ -77,7 +87,6 @@ pub(crate) struct CallerSession {
 }
 
 /// The only thing `orchestrator` replaces.
-#[allow(dead_code)] // reason: orchestrator replaces DenyAllGate and calls state/subscribe; session.wait --request is FRAN-13
 pub(crate) trait SpawnGate: Send + Sync {
     fn submit(
         &self,
@@ -94,7 +103,13 @@ pub(crate) trait SpawnGate: Send + Sync {
     fn subscribe(&self) -> mpsc::Receiver<SpawnRequestState>;
 }
 
-/// v1 gate: refuses everything.
+/// Managed state: the gate the app serves (orchestrator FR-6). Owned here, as
+/// a trait object, so `cli` never names `orchestrator` (which names `cli`);
+/// the crate root fills it. Absent ⇒ `DenyAllGate`.
+pub(crate) struct GateSlot(pub(crate) std::sync::Arc<dyn SpawnGate>);
+
+/// v1 gate: refuses every spawn. No request ever exists, so asking after one
+/// is asking after someone else's (`CLI_CALLER_INVALID`).
 pub(crate) struct DenyAllGate;
 
 fn denied() -> AppError {
@@ -115,9 +130,12 @@ impl SpawnGate for DenyAllGate {
     fn state(
         &self,
         _caller: &CallerSession,
-        _id: &SpawnRequestId,
+        id: &SpawnRequestId,
     ) -> Result<SpawnRequestState, AppError> {
-        Err(denied())
+        Err(AppError::new(
+            ErrorCode::CliCallerInvalid,
+            format!("spawn request {id} does not belong to this session"),
+        ))
     }
     fn subscribe(&self) -> mpsc::Receiver<SpawnRequestState> {
         // The sender is dropped at once: nothing will ever be sent.
@@ -153,19 +171,36 @@ mod tests {
     }
 
     #[test]
-    fn deny_all_refuses_submit_and_state_with_the_pinned_message() {
+    fn deny_all_refuses_submit_with_the_pinned_message() {
         let g = DenyAllGate;
         let req = SessionSpawnParams { steps: vec![] };
-        for e in [
-            g.submit(&caller(), req).unwrap_err(),
-            g.state(&caller(), &"r".to_string()).unwrap_err(),
+        let v = serde_json::to_value(g.submit(&caller(), req).unwrap_err()).unwrap();
+        assert_eq!(v["code"], "CLI_CAPABILITY_DENIED");
+        assert_eq!(
+            v["message"],
+            "session spawn is not enabled for this session"
+        );
+        // No request exists, so none is the caller's.
+        let v = serde_json::to_value(g.state(&caller(), &"r".to_string()).unwrap_err()).unwrap();
+        assert_eq!(v["code"], "CLI_CALLER_INVALID");
+    }
+
+    #[test]
+    fn request_id_reads_every_variant() {
+        for s in [
+            SpawnRequestState::AwaitingApproval {
+                request_id: "a".into(),
+            },
+            SpawnRequestState::Accepted {
+                request_id: "a".into(),
+                steps: vec![],
+            },
+            SpawnRequestState::Denied {
+                request_id: "a".into(),
+                reason: None,
+            },
         ] {
-            let v = serde_json::to_value(&e).unwrap();
-            assert_eq!(v["code"], "CLI_CAPABILITY_DENIED");
-            assert_eq!(
-                v["message"],
-                "session spawn is not enabled for this session"
-            );
+            assert_eq!(s.request_id(), "a");
         }
     }
 

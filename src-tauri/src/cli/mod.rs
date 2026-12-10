@@ -22,7 +22,7 @@
 pub(crate) mod gate;
 mod methods;
 mod resolve;
-mod spawn;
+pub(crate) mod spawn;
 mod transport;
 #[cfg(unix)]
 mod transport_unix;
@@ -181,6 +181,12 @@ impl Host for AppHost {
             .cli_changes()
             .wait_past(seen, timeout)
     }
+    fn spawn_gate(&self) -> &dyn gate::SpawnGate {
+        match self.0.try_state::<gate::GateSlot>() {
+            Some(slot) => slot.inner().0.as_ref(),
+            None => &gate::DenyAllGate,
+        }
+    }
 }
 
 /// Managed state: the socket file this instance owns (unix), so `stop` unlinks
@@ -262,6 +268,8 @@ pub(crate) mod testutil {
         pub tokens: Vec<(String, String)>,
         pub states: Mutex<Vec<(String, String)>>,
         pub signal: crate::session::CliChangeSignal,
+        /// The spawn gate; `None` ⇒ `DenyAllGate`.
+        pub gate: Option<Arc<dyn gate::SpawnGate>>,
     }
 
     impl FakeHost {
@@ -340,6 +348,12 @@ pub(crate) mod testutil {
         }
         fn wait_change(&self, seen: u64, timeout: Duration) -> u64 {
             self.signal.wait_past(seen, timeout)
+        }
+        fn spawn_gate(&self) -> &dyn gate::SpawnGate {
+            match &self.gate {
+                Some(g) => g.as_ref(),
+                None => &gate::DenyAllGate,
+            }
         }
     }
 }
