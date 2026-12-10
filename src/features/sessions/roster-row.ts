@@ -180,3 +180,10 @@ export function runningContextFigure(session: SessionMeta): string {
     ? `${formatContextTokens(session.contextUsedTokens)}/${formatContextTokens(session.contextLimitTokens)}`
     : formatContextTokens(session.contextUsedTokens);
 }
+
+/** What a NEEDS YOU row says when there is no ask to answer inline. */
+export function attentionNote(session: SessionMeta): string {
+  if (session.status === 'error') return session.errorMessage || 'The turn failed.';
+  if (session.status === 'awaiting_input') return 'Asked you a question.';
+  return 'Waiting on an approval.';
+}

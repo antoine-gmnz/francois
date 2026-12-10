@@ -9,6 +9,8 @@ import type { BlockId, SessionEvent, SessionId, SessionStatus } from '../../../c
 import { isBusyStatus } from '../../../contract/fleet-board';
 import type { NotifyTrigger } from '../../../contract/notifications';
 import { isSettleStatus } from '../../../contract/notifications';
+import type { OrchestratorEvent } from '../../../contract/orchestrator';
+import { spawnPlanLabel } from '../../lib/orchestrator-attention';
 import { subscribeSessionEvents } from '../../lib/session-events';
 
 export interface DeriveState {
@@ -59,14 +61,37 @@ export function deriveTrigger(e: SessionEvent, state: DeriveState): NotifyTrigge
   }
 }
 
+/** orchestrator FR-21: the last pending requestId seen per orchestrator (absent = none). */
+export interface PlanDeriveState {
+  lastRequest: Map<SessionId, string | undefined>;
+}
+
+/**
+ * orchestrator FR-21 — "a plan became pending": the fleet's `pending` went from absent to
+ * present, or its requestId changed. Fires once per request, never on the many `fleet.update`s
+ * (meters, step states) that carry the same pending plan. It rides the approval kind, so it is
+ * the same class — banner and cue — as a session blocked on an approval; the contract's
+ * NotifyTrigger union has no plan kind, and the body reads "<name> · needs approval: spawn N
+ * sessions". Derived from events only, never from a hydrate, so a fetch racing the event cannot
+ * swallow the notification.
+ */
+export function derivePlanTrigger(e: OrchestratorEvent, state: PlanDeriveState): NotifyTrigger | null {
+  if (e.type !== 'fleet.update') return null;
+  const { orchestratorId, pending } = e.fleet;
+  const previous = state.lastRequest.get(orchestratorId);
+  state.lastRequest.set(orchestratorId, pending?.requestId);
+  if (!pending || pending.requestId === previous) return null;
+  return { class: 'attention', kind: 'approval', sessionId: orchestratorId, toolName: spawnPlanLabel(pending.steps.length) };
+}
+
 // ---------- runtime wiring (FR-2/FR-3): one subscription, many sinks ----------
 
 const deriveState: DeriveState = { lastStatus: new Map(), seenAsks: new Set() };
+const planState: PlanDeriveState = { lastRequest: new Map() };
 const sinks: Array<(t: NotifyTrigger) => void> = [];
 let subscribed = false;
 
-function handleSessionEvent(e: SessionEvent): void {
-  const trigger = deriveTrigger(e, deriveState);
+function dispatch(trigger: NotifyTrigger | null): void {
   if (!trigger) return;
   for (const sink of sinks) {
     try {
@@ -75,6 +100,19 @@ function handleSessionEvent(e: SessionEvent): void {
       /* FR-2: a sink that throws never blocks the others */
     }
   }
+}
+
+function handleSessionEvent(e: SessionEvent): void {
+  dispatch(deriveTrigger(e, deriveState));
+}
+
+/**
+ * orchestrator FR-21: the trigger source's second input. Called by the app's ONE subscriber to
+ * francois://orchestrator/event (src/app/orchestrator-feed.ts), which also feeds the
+ * orchestratorStore — this module opens no orchestrator listener of its own.
+ */
+export function consumeOrchestratorEvent(e: OrchestratorEvent): void {
+  dispatch(derivePlanTrigger(e, planState));
 }
 
 /**

@@ -4,6 +4,8 @@ import type { EditorId } from '../../../contract/open-in-vscode';
 import { filterSessionsInProject } from '../../lib/session-scope';
 import { sessionOpenInEditor, sessionRemove, sessionWorktreeRemove, sessionWorktreeStatus } from '../../lib/api';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
+import { pendingOrchestratorIds } from '../../lib/orchestrator-attention';
+import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { focusedSessionId, MAX_PANES, paneCount, paneIndicesOf } from '../../lib/layoutStore';
 import { EMPTY_PANEL_COUNTS, type CountedPane } from '../../lib/panelCountsStore';
 import { abbreviate } from '../../lib/path';
@@ -15,6 +17,7 @@ import { visibleSessions } from '../projects/projects';
 import { getEditorList } from './editors';
 import { FilterInput } from './FilterInput';
 import { loadCollapsedTiers, persistCollapsedTiers, withGroupTiers } from './group-tier';
+import { placeOrchestratorChildren } from './orchestrator-placement';
 import { groupKeyFor, sortSessionsByProject } from './roster-groups';
 import { paneBadgeLabel } from './roster-row';
 import { RosterGate } from './RosterGate';
@@ -122,7 +125,13 @@ export default function Sidebar({ home }: { home: string }) {
   const unseenTurns = useStore((s) => s.unseenTurns);
   // cohorte-native-v4 FR-35: a session linked to a waiting Cohorte feature joins WAITING ON YOU.
   const cohorte = useCohorteRoster(inScope, projects.find((p) => p.id === activeProjectId)?.root ?? null);
-  const forceAttention = useMemo(() => new Set(cohorte.bySession.keys()), [cohorte]);
+  // orchestrator FR-21: an orchestrator with a pending plan joins it too (fleets are hydrated
+  // app-wide by src/app/orchestrator-feed.ts, so this holds without opening the session).
+  const fleets = useOrchestratorStore((s) => s.fleets);
+  const forceAttention = useMemo(
+    () => new Set([...cohorte.bySession.keys(), ...pendingOrchestratorIds(inScope, fleets)]),
+    [cohorte, inScope, fleets],
+  );
   const stateNodes = useMemo(
     () => groupSessionsByState(inScope, unseenTurns, forceAttention),
     [inScope, unseenTurns, forceAttention],
@@ -131,9 +140,12 @@ export default function Sidebar({ home }: { home: string }) {
 
   // roster-group-tier: the innermost tier, nested inside every state band —
   // paint only, derived per render from the already-registered projects/groups.
-  const groupedStateNodes = useMemo(
-    () => withGroupTiers(stateNodes, projects, groupRegistry),
-    [stateNodes, projects, groupRegistry],
+  // orchestrator FR-20: children nest under their orchestrator when they share its painted list,
+  // otherwise carry a `via` line; queued steps ride along as placeholders. Reorders the lists
+  // in place, so the cursor flatten below still matches the painted order.
+  const { nodes: groupedStateNodes, placement } = useMemo(
+    () => placeOrchestratorChildren(withGroupTiers(stateNodes, projects, groupRegistry), sessions, fleets),
+    [stateNodes, projects, groupRegistry, sessions, fleets],
   );
   const [collapsedTiers, setCollapsedTiers] = useState<ReadonlySet<string>>(loadCollapsedTiers);
 
@@ -150,7 +162,8 @@ export default function Sidebar({ home }: { home: string }) {
   // is more than one to tell apart.
   const projectLabels = useMemo(() => {
     const byId = new Map<string, string>();
-    for (const session of inScope) byId.set(session.id, groupKeyFor(session, projects).label);
+    // An orchestrator's scratch cwd is no project (FR-28) — it must not make the roster look multi-project.
+    for (const session of inScope) if (!session.orchestrator) byId.set(session.id, groupKeyFor(session, projects).label);
     return byId;
   }, [inScope, projects]);
   const manyProjects = useMemo(() => new Set(projectLabels.values()).size > 1, [projectLabels]);
@@ -402,6 +415,7 @@ export default function Sidebar({ home }: { home: string }) {
           home={home}
           now={now}
           cohorte={cohorte}
+          placement={placement}
           cursorIndex={focused ? rowCursor : -1}
           activeSessionId={activeSessionId}
           derived={derived}
