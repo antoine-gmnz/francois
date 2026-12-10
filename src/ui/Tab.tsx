@@ -27,9 +27,11 @@ export interface TabProps {
   size?: TabSize;
   title?: string;
   className?: string;
+  /** Not selectable right now (e.g. a create in flight); keeps its face. */
+  disabled?: boolean;
 }
 
-export function Tab({ selected, onSelect, children, icon, count, size = 'md', title, className }: TabProps): JSX.Element {
+export function Tab({ selected, onSelect, children, icon, count, size = 'md', title, className, disabled }: TabProps): JSX.Element {
   const showCount = count !== undefined && count !== 0 && count !== '';
   return (
     <button
@@ -38,6 +40,7 @@ export function Tab({ selected, onSelect, children, icon, count, size = 'md', ti
       aria-selected={selected}
       title={title}
       className={tabClassName(selected, size, className)}
+      disabled={disabled}
       onClick={onSelect}
     >
       {icon}

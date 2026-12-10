@@ -62,10 +62,11 @@ const LIVE: Partial<Record<SessionStatus, ScopeRowState>> = {
 /** Blocked on you outranks running: the glyph shows what most needs you. */
 const STATE_RANK: Record<ScopeRowState, number> = { approval: 3, question: 2, running: 1 };
 
-function liveState(sessions: readonly SessionMeta[]): ScopeRowState | null {
+function liveState(sessions: readonly SessionMeta[], attentionIds: ReadonlySet<string>): ScopeRowState | null {
   let best: ScopeRowState | null = null;
   for (const s of sessions) {
-    const state = LIVE[s.status];
+    // orchestrator FR-21: a pending plan waits on your approval, whatever the turn's status.
+    const state = attentionIds.has(s.id) ? 'approval' : LIVE[s.status];
     if (state && (!best || STATE_RANK[state] > STATE_RANK[best])) best = state;
   }
   return best;
@@ -99,6 +100,8 @@ export function projectScopeView(
   pinnedIds: readonly ProjectId[],
   query: string,
   limit = SCOPE_ROW_LIMIT,
+  /** orchestrator FR-21: sessions that need you without a blocked status (a pending plan). */
+  attentionIds: ReadonlySet<string> = new Set(),
 ): ScopePickerView {
   const rows = projects
     .filter((p) => matchesScopeQuery(p.name, query))
@@ -108,7 +111,7 @@ export function projectScopeView(
         id: p.id,
         name: p.name,
         count: mine.length,
-        state: liveState(mine),
+        state: liveState(mine, attentionIds),
         missing: !p.rootExists,
         pinned: pinnedIds.includes(p.id),
         sessions: orderRowSessions(mine),

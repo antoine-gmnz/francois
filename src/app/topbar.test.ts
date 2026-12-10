@@ -55,7 +55,7 @@ describe('the drop order', () => {
   });
 
   it('never drops the three controls whose absence would be dangerous', () => {
-    expect([...TOPBAR_NEVER_DROPS]).toEqual(['projectChip', 'statusPill', 'views', 'stop']);
+    expect([...TOPBAR_NEVER_DROPS]).toEqual(['projectChip', 'statusPill', 'views', 'stop', 'pauseFleet', 'stopAll']);
     for (const item of TOPBAR_NEVER_DROPS) {
       expect(TOPBAR_DROP_ORDER).not.toContain(item as never);
     }

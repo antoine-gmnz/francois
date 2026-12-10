@@ -31,6 +31,12 @@ export interface OrchestratorStoreState {
   applyEvent: (e: OrchestratorEvent) => void;
   /** Drops everything held for `id` (the orchestrator left the session list). */
   forget: (id: SessionId) => void;
+  /**
+   * Runs a command that answers with the fleet (startNow, dropStep, setPaused, stopAll,
+   * setLimits) and stores that answer — unless a `fleet.update` landed meanwhile (newer) or the
+   * id was forgotten. Never rejects: a rejected call resolves to an INTERNAL error.
+   */
+  runFleetCommand: (id: SessionId, call: () => Promise<Result<FleetState>>) => Promise<Result<FleetState>>;
 }
 
 function without<T>(record: Readonly<Record<string, T>>, id: string): Readonly<Record<string, T>> {
@@ -82,6 +88,18 @@ export function createOrchestratorStore(api: OrchestratorFetchers): UseBoundStor
       const nextFleets = without(fleets, id);
       const nextConfigs = without(configs, id);
       if (nextFleets !== fleets || nextConfigs !== configs) set({ fleets: nextFleets, configs: nextConfigs });
+    },
+
+    runFleetCommand: async (id, call) => {
+      const life = lives.get(id) ?? 0;
+      const seen = events.get(id) ?? 0;
+      const res = await call().catch(
+        (e: unknown): Result<FleetState> => ({ ok: false, error: { code: 'INTERNAL', message: e instanceof Error ? e.message : 'Could not reach the core' } }),
+      );
+      if (res.ok && (lives.get(id) ?? 0) === life && (events.get(id) ?? 0) === seen) {
+        set((s) => ({ fleets: { ...s.fleets, [id]: res.data } }));
+      }
+      return res;
     },
   }));
 }

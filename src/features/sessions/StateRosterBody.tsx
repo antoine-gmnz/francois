@@ -15,12 +15,11 @@
 // context) lives in the row's hover title (rowTitle) — moved, not lost.
 
 import { GitPullRequest, GitPullRequestDraft } from 'lucide-react';
-import { useState } from 'react';
-import type { PermissionDecision, SessionMeta } from '../../../contract/common';
+import type { SessionMeta } from '../../../contract/common';
 import { formatRelativeTime, type SessionDerived } from '../../../contract/fleet-board';
-import { permissionsDecide } from '../../lib/api';
-import { askReasonLine, permissionActions, writesRule } from '../../lib/permission-actions';
-import { requestReplyPending, submitRequestReply } from '../../lib/request-replies';
+import { askLine } from '../../lib/ask-line';
+import { useInlineDecision } from '../../lib/hooks/useInlineDecision';
+import { askReasonLine } from '../../lib/permission-actions';
 import type { RosterAsk } from '../../lib/rosterStore';
 import { useStore } from '../../lib/store';
 import { Button } from '../../ui/Button';
@@ -34,7 +33,7 @@ import '../accounts/accounts.css';
 import type { RosterGroupTier } from './group-tier';
 import { pullMarkerTitle } from './roster-pulls';
 import { activeRetry, retrySubLine } from './retry-status';
-import { askLine, attentionNote, formatLineCount, rowTitle, workLine } from './roster-row';
+import { attentionNote, formatLineCount, rowTitle, workLine } from './roster-row';
 import type { RosterPlacement } from './orchestrator-placement';
 import { OrchestratorRowBody, QueuedStepRow, ViaLine } from './OrchestratorRows';
 import './sidebar.css';
@@ -366,28 +365,9 @@ function AskCard({
   now: number;
   onOpen: () => void;
 }) {
-  const [inFlight, setInFlight] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
+  const { actions, writable, inFlight, failed, decide } = useInlineDecision(session, parked);
   const line = askLine(parked.ask);
   const reason = askReasonLine(parked.ask);
-  const writable = requestReplyPending(session, parked.blockId);
-  const actions = permissionActions(parked.ask.allowedDecisions).filter((a) => !writesRule(a.decision));
-
-  const decide = (decision: PermissionDecision) => {
-    if (inFlight || !writable || !actions.some((a) => a.decision === decision)) return;
-    setInFlight(true);
-    setFailed(null);
-    void submitRequestReply(
-      useStore.getState().sessions.find((s) => s.id === session.id),
-      parked.blockId,
-      () => permissionsDecide(session.id, parked.blockId, decision, 'local'),
-    ).then((res) => {
-      setInFlight(false);
-      // The card clears itself on `permission.resolved`; a failure has to say so
-      // in place, since the row is the only thing on screen that asked.
-      if (!res.ok) setFailed(res.error.message);
-    });
-  };
 
   return (
     <>

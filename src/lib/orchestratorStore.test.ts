@@ -111,6 +111,39 @@ describe('orchestratorStore', () => {
     expect(store.getState().configs.o1).toBeUndefined();
   });
 
+  it('runFleetCommand writes the FleetState a command returns and passes the result through', async () => {
+    const store = createOrchestratorStore(fetchers());
+    const res = await store.getState().runFleetCommand('o1', async () => ({ ok: true, data: fleet('o1', { paused: true }) }));
+    expect(res.ok).toBe(true);
+    expect(store.getState().fleets.o1?.paused).toBe(true);
+  });
+
+  it('runFleetCommand never overwrites a fleet.update that landed while the command was in flight', async () => {
+    const pending = deferred<Result<FleetState>>();
+    const store = createOrchestratorStore(fetchers());
+    const running = store.getState().runFleetCommand('o1', () => pending.promise);
+    store.getState().applyEvent({ type: 'fleet.update', fleet: fleet('o1', { paused: false, steps: [] }) });
+    pending.resolve({ ok: true, data: fleet('o1', { paused: true }) });
+    await running;
+    expect(store.getState().fleets.o1?.paused).toBe(false);
+  });
+
+  it('runFleetCommand leaves the store alone on a refusal, a rejection or a forgotten id', async () => {
+    const store = createOrchestratorStore(fetchers());
+    const refused = await store.getState().runFleetCommand('o1', async () => ({ ok: false, error: { code: 'ORCH_LIMIT_REACHED', message: 'x' } }));
+    expect(refused.ok).toBe(false);
+    const thrown = await store.getState().runFleetCommand('o1', () => Promise.reject(new Error('no core')));
+    expect(thrown.ok).toBe(false);
+    expect(store.getState().fleets.o1).toBeUndefined();
+
+    const pending = deferred<Result<FleetState>>();
+    const running = store.getState().runFleetCommand('o2', () => pending.promise);
+    store.getState().forget('o2');
+    pending.resolve({ ok: true, data: fleet('o2') });
+    await running;
+    expect(store.getState().fleets.o2).toBeUndefined();
+  });
+
   it('forget on an unknown id is a no-op that keeps the same state object', () => {
     const store = createOrchestratorStore(fetchers());
     const before = store.getState().fleets;

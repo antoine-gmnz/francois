@@ -8,17 +8,15 @@
 // trust decision that belongs beside the full tool input in the transcript),
 // Review opens the Changes tab, everything else just opens.
 
-import { useState, type MouseEvent } from 'react';
-import type { PermissionDecision, SessionMeta } from '../../../contract/common';
+import type { MouseEvent } from 'react';
+import type { SessionMeta } from '../../../contract/common';
 import { formatElapsed } from '../../../contract/conversation-view';
 import { formatRelativeTime, type SessionDerived } from '../../../contract/fleet-board';
-import { permissionsDecide } from '../../lib/api';
-import { permissionActions } from '../../lib/permission-actions';
-import { requestReplyPending, submitRequestReply } from '../../lib/request-replies';
+import { askLine } from '../../lib/ask-line';
+import { useInlineDecision } from '../../lib/hooks/useInlineDecision';
 import type { RosterAsk } from '../../lib/rosterStore';
 import { useStore } from '../../lib/store';
 import { StateIcon } from '../../ui/StateIcon';
-import { askLine } from '../sessions/roster-row';
 import {
   askOutput,
   CARD_ACTION,
@@ -113,27 +111,12 @@ function parkedOutput(parked: RosterAsk): string {
 
 /** Once-only Allow · Deny, the same reply path the roster's approval card uses. */
 function AskActions({ session, parked }: { session: SessionMeta; parked: RosterAsk }) {
-  const [inFlight, setInFlight] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
-  const writable = requestReplyPending(session, parked.blockId);
-  const actions = permissionActions(parked.ask.allowedDecisions).filter(
+  // The roster's own reply path, narrowed to the two once-only faces the card has room for.
+  const { actions, writable, inFlight, failed, decide } = useInlineDecision(
+    session,
+    parked,
     (a) => a.decision === 'allowOnce' || a.decision === 'denyOnce',
   );
-
-  const decide = (decision: PermissionDecision) => {
-    if (inFlight || !writable) return;
-    setInFlight(true);
-    setFailed(null);
-    void submitRequestReply(
-      useStore.getState().sessions.find((s) => s.id === session.id),
-      parked.blockId,
-      () => permissionsDecide(session.id, parked.blockId, decision, 'local'),
-    ).then((res) => {
-      setInFlight(false);
-      // The card changes kind on `permission.resolved`; a failure must say so here.
-      if (!res.ok) setFailed(res.error.message);
-    });
-  };
 
   return (
     <span className="ov-card__actions" onClick={(e) => e.stopPropagation()} title={failed ?? undefined}>

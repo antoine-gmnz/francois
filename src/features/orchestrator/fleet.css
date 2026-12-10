@@ -1,0 +1,358 @@
+/* orchestrator §8 "60" — the Fleet pane (Figma "Fleet" 330:31057, light 335:31569) and the
+   Conductor's conducting block (Spawn group 331:30862, Routed to you 331:30913, Waiting
+   331:30923). Colour is state only: cyan = active, violet = needs you, green = done, red =
+   failed, a dashed neutral outline = queued. */
+
+.fleet {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-rail);
+}
+.fleet__gap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ── the meter strip (331:30941) ── */
+.fleet__strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  flex-shrink: 0;
+  min-width: 0;
+  padding: var(--space-12) var(--space-24);
+  border-bottom: 1px solid var(--line-subtle);
+}
+.fleet__counts {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-width: 0;
+  overflow: hidden;
+}
+.fleet__count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font: var(--type-small);
+  white-space: nowrap;
+}
+.fleet__count--running {
+  color: var(--state-running);
+}
+.fleet__count--needsYou {
+  color: var(--state-attention-text);
+}
+.fleet__count--done {
+  color: var(--state-success-text);
+}
+.fleet__count--failed {
+  color: var(--state-danger-text);
+}
+.fleet__meter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex-shrink: 0;
+}
+.fleet__meter-label {
+  color: var(--text-muted);
+  font: var(--type-small);
+  white-space: nowrap;
+}
+.fleet__meter-value {
+  color: var(--text-secondary);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.fleet__bar {
+  background: var(--bg-strong);
+}
+.fleet__bar .meter__fill {
+  background: var(--text-secondary);
+}
+.fleet__bar--running .meter__fill {
+  background: var(--state-running);
+}
+
+/* Limits (FR-27): a small popover with the New task modal's steppers. */
+.fleet__limits {
+  position: relative;
+  flex-shrink: 0;
+}
+.fleet__popover {
+  position: absolute;
+  top: calc(100% + var(--space-6));
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  width: 420px;
+  padding: var(--space-12);
+  border: 1px solid var(--line-default);
+  border-radius: var(--radius-6);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-popover);
+}
+.fleet__popover-note {
+  color: var(--text-faint);
+  font: var(--type-small);
+}
+.fleet__popover-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-8);
+}
+.fleet__error {
+  min-width: 0;
+  color: var(--state-danger-text);
+  font: var(--type-small);
+}
+
+/* ── the cards (331:30975) ── */
+.fleet__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-20) var(--space-24);
+}
+.fleet__empty {
+  color: var(--text-faint);
+  font: var(--type-small);
+}
+.fleet-step {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  min-width: 0;
+}
+.fleet-step__index {
+  flex-shrink: 0;
+  width: 20px;
+  padding-top: var(--space-12);
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+  text-align: center;
+}
+.fleet-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  flex: 1 1 0;
+  min-width: 0;
+  padding: var(--space-12) var(--space-14);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-6);
+  background: var(--bg-card);
+}
+.fleet-card--needsYou {
+  border-color: var(--tint-attention-line);
+  background: var(--tint-attention);
+}
+.fleet-card--queued {
+  border-style: dashed;
+  background: transparent;
+}
+.fleet-card__head,
+.fleet-card__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.fleet-card__name {
+  flex-shrink: 0;
+  max-width: 50%;
+  color: var(--text-primary);
+  font: 600 13px / 17px var(--font-ui);
+}
+.fleet-card--queued .fleet-card__name {
+  color: var(--text-secondary);
+}
+.fleet-card__where {
+  min-width: 0;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+}
+.fleet-card__trailing {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.fleet-card__trailing--active {
+  color: var(--state-running);
+}
+.fleet-card__trailing--needsYou {
+  color: var(--state-attention-text);
+}
+.fleet-card__trailing--done {
+  color: var(--state-success-text);
+}
+.fleet-card__trailing--failed {
+  color: var(--state-danger-text);
+}
+.fleet-card__task {
+  color: var(--text-secondary);
+  font: var(--type-small);
+  overflow-wrap: anywhere;
+}
+/* The recessed block: the tool in flight, or the pending command. */
+.fleet-card__block {
+  min-width: 0;
+  padding: 7px var(--space-10);
+  border-radius: var(--radius-4);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: var(--type-mono);
+}
+.fleet-card__failed {
+  color: var(--state-danger-text);
+  font: var(--type-small);
+  overflow-wrap: anywhere;
+}
+.fleet-card__stats {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex-shrink: 0;
+}
+.fleet-card__add {
+  color: var(--state-success-text);
+  font: var(--type-mono-small);
+}
+.fleet-card__del {
+  color: var(--state-danger-text);
+  font: var(--type-mono-small);
+}
+.fleet-card__files {
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.fleet-card__ctx {
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+}
+.fleet-card__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+}
+.fleet-card__why {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.fleet-card__why--blocked {
+  color: var(--text-secondary);
+}
+.fleet-card__drop {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--radius-3);
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.fleet-card__drop:hover:not(:disabled) {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+.fleet-card__drop:disabled {
+  cursor: default;
+}
+
+/* Below 840px of window: the cards drop their diff/context line, the strip keeps the counts. */
+.fleet--compact .fleet-card__stats {
+  display: none;
+}
+
+/* ── the Conductor's conducting block ── */
+.conducting-log {
+  flex-shrink: 0;
+  max-height: 168px;
+  overflow-y: auto;
+  margin: var(--space-12) var(--space-20) 0;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-6);
+  background: var(--bg-card);
+}
+.conducting-log__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-width: 0;
+  padding: var(--space-8) var(--space-12);
+}
+.conducting-log__row + .conducting-log__row {
+  border-top: 1px solid var(--line-subtle);
+}
+.conducting-log__verb {
+  flex-shrink: 0;
+  color: var(--text-primary);
+  font: var(--type-small-medium);
+}
+.conducting-log__name {
+  flex-shrink: 0;
+  max-width: 40%;
+  color: var(--text-primary);
+  font: var(--type-mono);
+}
+.conducting-log__where {
+  min-width: 0;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+}
+.conducting-log__state {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.conducting-log__state--needsYou {
+  color: var(--state-attention-text);
+}
+.conducting-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  flex-shrink: 0;
+  padding: var(--space-12) var(--space-20) 0;
+}
+.conducting-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-8) var(--space-14);
+  border: 1px solid var(--tint-attention-line);
+  border-radius: var(--radius-6);
+  background: var(--tint-attention);
+}
+.conducting-notice__text {
+  min-width: 0;
+  color: var(--state-attention-text);
+  font: 500 13px / 17px var(--font-ui);
+}
+.conducting-watching {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  color: var(--text-muted);
+  font: var(--type-small);
+}

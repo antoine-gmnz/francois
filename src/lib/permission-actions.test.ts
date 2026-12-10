@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { PermissionAsk } from '../../contract/common';
-import { askReasonLine } from './permission-actions';
+import { askReasonLine, inlineDecisionActions } from './permission-actions';
 
 const base: PermissionAsk = {
   toolName: 'Bash',
@@ -43,5 +43,16 @@ describe('askReasonLine', () => {
     expect(askReasonLine({ ...base, decisionReason: '   ', decisionReasonType: 'hook' })).toBeNull();
     // A type with no reason says nothing worth a line.
     expect(askReasonLine({ ...base, decisionReasonType: 'hook', decisionReasonHookEvent: 'PreToolUse' })).toBeNull();
+  });
+});
+
+describe('inlineDecisionActions', () => {
+  it('offers only the once-only decisions, allows first', () => {
+    expect(inlineDecisionActions().map((a) => a.decision)).toEqual(['allowOnce', 'denyOnce']);
+  });
+
+  it('respects the offered subset', () => {
+    expect(inlineDecisionActions(['denyOnce', 'allowAlways']).map((a) => a.decision)).toEqual(['denyOnce']);
+    expect(inlineDecisionActions(['allowOnce', 'cancel']).map((a) => a.decision)).toEqual(['allowOnce', 'cancel']);
   });
 });

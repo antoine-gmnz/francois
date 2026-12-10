@@ -19,15 +19,14 @@ import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { Switch } from '../../ui/Switch';
 import { DefaultChip, MenuOption } from './DefaultChip';
+import { LimitSteppers } from './LimitSteppers';
 import {
   CHILD_GIT_OPTIONS,
   CHILD_PERMISSION_OPTIONS,
   CHILD_WHERE_OPTIONS,
   WSL_REFUSAL,
-  canStepLimit,
   defaultOrchestratorForm,
   errorFieldOf,
-  formatTokenBudget,
   nestedSpawnLine,
   orchestratorAccountId,
   rosterLine,
@@ -37,7 +36,6 @@ import {
   validateOrchestratorForm,
   type FormErrors,
   type FormField,
-  type LimitKey,
   type OrchestratorForm,
 } from './orchestrator-form';
 import './orchestrator-form.css';
@@ -59,6 +57,7 @@ export function OrchestratorBody({
   onDraft,
   onClose,
   onCreated,
+  onSubmittingChange,
 }: {
   /** The Session form's account: used when it is a Claude Code account (FR-2). */
   preferredAccountId: AccountId;
@@ -69,6 +68,8 @@ export function OrchestratorBody({
   onDraft?: (form: OrchestratorForm) => void;
   onClose: () => void;
   onCreated: (meta: SessionMeta) => void;
+  /** A create is in flight — the dialog locks its `Session | Orchestrator` segment meanwhile. */
+  onSubmittingChange?: (submitting: boolean) => void;
 }) {
   const accounts = useStore((s) => s.accounts);
   const projects = useStore((s) => s.projects);
@@ -96,6 +97,9 @@ export function OrchestratorBody({
     onDraft?.({ ...form, modelId });
   }, [form, modelId, onDraft]);
   useDismiss(scopeRef, { onOutsideClick: () => setMenu(null), enabled: menu === 'scope' });
+  useEffect(() => {
+    onSubmittingChange?.(submitting);
+  }, [submitting, onSubmittingChange]);
 
   const update = (patch: Partial<OrchestratorForm>, field?: FormField) => {
     setForm((f) => ({ ...f, ...patch }));
@@ -265,11 +269,7 @@ export function OrchestratorBody({
 
         <div className="orch-form__spawned">
           <span className="orch-form__section">Sessions it spawns</span>
-          <div className="orch-form__limits">
-            <Stepper label="Max in parallel" limit="maxParallel" form={form} display={String(form.maxParallel)} onStep={(k, d) => update(stepLimit(form, k, d), 'limits')} />
-            <Stepper label="Max sessions" limit="maxSessions" form={form} display={String(form.maxSessions)} onStep={(k, d) => update(stepLimit(form, k, d), 'limits')} />
-            <Stepper label="Token budget" limit="tokenBudget" form={form} display={formatTokenBudget(form.tokenBudget)} onStep={(k, d) => update(stepLimit(form, k, d), 'limits')} />
-          </div>
+          <LimitSteppers limits={form} onStep={(k, d) => update(stepLimit(form, k, d), 'limits')} />
           <FieldError message={errors.limits} />
 
           <div className="orch-form__defaults">
@@ -378,37 +378,6 @@ export function OrchestratorBody({
 
 function FieldError({ message }: { message?: string }) {
   return message ? <span className="orch-form__error">{message}</span> : null;
-}
-
-function Stepper({
-  label,
-  limit,
-  form,
-  display,
-  onStep,
-}: {
-  label: string;
-  limit: LimitKey;
-  form: OrchestratorForm;
-  display: string;
-  onStep: (key: LimitKey, dir: 1 | -1) => void;
-}) {
-  return (
-    <div className="orch-form__limit" role="group" aria-label={label}>
-      <span className="orch-form__limit-label">{label}</span>
-      <div className="orch-form__stepper">
-        <span className="orch-form__limit-value" aria-live="polite">
-          {display}
-        </span>
-        <button type="button" className="orch-form__step" aria-label={`Decrease ${label.toLowerCase()}`} disabled={!canStepLimit(form, limit, -1)} onClick={() => onStep(limit, -1)}>
-          −
-        </button>
-        <button type="button" className="orch-form__step" aria-label={`Increase ${label.toLowerCase()}`} disabled={!canStepLimit(form, limit, 1)} onClick={() => onStep(limit, 1)}>
-          +
-        </button>
-      </div>
-    </div>
-  );
 }
 
 function GuardRow({ title, desc, children }: { title: string; desc: string; children: ReactNode }) {

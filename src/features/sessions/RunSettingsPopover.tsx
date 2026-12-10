@@ -193,6 +193,8 @@ export function RunSettingsPopover({
 
       <div className="run-settings__rule" />
       <div className="run-settings__section">Permission mode</div>
+      {/* orchestrator FR-27: shown read-only, and saying why (the title alone is easy to miss). */}
+      {session.orchestrator && <div className="run-settings__fixed">{modeCap.reason}</div>}
       <div role="radiogroup" aria-label="Permission mode" className="run-settings__group" title={modeCap.available ? undefined : modeCap.reason}>
         {permissionRows().map((row) => {
           const on = row.mode === session.permissionMode;

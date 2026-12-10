@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionMeta, SessionStatus } from '../../../contract/common';
 import type { ProjectGroup, ProjectMeta } from '../../../contract/projects';
-import { flattenScopeTiers, matchesScopeQuery, projectScopeView, scopeFlyoutPlacement } from './project-scope';
+import { SCOPE_ROW_LIMIT, flattenScopeTiers, matchesScopeQuery, projectScopeView, scopeFlyoutPlacement } from './project-scope';
 
 const project = (id: string, over: Partial<ProjectMeta> = {}) => ({ id, name: id, root: `/code/${id}`, rootExists: true, ...over }) as ProjectMeta;
 const session = (projectId: string, status: SessionStatus = 'idle', name?: string) =>
@@ -44,6 +44,14 @@ describe('projectScopeView', () => {
     const orbit = rows.find((r) => r.id === 'orbit')!;
     expect(orbit).toMatchObject({ count: 2, state: 'approval', pinned: true, missing: false });
     expect(rows.find((r) => r.id === 'orbit-legacy')).toMatchObject({ count: 0, state: null, missing: true, pinned: false });
+  });
+
+  it('orchestrator FR-21: an orchestrator with a pending plan marks every scope project as needing you', () => {
+    const orch = { id: 'o1', name: 'release', status: 'idle', orchestrator: { scope: ['dotfiles'] } } as unknown as SessionMeta;
+    const quiet = flattenScopeTiers(projectScopeView(projects, [], [orch], [], ''));
+    expect(quiet.find((r) => r.id === 'dotfiles')!.state).toBeNull();
+    const pending = flattenScopeTiers(projectScopeView(projects, [], [orch], [], '', SCOPE_ROW_LIMIT, new Set(['o1'])));
+    expect(pending.find((r) => r.id === 'dotfiles')!.state).toBe('approval');
   });
 
   it('lists a row\'s own sessions, blocked-on-you/running first, then by name', () => {

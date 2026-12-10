@@ -112,6 +112,8 @@ export function NewTaskDialog({
   // The Orchestrator body remounts on every flip; its draft survives here (e.g. a trip to
   // Session → Advanced → Runtime to leave WSL).
   const orchestratorDraft = useRef<OrchestratorForm | null>(null);
+  // A create in flight locks the segment: flipping would unmount the body that owns the request.
+  const [orchestratorSubmitting, setOrchestratorSubmitting] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [cwd, setCwd] = useState(seed?.projectId ? '' : (seed?.cwd ?? ''));
@@ -334,6 +336,7 @@ export function NewTaskDialog({
     return () => window.removeEventListener('keydown', onKey, true);
   });
 
+  const kindLocked = submitting || orchestratorSubmitting;
   const probe = worktree.probe;
   const card = whereCard(worktree.mode);
   const checkoutBranch = probe?.currentBranch ?? probe?.defaultBranch ?? null;
@@ -345,13 +348,14 @@ export function NewTaskDialog({
         <div className="new-task__head">
           <h2 className="new-task__title">New task</h2>
           <TabGroup className="new-task__kind" label="Kind">
-            <Tab size="sm" className="new-task__kind-tab" selected={kind === 'session'} onSelect={() => setKind('session')}>
+            <Tab size="sm" className="new-task__kind-tab" selected={kind === 'session'} disabled={kindLocked} onSelect={() => setKind('session')}>
               Session
             </Tab>
             <Tab
               size="sm"
               className="new-task__kind-tab"
               selected={kind === 'orchestrator'}
+              disabled={kindLocked}
               onSelect={() => setKind('orchestrator')}
               icon={<Icon name="flow" size={12} />}
             >
@@ -374,6 +378,7 @@ export function NewTaskDialog({
             }}
             onClose={onClose}
             onCreated={onCreated}
+            onSubmittingChange={setOrchestratorSubmitting}
           />
         ) : (
         <>

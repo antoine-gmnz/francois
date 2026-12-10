@@ -234,11 +234,6 @@
   color: var(--state-danger-text);
   font: var(--type-small);
 }
-.plan-pane__placeholder {
-  padding: var(--space-20) var(--space-24);
-  color: var(--text-faint);
-  font: var(--type-small);
-}
 
 /* ── one draft step (dashed, neutral) ── */
 .plan-step {

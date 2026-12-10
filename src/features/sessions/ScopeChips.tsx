@@ -11,6 +11,8 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useDismiss } from '../../lib/hooks/useDismiss';
+import { pendingOrchestratorIds } from '../../lib/orchestrator-attention';
+import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { useProjectPins } from '../../lib/projectPinsStore';
 import { useStore } from '../../lib/store';
 import { Icon } from '../../ui/Icon';
@@ -40,7 +42,9 @@ export function ScopeChips(_props: { home: string }) {
   useProjectRegistrySync();
   useDismiss(menuRef, { onEscape: () => setOpen(false), onOutsideClick: () => setOpen(false), enabled: open });
 
-  const view = scopeChips(projects, sessions, activeProjectId, MAX_PROJECT_CHIPS, pinned);
+  // orchestrator FR-21: a pending plan needs you — its scope projects' chips say so.
+  const fleets = useOrchestratorStore((s) => s.fleets);
+  const view = scopeChips(projects, sessions, activeProjectId, MAX_PROJECT_CHIPS, pinned, pendingOrchestratorIds(sessions, fleets));
 
   // The picker opens under the whole chip row, left-aligned to it (it is wider
   // than the trigger), and is kept inside the window.

@@ -182,6 +182,31 @@
 .session-header__stop {
   font: var(--type-ui);
 }
+/* Pause fleet / Resume and Stop all — never-drops (topbar.ts), so they never shrink either. */
+.session-header__fleet-btn {
+  font: var(--type-ui);
+  flex-shrink: 0;
+}
+/* orchestrator FR-26 (Figma 330:31044): the Orchestrator tag beside the name. */
+.session-header__orch-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 var(--space-7) 0 var(--space-6);
+  border-radius: var(--radius-4);
+  background: var(--bg-selected);
+  color: var(--text-secondary);
+  font: var(--type-small-medium);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.session-header__orch-error {
+  min-width: 0;
+  max-width: 240px;
+  color: var(--state-danger-text);
+  font: var(--type-small);
+}
 .session-header__stop-glyph {
   color: var(--state-danger);
 }

@@ -32,6 +32,7 @@ import {
   nextProjectDefaults,
   rebaseDraft,
   timingLine,
+  ORCHESTRATOR_FIXED_REASON,
   settingCapability,
   type SettingsDraft,
 } from './session-settings';
@@ -65,6 +66,18 @@ it('never enables Claude Git auto-approval for a live Codex session', () => {
   expect(settingCapability(codex, 'allowGit').available).toBe(false);
   expect(settingCapability(codex, 'permissionMode').available).toBe(true);
   expect(settingCapability(session(), 'allowGit').available).toBe(true);
+});
+
+it('orchestrator FR-27: permission mode, allowGit and responseMode are read-only; model and effort are not', () => {
+  const orch = session({ orchestrator: { scope: ['p1'] } });
+  for (const key of ['permissionMode', 'allowGit', 'responseMode'] as const) {
+    expect(settingCapability(orch, key)).toEqual({ available: false, reason: ORCHESTRATOR_FIXED_REASON });
+  }
+  expect(ORCHESTRATOR_FIXED_REASON).toBe('Fixed for an orchestrator');
+  expect(settingCapability(orch, 'modelId').available).toBe(true);
+  expect(settingCapability(orch, 'effort').available).toBe(true);
+  expect(settingCapability(orch, 'name').available).toBe(true);
+  expect(settingCapability(session(), 'responseMode').available).toBe(true);
 });
 
 describe('draftFromSession / dirtyKeys', () => {
