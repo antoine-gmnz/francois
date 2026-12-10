@@ -10,9 +10,9 @@ use super::{persist, Engine};
 use crate::ipc::{AppError, ErrorCode};
 use crate::orchestrator::gate::{cli_slot, AcceptedStep, CallerKind, GateHost, OrchestratorGate};
 use crate::orchestrator::policy::{PolicySnapshot, ScopeProjectInfo};
-use crate::orchestrator::{fleet, OrchestratorEvent, SpawnPlan};
+use crate::orchestrator::{fleet, SpawnPlan};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 pub(crate) const ORCHESTRATOR_EVENT_CHANNEL: &str = "francois://orchestrator/event";
 
@@ -173,12 +173,9 @@ impl GateHost for AppGateHost {
     }
 
     fn fleet_changed(&self, orchestrator_id: &str, pending: Option<&SpawnPlan>) {
-        let engine = self.0.state::<Engine>();
-        if let Some(fleet) = engine.fleet_state(orchestrator_id, pending.cloned()) {
-            let _ = self.0.emit(
-                ORCHESTRATOR_EVENT_CHANNEL,
-                OrchestratorEvent::FleetUpdate { fleet },
-            );
-        }
+        super::orchestrator_pump::emit_fleet(&self.0, orchestrator_id, pending.cloned());
+        // FR-12/FR-15: an accepted plan's steps are queued; the queue decides.
+        // Called with no gate lock held, so the pump may read the pending plan.
+        super::orchestrator_pump::kick(&self.0, orchestrator_id);
     }
 }

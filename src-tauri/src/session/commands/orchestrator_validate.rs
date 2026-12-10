@@ -12,7 +12,13 @@ pub(crate) const MAX_SCOPE: usize = 16;
 pub(crate) const WSL_MSG: &str = "an orchestrator cannot run under WSL yet";
 
 pub(crate) fn validate_limits(l: &OrchestratorLimits) -> Result<(), AppError> {
-    let f = |name: &str| format!("config.limits.{name}");
+    validate_limits_at(l, "config.limits")
+}
+
+/// The same ladder, naming its fields under `prefix` (`orchestrator_setLimits`
+/// takes the limits at the top level, FR-27).
+pub(crate) fn validate_limits_at(l: &OrchestratorLimits, prefix: &str) -> Result<(), AppError> {
+    let f = |name: &str| format!("{prefix}.{name}");
     if !(1..=8).contains(&l.max_parallel) {
         return Err(field_err(&f("maxParallel"), "maxParallel must be 1–8"));
     }
@@ -119,6 +125,24 @@ mod tests {
         let mut i = input();
         i.name = "  conductor \n".into();
         assert_eq!(check(&i).unwrap(), "conductor");
+    }
+
+    #[test]
+    fn limits_can_be_validated_under_another_prefix() {
+        let mut l = config().limits;
+        l.max_parallel = 9;
+        let e = validate_limits_at(&l, "limits").unwrap_err();
+        assert_eq!(e.detail.unwrap()["field"], "limits.maxParallel");
+        l.max_parallel = 4;
+        l.max_sessions = 3;
+        let e = validate_limits_at(&l, "limits").unwrap_err();
+        assert_eq!(e.detail.unwrap()["field"], "limits.maxSessions");
+        l.max_sessions = 4;
+        l.token_budget = 99_999;
+        let e = validate_limits_at(&l, "limits").unwrap_err();
+        assert_eq!(e.detail.unwrap()["field"], "limits.tokenBudget");
+        l.token_budget = 100_000;
+        assert!(validate_limits_at(&l, "limits").is_ok());
     }
 
     #[test]

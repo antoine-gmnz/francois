@@ -227,6 +227,7 @@ pub fn settle_turn(env: &dyn SessionEnv, session_id: &str, _background_tasks: us
             status: status::IDLE.into(),
         });
         env.persist();
+        env.child_progress(session_id);
     }
 }
 
@@ -513,6 +514,7 @@ fn finish_turn_with_error(
                 status: end_status.into(),
             },
         );
+        super::orchestrator_pump::on_child_progress(app, session_id);
         return None;
     }
 
@@ -524,6 +526,7 @@ fn finish_turn_with_error(
                 status: "idle".into(),
             },
         );
+        super::orchestrator_pump::on_child_progress(app, session_id);
     }
     next
 }
@@ -588,6 +591,7 @@ pub(crate) fn fail_session_error(app: &AppHandle, session_id: &str, error: AppEr
             status: "error".into(),
         },
     );
+    super::orchestrator_pump::on_child_progress(app, session_id);
 }
 
 #[cfg(test)]

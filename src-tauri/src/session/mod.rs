@@ -47,6 +47,9 @@ mod mcp;
 mod mcp_approval;
 pub(crate) mod models;
 mod orchestrator_gate;
+mod orchestrator_pump;
+#[cfg(test)]
+mod orchestrator_pump_tests;
 pub(crate) use orchestrator_gate::gate_of;
 pub use orchestrator_gate::install_orchestrator_gate;
 #[cfg(test)]
@@ -171,7 +174,9 @@ pub(crate) use commands::switch_permission_mode_in_engine;
 pub(crate) use commands::validate_catalog_selection;
 pub use commands::{
     __cmd__conversation_get_transcript, __cmd__orchestrator_config, __cmd__orchestrator_create,
-    __cmd__orchestrator_decide, __cmd__orchestrator_edit_plan, __cmd__permissions_decide,
+    __cmd__orchestrator_decide, __cmd__orchestrator_drop_step, __cmd__orchestrator_edit_plan,
+    __cmd__orchestrator_fleet, __cmd__orchestrator_set_limits, __cmd__orchestrator_set_paused,
+    __cmd__orchestrator_start_now, __cmd__orchestrator_stop_all, __cmd__permissions_decide,
     __cmd__session_answer_question, __cmd__session_clear, __cmd__session_compact,
     __cmd__session_create, __cmd__session_interrupt, __cmd__session_list,
     __cmd__session_open_request_url, __cmd__session_pick_directory, __cmd__session_remove,
@@ -181,7 +186,10 @@ pub use commands::{
     __cmd__session_unqueue, __cmd__session_update_settings,
     __tauri_command_name_conversation_get_transcript, __tauri_command_name_orchestrator_config,
     __tauri_command_name_orchestrator_create, __tauri_command_name_orchestrator_decide,
-    __tauri_command_name_orchestrator_edit_plan, __tauri_command_name_permissions_decide,
+    __tauri_command_name_orchestrator_drop_step, __tauri_command_name_orchestrator_edit_plan,
+    __tauri_command_name_orchestrator_fleet, __tauri_command_name_orchestrator_set_limits,
+    __tauri_command_name_orchestrator_set_paused, __tauri_command_name_orchestrator_start_now,
+    __tauri_command_name_orchestrator_stop_all, __tauri_command_name_permissions_decide,
     __tauri_command_name_session_answer_question, __tauri_command_name_session_clear,
     __tauri_command_name_session_compact, __tauri_command_name_session_create,
     __tauri_command_name_session_interrupt, __tauri_command_name_session_list,
@@ -192,12 +200,14 @@ pub use commands::{
     __tauri_command_name_session_switch_permission_mode,
     __tauri_command_name_session_switch_response_mode, __tauri_command_name_session_unqueue,
     __tauri_command_name_session_update_settings, apply_model_switch, conversation_get_transcript,
-    do_send, orchestrator_config, orchestrator_create, orchestrator_decide, orchestrator_edit_plan,
-    permissions_decide, session_answer_question, session_clear, session_compact, session_create,
-    session_interrupt, session_list, session_open_request_url, session_pick_directory,
-    session_remove, session_rename, session_send, session_switch_advisor, session_switch_effort,
-    session_switch_model, session_switch_permission_mode, session_switch_response_mode,
-    session_unqueue, session_update_settings, SendSource, SessionSettingsPatch,
+    do_send, orchestrator_config, orchestrator_create, orchestrator_decide, orchestrator_drop_step,
+    orchestrator_edit_plan, orchestrator_fleet, orchestrator_set_limits, orchestrator_set_paused,
+    orchestrator_start_now, orchestrator_stop_all, permissions_decide, session_answer_question,
+    session_clear, session_compact, session_create, session_interrupt, session_list,
+    session_open_request_url, session_pick_directory, session_remove, session_rename, session_send,
+    session_switch_advisor, session_switch_effort, session_switch_model,
+    session_switch_permission_mode, session_switch_response_mode, session_unqueue,
+    session_update_settings, SendSource, SessionSettingsPatch,
 };
 #[cfg(test)]
 pub(crate) use control::QuestionOption;

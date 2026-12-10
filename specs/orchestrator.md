@@ -570,6 +570,15 @@ The full brief will be authored to `specs/design/orchestrator.md` on freeze.
    it is edited, not again at approval. A plan parked before the limits were lowered, the fleet
    was paused or the budget ran out is still accepted on approve. Its steps join the fleet
    `queued`, and the FR-15 queue decides when — or whether — they start.
+10. **Queue gaps (2026-12-10).** Where FR-12..FR-18 are silent, the plain reading holds. An `after`
+    that points at a **dropped** (or unknown) step is unmet, exactly like a failed one: its
+    dependents stay `queued` and are never auto-dropped, and *Start now* is the way out. **Start
+    now works while the fleet is paused**: pausing holds the queue, and starting one named step is
+    the user overriding it; it does not resume the fleet. When *Start now* hits both limits at once
+    it reports `parallel` before `budget`. The budget is reached when `tokensUsed >= tokenBudget`
+    (the FR-7 `budget` comparison). A step whose child was **braked** by *Stop all* settles in
+    `idle`, so it is `done` (FR-14 reads the status, not the cause). A start that fails frees its
+    slot, so the pump goes round again until nothing is startable.
 
 ## Rollback
 
