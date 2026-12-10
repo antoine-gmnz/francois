@@ -974,25 +974,27 @@
   min-width: 0;
 }
 
-/* ── design 9a: the tool rail ──────────────────────────────────────────────
-   A run of consecutive tool calls hangs off one vertical rail inside the turn's
-   content column. 7a made this a hairline-divided card; under the flat
-   treatment a card would be a second surface floating in the turn, where the
-   rail reads as "this is what that paragraph did". */
-/* redesign: a run of tool calls is ONE card on --bg-rail with a --line-subtle
-   edge, each call a row divided from the next by a 1px --line-subtle rule
-   (Figma "Tool group" / "Transcript / Tool row" 128:122). */
+/* ── FRAN-45 (TC-4): the step thread ─────────────────────────────────────────
+   A run of consecutive tool calls is a thread, not a card (Figma "Step thread",
+   T1 · Transcript / Calm): no surface, no edge, no rule between rows — one 1px
+   --line-default spine behind a 5px dot per step. The spine runs from the
+   first dot's centre to the last one's (14px = row padding 5 + half the 18px
+   line), through the dot slot's centre (4px = half the 9px slot, minus half
+   the 1px line). */
 .toolrail {
   position: relative;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  background: var(--bg-rail);
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--radius-6);
 }
-.toolrail > * + * {
-  border-top: 1px solid var(--line-subtle);
+.toolrail::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 14px;
+  bottom: 14px;
+  width: 1px;
+  background: var(--line-default);
+  pointer-events: none;
 }
 
 /* plan-view: the latest TodoWrite checklist — the same card surface as the
@@ -1053,111 +1055,187 @@
   }
 }
 
-/* One call: glyph · tool · target · result. The result stopped being a
-   ` · 14 failed` tail on a sentence and became chips at the right edge, so a
-   column of calls can be scanned for the one that went wrong without reading
-   any of them. */
+/* One step: dot · verb · path · caret … figure. The verb is UI type, the path
+   mono, the figure mono at the right edge — type carries the hierarchy the
+   frames used to. */
 .toolrow {
-  display: grid;
-  grid-template-columns: 14px minmax(34px, max-content) minmax(0, 1fr) auto;
-  /* The row is one line, always — design 16a's disclosure costs no height. An
-     overflowing child spills into an implicit COLUMN rather than opening a
-     second row, which is what used to put the chevron on its own line under
-     the glyph and make an expandable row taller than an inert one. */
-  grid-auto-flow: column;
+  position: relative;
+  display: flex;
   align-items: center;
-  column-gap: var(--space-10);
-  padding: var(--space-8) var(--space-12);
-  font: var(--type-mono);
-}
-.toolrow:hover {
-  background: var(--bg-card);
+  gap: var(--space-10);
+  min-width: 0;
+  padding: 5px 0;
 }
 /* command-inspect (design 16a): only a row with `hasDetail` (FR-12) gets the
-   click affordance — an inert row (no record, or a pre-feature session) stays
-   byte-identical: no cursor change, no disclosure, no fill on hover. */
+   click affordance — an inert row stays inert: no cursor, no caret. */
 .toolrow--expandable {
   cursor: pointer;
 }
 .toolrow--expandable:focus-visible {
   outline: 1px solid var(--border-focus);
-  outline-offset: -1px;
+  outline-offset: 2px;
+  border-radius: var(--radius-4);
 }
-.toolrow--open {
-  background: var(--bg-card);
-}
-.toolrow--open .toolrow__target {
+.toolrow--expandable:hover .toolrow__name,
+.toolrow--open .toolrow__name {
   color: var(--text-primary);
 }
-/* The right edge, as one grid cell: meta chips, then the disclosure. */
-.toolrow__meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-7);
-  min-width: 0;
+
+/* The dot slot is 9px wide so the live halo fits it; the dot itself is 5px,
+   --text-faint once settled. Opaque, so the spine passes behind it. The colour
+   TRANSITIONS rather than animates: a row that settles in front of you
+   cross-fades cyan → grey ("Step settles", 160ms), while a row restored from
+   history was never cyan and so never moves. */
+.toolrow__dot {
+  position: relative;
+  flex: 0 0 9px;
+  height: 18px;
 }
-.toolrow__disclosure {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  font-size: var(--font-size-10-5);
-  line-height: 1;
-  color: var(--text-faint);
-  white-space: nowrap;
-  /* Hidden, not absent: the width stays reserved so hovering a row never
-     shifts the chips it sits beside. */
+.toolrow__dot::before,
+.toolrow__dot::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border-radius: 50%;
+  translate: -50% -50%;
+}
+.toolrow__dot::after {
+  width: 5px;
+  height: 5px;
+  background: var(--text-faint);
+  transition: background-color 160ms var(--ease-calm);
+}
+/* The live halo: 9px of --tint-running behind the dot, breathing 60 → 100%
+   over 2.4s. Opacity only, on a pseudo-element, so the loop is compositor
+   work — no JS, no layout, no paint per frame. */
+.toolrow__dot::before {
+  width: 9px;
+  height: 9px;
+  background: var(--tint-running);
   opacity: 0;
+  transition: opacity 160ms var(--ease-calm);
 }
-.toolrow--expandable:hover .toolrow__disclosure,
-.toolrow--open .toolrow__disclosure {
+.toolrow--live .toolrow__dot::after {
+  background: var(--state-running);
+}
+.toolrow--live .toolrow__dot::before {
   opacity: 1;
+  animation: step-breathe 2.4s var(--ease-calm) infinite alternate;
 }
-.toolrow__chevron {
-  display: inline-block;
-  transition: transform 0.12s ease;
+@keyframes step-breathe {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 1;
+  }
 }
-.toolrow--open .toolrow__chevron {
-  transform: rotate(180deg);
-}
-.toolrow__glyph {
-  font-size: var(--font-size-11);
-}
-/* `Read  services/billing/src/charge.ts  176 lines` — the verb in Mono Medium
-   primary, the target muted, the outcome faint. */
+
 .toolrow__name {
-  font: var(--type-mono-medium);
-  color: var(--text-primary);
+  position: relative;
+  flex-shrink: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  font: var(--type-ui);
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 .toolrow__target {
+  min-width: 0;
   font: var(--type-mono);
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A call still in flight has no result yet — it says so with the shared Caret
-   loader (src/ui/Loaders.tsx), not with an empty chip. */
-.toolrow--live .toolrow__target {
-  color: var(--text-hint);
+/* The step in flight reads first: its verb steps up to primary medium and a
+   slow band of light crosses it every 1.8s ("Running" in the motion spec).
+   The band is a translated pseudo-element — transform only, never an animated
+   background-position, which would repaint the label on every frame. */
+.toolrow--live .toolrow__name {
+  font: var(--type-ui-medium);
+  color: var(--text-primary);
+}
+.toolrow--live .toolrow__name::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--state-running) 32%, transparent) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: step-sweep 1.8s var(--ease-calm) infinite;
+  pointer-events: none;
+}
+@keyframes step-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* ▸ when there is a detail to open; it turns to ▾ as the detail unfolds. */
+.toolrow__caret {
+  flex-shrink: 0;
+  font: var(--type-ui);
+  font-size: var(--font-size-11);
+  color: var(--text-faint);
+  transition: transform 240ms var(--ease-calm);
+}
+.toolrow--open .toolrow__caret {
+  transform: rotate(90deg);
+}
+
+/* The right edge: the figure, then any image chip. Never shrinks — the path
+   is the one thing in the row that gives way, so a long target truncates
+   instead of pushing the figure past the row's edge. */
+.toolrow__meta {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-7);
+  margin-left: auto;
+  padding-left: var(--space-10);
 }
 .toolrow__chips {
   display: flex;
   align-items: center;
-  gap: var(--space-5);
+  gap: var(--space-10);
   font: var(--type-mono);
+}
+/* "Step settles": the figure slides in 4px from the right as the step lands.
+   Only on a row seen in flight (Block.tsx `toolrow--settled`). */
+.toolrow--settled .toolrow__chips {
+  animation: step-figure-in 160ms var(--ease-calm) both;
+}
+@keyframes step-figure-in {
+  from {
+    opacity: 0;
+    transform: translateX(4px);
+  }
+}
+.toolrow__elapsed {
+  font: var(--type-mono);
+  color: var(--state-running);
+  font-variant-numeric: tabular-nums;
 }
 .toolrow__chip {
   padding: 1px var(--space-5);
   border-radius: var(--radius-sm);
   white-space: nowrap;
 }
-/* +11 −6 reads as the figure it is (faint); only a failure takes a fill. */
+/* +11 −6 in the success/danger text colours — a figure, not a fill. */
 .toolrow__chip--add,
 .toolrow__chip--del {
   padding: 0;
-  color: var(--text-faint);
+}
+.toolrow__chip--add {
+  color: var(--state-success-text);
+}
+.toolrow__chip--del {
+  color: var(--state-danger-text);
 }
 .toolrow__chip--error {
   background: var(--tint-danger);
@@ -1173,15 +1251,27 @@
   text-overflow: ellipsis;
   color: var(--state-danger-text);
 }
-/* The ordinary outcome — `12 lines`, `no matches`. No fill: a chip on every row
-   would make the failures stop standing out, which is the whole point of them. */
+/* The ordinary outcome — `176 lines`, `no matches`. No fill: a chip on every
+   row would make the failures stop standing out, which is the whole point. */
 .toolrow__chip--plain {
+  padding: 0;
   color: var(--text-faint);
 }
 /* pi-transcript-events: a call that ended 'cancelled'/'unknown' — not a
    failure, not an ordinary success either. */
 .toolrow__chip--warn {
   color: var(--warn);
+}
+/* Reduced motion: the global rule (styles.css) shortens every animation to a
+   single near-instant run; the two loops are switched off outright so the
+   live row holds still — the cyan dot alone marks it. */
+@media (prefers-reduced-motion: reduce) {
+  .toolrow--live .toolrow__dot::before {
+    animation: none;
+  }
+  .toolrow--live .toolrow__name::after {
+    display: none;
+  }
 }
 
 /* subagent dispatch banner (FR-7). */
@@ -1399,9 +1489,6 @@
    line (or generic input JSON), output strip, output body + fold footer.
    No accent — a record is not "the live thing". Colour inside it is syntax
    (the .syn--* tones below) and ANSI (the .ansi-* palette), never state. */
-.toolrail > .step-detail-wrap {
-  border-top: 0;
-}
 /* Open and close are one motion, played both ways: the record's height grows
    out of its row (`0fr` → `1fr` on a one-row grid, so nothing is measured —
    the inner box's `min-height: 0` is what lets the row shrink below its
