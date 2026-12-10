@@ -133,6 +133,11 @@
   color: var(--text-faint);
   font: var(--type-small);
 }
+.run-settings__fixed {
+  padding: 0 var(--space-14) var(--space-6);
+  color: var(--text-muted);
+  font: var(--type-small);
+}
 .run-settings__since {
   padding-left: 26px;
   color: var(--text-muted);

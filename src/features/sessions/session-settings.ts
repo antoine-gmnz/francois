@@ -266,8 +266,14 @@ export function nextProjectDefaults(current: ProjectDefaults, draft: SettingsDra
   return next;
 }
 
+/** orchestrator FR-27: the reason an orchestrator's fixed run settings show read-only. */
+export const ORCHESTRATOR_FIXED_REASON = 'Fixed for an orchestrator';
+const ORCHESTRATOR_FIXED: ReadonlySet<keyof SettingsDraft> = new Set(['permissionMode', 'allowGit', 'responseMode']);
+
 /** The same guards apply to field interaction and the atomic Apply payload. */
-export function settingCapability(session: SessionMeta, key: keyof SettingsDraft) {
+export function settingCapability(session: SessionMeta, key: keyof SettingsDraft): { available: boolean; reason?: string } {
+  // FR-27: the core rejects these keys on an orchestrator (INVALID_INPUT); never offer them.
+  if (session.orchestrator && ORCHESTRATOR_FIXED.has(key)) return { available: false, reason: ORCHESTRATOR_FIXED_REASON };
   if (sessionIsRetired(session)) return sessionCapability(session, 'modelSwitching');
   if (key === 'modelId' || key === 'effort') return sessionCapability(session, 'modelSwitching');
   if (key === 'allowGit') return permissionRulesCapability(session);

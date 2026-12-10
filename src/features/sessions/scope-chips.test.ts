@@ -32,6 +32,12 @@ describe('scopeChips', () => {
     expect(view.chips.find((c) => c.id === 'b')?.attention).toBe(false);
   });
 
+  it('orchestrator FR-21: a pending-plan orchestrator flags its scope projects', () => {
+    const orch = { id: 'o1', projectId: undefined, status: 'idle', orchestrator: { scope: ['b'] } } as unknown as SessionMeta;
+    expect(scopeChips(projects, [...sessions, orch], null, 3).chips.find((c) => c.id === 'b')?.attention).toBe(false);
+    expect(scopeChips(projects, [...sessions, orch], null, 3, [], new Set(['o1'])).chips.find((c) => c.id === 'b')?.attention).toBe(true);
+  });
+
   it('always shows the active project, even past the cap', () => {
     const view = scopeChips(projects, sessions, 'd', 2);
     expect(view.chips.map((c) => c.id)).toEqual(['d', 'b']);

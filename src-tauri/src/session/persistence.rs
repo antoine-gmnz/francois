@@ -516,6 +516,10 @@ pub struct PersistedMeta {
     /// loads as "never connected" rather than costing the session its whole
     /// record — recovery treats that exactly like a fresh session (FR-3).
     pi_resume: Option<retired_pi::PiResumeRecord>,
+    /// orchestrator FR-19/FR-1/FR-23: all absent on every pre-feature record.
+    parent_id: Option<String>,
+    orchestrator: Option<crate::orchestrator::OrchestratorMarker>,
+    fleet: Option<crate::orchestrator::persist::PersistedFleet>,
     /// pi-models-metrics: None on every pre-feature record, and on every
     /// session that has never reported usage. A malformed value loads as
     /// "never measured" rather than costing the session its whole record.
@@ -586,6 +590,7 @@ pub fn parse_session_record(rec: &Value, now: u64) -> Option<PersistedMeta> {
     // multi-provider-seam FR-11a: computed once, ahead of the literal below —
     // see `parse_agent_runtime_and_protocol`'s doc comment for the migration.
     let (agent_runtime, protocol) = parse_agent_runtime_and_protocol(rec).ok()?;
+    let orch = crate::orchestrator::persist::parse_record(rec);
     Some(PersistedMeta {
         id,
         name,
@@ -735,6 +740,9 @@ pub fn parse_session_record(rec: &Value, now: u64) -> Option<PersistedMeta> {
             .get("pi")
             .filter(|v| !v.is_null())
             .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        parent_id: orch.0,
+        orchestrator: orch.1,
+        fleet: orch.2,
         metrics: rec
             .get("metrics")
             .filter(|v| !v.is_null())
@@ -2786,6 +2794,13 @@ fn persisted_session_records(engine: &Engine) -> Vec<Value> {
             if let Some(policy) = &s.resource_policy {
                 rec["resourcePolicy"] = serde_json::to_value(policy).unwrap_or(Value::Null);
             }
+            // orchestrator FR-19/FR-1/FR-23: omit-not-null, like every field above.
+            crate::orchestrator::persist::write_record(
+                &mut rec,
+                s.parent_id.as_ref(),
+                s.orchestrator.as_ref(),
+                s.fleet.as_ref(),
+            );
             rec
         })
         .collect()
@@ -3013,8 +3028,20 @@ fn load_session_records(
                 model_efforts: Vec::new(),
                 // audit C4: a retry is the live turn's — none survives a restart.
                 retry: None,
+                parent_id: m.parent_id,
+                orchestrator: m.orchestrator,
+                fleet: m.fleet,
             },
         );
+    }
+    // orchestrator FR-24: no turn survives a restart, so every `active` step
+    // fails and a fleet with queued steps loads paused.
+    for s in map.values_mut() {
+        if let Some(f) = s.fleet.take() {
+            s.fleet = Some(crate::orchestrator::persist::normalize_on_load(f, |_| {
+                false
+            }));
+        }
     }
     drop(map);
     watched
@@ -3027,3 +3054,7 @@ mod retirement_tests;
 #[cfg(test)]
 #[path = "persistence/continuity_tests.rs"]
 mod continuity_tests;
+
+#[cfg(test)]
+#[path = "persistence/orchestrator_tests.rs"]
+mod orchestrator_tests;

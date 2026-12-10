@@ -27,6 +27,9 @@ pub trait SessionEnv: Send + Sync {
     fn emit_workflow_detail(&self, ev: WorkflowDetailEvent);
     fn emit_remote(&self, _session_id: &str, _state: &super::remote::RemoteState) {}
     fn persist(&self);
+    /// orchestrator FR-14/FR-17: a session's turn may have settled, or its
+    /// token counters moved. No-op unless it is an orchestrator's child.
+    fn child_progress(&self, _session_id: &str) {}
     /// Legacy observation environments never publish native capability snapshots.
     fn publish_meta(&self, _session_id: &str) {}
     fn commit_anchor(&self, _session_id: &str, _anchor: &str) -> Result<(), AppError> {
@@ -92,6 +95,9 @@ impl SessionEnv for AppHandle {
     }
     fn persist(&self) {
         crate::session::persist(self, self.state::<Engine>().inner());
+    }
+    fn child_progress(&self, session_id: &str) {
+        crate::session::orchestrator_pump::on_child_progress(self, session_id);
     }
     fn append_transcript(&self, session_id: &str, block: &BufBlock) {
         crate::session::append_transcript(self, session_id, block);

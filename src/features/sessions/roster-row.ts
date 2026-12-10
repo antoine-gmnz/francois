@@ -1,60 +1,21 @@
 // design 12b: the two strings a state-grouped roster row needs that are not
 // already a formatted figure.
 //
-//  - `askLine`  what a WAITING row says it wants, split into a lead and the
-//               thing itself, because the thing is set as CODE ("Wants to run
-//               `git push --force`") and the lead is not.
+//  - `askLine`  (moved to src/lib/ask-line.ts — the roster, the Overview and
+//               the orchestrator's Fleet cards all print the same ask).
 //  - `rowTitle` everything 12b took OFF the row — path, branch, model, context —
 //               folded into the hover title, so nothing is lost, only moved.
 //
 // Pure; the components below assemble DOM around them.
 
-import type { PermissionAsk, SessionMeta } from '../../../contract/common';
+import type { SessionMeta } from '../../../contract/common';
 import { formatContextTokens } from '../../../contract/conversation-view';
 import type { SessionDerived } from '../../../contract/fleet-board';
 import { displayWslCwd } from '../../../contract/wsl-filesystem';
 import { abbreviate } from '../../lib/path';
-import { pathLeaf } from './roster-groups';
 import { UNKNOWN_METRIC } from './runtime-metrics';
 import { worktreeChipLabel } from './worktree';
 import { sessionIsRetired } from '../../lib/runtimeCapability';
-
-export interface AskLine {
-  /** Prose, ends without punctuation: 'Wants to run'. */
-  lead: string;
-  /** The thing being asked for, set as code. '' ⇒ render the lead alone. */
-  code: string;
-}
-
-/** Lead phrasing per tool. The unlisted long tail names the tool instead of
- *  inventing a verb for it — 'Wants to use Playwright' is honest, 'wants to
- *  run' would not be. */
-const ASK_LEAD: Record<string, string> = {
-  Bash: 'Wants to run',
-  Read: 'Wants to read',
-  Edit: 'Wants to edit',
-  MultiEdit: 'Wants to edit',
-  Write: 'Wants to write',
-  NotebookEdit: 'Wants to edit',
-  WebFetch: 'Wants to fetch',
-  WebSearch: 'Wants to search',
-  Grep: 'Wants to search',
-  Glob: 'Wants to search',
-};
-
-/** Tools whose summary is a path — shortened to the leaf, like the activity line. */
-const PATH_TOOLS = new Set(['Read', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
-
-const MAX_CODE = 48;
-
-export function askLine(ask: PermissionAsk): AskLine {
-  const tool = ask.toolName.trim();
-  const lead = ASK_LEAD[tool] ?? `Wants to use ${tool || 'a tool'}`;
-  const flat = ask.summary.replace(/\s+/g, ' ').trim();
-  if (flat === '') return { lead, code: '' };
-  const text = PATH_TOOLS.has(tool) ? (pathLeaf(flat) || flat) : flat;
-  return { lead, code: text.length > MAX_CODE ? `${text.slice(0, MAX_CODE - 1)}…` : text };
-}
 
 /**
  * The row's hover title. 12b drops the cwd line, the model chip and the context
@@ -179,4 +140,11 @@ export function runningContextFigure(session: SessionMeta): string {
   return session.contextLimitTokens > 0
     ? `${formatContextTokens(session.contextUsedTokens)}/${formatContextTokens(session.contextLimitTokens)}`
     : formatContextTokens(session.contextUsedTokens);
+}
+
+/** What a NEEDS YOU row says when there is no ask to answer inline. */
+export function attentionNote(session: SessionMeta): string {
+  if (session.status === 'error') return session.errorMessage || 'The turn failed.';
+  if (session.status === 'awaiting_input') return 'Asked you a question.';
+  return 'Waiting on an approval.';
 }

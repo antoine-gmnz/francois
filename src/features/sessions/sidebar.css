@@ -630,3 +630,54 @@
   color: var(--text-muted);
   flex-shrink: 0;
 }
+
+/* ---------- orchestrator FR-20/FR-21 (Figma 60, Sidebar / Sessions — orchestrator 331:31089) ---------- */
+
+/* A child sharing its orchestrator's band: indented under it on a 1px rail. */
+.roster-row-wrap--nested {
+  padding: 0 var(--space-8) 0 26px;
+}
+.roster-row-wrap--nested > .roster-row:not(.roster-row--card) {
+  border-left-color: var(--line-default);
+  border-radius: 0 var(--radius-6) var(--radius-6) 0;
+}
+/* A queued step is not a session yet: dashed neutral rail, muted, no hover fill, not clickable. */
+.roster-row--queued,
+.roster-row--queued:hover {
+  background: transparent;
+  cursor: default;
+}
+.roster-row-wrap--nested > .roster-row--queued {
+  border-left-style: dashed;
+}
+.roster-row__name--queued {
+  color: var(--text-secondary);
+}
+/* `via <orchestrator> · step n` — the child sits in another band (Figma 331:31269). */
+.roster-row__via {
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+}
+/* The orchestrator glyph stands where a state glyph would; colour stays for state. */
+.roster-row__flow {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+/* *Conducting N sessions · k needs you* / *Wants to spawn N sessions*, under the name (13px glyph + 8px gap). */
+.roster-row__orch {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  padding-left: 21px;
+  color: var(--text-secondary);
+  font: var(--type-small);
+  white-space: nowrap;
+}
+.roster-row__orch--pending,
+.roster-row__orch-needs {
+  color: var(--state-attention-text);
+}
+.roster-row__orch-needs {
+  flex-shrink: 0;
+}

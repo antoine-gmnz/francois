@@ -20,6 +20,7 @@
 //    the panic log.
 
 pub mod account;
+pub mod caller_identity;
 pub mod cli;
 pub mod cohorte;
 pub mod diagnostics;
@@ -32,6 +33,7 @@ pub mod github;
 pub(crate) mod ids;
 pub(crate) mod ipc;
 pub mod lsp;
+pub(crate) mod orchestrator;
 pub mod permissions;
 pub(crate) mod process_util;
 pub mod profiles;

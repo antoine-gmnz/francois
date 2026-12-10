@@ -44,6 +44,12 @@ export function writesRule(decision: PermissionDecision): boolean {
   return decision === 'allowAlways' || decision === 'denyAlways';
 }
 
+/** The once-only subset of what an ask offers — an inline card (roster, Overview, Fleet) never
+ *  writes a rule: that trust decision belongs beside the full tool input in the transcript. */
+export function inlineDecisionActions(allowed?: PermissionDecision[]): PermissionAction[] {
+  return permissionActions(allowed).filter((a) => !writesRule(a.decision));
+}
+
 /**
  * hook-diagnostics: the line an approval card shows saying WHY the CLI is
  * asking — `decisionReason*` from the `can_use_tool` request. A PreToolUse hook

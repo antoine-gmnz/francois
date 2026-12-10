@@ -83,3 +83,78 @@ describe('session panel slice', () => {
     expect(storage.store['francois.sessionPanelTab']).toBe('activity');
   });
 });
+
+// orchestrator FR-26: the panel defaults to closed for an orchestrator session —
+// a per-session, memory-only override that never touches the persisted flag.
+describe('session panel per orchestrator session', () => {
+  let storage: { store: Record<string, string> };
+  beforeEach(() => {
+    storage = mockStorage();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const meta = (id: string, orchestrator: boolean) =>
+    ({ id, ...(orchestrator ? { orchestrator: { scope: [] } } : {}) }) as unknown as import('../../contract/common').SessionMeta;
+
+  async function withSessions(active: string) {
+    const useStore = await freshStore();
+    useStore.setState({ sessions: [meta('plain', false), meta('orch', true)], activeSessionId: active });
+    return useStore;
+  }
+
+  it('sessionPanelOpenFor: global for a plain session, closed by default for an orchestrator, override wins', async () => {
+    const { sessionPanelOpenFor } = await import('./sessionPanelStore');
+    expect(sessionPanelOpenFor(true, {}, meta('plain', false))).toBe(true);
+    expect(sessionPanelOpenFor(true, {}, meta('orch', true))).toBe(false);
+    expect(sessionPanelOpenFor(false, { orch: true }, meta('orch', true))).toBe(true);
+    expect(sessionPanelOpenFor(true, {}, null)).toBe(true);
+  });
+
+  it('below 1120px of window an orchestrator’s panel stays closed, override or not; a plain session is unaffected', async () => {
+    const { sessionPanelOpenFor, ORCHESTRATOR_PANEL_MIN_WIDTH } = await import('./sessionPanelStore');
+    expect(ORCHESTRATOR_PANEL_MIN_WIDTH).toBe(1120);
+    expect(sessionPanelOpenFor(false, { orch: true }, meta('orch', true), 1119)).toBe(false);
+    expect(sessionPanelOpenFor(false, { orch: true }, meta('orch', true), 1120)).toBe(true);
+    expect(sessionPanelOpenFor(true, {}, meta('plain', false), 700)).toBe(true);
+  });
+
+  it('reads closed on an orchestrator while the global preference stays open', async () => {
+    const useStore = await withSessions('orch');
+    const { selectSessionPanelOpen } = await import('./sessionPanelStore');
+    expect(useStore.getState().showSessionPanel).toBe(true);
+    expect(selectSessionPanelOpen(useStore.getState())).toBe(false);
+    useStore.setState({ activeSessionId: 'plain' });
+    expect(selectSessionPanelOpen(useStore.getState())).toBe(true);
+  });
+
+  it('toggling on an orchestrator opens it for that session only and never writes storage', async () => {
+    const useStore = await withSessions('orch');
+    const { selectSessionPanelOpen } = await import('./sessionPanelStore');
+    useStore.getState().toggleSessionPanel();
+    expect(selectSessionPanelOpen(useStore.getState())).toBe(true);
+    expect(storage.store['francois.sessionPanel']).toBeUndefined();
+    expect(useStore.getState().showSessionPanel).toBe(true);
+    useStore.getState().setShowSessionPanel(false);
+    expect(selectSessionPanelOpen(useStore.getState())).toBe(false);
+    expect(storage.store['francois.sessionPanel']).toBeUndefined();
+    expect(useStore.getState().showSessionPanel).toBe(true);
+  });
+
+  it('picking a tab on an orchestrator opens its panel without persisting the open flag', async () => {
+    const useStore = await withSessions('orch');
+    const { selectSessionPanelOpen } = await import('./sessionPanelStore');
+    useStore.getState().setSessionPanelTab('context');
+    expect(selectSessionPanelOpen(useStore.getState())).toBe(true);
+    expect(storage.store['francois.sessionPanel']).toBeUndefined();
+    expect(storage.store['francois.sessionPanelTab']).toBe('context');
+  });
+
+  it('a plain session keeps the global, persisted behaviour', async () => {
+    const useStore = await withSessions('plain');
+    useStore.getState().toggleSessionPanel();
+    expect(useStore.getState().showSessionPanel).toBe(false);
+    expect(storage.store['francois.sessionPanel']).toBe('0');
+  });
+});

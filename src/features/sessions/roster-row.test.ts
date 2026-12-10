@@ -1,23 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { PermissionAsk, RuntimeMetrics, SessionMeta } from '../../../contract/common';
+import type { RuntimeMetrics, SessionMeta } from '../../../contract/common';
 import type { SessionDerived } from '../../../contract/fleet-board';
-import { askLine, contextFraction, formatLineCount, paneBadgeLabel, rosterContextReadout, rowTitle, runningContextFigure, workLine } from './roster-row';
+import { attentionNote, contextFraction, formatLineCount, paneBadgeLabel, rosterContextReadout, rowTitle, runningContextFigure, workLine } from './roster-row';
 import { UNKNOWN_METRIC } from './runtime-metrics';
 
 function derived(over: Partial<SessionDerived> = {}): SessionDerived {
   return { fileCount: null, runningAgentCount: 0, addedLines: null, deletedLines: null, ...over };
-}
-
-function ask(over: Partial<PermissionAsk>): PermissionAsk {
-  return {
-    toolName: 'Bash',
-    summary: 'git push --force',
-    inputJson: '{}',
-    cwd: '/repo',
-    pattern: 'Bash(git push:*)',
-    patternLabel: 'git push (any arguments)',
-    ...over,
-  };
 }
 
 function session(over: Partial<SessionMeta> = {}): SessionMeta {
@@ -39,37 +27,6 @@ function session(over: Partial<SessionMeta> = {}): SessionMeta {
     ...over,
   } as SessionMeta;
 }
-
-describe('askLine', () => {
-  it('is the mock\'s own line for a Bash ask', () => {
-    expect(askLine(ask({}))).toEqual({ lead: 'Wants to run', code: 'git push --force' });
-  });
-
-  it('shortens a file ask to the leaf', () => {
-    expect(askLine(ask({ toolName: 'Edit', summary: 'src/lib/api.ts' }))).toEqual({
-      lead: 'Wants to edit',
-      code: 'api.ts',
-    });
-  });
-
-  it('names an unknown tool rather than inventing a verb for it', () => {
-    expect(askLine(ask({ toolName: 'Playwright', summary: 'click #login' }))).toEqual({
-      lead: 'Wants to use Playwright',
-      code: 'click #login',
-    });
-  });
-
-  it('degrades to the lead alone when the ask carries no summary', () => {
-    expect(askLine(ask({ summary: '' }))).toEqual({ lead: 'Wants to run', code: '' });
-    expect(askLine(ask({ toolName: '', summary: '' }))).toEqual({ lead: 'Wants to use a tool', code: '' });
-  });
-
-  it('flattens and truncates a long command', () => {
-    const { code } = askLine(ask({ summary: `echo\n${'y'.repeat(200)}` }));
-    expect(code.length).toBe(48);
-    expect(code.endsWith('…')).toBe(true);
-  });
-});
 
 describe('rowTitle', () => {
   it('carries everything 12b took off the row', () => {
@@ -222,5 +179,14 @@ describe('paneBadgeLabel', () => {
     expect(paneBadgeLabel(0, 2)).toBe('left');
     expect(paneBadgeLabel(1, 2)).toBe('right');
     expect(paneBadgeLabel(2, 4)).toBe('3');
+  });
+});
+
+describe('attentionNote', () => {
+  it('says what a NEEDS YOU row with no inline ask is waiting on', () => {
+    expect(attentionNote(session({ status: 'error', errorMessage: 'boom' }))).toBe('boom');
+    expect(attentionNote(session({ status: 'error' }))).toBe('The turn failed.');
+    expect(attentionNote(session({ status: 'awaiting_input' }))).toBe('Asked you a question.');
+    expect(attentionNote(session({ status: 'awaiting_approval' }))).toBe('Waiting on an approval.');
   });
 });

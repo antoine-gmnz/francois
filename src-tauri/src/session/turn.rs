@@ -53,6 +53,7 @@ pub(crate) fn build_turn_context(
             worktree_distro: s.worktree_distro.clone(),
             account_id: s.account_id.clone(),
             allow_git: s.allow_git,
+            orchestrator: s.orchestrator.is_some(),
             resume,
             // session-profiles FR-13: both ride EVERY turn of this session,
             // snapshotted at creation — never re-read from the profile.
@@ -110,9 +111,15 @@ pub fn begin_turn(
             AgentRuntime::from_account_kind(crate::account::kind_of(app, &account_id))
         };
     let adapter = adapter_for(agent_runtime);
-    let Some(ctx) = build_turn_context(&engine, session_id, block_id, text, mode) else {
+    let Some(mut ctx) = build_turn_context(&engine, session_id, block_id, text, mode) else {
         return;
     };
+    // orchestrator FR-3/FR-4: appended per turn, NEVER stored on the session, so
+    // the prompt cannot reach a record, a payload or an event.
+    ctx.extra_args
+        .extend(crate::session::commands::turn_args_for(
+            app, &engine, session_id,
+        ));
 
     if let Err(e) = adapter.preflight(app, &ctx) {
         fail_session_error(app, session_id, e);
@@ -221,6 +228,7 @@ pub fn settle_turn(env: &dyn SessionEnv, session_id: &str, _background_tasks: us
             status: status::IDLE.into(),
         });
         env.persist();
+        env.child_progress(session_id);
     }
 }
 
@@ -507,6 +515,7 @@ fn finish_turn_with_error(
                 status: end_status.into(),
             },
         );
+        super::orchestrator_pump::on_child_progress(app, session_id);
         return None;
     }
 
@@ -518,6 +527,7 @@ fn finish_turn_with_error(
                 status: "idle".into(),
             },
         );
+        super::orchestrator_pump::on_child_progress(app, session_id);
     }
     next
 }
@@ -582,6 +592,7 @@ pub(crate) fn fail_session_error(app: &AppHandle, session_id: &str, error: AppEr
             status: "error".into(),
         },
     );
+    super::orchestrator_pump::on_child_progress(app, session_id);
 }
 
 #[cfg(test)]

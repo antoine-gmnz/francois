@@ -1,6 +1,6 @@
 [package]
 name = "francois"
-version = "0.86.0"
+version = "0.89.0"
 description = "Francois — Claude Code session orchestrator (preview)"
 edition = "2021"
 license = "AGPL-3.0-only"
@@ -42,6 +42,8 @@ regex = "1"
 url = "2"
 dirs = "5"
 uuid = { version = "1", features = ["v4"] }
+# cli-companion FR-11: caller tokens straight from the OS CSPRNG (already in the tree via uuid)
+getrandom = "0.4"
 ureq = { version = "2", features = ["json"] }
 notify = "8"
 # session-attachments FR-6: `pasted-<YYYYMMDD>-<HHMMSS>` is stamped in LOCAL time,

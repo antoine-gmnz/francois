@@ -201,6 +201,25 @@ impl AskReason {
 }
 
 pub fn decide_control_request(v: &Value, allow_git: bool) -> ControlDecision {
+    decide_control_request_for(v, allow_git, false)
+}
+
+/// orchestrator FR-5: true iff a Bash `can_use_tool` input is one of the two
+/// `francois` shapes an orchestrator may run without asking.
+pub fn is_orchestrator_francois_command(input: &Value) -> bool {
+    input
+        .get("command")
+        .and_then(Value::as_str)
+        .is_some_and(crate::orchestrator::allow::is_auto_allowed)
+}
+
+/// [`decide_control_request`] for a session whose `orchestrator` flag is known:
+/// an orchestrator additionally auto-allows the FR-5 `francois` grammar.
+pub fn decide_control_request_for(
+    v: &Value,
+    allow_git: bool,
+    orchestrator: bool,
+) -> ControlDecision {
     let request_id = v
         .get("request_id")
         .and_then(|r| r.as_str())
@@ -232,6 +251,12 @@ pub fn decide_control_request(v: &Value, allow_git: bool) -> ControlDecision {
         let reason = AskReason::from_request(req);
         let hook_asked = reason.kind.as_deref() == Some("hook");
         if allow_git && !hook_asked && tool == "Bash" && is_git_command(&input) {
+            return ControlDecision::Respond(allow_tool_response(&request_id, &input));
+        }
+        // orchestrator FR-5: same standing as the allowGit fast path — it only
+        // stands in for Claude Code's own prompt, never for a hook's explicit ask.
+        if orchestrator && !hook_asked && tool == "Bash" && is_orchestrator_francois_command(&input)
+        {
             return ControlDecision::Respond(allow_tool_response(&request_id, &input));
         }
         // FR-1(d): everything else parks an approval card.
@@ -556,5 +581,102 @@ mod tests {
                 "subtype": "success", "request_id": "req-1",
                 "response": { "behavior": "allow", "updatedInput": expected_input } } })
         );
+    }
+
+    fn bash_request(cmd: &str, hook: bool) -> Value {
+        let mut req = json!({ "subtype": "can_use_tool", "tool_name": "Bash",
+            "input": { "command": cmd } });
+        if hook {
+            req["decision_reason_type"] = json!("hook");
+        }
+        json!({ "type": "control_request", "request_id": "o", "request": req })
+    }
+
+    fn auto_allowed(v: &Value, orchestrator: bool) -> bool {
+        match decide_control_request_for(v, false, orchestrator) {
+            ControlDecision::Respond(p) => {
+                assert_eq!(p["response"]["response"]["behavior"], "allow");
+                assert_eq!(
+                    p["response"]["response"]["updatedInput"],
+                    v["request"]["input"]
+                );
+                true
+            }
+            ControlDecision::Permission { .. } => false,
+            ControlDecision::Ask { .. } => panic!("Bash never parks a question"),
+        }
+    }
+
+    const PLAN: &str = "francois session spawn --plan - --json <<'EOF'
+{\"steps\":[]}
+EOF";
+
+    #[test]
+    fn orchestrator_auto_allows_the_francois_grammar_and_nothing_else() {
+        // orchestrator FR-5 / §9: both shapes pass with no card …
+        assert!(auto_allowed(
+            &bash_request("francois sessions", false),
+            true
+        ));
+        assert!(auto_allowed(&bash_request(PLAN, false), true));
+        // … and the named counterexamples still ask.
+        for cmd in [
+            "francois sessions; rm -rf .",
+            "echo | francois sessions",
+            "francois session spawn --plan - <<EOF
+{}
+EOF",
+            "francois ext install x",
+            "git status",
+        ] {
+            assert!(!auto_allowed(&bash_request(cmd, false), true), "{cmd:?}");
+        }
+        // Only Bash: the same command on another tool parks.
+        let other = json!({ "type": "control_request", "request_id": "o", "request": {
+            "subtype": "can_use_tool", "tool_name": "Monitor",
+            "input": { "command": "francois sessions" } } });
+        assert!(!auto_allowed(&other, true));
+    }
+
+    #[test]
+    fn ordinary_sessions_never_get_the_francois_auto_allow() {
+        for cmd in ["francois sessions", PLAN] {
+            assert!(!auto_allowed(&bash_request(cmd, false), false), "{cmd:?}");
+            // The legacy two-argument entry point is the non-orchestrator one.
+            assert!(matches!(
+                decide_control_request(&bash_request(cmd, false), true),
+                ControlDecision::Permission { .. }
+            ));
+        }
+    }
+
+    #[test]
+    fn a_hook_ask_is_never_auto_allowed_for_an_orchestrator() {
+        assert!(!auto_allowed(
+            &bash_request("francois sessions", true),
+            true
+        ));
+        assert!(!auto_allowed(&bash_request(PLAN, true), true));
+    }
+
+    #[test]
+    fn the_turn_snapshot_flags_only_an_orchestrator_never_a_child() {
+        use crate::orchestrator::OrchestratorMarker;
+        use crate::session::application::TurnMode;
+        use crate::session::turn::build_turn_context;
+        use crate::session::Session;
+        let flag = |configure: &dyn Fn(&mut Session)| {
+            let mut s = test_session();
+            configure(&mut s);
+            let engine = test_engine_with(s);
+            let ctx = build_turn_context(&engine, "s1", "b".into(), "t".into(), TurnMode::Normal)
+                .unwrap();
+            ctx.orchestrator
+        };
+        assert!(!flag(&|_| {}));
+        assert!(!flag(&|s| s.parent_id = Some("orch".into())));
+        assert!(flag(
+            &|s| s.orchestrator = Some(OrchestratorMarker { scope: vec![] })
+        ));
     }
 }

@@ -208,6 +208,9 @@ pub fn test_session() -> Session {
         metrics: None,
         model_efforts: Vec::new(),
         retry: None,
+        parent_id: None,
+        orchestrator: None,
+        fleet: None,
     }
 }
 

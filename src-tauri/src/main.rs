@@ -6,8 +6,8 @@
 // crate relative to it.
 
 use francois::{
-    account, cli, cohorte, diagnostics, diff, dnd, editor, extensions, github, lsp, permissions,
-    profiles, project, session, shell, update, usage, vsx, window,
+    account, caller_identity, cli, cohorte, diagnostics, diff, dnd, editor, extensions, github,
+    lsp, permissions, profiles, project, session, shell, update, usage, vsx, window,
 };
 
 use tauri::RunEvent;
@@ -20,6 +20,10 @@ use tauri::Manager;
 fn main() {
     // Before any child — PTY, `claude`, git — inherits the launch directory.
     update::leave_launch_dir();
+    // cli-companion FR-10: an app launched from inside a Francois session
+    // (`npm run dev:app` in a turn) must not hand that session's identity to
+    // its own SHELL PTYs and probes. Still single-threaded here.
+    caller_identity::scrub_inherited();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -127,6 +131,9 @@ fn main() {
             extensions::load_registry(app.handle());
             // cli-companion FR-3/FR-4: bind the per-user pipe/socket and serve it
             // on its own thread; no server (one log line) if another instance owns it.
+            // orchestrator FR-6: the real spawn gate replaces DenyAllGate —
+            // installed before the server can take its first request.
+            session::install_orchestrator_gate(app.handle());
             cli::start(app.handle());
             // usage-bar FR-11/FR-12: probe once now, then every 5 minutes.
             usage::start_timers(app.handle().clone());
@@ -164,6 +171,16 @@ fn main() {
             shell::commands::shell_dispose,
             session::session_list,
             session::session_create,
+            session::orchestrator_create,
+            session::orchestrator_config,
+            session::orchestrator_edit_plan,
+            session::orchestrator_decide,
+            session::orchestrator_fleet,
+            session::orchestrator_start_now,
+            session::orchestrator_drop_step,
+            session::orchestrator_set_paused,
+            session::orchestrator_stop_all,
+            session::orchestrator_set_limits,
             session::session_remove,
             session::session_send,
             session::session_unqueue,

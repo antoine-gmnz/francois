@@ -369,10 +369,66 @@ fn create_with_selection(
     create(model, effort)
 }
 
+/// The tauri-facing `session_create`: the same body as `create_session_impl`
+/// with no orchestrator preset. A preset is never a wire field (a webview must
+/// not be able to mint an orchestrator through this command).
 #[tauri::command(async)]
+#[allow(clippy::too_many_arguments)] // reason: mirrors the command's wire surface 1:1
 pub fn session_create(
     app: AppHandle,
     engine: State<'_, Engine>,
+    cwd: String,
+    name: Option<String>,
+    model_id: Option<String>,
+    effort: Option<String>,
+    permission_mode: Option<String>,
+    runtime: Option<String>,
+    allow_git: Option<bool>,
+    project_id: Option<String>,
+    account_id: Option<String>,
+    worktree: Option<WorktreeCreateInput>,
+    system_prompt: Option<String>,
+    extra_args: Option<Vec<String>>,
+    profile_id: Option<String>,
+    response_mode: Option<String>,
+    runtime_model: Option<adapter::RuntimeModelRef>,
+    resource_policy: Option<retired_pi::RuntimeResourcePolicy>,
+    pi_profile: Option<crate::profiles::PiProfileSettingsInput>,
+    env: Option<crate::session::child_env::SessionEnvVars>,
+) -> IpcResult<Value> {
+    create_session_impl(
+        app,
+        &engine,
+        cwd,
+        name,
+        model_id,
+        effort,
+        permission_mode,
+        runtime,
+        allow_git,
+        project_id,
+        account_id,
+        worktree,
+        system_prompt,
+        extra_args,
+        profile_id,
+        response_mode,
+        runtime_model,
+        resource_policy,
+        pi_profile,
+        env,
+        None,
+    )
+}
+
+/// The whole of `session_create`, shared with `orchestrator_create`
+/// (orchestrator FR-2/FR-3): `preset` is `Some` only from the latter, and
+/// supplies the pre-chosen id (the scratch cwd is named after it) plus the
+/// kind marker and config.
+#[allow(clippy::too_many_arguments)] // reason: mirrors the command's wire surface 1:1
+pub(crate) fn create_session_impl(
+    app: AppHandle,
+    engine: &Engine,
     cwd: String,
     name: Option<String>,
     model_id: Option<String>,
@@ -413,6 +469,7 @@ pub fn session_create(
     // session-env FR-1/FR-4: allow-listed variables for every turn child.
     // Validated FIRST — a refused key creates, probes and spawns nothing.
     env: Option<crate::session::child_env::SessionEnvVars>,
+    preset: Option<super::orchestrator::CreatePreset>,
 ) -> IpcResult<Value> {
     let session_env = env.unwrap_or_default();
     if let Err(e) = crate::session::child_env::validate_session_env(&session_env) {
@@ -612,7 +669,10 @@ pub fn session_create(
             }
 
             let now = now_ms();
-            let id = uuid();
+            let id = preset
+                .as_ref()
+                .and_then(|p| p.id.clone())
+                .unwrap_or_else(uuid);
             let name = name.unwrap_or_else(|| basename(&cwd));
             // pi-models-metrics: never the Claude context-window fallback for
             // Pi (`resolve_model_display` reads the Anthropic-shaped
@@ -678,12 +738,37 @@ pub fn session_create(
                 session_env,
                 ..session
             };
+            // orchestrator FR-1/FR-2: the kind is stamped here, once.
+            let session = match preset.as_ref().and_then(|p| p.kind.as_ref()) {
+                Some((marker, config)) => session.into_orchestrator(marker.clone(), config.clone()),
+                None => session,
+            };
+            // orchestrator FR-19: a child's parent, stamped here and nowhere else.
+            let session = Session {
+                parent_id: preset.as_ref().and_then(|p| p.parent_id.clone()),
+                ..session
+            };
             let meta_before = session.meta(&app);
-            engine
-                .sessions
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .insert(id.clone(), session);
+            {
+                let mut map = engine.sessions.lock().unwrap_or_else(|p| p.into_inner());
+                // orchestrator FR-2: the name is unique among live sessions, checked
+                // under the SAME lock as the insert so two creates cannot both pass.
+                if preset.as_ref().is_some_and(|p| p.kind.is_some())
+                    && super::orchestrator::name_taken(
+                        map.values()
+                            .filter(|s| !status::is_terminal(&s.status))
+                            .map(|s| s.name.as_str()),
+                        &session.name,
+                    )
+                {
+                    return crate::orchestrator::field_err(
+                        "name",
+                        "a live session already has that name",
+                    )
+                    .into();
+                }
+                map.insert(id.clone(), session);
+            }
 
             // projects: close the TOCTOU window. `project_remove` can commit and run its
             // unlink between the link check above and this insert, leaving a session
@@ -703,7 +788,7 @@ pub fn session_create(
                 .with_session(&id, |s| s.meta(&app))
                 .unwrap_or(meta_before);
 
-            persist(&app, &engine);
+            persist(&app, engine);
             // projects FR-20: the project just backed a session. A persist failure here is
             // logged inside touch_last_used and IGNORED — it must never fail creation.
             if let Some(pid) = &linked {
@@ -736,6 +821,8 @@ pub fn session_remove(
     match removed {
         None => err(ErrorCode::SessionNotFound, "no such session"),
         Some(session) => {
+            // cli-companion FR-11: its token dies with it, immediately.
+            crate::caller_identity::registry().revoke(&session_id);
             if let Some(turn) = session.current {
                 // multi-provider-seam FR-8: reached only through TurnControl.
                 turn.interrupt();
@@ -757,6 +844,18 @@ pub fn session_remove(
             // up no AppHandle test harness and adding one for a single line
             // would introduce a pattern nothing else in the module follows.
             purge_session(&session.cwd, &session_id, &session.attachments);
+            if session.orchestrator.is_some() {
+                // orchestrator §7.10: its pending plan is denied, so the CLI call waiting on it returns.
+                if let Some(gate) = crate::session::gate_of(&app) {
+                    gate.deny_pending_of(&session_id, "orchestrator removed");
+                }
+                // FR-25: its fleet record goes with it; children keep a dangling parentId.
+                crate::session::orchestrator_pump::on_orchestrator_removed(&session_id);
+            }
+            if let Some(parent) = &session.parent_id {
+                // FR-14/FR-25: removing a child fails its step if still active.
+                crate::session::orchestrator_pump::on_child_removed(&app, parent, &session_id);
+            }
             persist(&app, &engine);
             if let Some(path) = transcript_path(&app, &session_id) {
                 let _ = std::fs::remove_file(path); // durable-sessions FR-11 (best-effort)
@@ -934,6 +1033,10 @@ pub fn switch_permission_mode_in_engine(
     session_id: &str,
     mode: &str,
 ) -> Result<SessionMeta, AppError> {
+    // orchestrator FR-27: fixed at creation, by every verb.
+    if engine.with_session(session_id, |s| s.is_orchestrator()) == Some(true) {
+        return Err(super::orchestrator::fixed_setting("permissionMode"));
+    }
     // Sandbox selection is independent of interactive approval cards.
     if engine.with_session(session_id, |s| s.agent_runtime == AgentRuntime::Pi) == Some(true) {
         return Err(AppError::new(
@@ -1174,6 +1277,10 @@ pub(crate) fn switch_response_mode_in_engine(
     session_id: &str,
     mode: ResponseMode,
 ) -> Result<SessionMeta, AppError> {
+    // orchestrator FR-27: fixed at creation, by every verb.
+    if engine.with_session(session_id, |s| s.is_orchestrator()) == Some(true) {
+        return Err(super::orchestrator::fixed_setting("responseMode"));
+    }
     match engine.with_session(session_id, |s| !status::is_terminal(&s.status)) {
         None => return Err(AppError::new(ErrorCode::SessionNotFound, "no such session")),
         Some(false) => {
@@ -1445,6 +1552,10 @@ pub(crate) fn update_settings_in_engine(
             ErrorCode::SessionNotRunning,
             "session has ended",
         ));
+    }
+    // orchestrator FR-27: its mode, git switch and response mode are fixed.
+    if engine.with_session(session_id, |s| s.is_orchestrator()) == Some(true) {
+        super::orchestrator::refuse_fixed_settings(patch)?;
     }
     let validated = validate_settings_patch(patch, catalog)?;
     let meta = engine

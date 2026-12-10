@@ -16,6 +16,8 @@ pub(crate) struct StreamSettings {
     pub cwd: String,
     pub runtime: String,
     pub allow_git: bool,
+    /// orchestrator FR-5: the `francois` auto-allow applies to this session.
+    pub orchestrator: bool,
 }
 
 /// Native parsing receives immutable settings and emits semantic observations.
@@ -96,6 +98,7 @@ impl StreamEnvironment for NativeStream {
             cwd: self.context.cwd.clone(),
             runtime: self.context.runtime.clone(),
             allow_git: self.context.allow_git,
+            orchestrator: self.context.orchestrator,
         }
     }
     fn publish(&self, event: RuntimeEvent) {
@@ -162,6 +165,7 @@ impl<T: crate::session::SessionEnv> StreamEnvironment for T {
                 cwd: s.cwd.clone(),
                 runtime: s.runtime.clone(),
                 allow_git: s.allow_git,
+                orchestrator: s.orchestrator.is_some(),
             })
             .unwrap_or_default()
     }

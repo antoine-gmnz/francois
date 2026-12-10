@@ -21,7 +21,7 @@ import {
   statusTransitionKind,
   type ActivityEntry,
 } from '../../../contract/overview';
-import { formatGroupSubtitle, mintActivityId, totalsSegments } from './overview';
+import { formatGroupSubtitle, mintActivityId, totalsSegments, withScopedOrchestrators } from './overview';
 
 const MODEL: ModelInfo = { id: 'claude-opus-5', label: 'Opus 5' };
 
@@ -579,5 +579,28 @@ describe('review-named gaps', () => {
     expect(scoped).toHaveLength(1);
     expect(scoped[0].projectId).toBe('p2');
     expect(scoped[0].sessions).toEqual([]);
+  });
+});
+
+describe('withScopedOrchestrators (orchestrator FR-28)', () => {
+  const proj = (id: string): ProjectMeta => ({ id, name: id, root: `/${id}`, rootExists: true }) as ProjectMeta;
+  const mk = (over: Partial<SessionMeta>): SessionMeta =>
+    ({ id: 's', name: 's', cwd: '/', status: 'idle', lastActivityAt: 1, ...over }) as SessionMeta;
+  const orch = mk({ id: 'o', lastActivityAt: 9, orchestrator: { scope: ['a'] } });
+  const child = mk({ id: 'c', projectId: 'a', lastActivityAt: 5 });
+  const sessions = [orch, child];
+  const projects = [proj('a'), proj('b')];
+
+  it('adds a scoped orchestrator to its project group, most recent first', () => {
+    const groups = withScopedOrchestrators(groupSessionsByProject(sessions, projects, 'a'), sessions, 'a');
+    expect(groups[0]!.sessions.map((s) => s.id)).toEqual(['o', 'c']);
+  });
+  it('leaves All projects untouched', () => {
+    const base = groupSessionsByProject(sessions, projects, null);
+    expect(withScopedOrchestrators(base, sessions, null)).toEqual(base);
+  });
+  it('does not list it under a project outside its scope', () => {
+    const groups = withScopedOrchestrators(groupSessionsByProject(sessions, projects, 'b'), sessions, 'b');
+    expect(groups.flatMap((g) => g.sessions)).toEqual([]);
   });
 });

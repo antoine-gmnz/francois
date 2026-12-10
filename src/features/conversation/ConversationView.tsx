@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { ConversationBlock } from '../../../contract/conversation-view';
 import { isBusyStatus } from '../../../contract/fleet-board';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { useSessionMeta } from '../../lib/hooks/useSessionMeta';
@@ -69,6 +70,26 @@ export interface ConversationViewProps {
    * mounts one view at a time (`SplitPane`).
    */
   visible?: boolean;
+  /**
+   * orchestrator §10.4 — generic host slots, all optional and absent for an
+   * ordinary session (which then renders exactly as before):
+   * - `toolRowOverride`: a node drawn IN PLACE OF one rendered tool row (the
+   *   plan card replaces the Bash row whose output named its request);
+   * - `aboveComposer`: a node pinned between the transcript and the composer;
+   * - `composerPlaceholder`: the composer's idle placeholder (the
+   *   done/error/question/approval placeholders still win);
+   * - `onRenderedBlocks`: the blocks actually rendered (windowed + compacted),
+   *   so a host can decide which row to anchor to.
+   */
+  toolRowOverride?: ToolRowOverride | null;
+  aboveComposer?: ReactNode;
+  composerPlaceholder?: string;
+  onRenderedBlocks?: (blocks: readonly ConversationBlock[]) => void;
+}
+
+export interface ToolRowOverride {
+  blockId: string;
+  node: ReactNode;
 }
 
 export default function ConversationView({
@@ -78,6 +99,10 @@ export default function ConversationView({
   inertFooter,
   onOpenShell,
   visible = true,
+  toolRowOverride = null,
+  aboveComposer,
+  composerPlaceholder,
+  onRenderedBlocks,
 }: ConversationViewProps) {
   const meta = useSessionMeta(sessionId);
   const {
@@ -124,11 +149,16 @@ export default function ConversationView({
   const prevItemsRef = useRef<TranscriptItem[]>([]);
   // transcript-scale FR-11: only the trailing RENDER_WINDOW blocks are ever
   // turned into DOM items — the rest stay held (bounded) but unmounted.
+  const rendered = useMemo(() => compactBlocks(windowedBlocks(state)), [state]);
   const items = useMemo(() => {
-    const next = groupTurns(compactBlocks(windowedBlocks(state)), prevItemsRef.current);
+    const next = groupTurns(rendered, prevItemsRef.current);
     prevItemsRef.current = next;
     return next;
-  }, [state]);
+  }, [rendered]);
+  useEffect(() => {
+    onRenderedBlocks?.(rendered);
+  }, [rendered, onRenderedBlocks]);
+  const overrideId = toolRowOverride?.blockId ?? null;
 
   // session-questions FR-20 / permission-guardrails FR-23: whether the
   // composer's placeholder should swap. Derived here (not passed as raw
@@ -242,7 +272,16 @@ export default function ConversationView({
                             ? planBlockId
                             : undefined
                         }
+                        // Like planBlockId: only the turn holding the row gets it,
+                        // so every other Turn's memo still bails.
+                        rowOverride={
+                          overrideId !== null && item.blocks.some((b) => b.blockId === overrideId)
+                            ? toolRowOverride
+                            : undefined
+                        }
                       />
+                    ) : overrideId !== null && item.block.blockId === overrideId ? (
+                      toolRowOverride!.node
                     ) : (
                       <Block b={item.block} sessionId={sessionId} onOpenShell={onOpenShell} />
                     )}
@@ -260,6 +299,8 @@ export default function ConversationView({
             composer-owned state (input, popup, history walk, attachments, the
             pending-queue strip) now lives inside ComposerPane, so a keystroke
             never reaches this component's own render. */}
+        {aboveComposer}
+
         {!retired && <ComposerPane
           sessionId={sessionId}
           inert={inert}
@@ -275,6 +316,7 @@ export default function ConversationView({
           dispatch={dispatch}
           setPinned={setPinned}
           showSkeleton={showSkeleton}
+          idlePlaceholder={composerPlaceholder}
         />}
       </div>
     </TranscriptSession.Provider>

@@ -92,7 +92,7 @@ that owns the feature — never in a new top-level file.
   pure helpers, its tests, **and its stylesheet** together (`accounts`, `agents`,
   `cloud-sessions`, `code`, `cohorte`, `commands`, `context`, `conversation`, `diff`,
   `extensions`, `github`, `mcp`,
-  `notifications`, `overview`, `palette`, `permissions`, `profiles`, `projects`,
+  `notifications`, `orchestrator`, `overview`, `palette`, `permissions`, `profiles`, `projects`,
   `questions`, `remote`, `sessions`, `shell`, `skills`, `update`, `usage`,
   `workflows`).
   - **Styling is per-feature CSS + classNames, never inline `style={{}}`.** Each feature
@@ -132,7 +132,7 @@ that owns the feature — never in a new top-level file.
   widened visibility. Shared test fixtures live in a `#[cfg(test)] mod testutil`.
   Cross-cutting helpers that belong to no single domain are small top-level modules
   (`fs_util.rs`, `process_util.rs`, `wsl.rs`, `window.rs`, `diagnostics.rs`,
-  `usage.rs`, `dnd.rs`, `ipc.rs`, `vendor_cli.rs`) — check these before adding a private copy inside a
+  `usage.rs`, `dnd.rs`, `ipc.rs`, `caller_identity.rs` — the cli-companion session tokens, a leaf so `cli/` and `session/` never depend on each other) — check these before adding a private copy inside a
   domain. In particular **every child spawn goes through `process_util`'s login-shell
   PATH helper**: a GUI app inherits launchd's minimal `PATH`, so a bare `argv0`
   (`claude`, an extension provider) otherwise fails to resolve for anyone whose binary

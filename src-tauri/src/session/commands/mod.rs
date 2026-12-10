@@ -11,6 +11,9 @@ mod decisions;
 mod request_url;
 pub use request_url::*;
 mod lifecycle;
+mod orchestrator;
+mod orchestrator_fleet;
+mod orchestrator_validate;
 /// pi-migration-rollout FR-2/FR-3/FR-5: `session_create`'s whole
 /// `piProfile`/`profileId` decision, pure and testable without an
 /// `AppHandle` — a new file per `lifecycle.rs` already being over
@@ -30,5 +33,7 @@ mod turn;
 
 pub use decisions::*;
 pub use lifecycle::*;
+pub use orchestrator::*;
+pub use orchestrator_fleet::*;
 pub use queries::*;
 pub use turn::*;

@@ -14,12 +14,12 @@ mod model;
 pub use error_code::ErrorCode;
 pub use model::{model, ModelInfo};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 // `Debug`/`PartialEq` so a domain that carries an AppError INSIDE an event
 // payload (extensions' `ext.stream.error`) can derive them on the union.
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct AppError {
     // core-architecture-wave3 FR-4: an `ErrorCode`, not a `String` — the
     // compiler now rejects a code the contract does not declare.
@@ -35,7 +35,7 @@ pub struct AppError {
 /// Sanitised runtime failure metadata (pi-runtime-boundary FR-6). Provider
 /// payloads and credentials never cross this boundary; correlation ids are
 /// optional and core-minted.
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct RuntimeFailure {
     origin: String,
     code: ErrorCode,

@@ -14,6 +14,8 @@ design_files:
   - "https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV/?node-id=330-30603 (light L60 335-31569) — 60 · Orchestrator / Conducting"
   - "https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV/?node-id=334-30777 (light L61 335-31928) — 61 · Orchestrator / Spawn plan — approval"
   - "https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV/?node-id=335-30944 (light L62 335-32207) — 62 · Orchestrator / New orchestrator"
+  - "https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV/?node-id=356-35614 — 63 · Orchestrator / Conducting — calm (supersedes 60's Fleet cards and Conductor spawn table)"
+  - "https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV/?node-id=356-35973 — 64 · Orchestrator / New orchestrator — bypass"
 ---
 
 # Orchestrator — a session that spawns and steers other sessions
@@ -97,7 +99,8 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   be 1–32 KiB, `name` must be non-empty and unique among live sessions, and `scope` must hold
   1–16 known project ids. Limits are `maxParallel` 1–8, `maxSessions` 1–32 with
   `maxSessions ≥ maxParallel`, and `tokenBudget` 100 000–50 000 000. The account must be a
-  Claude Code account. `childDefaults.permissionMode` must not be `bypassPermissions`.
+  Claude Code account. `childDefaults.permissionMode` may be any known mode, `bypassPermissions`
+  included (amendment 2026-12-10: the user picks it in the modal and is accountable for it; Figma 64).
   `runtime: 'wsl'` returns `INVALID_INPUT 'an orchestrator cannot run under WSL yet'`. Any
   failure returns `INVALID_INPUT` with `detail: { field }`.
 - **FR-3 Where it runs.** Its `cwd` is a scratch directory the core creates,
@@ -137,17 +140,27 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   session gets `detail.reason: 'notOrchestrator'`. The tree is one level deep in v1.
 - **FR-7 Policy checks.** The gate checks the whole request before parking or creating anything.
   The first failure refuses the entire request with `CLI_CAPABILITY_DENIED`,
-  `detail: { reason, step? }`. The checks are:
+  `detail: { reason, step? }`. The checks run **in the order listed below, each across every
+  step in plan order**, and the first failure wins (§10.7). The checks are:
   - **`scope`**: `step.project` must resolve to a scope project, by id or by name
     (case-insensitive). An omitted `project` is allowed only when the scope holds exactly one
     project.
-  - **`escalation`**: no step may ask for `permissionMode: 'bypassPermissions'`.
+  - **`escalation`**: no step may ask for `permissionMode: 'bypassPermissions'` unless
+    `childDefaults.permissionMode` is already `bypassPermissions` (amendment 2026-12-10).
   - **`model`**: `step.model` must not be unknown to the child's account catalog.
   - **`limit`**: live steps plus the new ones must not exceed `maxSessions`. Live steps are
     started, done or queued; dropped and failed steps don't count.
   - **`budget`**: `tokensUsed` must be below `tokenBudget`.
   - **`pending`**: no other request from the same orchestrator may already be `awaitingApproval`.
   - **`paused`**: the fleet must not be paused.
+
+  After the policy checks and FR-8 resolution, a **branch shape check** runs on every worktree
+  step's resolved branch (agent-supplied or the default `orch/…/<step>`): it must satisfy
+  `git check-ref-format --branch` (no `..`; no ASCII control character, space, `~ ^ : ? * [ \`;
+  no leading or trailing `/`, no `//`; no component starting with `.` or ending in `.lock`; no
+  `@{`; not `@`; no trailing `.`; and no leading `-`) and be unique within the plan. A failure is
+  `INVALID_INPUT` with `detail: { step, field: 'branch' }` — a shape error, not a
+  `GateDeniedReason` — and the whole request is refused with nothing parked (§10.8).
 - **FR-8 Resolution.** Each accepted step resolves against `childDefaults`: `model ?? defaults.modelId ??
   project default`, `permissionMode ?? defaults.permissionMode`,
   `worktree ?? defaults.worktree`, `baseRef ?? defaults.baseRef ?? project default branch`, and
@@ -160,7 +173,9 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   core runs cli-companion FR-22's shape checks and FR-7's policy checks on **every** step before
   writing, and any failure rejects the whole edit. `after` holds indexes into the **new** order.
   The frontend remaps them on reorder and strips a dropped step from its dependents. The core
-  rejects a dangling or forward reference. An edited plan re-renders its argv (FR-11).
+  rejects a dangling or forward reference. FR-7's branch shape check runs on the edited plan
+  too, and a failure (`INVALID_INPUT { step, field: 'branch' }`) leaves the pending plan
+  unchanged. An edited plan re-renders its argv (FR-11).
 - **FR-11 Canonical argv.** The card shows the plan as a `francois` command line. It is rendered
   by the core from the **resolved** request, never echoed from what the agent typed:
   `francois session spawn --parent <name>` followed by the flags whose value is identical across
@@ -196,7 +211,8 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
 - **FR-16 Start now.** `orchestrator_startNow { orchestratorId, stepKey }` starts a queued step
   and ignores its `after`. It still respects `maxParallel` and the budget. When either is reached
   it returns `ORCH_LIMIT_REACHED`, `detail: { limit: 'parallel' | 'budget' }`, and the step stays
-  queued. `orchestrator_dropStep` drops a queued step.
+  queued. `orchestrator_dropStep` drops a queued step, or clears a failed one off the fleet
+  (§10.11).
 - **FR-17 Token budget.** `tokensUsed` is the sum, over every child in the tree, of cumulative
   `RuntimeMetrics.inputTokens + outputTokens`. Cache reads and writes don't count: they would
   swamp a budget the user reads as "work done". A `null` counter counts as 0 and sets
@@ -272,7 +288,7 @@ export interface OrchestratorLimits {
 
 export interface ChildDefaults {
   modelId?: string; // omitted ⇒ each project's default
-  permissionMode: Exclude<PermissionMode, 'bypassPermissions'>; // default 'acceptEdits'
+  permissionMode: PermissionMode; // default 'acceptEdits'; bypass allowed (amendment 2026-12-10)
   worktree: boolean; // default true ("own worktree each")
   allowGit: boolean; // default false ("Git ask")
   baseRef?: string; // omitted ⇒ each project's default branch
@@ -544,6 +560,34 @@ The full brief will be authored to `specs/design/orchestrator.md` on freeze.
 6. **Approve is `⌘⏎` while the plan card or PROPOSED PLAN has focus.** *Edit plan* puts the
    PROPOSED PLAN pane into edit mode (pencil, ×, drag, *+ Add*). Until then the cards are
    read-only.
+7. **Check order (2026-12-10).** FR-7's checks run in their listed order — `scope`,
+   `escalation`, `model`, `limit`, `budget`, `pending`, `paused` — each across every step in plan
+   order, and the first failure wins. So an out-of-scope step is reported as `scope` even when
+   the fleet is also paused, and the agent always fixes the most specific problem first.
+8. **Branches are validated at plan time (2026-12-10).** The resolved branch of every worktree
+   step is checked against `git check-ref-format` rules and for uniqueness within the plan when
+   the plan is submitted and on every Edit plan, not first at worktree creation (FR-12). A bad
+   branch then comes back to the agent as `INVALID_INPUT { step, field: 'branch' }` and it can
+   re-plan, instead of a step failing after approval. The check is pure (no `git` call), so it
+   cannot see branches already used by other worktrees: that stays FR-12's
+   `WORKTREE_BRANCH_IN_USE` (§7.4).
+9. **Approving a stale plan (2026-12-10).** The FR-7 checks run when a plan is submitted and when
+   it is edited, not again at approval. A plan parked before the limits were lowered, the fleet
+   was paused or the budget ran out is still accepted on approve. Its steps join the fleet
+   `queued`, and the FR-15 queue decides when — or whether — they start.
+10. **Queue gaps (2026-12-10).** Where FR-12..FR-18 are silent, the plain reading holds. An `after`
+    that points at a **dropped** (or unknown) step is unmet, exactly like a failed one: its
+    dependents stay `queued` and are never auto-dropped, and *Start now* is the way out. **Start
+    now works while the fleet is paused**: pausing holds the queue, and starting one named step is
+    the user overriding it; it does not resume the fleet. When *Start now* hits both limits at once
+    it reports `parallel` before `budget`. The budget is reached when `tokensUsed >= tokenBudget`
+    (the FR-7 `budget` comparison). A step whose child was **braked** by *Stop all* settles in
+    `idle`, so it is `done` (FR-14 reads the status, not the cause). A start that fails frees its
+    slot, so the pump goes round again until nothing is startable.
+11. **Dropping a failed step (2026-12-10).** §7.4 and the Fleet card offer *Drop* on a failed
+    step, so `orchestrator_dropStep` accepts `failed` as well as `queued`; any other state is
+    still `ORCH_STEP_NOT_QUEUED`. The step becomes `dropped` and leaves the Fleet. Its child
+    session, if one was created, is kept, and its dependents stay queued (§10.10).
 
 ## Rollback
 
@@ -567,3 +611,17 @@ durable-sessions JSON records gain optional fields.
 ## Remediation
 
 (Empty until a review returns findings.)
+
+## Amendment 2026-12-10 — bypass and the calm conducting view
+
+- **Bypass for children.** The New task modal's Permissions chip offers `bypass` last, tinted
+  danger, with a red strip under the defaults row while it is chosen; *Approvals come to you*
+  dims, since no child stops to ask. FR-2 accepts it; the gate's `escalation` check refuses a
+  step's `bypassPermissions` only when the defaults are not bypass. A plan step's own
+  Permissions menu still never offers it. Figma 64 (`356:35973`).
+- **Calm conducting view.** The Fleet's per-child cards become one list of single-line rows in
+  the transcript's Thinking pattern (glyph · name · project · one-line activity · time · chevron),
+  collapsed by default, opening to the activity trail and the diff/token meta line; a child
+  that needs you is forced open with its command and Allow / Deny inline. In the Conductor, the
+  spawn table folds into one `Spawned N sessions` line and the needs-you box into a one-line
+  pointer to the fleet row. Figma 63 (`356:35614`).

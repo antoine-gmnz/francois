@@ -17,8 +17,9 @@
 //  · the project switcher → the roster's scope chips (+N opens the same menu);
 //  · the roster fold chevron → the roster footer / the rail / `[`.
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SessionMeta } from '../../contract/common';
+import type { FleetState } from '../../contract/orchestrator';
 import { formatElapsed } from '../../contract/conversation-view';
 import { isBusyStatus } from '../../contract/fleet-board';
 import type { ExtensionId } from '../../contract/extensions';
@@ -28,18 +29,21 @@ import { RemoteControlBadge } from '../features/remote/RemoteControlBadge';
 import { activeRetry, retryLabel } from '../features/sessions/retry-status';
 import { worktreeChipLabel } from '../features/sessions/worktree';
 import { agentTabLabel, tabIdFor, type AgentTabRef } from '../lib/agent-tab';
-import { sessionInterrupt } from '../lib/api';
+import { orchestratorSetPaused, orchestratorStopAll, sessionInterrupt } from '../lib/api';
 import { useElapsedClock } from '../lib/hooks/useElapsedClock';
+import { useTimedError } from '../lib/hooks/useTimedError';
+import { useOrchestratorStore } from '../lib/orchestratorStore';
 import { useWindowWidth } from '../lib/hooks/useWindowWidth';
 import { sessionCapability } from '../lib/runtimeCapability';
 import { useStore, type MainTab } from '../lib/store';
+import { useSessionPanelOpen } from '../lib/hooks/useSessionPanelOpen';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { StateIcon } from '../ui/StateIcon';
 import { WatchedStateIcon } from '../ui/WatchedStateIcon';
 import { sessionStateLabel, stateKindForStatus } from '../ui/state-kind';
-import { sessionMetaLine } from './session-header';
+import { orchestratorControls, orchestratorCrumb, orchestratorPill, sessionMetaLine } from './session-header';
 import './session-header.css';
 import { extTabDisplay, topbarTier } from './topbar';
 import ViewSwitcher from './ViewSwitcher';
@@ -69,10 +73,16 @@ export default function SessionHeader({
   // The clock ticks only while the focused session's turn is in flight, and only
   // here — ticking it at the tree's root re-rendered every mounted pane.
   const busy = active !== null && isBusyStatus(active.status);
-  const clockNow = useElapsedClock(busy);
+  // orchestrator FR-21/FR-26: the fleet and the siblings its pill reads — only for an orchestrator.
+  const isOrchestrator = active?.orchestrator !== undefined;
+  const fleet = useOrchestratorStore((s) => (active && isOrchestrator ? s.fleets[active.id] : undefined));
+  const sessions = useStore((s) => (isOrchestrator ? s.sessions : NO_SESSIONS));
+  const projects = useStore((s) => s.projects);
+  const orchPill = active && isOrchestrator ? orchestratorPill(active, fleet, sessions) : null;
+  const clockNow = useElapsedClock(busy || orchPill?.ticks === true);
   const setFocusedPane = useStore((s) => s.setFocusedPane);
   const setSessionSettingsId = useStore((s) => s.setSessionSettingsId);
-  const showSessionPanel = useStore((s) => s.showSessionPanel);
+  const showSessionPanel = useSessionPanelOpen();
   const toggleSessionPanel = useStore((s) => s.toggleSessionPanel);
   // Split panes carry their own tab strips; a view control here would be a third,
   // ambiguous one, so it steps aside while split.
@@ -104,7 +114,12 @@ export default function SessionHeader({
   const elapsedMs = busy ? clockNow - active.startedAt : Math.max(0, active.lastActivityAt - active.startedAt);
   const kind = stateKindForStatus(active.status);
   const retry = activeRetry(active);
-  const meta = sessionMetaLine(active, home, active.worktree ? worktreeChipLabel(active.worktree) : null);
+  const meta = active.orchestrator
+    ? (() => {
+        const crumb = orchestratorCrumb(active, projects);
+        return { branch: crumb, text: crumb, title: crumb };
+      })()
+    : sessionMetaLine(active, home, active.worktree ? worktreeChipLabel(active.worktree) : null);
 
   return (
     <div className="session-header-box">
@@ -119,7 +134,21 @@ export default function SessionHeader({
           >
             {active.name}
           </button>
-          {retry ? (
+          {isOrchestrator && (
+            <span className="session-header__orch-tag">
+              <Icon name="flow" size={11} />
+              Orchestrator
+            </span>
+          )}
+          {orchPill ? (
+            // Conducting ticks from the orchestrator session's own start (SessionMeta.startedAt is
+            // per session): the earliest active step's start is not on the wire.
+            <span className={`session-header__state session-header__state--${orchPill.tone === 'attention' ? 'approval' : 'running'}`}>
+              <StateIcon kind={orchPill.tone === 'attention' ? 'approval' : 'running'} size={11} />
+              {orchPill.text}
+              {orchPill.ticks && ` · ${formatElapsed(clockNow - active.startedAt)}`}
+            </span>
+          ) : retry ? (
             // audit C4: a turn waiting out a provider retry reads as such, not "Running"
             <span className="session-header__state session-header__state--retrying" title={`Turn running ${formatElapsed(elapsedMs)}`}>
               <StateIcon kind={kind} size={11} />
@@ -181,7 +210,9 @@ export default function SessionHeader({
         </div>
       )}
 
-      {busy && (
+      {isOrchestrator ? (
+        <OrchestratorControls key={active.id} orchestratorId={active.id} busy={busy} fleet={fleet} />
+      ) : busy && (
         <Button className="session-header__stop" title="interrupt this turn · ⌃C" onClick={() => void sessionInterrupt(active.id)}>
           <Icon name="stop" size={12} className="session-header__stop-glyph" />
           Stop
@@ -191,6 +222,65 @@ export default function SessionHeader({
       <PanelToggle on={showSessionPanel} onToggle={toggleSessionPanel} />
     </div>
     </div>
+  );
+}
+
+const NO_SESSIONS: SessionMeta[] = [];
+
+/**
+ * orchestrator FR-18/FR-26 — *Pause fleet / Resume* and *Stop all* in place of `Stop`. Both answer
+ * with the fleet, which goes into the orchestratorStore (never over a newer `fleet.update`).
+ */
+function OrchestratorControls({ orchestratorId, busy, fleet }: { orchestratorId: string; busy: boolean; fleet: FleetState | undefined }) {
+  const [pending, setPending] = useState<'pause' | 'stop' | null>(null);
+  const { error, setError, schedule } = useTimedError();
+  const controls = orchestratorControls(busy, fleet);
+  const run = async (which: 'pause' | 'stop') => {
+    if (pending) return;
+    setPending(which);
+    setError(null);
+    const call =
+      which === 'pause'
+        ? () => orchestratorSetPaused({ orchestratorId, paused: !(fleet?.paused ?? false) })
+        : () => orchestratorStopAll({ orchestratorId });
+    const res = await useOrchestratorStore.getState().runFleetCommand(orchestratorId, call);
+    setPending(null);
+    if (!res.ok) {
+      setError(res.error.message);
+      schedule(() => setError(null), 4000);
+    }
+  };
+  return (
+    <>
+      {error && (
+        <span className="session-header__orch-error truncate" title={error}>
+          {error}
+        </span>
+      )}
+      {controls.pause && (
+        <Button
+          className="session-header__fleet-btn"
+          title={controls.pause === 'Resume' ? 'Let queued sessions start again' : 'Hold the queue — running sessions continue'}
+          busy={pending === 'pause'}
+          disabled={pending !== null}
+          onClick={() => void run('pause')}
+        >
+          {controls.pause}
+        </Button>
+      )}
+      {controls.stopAll && (
+        <Button
+          className="session-header__fleet-btn"
+          title="Brake the orchestrator and every busy session it spawned, then pause the fleet"
+          busy={pending === 'stop'}
+          disabled={pending !== null}
+          onClick={() => void run('stop')}
+        >
+          <Icon name="stop" size={12} className="session-header__stop-glyph" />
+          Stop all
+        </Button>
+      )}
+    </>
   );
 }
 

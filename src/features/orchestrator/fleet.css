@@ -1,0 +1,448 @@
+/* orchestrator §8 "60" — the Fleet pane (Figma "Fleet" 330:31057, light 335:31569) and the
+   Conductor's conducting block (Spawn group 331:30862, Routed to you 331:30913, Waiting
+   331:30923). Colour is state only: cyan = active, violet = needs you, green = done, red =
+   failed, a dashed neutral outline = queued. */
+
+.fleet {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-rail);
+}
+.fleet__gap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ── the meter strip (331:30941) ── */
+.fleet__strip {
+  display: flex;
+  align-items: center;
+  /* Wrap rather than clip: five counts plus both meters and Limits overrun ~600px of column,
+     and `.fleet__counts` hides its overflow — the meters drop to a second line instead. */
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-16);
+  flex-shrink: 0;
+  min-width: 0;
+  padding: var(--space-12) var(--space-24);
+  border-bottom: 1px solid var(--line-subtle);
+}
+.fleet__counts {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-width: 0;
+  overflow: hidden;
+}
+.fleet__count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font: var(--type-small);
+  white-space: nowrap;
+}
+.fleet__count--running {
+  color: var(--state-running);
+}
+.fleet__count--needsYou {
+  color: var(--state-attention-text);
+}
+.fleet__count--done {
+  color: var(--state-success-text);
+}
+.fleet__count--failed {
+  color: var(--state-danger-text);
+}
+.fleet__meter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex-shrink: 0;
+}
+.fleet__meter-label {
+  color: var(--text-muted);
+  font: var(--type-small);
+  white-space: nowrap;
+}
+.fleet__meter-value {
+  color: var(--text-secondary);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.fleet__bar {
+  background: var(--bg-strong);
+}
+.fleet__bar .meter__fill {
+  background: var(--text-secondary);
+}
+.fleet__bar--running .meter__fill {
+  background: var(--state-running);
+}
+
+/* Limits (FR-27): a small popover with the New task modal's steppers. */
+.fleet__limits {
+  position: relative;
+  flex-shrink: 0;
+}
+.fleet__popover {
+  position: absolute;
+  top: calc(100% + var(--space-6));
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  width: 420px;
+  padding: var(--space-12);
+  border: 1px solid var(--line-default);
+  border-radius: var(--radius-6);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-popover);
+}
+.fleet__popover-note {
+  color: var(--text-faint);
+  font: var(--type-small);
+}
+.fleet__popover-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-8);
+}
+.fleet__error {
+  min-width: 0;
+  color: var(--state-danger-text);
+  font: var(--type-small);
+}
+
+/* ── the rows (Figma 63 "Conducting — calm"): one bordered list, one line per child ── */
+.fleet__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-20) var(--space-24);
+}
+.fleet__empty {
+  color: var(--text-faint);
+  font: var(--type-small);
+}
+.fleet-rows {
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-8);
+  background: var(--bg-card);
+  overflow: hidden;
+}
+.fleet-row + .fleet-row {
+  border-top: 1px solid var(--line-subtle);
+}
+.fleet-row--needsYou {
+  background: var(--tint-attention);
+}
+.fleet-row__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 var(--space-14);
+  cursor: pointer;
+}
+.fleet-row:not(.fleet-row--needsYou) .fleet-row__head:hover {
+  background: var(--bg-rail);
+}
+.fleet-row__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  flex: 1 1 0;
+  min-width: 0;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fleet-row__toggle:focus-visible {
+  outline: 1px solid var(--border-focus);
+  outline-offset: 2px;
+}
+.fleet-row__name {
+  flex-shrink: 0;
+  max-width: 40%;
+  color: var(--text-primary);
+  font: 500 13px / 17px var(--font-ui);
+}
+.fleet-row--queued .fleet-row__name {
+  color: var(--text-secondary);
+}
+.fleet-row__where {
+  flex-shrink: 1;
+  min-width: 0;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+}
+.fleet-row__preview {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.fleet-row--needsYou .fleet-row__preview {
+  color: var(--state-attention-text);
+}
+.fleet-row--failed .fleet-row__preview {
+  color: var(--state-danger-text);
+}
+.fleet-row__action {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: var(--type-small-medium);
+  cursor: pointer;
+}
+.fleet-row__action:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+.fleet-row__action:disabled {
+  cursor: default;
+}
+.fleet-row__time {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.fleet-row__time--active {
+  color: var(--state-running);
+}
+.fleet-row__time--needsYou {
+  color: var(--state-attention-text);
+}
+.fleet-row__time--done {
+  color: var(--state-success-text);
+}
+.fleet-row__time--failed {
+  color: var(--state-danger-text);
+}
+.fleet-row__chevron {
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+.fleet-row__error {
+  padding: 0 var(--space-14) var(--space-8) 38px;
+}
+/* The open body sits under the name (14 padding + 13 glyph + 10 gap ≈ 38), the trail under a 1px rule. */
+.fleet-row__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: 0 var(--space-14) var(--space-12) 38px;
+}
+.fleet-row__trail {
+  padding-left: var(--space-12);
+  border-left: 1px solid var(--line-default);
+  color: var(--text-secondary);
+  font: var(--type-small);
+  overflow-wrap: anywhere;
+}
+.fleet-row__ask {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.fleet-row__cmd {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 7px var(--space-10);
+  border-radius: var(--radius-4);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: var(--type-mono);
+}
+.fleet-row__actions {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--space-6);
+  min-width: 0;
+}
+.fleet-row__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.fleet-row__meta {
+  min-width: 0;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+}
+.fleet-row__drop {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--radius-3);
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.fleet-row__drop:hover:not(:disabled) {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+.fleet-row__drop:disabled {
+  cursor: default;
+}
+
+/* Below 840px of window: the rows drop their meta line, the strip keeps the counts. */
+.fleet--compact .fleet-row__meta {
+  display: none;
+}
+
+/* ── the Conductor's conducting block ── */
+.conducting {
+  flex-shrink: 0;
+  margin: var(--space-12) var(--space-20) 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-6);
+  color: var(--text-faint);
+}
+.conducting--open {
+  border-color: var(--line-subtle);
+  background: var(--bg-rail);
+}
+.conducting__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-6) var(--space-10);
+  border: 0;
+  border-radius: var(--radius-6);
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.conducting:not(.conducting--open) .conducting__toggle:hover {
+  background: var(--bg-rail);
+}
+.conducting__toggle:focus-visible {
+  outline: 1px solid var(--border-focus);
+  outline-offset: -1px;
+}
+.conducting__icon {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.conducting__title {
+  flex-shrink: 0;
+  color: var(--text-primary);
+  font: 500 13px / 17px var(--font-ui);
+}
+.conducting__detail {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.conducting__chevron {
+  flex-shrink: 0;
+}
+.conducting-log {
+  /* Five ~35px rows fit without a scrollbar; a sixth scrolls. */
+  max-height: 180px;
+  overflow-y: auto;
+  border-top: 1px solid var(--line-subtle);
+}
+.conducting-log__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-width: 0;
+  padding: var(--space-8) var(--space-12);
+}
+.conducting-log__row + .conducting-log__row {
+  border-top: 1px solid var(--line-subtle);
+}
+.conducting-log__verb {
+  flex-shrink: 0;
+  color: var(--text-primary);
+  font: var(--type-small-medium);
+}
+.conducting-log__name {
+  flex-shrink: 0;
+  max-width: 40%;
+  color: var(--text-primary);
+  font: var(--type-mono);
+}
+.conducting-log__where {
+  min-width: 0;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+}
+.conducting-log__state {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.conducting-log__state--needsYou {
+  color: var(--state-attention-text);
+}
+.conducting-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  flex-shrink: 0;
+  padding: var(--space-12) var(--space-20) 0;
+}
+.conducting-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-6) var(--space-10);
+  border: 0;
+  border-radius: var(--radius-6);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.conducting-notice:hover {
+  background: var(--tint-attention);
+}
+.conducting-notice:focus-visible {
+  outline: 1px solid var(--border-focus);
+  outline-offset: -1px;
+}
+.conducting-notice__hint {
+  min-width: 0;
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.conducting-notice__text {
+  flex-shrink: 0;
+  color: var(--state-attention-text);
+  font: 500 13px / 17px var(--font-ui);
+}
+.conducting-watching {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  color: var(--text-muted);
+  font: var(--type-small);
+}

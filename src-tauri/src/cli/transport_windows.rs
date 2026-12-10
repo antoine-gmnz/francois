@@ -377,7 +377,7 @@ mod tests {
         };
         let host: Arc<dyn Host> = Arc::new(FakeHost {
             rows: vec![FakeHost::row("s1", "api", "C:\\work\\api")],
-            agents: vec![],
+            ..Default::default()
         });
         std::thread::spawn(move || serve(l, host));
     }

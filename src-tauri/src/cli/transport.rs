@@ -7,7 +7,7 @@
 //! so the protocol is tested with in-memory streams.
 
 use super::methods::handle_request;
-use super::{CliHello, CliResponse, Host, CLI_PROTOCOL_VERSION};
+use super::{Caller, CliHello, CliResponse, Host, CLI_PROTOCOL_VERSION};
 use crate::ipc::{AppError, ErrorCode};
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -217,15 +217,16 @@ fn exchange<S: Read + Write>(
             hello.protocol, CLI_PROTOCOL_VERSION
         )));
     }
-    // `hello.caller` is deliberately unused: every caller is anonymous until
-    // FRAN-12 (FR-10..14) adds token authentication.
+    // FR-13: authenticated before the request is read; an invalid caller
+    // still gets its request's id echoed with `CLI_CALLER_INVALID`.
+    let caller = Caller::authenticate(hello.caller.as_ref(), host);
     let request = match frames.next(stream) {
         Frame::Line(l) => l,
         Frame::TooLarge => return Some(reject("frame too large")),
         Frame::Gone => return None,
     };
     Some(match std::str::from_utf8(&request) {
-        Ok(line) => handle_request(host, line),
+        Ok(line) => handle_request(host, &caller, line),
         Err(_) => reject("malformed request"),
     })
 }
@@ -287,13 +288,62 @@ mod tests {
         assert_eq!(r["result"]["protocol"], 1);
     }
 
+    fn run_with(host: &FakeHost, input: &[u8]) -> Value {
+        let mut d = Duplex::new(input);
+        handle_connection(&mut d, host);
+        serde_json::from_slice(&d.output).unwrap()
+    }
+
+    fn token_host() -> FakeHost {
+        FakeHost {
+            rows: vec![FakeHost::row("s1", "api", "/work/api")],
+            tokens: vec![("s1".into(), "good".into())],
+            ..Default::default()
+        }
+    }
+
     #[test]
-    fn a_hello_caller_is_accepted_and_ignored() {
-        let r = run(
-            b"{\"protocol\":1,\"caller\":{\"sessionId\":\"s\",\"token\":\"t\"}}\n{\"id\":1,\"method\":\"version\"}\n",
-        )
-        .unwrap();
+    fn a_valid_caller_is_served() {
+        let r = run_with(
+            &token_host(),
+            b"{\"protocol\":1,\"caller\":{\"sessionId\":\"s1\",\"token\":\"good\"}}
+{\"id\":1,\"method\":\"version\"}
+",
+        );
         assert_eq!(r["result"]["app"], "9.9.9");
+    }
+
+    #[test]
+    fn a_wrong_token_refuses_the_whole_request_never_anonymous() {
+        for caller in [
+            r#"{"sessionId":"s1","token":"bad"}"#,
+            r#"{"sessionId":"nope","token":"good"}"#,
+            r#"{"sessionId":"s1"}"#,
+            r#"{"token":"good"}"#,
+            r#""s1:good""#,
+            r#"{"sessionId":1,"token":"good"}"#,
+        ] {
+            let input = format!(
+                "{{\"protocol\":1,\"caller\":{caller}}}
+{{\"id\":7,\"method\":\"version\"}}
+"
+            );
+            let r = run_with(&token_host(), input.as_bytes());
+            assert_eq!(r["id"], 7, "{caller}");
+            assert_eq!(r["error"]["code"], "CLI_CALLER_INVALID", "{caller}");
+            assert!(r.get("result").is_none(), "{caller}");
+        }
+    }
+
+    #[test]
+    fn a_null_caller_is_anonymous() {
+        let r = run_with(
+            &token_host(),
+            b"{\"protocol\":1,\"caller\":null}
+{\"id\":1,\"method\":\"version\"}
+",
+        );
+        assert_eq!(r["result"]["protocol"], 1);
     }
 
     #[test]

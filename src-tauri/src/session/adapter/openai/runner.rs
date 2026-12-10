@@ -172,6 +172,8 @@ struct TurnRun<'a> {
     cwd: &'a str,
     permission_mode: &'a str,
     runtime: &'a str,
+    /// cli-companion FR-10: the caller identity every tool process carries.
+    caller_env: &'a [(String, String)],
 }
 
 impl FrancoisTurnHandle {
@@ -190,21 +192,25 @@ impl FrancoisTurnHandle {
     ) -> Option<(String, bool)> {
         let rules = current_rules(run.app, run.session_id);
         match gate::evaluate(tool, input, run.cwd, run.permission_mode, &rules) {
-            gate::GateDecision::Allow => Some((self.execute(tool, input, run.cwd), false)),
+            gate::GateDecision::Allow => Some((self.execute(tool, input, run), false)),
             gate::GateDecision::Deny(msg) => Some((msg, true)),
             gate::GateDecision::Ask => match self.park(run.out, run.cwd, tool, input) {
-                Some(PermissionDecision::Allow) => {
-                    Some((self.execute(tool, input, run.cwd), false))
-                }
+                Some(PermissionDecision::Allow) => Some((self.execute(tool, input, run), false)),
                 Some(PermissionDecision::Deny) => Some((gate::DENY_MESSAGE.to_string(), true)),
                 None | Some(PermissionDecision::Cancel) => None,
             },
         }
     }
 
-    fn execute(&self, tool: FrancoisTool, input: &Value, cwd: &str) -> String {
-        let resolved = resolved_path_for(tool, input, cwd);
-        super::tools::execute(tool, resolved.as_deref(), Path::new(cwd), input)
+    fn execute(&self, tool: FrancoisTool, input: &Value, run: &TurnRun) -> String {
+        let resolved = resolved_path_for(tool, input, run.cwd);
+        super::tools::execute(
+            tool,
+            resolved.as_deref(),
+            Path::new(run.cwd),
+            input,
+            run.caller_env,
+        )
     }
 
     /// The park itself: build the ask, park the pending entry, publish the
@@ -426,8 +432,12 @@ fn run_loop(
         account_id,
         response_mode,
         runtime,
+        execution,
         ..
     } = ctx;
+    // cli-companion FR-10: only the identity reaches the tool processes —
+    // this runtime has never forwarded the rest of the execution environment.
+    let caller_env = crate::caller_identity::caller_subset(&execution.environment);
 
     // FR-16/FR-17: resume anchor. FR-19: "first turn" = nothing persisted yet.
     let thread::LoadedThread {
@@ -460,6 +470,7 @@ fn run_loop(
         cwd: &cwd,
         permission_mode: &permission_mode,
         runtime: &runtime,
+        caller_env: &caller_env,
     };
     let ctx_limit = wire::context_tokens_for(&model_id);
     let agent = ureq::AgentBuilder::new()

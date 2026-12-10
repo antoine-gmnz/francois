@@ -1,0 +1,87 @@
+/* orchestrator FR-26 / §8 — the orchestrator SESSION tab's two columns: the Conductor fixed at
+   452px (Figma "Conductor" 334:30944) and the right column taking the rest (Figma "Fleet"
+   334:31008), split by a 1px --line-subtle rule. In a narrow split pane (split-by-4) the right
+   column collapses and the Conductor takes the whole cell — the plan card still carries Approve,
+   Edit plan and Deny; while *Edit plan* is on, the PROPOSED PLAN editor stacks under the
+   Conductor instead, so the edit mode it entered is visible and can be saved or reverted. */
+
+.orch-session {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+}
+/* The query's target: a container cannot style itself. */
+.orch-session__body {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.orch-session__conductor {
+  flex: 0 0 452px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--line-subtle);
+}
+
+.orch-session__side {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* A plan pending over a fleet that already has steps: the plan on top, the Fleet under it. */
+.orch-session__primary,
+.orch-session__secondary {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.orch-session__primary {
+  flex: 3 1 0;
+}
+.orch-session__secondary {
+  flex: 2 1 0;
+  border-top: 1px solid var(--line-subtle);
+}
+
+/* The card pinned above the composer when no transcript row names its request (§10.4). */
+.orch-session__pinned {
+  flex-shrink: 0;
+  max-height: 60%;
+  overflow-y: auto;
+  padding: var(--space-12) var(--space-20) 0;
+}
+
+@container (max-width: 760px) {
+  .orch-session__conductor {
+    flex: 1 1 auto;
+    border-right: 0;
+  }
+  .orch-session__side {
+    display: none;
+  }
+  .orch-session__body--editing {
+    flex-direction: column;
+  }
+  .orch-session__body--editing .orch-session__conductor {
+    flex: 1 1 0;
+  }
+  .orch-session__body--editing .orch-session__side {
+    display: flex;
+    flex: 1 1 0;
+    border-top: 1px solid var(--line-subtle);
+  }
+  /* Only the plan editor comes back: the Fleet under it stays folded at this width. */
+  .orch-session__body--editing .orch-session__secondary {
+    display: none;
+  }
+}

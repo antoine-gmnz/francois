@@ -39,6 +39,12 @@ Usage
   francois version [--json]    ask the running app for its version
   francois sessions [--parent <id>] [--json]   list the app's sessions
   francois agents --status [--session <id>] [--json]   list a session's agents
+  francois session status [<id>] [--json]   one session's state
+  francois session wait <id>… [--timeout <s>] [--json]   wait until sessions stop or need you
+  francois session spawn --task <text|@file> [--name <n>] [--project <p>] [--model <m>]
+                               [--permission <mode> | --accept-edits] [--worktree] [--branch <b>]
+                               [--base-ref <ref>] [--parent <name|id>] [--json]   spawn one session
+  francois session spawn --plan <file|-> [--parent <name|id>] [--json]   spawn a JSON plan of steps
   francois --help              this message
 
 Anything else is forwarded to the app.

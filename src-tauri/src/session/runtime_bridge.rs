@@ -226,6 +226,13 @@ pub(crate) fn start_runtime(
 ) -> Result<(), AppError> {
     let account = crate::account::execution_account(app, &ctx.account_id)?;
     resolve_execution(&mut ctx, runtime, account, signed_in)?;
+    // cli-companion FR-10: a real turn spawn (never a preflight or a resource
+    // probe) carries the session's caller identity, the core's values winning.
+    ctx.execution.environment = crate::caller_identity::turn_env(
+        std::mem::take(&mut ctx.execution.environment),
+        &ctx.session_id,
+        &ctx.runtime,
+    );
     let engine = app.state::<Engine>();
     let state = EngineState(&engine);
     let effects = Arc::new(AppEffects {

@@ -15,12 +15,11 @@
 // context) lives in the row's hover title (rowTitle) — moved, not lost.
 
 import { GitPullRequest, GitPullRequestDraft } from 'lucide-react';
-import { useState } from 'react';
-import type { PermissionDecision, SessionMeta } from '../../../contract/common';
+import type { SessionMeta } from '../../../contract/common';
 import { formatRelativeTime, type SessionDerived } from '../../../contract/fleet-board';
-import { permissionsDecide } from '../../lib/api';
-import { askReasonLine, permissionActions, writesRule } from '../../lib/permission-actions';
-import { requestReplyPending, submitRequestReply } from '../../lib/request-replies';
+import { askLine } from '../../lib/ask-line';
+import { useInlineDecision } from '../../lib/hooks/useInlineDecision';
+import { askReasonLine } from '../../lib/permission-actions';
 import type { RosterAsk } from '../../lib/rosterStore';
 import { useStore } from '../../lib/store';
 import { Button } from '../../ui/Button';
@@ -34,7 +33,9 @@ import '../accounts/accounts.css';
 import type { RosterGroupTier } from './group-tier';
 import { pullMarkerTitle } from './roster-pulls';
 import { activeRetry, retrySubLine } from './retry-status';
-import { askLine, formatLineCount, rowTitle, workLine } from './roster-row';
+import { attentionNote, formatLineCount, rowTitle, workLine } from './roster-row';
+import type { RosterPlacement } from './orchestrator-placement';
+import { OrchestratorRowBody, QueuedStepRow, ViaLine } from './OrchestratorRows';
 import './sidebar.css';
 import type { RosterStateNode, SessionState } from './state-groups';
 
@@ -60,6 +61,8 @@ export interface StateRowContext {
   onContext: (id: string, x: number, y: number) => void;
   /** cohorte-native-v4 FR-35 — absent ⇒ no Cohorte change to the roster. */
   cohorte?: CohorteRosterModel;
+  /** orchestrator FR-20 — absent ⇒ no orchestrator nesting, via lines or queued rows. */
+  placement?: RosterPlacement;
 }
 
 export interface StateRosterBodyProps extends StateRowContext {
@@ -152,14 +155,14 @@ export function StateRosterBody({
                         {!tierCollapsed &&
                           tier.sessions.map((session) => {
                             flatIndex += 1;
-                            return <StateRow key={session.id} session={session} state={node.state} index={flatIndex} {...row} />;
+                            return <PlacedRow key={session.id} session={session} state={node.state} index={flatIndex} {...row} />;
                           })}
                       </div>
                     );
                   })
                 : node.sessions.map((session) => {
                     flatIndex += 1;
-                    return <StateRow key={session.id} session={session} state={node.state} index={flatIndex} {...row} />;
+                    return <PlacedRow key={session.id} session={session} state={node.state} index={flatIndex} {...row} />;
                   }))}
           </div>
         );
@@ -198,11 +201,33 @@ function StateHeading({ node, collapsed, onToggle }: { node: RosterStateNode; co
   );
 }
 
-function StateRow({ session, state, index, ...ctx }: { session: SessionMeta; state: SessionState; index: number } & StateRowContext) {
+type StateRowProps = { session: SessionMeta; state: SessionState; index: number } & StateRowContext;
+
+/**
+ * orchestrator FR-20: a session row plus the queued steps that follow it (not cursor stops) — after
+ * the orchestrator's last nested child, or the orchestrator itself when none nests (the placement
+ * decides which row carries them).
+ */
+function PlacedRow(props: StateRowProps) {
+  const queued = props.placement?.queued.get(props.session.id);
+  if (!queued) return <StateRow {...props} />;
+  return (
+    <>
+      <StateRow {...props} />
+      {queued.map((step) => (
+        <QueuedStepRow key={step.key} step={step} />
+      ))}
+    </>
+  );
+}
+
+function StateRow({ session, state, index, ...ctx }: StateRowProps) {
   const selected = session.id === ctx.activeSessionId;
   const pane = ctx.paneLabelOf(session);
   const parked = useStore((s) => (session.status === 'awaiting_approval' ? s.pendingAsk.get(session.id) : undefined));
   const card = state === 'attention' && parked !== undefined;
+  const via = ctx.placement?.via.get(session.id) ?? null;
+  const nested = ctx.placement?.nested.has(session.id) ?? false;
   const classNames = [`roster-row roster-row--${state}`];
   if (card) classNames.push('roster-row--card');
   if (state === 'idle' || state === 'archived') classNames.push('roster-row--quiet');
@@ -214,13 +239,14 @@ function StateRow({ session, state, index, ...ctx }: { session: SessionMeta; sta
     <RowTags
       session={session}
       pane={pane}
-      projectLabel={ctx.projectLabelOf(session)}
+      // An orchestrator has no project of its own (FR-28): its scratch cwd would name a fake one.
+      projectLabel={session.orchestrator ? null : ctx.projectLabelOf(session)}
       pull={ctx.pulls.get(session.id) ?? null}
     />
   );
 
   return (
-    <div className="roster-row-wrap">
+    <div className={nested ? 'roster-row-wrap roster-row-wrap--nested' : 'roster-row-wrap'}>
       <div
         className={classNames.join(' ')}
         title={rowTitle(session, ctx.home)}
@@ -231,13 +257,21 @@ function StateRow({ session, state, index, ...ctx }: { session: SessionMeta; sta
         }}
       >
         {card ? (
-          <AskCard session={session} parked={parked} tags={tags} now={ctx.now} onOpen={() => ctx.onSelect(session.id)} />
+          <AskCard session={session} parked={parked} tags={tags} via={via} now={ctx.now} onOpen={() => ctx.onSelect(session.id)} />
+        ) : session.orchestrator ? (
+          <OrchestratorRowBody
+            session={session}
+            state={state}
+            tags={tags}
+            now={ctx.now}
+            cohorteAsk={ctx.cohorte?.bySession.get(session.id)?.line ?? null}
+          />
         ) : state === 'attention' ? (
-          <AttentionBody session={session} tags={tags} now={ctx.now} cohorteAsk={ctx.cohorte?.bySession.get(session.id)?.line ?? null} />
+          <AttentionBody session={session} tags={tags} via={via} now={ctx.now} cohorteAsk={ctx.cohorte?.bySession.get(session.id)?.line ?? null} />
         ) : state === 'running' ? (
-          <RunningBody session={session} tags={tags} now={ctx.now} />
+          <RunningBody session={session} tags={tags} via={via} now={ctx.now} />
         ) : (
-          <QuietBody session={session} state={state} tags={tags} now={ctx.now} derived={ctx.derived.get(session.id)} />
+          <QuietBody session={session} state={state} tags={tags} via={via} now={ctx.now} derived={ctx.derived.get(session.id)} />
         )}
       </div>
     </div>
@@ -285,7 +319,19 @@ function RowTags({
 }
 
 /** NEEDS YOU without an inline answer: a question or a failure says what happened. */
-function AttentionBody({ session, tags, now, cohorteAsk }: { session: SessionMeta; tags: JSX.Element; now: number; cohorteAsk: string | null }) {
+function AttentionBody({
+  session,
+  tags,
+  via,
+  now,
+  cohorteAsk,
+}: {
+  session: SessionMeta;
+  tags: JSX.Element;
+  via: string | null;
+  now: number;
+  cohorteAsk: string | null;
+}) {
   return (
     <>
       <div className="roster-row__head">
@@ -295,18 +341,12 @@ function AttentionBody({ session, tags, now, cohorteAsk }: { session: SessionMet
         <span className="app-flex-spacer" />
         <span className="roster-row__age">{formatRelativeTime(session.lastActivityAt, now)}</span>
       </div>
+      <ViaLine text={via} />
       <div className={session.status === 'error' ? 'roster-row__sub roster-row__sub--danger' : 'roster-row__sub'}>
         {cohorteAsk ?? attentionNote(session)}
       </div>
     </>
   );
-}
-
-/** What an attention row says when there is no ask to answer inline. */
-function attentionNote(session: SessionMeta): string {
-  if (session.status === 'error') return session.errorMessage || 'The turn failed.';
-  if (session.status === 'awaiting_input') return 'Asked you a question.';
-  return 'Waiting on an approval.';
 }
 
 /**
@@ -318,37 +358,20 @@ function AskCard({
   session,
   parked,
   tags,
+  via,
   now,
   onOpen,
 }: {
   session: SessionMeta;
   parked: RosterAsk;
   tags: JSX.Element;
+  via: string | null;
   now: number;
   onOpen: () => void;
 }) {
-  const [inFlight, setInFlight] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
+  const { actions, writable, inFlight, failed, decide } = useInlineDecision(session, parked);
   const line = askLine(parked.ask);
   const reason = askReasonLine(parked.ask);
-  const writable = requestReplyPending(session, parked.blockId);
-  const actions = permissionActions(parked.ask.allowedDecisions).filter((a) => !writesRule(a.decision));
-
-  const decide = (decision: PermissionDecision) => {
-    if (inFlight || !writable || !actions.some((a) => a.decision === decision)) return;
-    setInFlight(true);
-    setFailed(null);
-    void submitRequestReply(
-      useStore.getState().sessions.find((s) => s.id === session.id),
-      parked.blockId,
-      () => permissionsDecide(session.id, parked.blockId, decision, 'local'),
-    ).then((res) => {
-      setInFlight(false);
-      // The card clears itself on `permission.resolved`; a failure has to say so
-      // in place, since the row is the only thing on screen that asked.
-      if (!res.ok) setFailed(res.error.message);
-    });
-  };
 
   return (
     <>
@@ -359,6 +382,7 @@ function AskCard({
         <span className="roster-row__lead truncate">{line.lead.toLowerCase()}</span>
         <span className="roster-row__age">{formatRelativeTime(session.lastActivityAt, now)}</span>
       </div>
+      <ViaLine text={via} />
       {line.code && (
         <div className="roster-row__command" title={parked.ask.summary || parked.ask.toolName}>
           <code className="truncate">{line.code}</code>
@@ -394,7 +418,7 @@ function AskCard({
 
 /** RUNNING. Live numbers — the only rows whose numbers move: elapsed since the
  *  turn began, and what it is doing right now. */
-function RunningBody({ session, tags, now }: { session: SessionMeta; tags: JSX.Element; now: number }) {
+function RunningBody({ session, tags, via, now }: { session: SessionMeta; tags: JSX.Element; via: string | null; now: number }) {
   const since = useStore((s) => s.runningSince.get(session.id));
   const activity = useStore((s) => s.sessionActivity.get(session.id));
   // audit C4: a turn waiting out a provider retry is not working — say so.
@@ -408,6 +432,7 @@ function RunningBody({ session, tags, now }: { session: SessionMeta; tags: JSX.E
         <span className="app-flex-spacer" />
         <span className="roster-row__age roster-row__age--live">{formatRelativeTime(since ?? session.lastActivityAt, now)}</span>
       </div>
+      <ViaLine text={via} />
       {retry ? (
         <div className="roster-row__sub roster-row__sub--retry truncate">{retrySubLine(retry, now)}</div>
       ) : (
@@ -424,12 +449,14 @@ function QuietBody({
   session,
   state,
   tags,
+  via,
   now,
   derived,
 }: {
   session: SessionMeta;
   state: SessionState;
   tags: JSX.Element;
+  via: string | null;
   now: number;
   derived: SessionDerived | undefined;
 }) {
@@ -447,6 +474,7 @@ function QuietBody({
           {formatRelativeTime(session.lastActivityAt, now)}
         </span>
       </div>
+      <ViaLine text={via} />
       {work && (
         <div className="roster-row__work">
           <span className="roster-row__add">+{formatLineCount(work.added)}</span>

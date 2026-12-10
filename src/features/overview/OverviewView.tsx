@@ -10,6 +10,9 @@
 //            most urgent first (the quiet ones are counted, not carded).
 //            by project: every session, carded under its project, so the old
 //            per-project rollup is still one click away.
+//            An orchestrator whose spawn plan waits on you is a `plan` card
+//            (*Wants to spawn N sessions*) and counts in the headline
+//            (orchestrator FR-21); opening it selects the session.
 //   Trail    the activity ring buffer, "Earlier today".
 //
 // It owns NO subscription and NO IPC call beyond the inline approval answer
@@ -30,6 +33,7 @@ import {
 } from '../../../contract/overview';
 import { useDismiss } from '../../lib/hooks/useDismiss';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
+import { usePendingOrchestratorIds } from '../../lib/hooks/usePendingOrchestratorIds';
 import { useStore } from '../../lib/store';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
@@ -51,6 +55,7 @@ import {
   type OverviewCard as Card,
   type OverviewGroupBy,
 } from './overview-cards';
+import { withScopedOrchestrators } from './overview';
 import './overview.css';
 
 const TRAIL_LIMIT = 40;
@@ -75,6 +80,7 @@ export default function OverviewView(_props: { home: string }) {
   const setFocusedPane = useStore((s) => s.setFocusedPane);
   const setNewSessionOpen = useStore((s) => s.setNewSessionOpen);
   const setProjectsOpen = useStore((s) => s.setProjectsOpen);
+  const pendingPlans = usePendingOrchestratorIds();
 
   const [groupBy, setGroupByState] = useState<OverviewGroupBy>(readGroupBy);
   const setGroupBy = (next: OverviewGroupBy) => {
@@ -87,12 +93,12 @@ export default function OverviewView(_props: { home: string }) {
   };
 
   const groups = useMemo(
-    () => groupSessionsByProject(sessions, projects, activeProjectId),
+    () => withScopedOrchestrators(groupSessionsByProject(sessions, projects, activeProjectId), sessions, activeProjectId),
     [sessions, projects, activeProjectId],
   );
   const inScope = useMemo(() => groups.flatMap((g) => g.sessions), [groups]);
   const totals = useMemo(() => computeFleetTotals(groups, derived), [groups, derived]);
-  const cards = useMemo(() => stateCards(inScope, derived), [inScope, derived]);
+  const cards = useMemo(() => stateCards(inScope, derived, pendingPlans), [inScope, derived, pendingPlans]);
   const feed = useMemo(() => filterActivityByProject(activity, activeProjectId).slice(0, TRAIL_LIMIT), [activity, activeProjectId]);
   const projectNameOf = useMemo(() => {
     const names = new Map(projects.map((p) => [p.id, p.name]));
@@ -125,7 +131,7 @@ export default function OverviewView(_props: { home: string }) {
           <header className="ov-header">
             <div className="ov-header__title">
               <h1 className="ov-headline">{overviewHeadline(needYouCount)}</h1>
-              <p className="ov-subtitle">{overviewSubtitle(totals, activeNames)}</p>
+              <p className="ov-subtitle">{overviewSubtitle(totals, activeNames, inScope.filter((s) => pendingPlans.has(s.id)))}</p>
             </div>
             <ProjectFilter />
             <TabGroup label="group sessions by" className="ov-group-by">
@@ -152,6 +158,7 @@ export default function OverviewView(_props: { home: string }) {
               <ProjectCards
                 key={g.projectId ?? '__unlinked__'}
                 group={g}
+                pendingPlans={pendingPlans}
                 derived={derived}
                 projectNameOf={projectNameOf}
                 now={now}
@@ -270,8 +277,8 @@ function CardGrid({ cards, derived, projectNameOf, now, onOpen }: GridProps & { 
   );
 }
 
-function ProjectCards({ group, ...grid }: GridProps & { group: OverviewGroup }) {
-  const cards = rankCards(group.sessions, grid.derived);
+function ProjectCards({ group, pendingPlans, ...grid }: GridProps & { group: OverviewGroup; pendingPlans: ReadonlySet<string> }) {
+  const cards = rankCards(group.sessions, grid.derived, pendingPlans);
   return (
     <section className="ov-project">
       <div className="section-label ov-project__label">

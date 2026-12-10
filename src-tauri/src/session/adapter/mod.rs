@@ -343,6 +343,7 @@ mod tests {
             worktree_distro: None,
             account_id: "default".into(),
             allow_git: false,
+            orchestrator: false,
             resume: None,
             system_prompt: None,
             extra_args: Vec::new(),

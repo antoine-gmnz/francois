@@ -4,7 +4,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionEvent, SessionMeta, SessionStatus } from '../../../contract/common';
-import { deriveTrigger, type DeriveState } from './trigger';
+import type { OrchestratorEvent, PlanStep } from '../../../contract/orchestrator';
+import { derivePlanTrigger, deriveTrigger, forgetPlanTriggers, PLAN_NOTIFIED_CAP, type DeriveState, type PlanDeriveState } from './trigger';
 
 const { listenMock } = vi.hoisted(() => ({ listenMock: vi.fn() }));
 
@@ -12,6 +13,10 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: listenMock }));
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
+
+function freshPlanState(): PlanDeriveState {
+  return { lastRequest: new Map(), notified: new Map() };
+}
 
 function freshState(): DeriveState {
   return { lastStatus: new Map(), seenAsks: new Set() };
@@ -242,5 +247,108 @@ describe('registerTriggerSink (FR-2/FR-3)', () => {
     await tick();
     sessionHandler?.({ payload: { type: 'session.removed', sessionId: 's1' } });
     expect(sink).not.toHaveBeenCalled();
+  });
+});
+
+// orchestrator FR-21: the same source derives "a plan became pending" from fleet.update.
+describe('derivePlanTrigger (orchestrator FR-21)', () => {
+  const fleetUpdate = (orchestratorId: string, requestId?: string, steps = 2): OrchestratorEvent => ({
+    type: 'fleet.update',
+    fleet: {
+      orchestratorId,
+      paused: false,
+      steps: [],
+      meters: { active: 0, maxParallel: 4, sessions: 0, maxSessions: 8, tokensUsed: 0, tokensPartial: false, tokenBudget: 1 },
+      pending:
+        requestId === undefined
+          ? undefined
+          : { requestId, orchestratorId, createdAt: 0, argv: '', steps: Array.from({ length: steps }, () => ({}) as PlanStep) },
+    },
+  });
+
+  it('fires one attention trigger, in the approval kind, when a plan becomes pending', () => {
+    const state = freshPlanState();
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r1', 3), state)).toEqual({
+      class: 'attention',
+      kind: 'approval',
+      sessionId: 'o1',
+      toolName: 'spawn 3 sessions',
+    });
+  });
+
+  it('does not re-fire on every fleet.update that carries the same pending plan', () => {
+    const state = freshPlanState();
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r1'), state)).not.toBeNull();
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r1'), state)).toBeNull();
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r1'), state)).toBeNull();
+  });
+
+  it('fires again for a new requestId — replacing the old one or after it cleared', () => {
+    const state = freshPlanState();
+    derivePlanTrigger(fleetUpdate('o1', 'r1'), state);
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r2'), state)).not.toBeNull();
+    expect(derivePlanTrigger(fleetUpdate('o1'), state)).toBeNull();
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r3'), state)).not.toBeNull();
+  });
+
+  it('never fires twice for the same request, even when its pending went away and came back', () => {
+    const state = freshPlanState();
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r1'), state)).not.toBeNull();
+    expect(derivePlanTrigger(fleetUpdate('o1'), state)).toBeNull();
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r1'), state)).toBeNull();
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r2'), state)).not.toBeNull();
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r1'), state)).toBeNull();
+  });
+
+  it('remembers a bounded number of requests, and forgets them with the orchestrator', () => {
+    const state = freshPlanState();
+    for (let i = 0; i <= PLAN_NOTIFIED_CAP; i++) derivePlanTrigger(fleetUpdate('o1', `r${i}`), state);
+    expect(state.notified.get('o1')!.length).toBe(PLAN_NOTIFIED_CAP);
+    forgetPlanTriggers('o1', state);
+    expect(state.notified.has('o1')).toBe(false);
+    expect(state.lastRequest.has('o1')).toBe(false);
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r1'), state)).not.toBeNull();
+  });
+
+  it('no pending plan yields nothing; orchestrators are tracked independently', () => {
+    const state = freshPlanState();
+    expect(derivePlanTrigger(fleetUpdate('o1'), state)).toBeNull();
+    expect(derivePlanTrigger(fleetUpdate('o1', 'r1'), state)).not.toBeNull();
+    expect(derivePlanTrigger(fleetUpdate('o2', 'r1'), state)).not.toBeNull();
+  });
+});
+
+describe('consumeOrchestratorEvent (orchestrator FR-21)', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    listenMock.mockReset().mockImplementation(() => Promise.resolve(vi.fn()));
+  });
+
+  const pendingUpdate = (requestId: string): OrchestratorEvent => ({
+    type: 'fleet.update',
+    fleet: {
+      orchestratorId: 'o1',
+      paused: false,
+      steps: [],
+      meters: { active: 0, maxParallel: 4, sessions: 0, maxSessions: 8, tokensUsed: 0, tokensPartial: false, tokenBudget: 1 },
+      pending: { requestId, orchestratorId: 'o1', createdAt: 0, argv: '', steps: [{} as PlanStep] },
+    },
+  });
+
+  it('hands a derived plan trigger to every sink, once per request', async () => {
+    const { registerTriggerSink, consumeOrchestratorEvent } = await import('./trigger');
+    const sink = vi.fn();
+    registerTriggerSink(sink);
+    consumeOrchestratorEvent(pendingUpdate('r1'));
+    consumeOrchestratorEvent(pendingUpdate('r1'));
+    expect(sink).toHaveBeenCalledTimes(1);
+    expect(sink).toHaveBeenCalledWith({ class: 'attention', kind: 'approval', sessionId: 'o1', toolName: 'spawn 1 session' });
+  });
+
+  it('opens no orchestrator listener of its own — the app feed is the one subscriber', async () => {
+    const { registerTriggerSink } = await import('./trigger');
+    registerTriggerSink(vi.fn());
+    await tick();
+    expect(listenMock.mock.calls.filter((c) => c[0] === 'francois://orchestrator/event')).toHaveLength(0);
   });
 });

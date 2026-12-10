@@ -25,7 +25,7 @@ mod application;
 mod attachments;
 mod blocks;
 mod cli_view;
-pub use cli_view::CliSessionRow;
+pub use cli_view::{CliChangeSignal, CliSessionRow, CliSessionState};
 /// Inert saved Pi records and historical wire vocabulary.
 mod retired_pi;
 mod runtime_bridge;
@@ -46,6 +46,14 @@ mod interactive;
 mod mcp;
 mod mcp_approval;
 pub(crate) mod models;
+mod orchestrator_gate;
+mod orchestrator_pump;
+#[cfg(test)]
+mod orchestrator_pump_tests;
+pub(crate) use orchestrator_gate::gate_of;
+pub use orchestrator_gate::install_orchestrator_gate;
+#[cfg(test)]
+mod orchestrator_tests;
 mod persistence;
 // claude-project-health: folder trust as `-p` reads it + Cohorte guard checks.
 mod project_health;
@@ -160,18 +168,28 @@ pub use cloud::{
     __tauri_command_name_cloud_list, __tauri_command_name_cloud_resolve, cloud_adopt, cloud_list,
     cloud_resolve, kill_all_cloud_adoptions, CloudAdoptRegistry, CloudProvenance,
 };
+pub(crate) use commands::create_session_impl;
 #[cfg(test)]
 pub(crate) use commands::switch_permission_mode_in_engine;
 pub(crate) use commands::validate_catalog_selection;
 pub use commands::{
-    __cmd__conversation_get_transcript, __cmd__permissions_decide, __cmd__session_answer_question,
-    __cmd__session_clear, __cmd__session_compact, __cmd__session_create, __cmd__session_interrupt,
-    __cmd__session_list, __cmd__session_open_request_url, __cmd__session_pick_directory,
-    __cmd__session_remove, __cmd__session_rename, __cmd__session_send,
-    __cmd__session_switch_advisor, __cmd__session_switch_effort, __cmd__session_switch_model,
+    __cmd__conversation_get_transcript, __cmd__orchestrator_config, __cmd__orchestrator_create,
+    __cmd__orchestrator_decide, __cmd__orchestrator_drop_step, __cmd__orchestrator_edit_plan,
+    __cmd__orchestrator_fleet, __cmd__orchestrator_set_limits, __cmd__orchestrator_set_paused,
+    __cmd__orchestrator_start_now, __cmd__orchestrator_stop_all, __cmd__permissions_decide,
+    __cmd__session_answer_question, __cmd__session_clear, __cmd__session_compact,
+    __cmd__session_create, __cmd__session_interrupt, __cmd__session_list,
+    __cmd__session_open_request_url, __cmd__session_pick_directory, __cmd__session_remove,
+    __cmd__session_rename, __cmd__session_send, __cmd__session_switch_advisor,
+    __cmd__session_switch_effort, __cmd__session_switch_model,
     __cmd__session_switch_permission_mode, __cmd__session_switch_response_mode,
     __cmd__session_unqueue, __cmd__session_update_settings,
-    __tauri_command_name_conversation_get_transcript, __tauri_command_name_permissions_decide,
+    __tauri_command_name_conversation_get_transcript, __tauri_command_name_orchestrator_config,
+    __tauri_command_name_orchestrator_create, __tauri_command_name_orchestrator_decide,
+    __tauri_command_name_orchestrator_drop_step, __tauri_command_name_orchestrator_edit_plan,
+    __tauri_command_name_orchestrator_fleet, __tauri_command_name_orchestrator_set_limits,
+    __tauri_command_name_orchestrator_set_paused, __tauri_command_name_orchestrator_start_now,
+    __tauri_command_name_orchestrator_stop_all, __tauri_command_name_permissions_decide,
     __tauri_command_name_session_answer_question, __tauri_command_name_session_clear,
     __tauri_command_name_session_compact, __tauri_command_name_session_create,
     __tauri_command_name_session_interrupt, __tauri_command_name_session_list,
@@ -182,18 +200,20 @@ pub use commands::{
     __tauri_command_name_session_switch_permission_mode,
     __tauri_command_name_session_switch_response_mode, __tauri_command_name_session_unqueue,
     __tauri_command_name_session_update_settings, apply_model_switch, conversation_get_transcript,
-    do_send, permissions_decide, session_answer_question, session_clear, session_compact,
-    session_create, session_interrupt, session_list, session_open_request_url,
-    session_pick_directory, session_remove, session_rename, session_send, session_switch_advisor,
-    session_switch_effort, session_switch_model, session_switch_permission_mode,
-    session_switch_response_mode, session_unqueue, session_update_settings, SendSource,
-    SessionSettingsPatch,
+    do_send, orchestrator_config, orchestrator_create, orchestrator_decide, orchestrator_drop_step,
+    orchestrator_edit_plan, orchestrator_fleet, orchestrator_set_limits, orchestrator_set_paused,
+    orchestrator_start_now, orchestrator_stop_all, permissions_decide, session_answer_question,
+    session_clear, session_compact, session_create, session_interrupt, session_list,
+    session_open_request_url, session_pick_directory, session_remove, session_rename, session_send,
+    session_switch_advisor, session_switch_effort, session_switch_model,
+    session_switch_permission_mode, session_switch_response_mode, session_unqueue,
+    session_update_settings, SendSource, SessionSettingsPatch,
 };
 #[cfg(test)]
 pub(crate) use control::QuestionOption;
 pub use control::{
-    allow_response, allow_tool_response, decide_control_request, deny_response, ControlDecision,
-    SessionQuestion, PERMISSION_DENY_MSG,
+    allow_response, allow_tool_response, decide_control_request, decide_control_request_for,
+    deny_response, ControlDecision, SessionQuestion, PERMISSION_DENY_MSG,
 };
 // core-architecture-wave3 FR-3: `pub`, not `pub(crate)` — `parse_stream` takes
 // `&dyn SessionEnv` and is itself `pub`, so the trait was already part of the
@@ -498,6 +518,12 @@ pub struct SessionMeta {
     /// Live only — never persisted; cleared by the turn's next progress.
     #[serde(skip_serializing_if = "Option::is_none")]
     retry: Option<events::SessionRetry>,
+    /// orchestrator FR-19: the orchestrator that spawned this session; set at creation only.
+    #[serde(rename = "parentId", skip_serializing_if = "Option::is_none")]
+    parent_id: Option<String>,
+    /// orchestrator FR-1: present ⇔ this session is an orchestrator; set at creation only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    orchestrator: Option<crate::orchestrator::OrchestratorMarker>,
 }
 
 #[derive(Serialize, Clone)]
@@ -1029,6 +1055,54 @@ pub struct Session {
     /// (`SessionMeta.retry`). In-memory only — set by the projection's
     /// `Retry` arm, cleared by the turn's next progress event.
     retry: Option<events::SessionRetry>,
+    /// orchestrator FR-19: the parent orchestrator, persisted on every child.
+    parent_id: Option<String>,
+    /// orchestrator FR-1: the session kind; `SessionMeta.orchestrator`.
+    orchestrator: Option<crate::orchestrator::OrchestratorMarker>,
+    /// orchestrator FR-23: config + paused + accepted steps. The pending plan and
+    /// the meters are memory-only and live elsewhere.
+    fleet: Option<crate::orchestrator::persist::PersistedFleet>,
+}
+
+impl Engine {
+    /// orchestrator FR-2: the names of the sessions that are not over, for the
+    /// create-time uniqueness check.
+    pub(crate) fn live_session_names(&self) -> Vec<String> {
+        self.sessions_guard()
+            .values()
+            .filter(|s| !status::is_terminal(&s.status))
+            .map(|s| s.name.clone())
+            .collect()
+    }
+}
+
+/// orchestrator FR-1/FR-23: the narrow `pub(crate)` seam over the two private
+/// fields, so `orchestrator::*` never reads `Session` internals directly.
+impl Session {
+    /// Stamp the kind at creation (never again, FR-1): the marker plus the
+    /// durable record carrying the config. No steps yet, not paused.
+    pub(crate) fn into_orchestrator(
+        mut self,
+        marker: crate::orchestrator::OrchestratorMarker,
+        config: crate::orchestrator::OrchestratorConfig,
+    ) -> Self {
+        self.orchestrator = Some(marker);
+        self.fleet = Some(crate::orchestrator::persist::PersistedFleet {
+            config,
+            paused: false,
+            steps: Vec::new(),
+        });
+        self
+    }
+
+    pub(crate) fn is_orchestrator(&self) -> bool {
+        self.orchestrator.is_some()
+    }
+
+    /// The persisted config of an orchestrator; `None` for a plain session.
+    pub(crate) fn orchestrator_config(&self) -> Option<&crate::orchestrator::OrchestratorConfig> {
+        self.fleet.as_ref().map(|f| &f.config)
+    }
 }
 
 impl Session {
@@ -1150,6 +1224,9 @@ impl Session {
             metrics: None,
             model_efforts: Vec::new(),
             retry: None,
+            parent_id: None,
+            orchestrator: None,
+            fleet: None,
         }
     }
 
@@ -1244,6 +1321,8 @@ impl Session {
             metrics: self.metrics.clone(),
             resource_policy: self.resource_policy,
             retry: self.retry.clone(),
+            parent_id: self.parent_id.clone(),
+            orchestrator: self.orchestrator.clone(),
         }
     }
 
@@ -1575,6 +1654,9 @@ pub struct Engine {
     /// `pending_permissions` map, keyed by the same blockId, and is still
     /// resolved by the existing commands under the existing exactly-once claim.
     workflow_asks: Mutex<HashMap<String, Vec<WorkflowPendingAsk>>>,
+    /// cli-companion FR-20: bumped on every session status/meta/removal so a
+    /// `francois session wait` wakes without polling or holding `sessions`.
+    cli_changes: cli_view::CliChangeSignal,
 }
 
 impl Engine {

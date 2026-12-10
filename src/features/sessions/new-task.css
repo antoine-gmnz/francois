@@ -30,11 +30,24 @@
   padding: var(--space-20) var(--space-24) 0;
 }
 .new-task__title {
-  flex: 1;
   margin: 0;
   color: var(--text-primary);
   font: var(--type-title);
   letter-spacing: var(--tracking-title);
+}
+/* The Session | Orchestrator segment (orchestrator §8, Figma 62 "Kind" 335:31472). */
+.new-task__kind {
+  margin-left: 14px;
+}
+.new-task__kind .new-task__kind-tab {
+  height: 22px;
+  padding: 0 var(--space-10);
+}
+.new-task__kind .new-task__kind-tab.tab--selected {
+  background: var(--bg-selected);
+}
+.new-task__head-spacer {
+  flex: 1;
 }
 
 /* ── body (139:6895) ── */

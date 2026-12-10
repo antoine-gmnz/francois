@@ -32,6 +32,8 @@ describe('contract mirror', () => {
     const union = /export type CliMethod =([\s\S]*?);/.exec(contract)[1];
     const known = [...union.matchAll(/'([^']+)'/g)].map((m) => m[1]);
     for (const method of Object.values(companion.METHODS)) expect(known).toContain(method);
+    expect(companion.METHODS.sessionSpawn).toBe('session.spawn');
+    expect(known).toContain('session.spawn');
   });
 });
 
@@ -98,6 +100,17 @@ describe('parseArgv', () => {
     [['sessions', '--parent', '--json']],
     [['version', '--nope']],
     [['sessions', 'extra']],
+    [['session']],
+    [['session', 'spawn']],
+    [['session', 'status', 'a', 'b']],
+    [['session', 'status', '--request', 'r']],
+    [['session', 'wait']],
+    [['session', 'wait', 's1', '--request', 'r']],
+    [['session', 'wait', '--request']],
+    [['session', 'wait', 's1', '--timeout']],
+    [['session', 'wait', 's1', '--timeout', 'soon']],
+    [['session', 'wait', 's1', '--timeout', '0']],
+    [['session', 'wait', ...Array.from({ length: 17 }, (_, i) => `s${i}`)]],
   ])('rejects %j with a usage line', (argv) => {
     const r = companion.parseArgv(argv);
     expect(r.ok).toBe(false);
@@ -122,6 +135,29 @@ describe('request / hello', () => {
       method: 'agents.status',
       params: { sessionId: 's' },
     });
+    expect(companion.buildRequest(p(['session', 'status']), '/c')).toEqual({ method: 'session.status' });
+    expect(companion.buildRequest(p(['session', 'status', 's']), '/c')).toEqual({
+      method: 'session.status',
+      params: { sessionId: 's' },
+    });
+    expect(companion.buildRequest(p(['session', 'wait', 'a', 'b', '--timeout', '2.5']), '/c')).toEqual({
+      method: 'session.wait',
+      params: { sessionIds: ['a', 'b'], timeoutMs: 2500 },
+    });
+    expect(companion.buildRequest(p(['session', 'wait', '--request', 'r']), '/c')).toEqual({
+      method: 'session.wait',
+      params: { requestId: 'r' },
+    });
+  });
+
+  it('waits timeoutMs + 5 s for a wait answer (FR-27), 5 s otherwise', () => {
+    const p = (a) => companion.parseArgv(a);
+    expect(companion.responseTimeoutFor(p(['version']))).toBe(5000);
+    expect(companion.responseTimeoutFor(p(['session', 'status']))).toBe(5000);
+    expect(companion.responseTimeoutFor(p(['session', 'wait', 's']))).toBe(115_000);
+    expect(companion.responseTimeoutFor(p(['session', 'wait', 's', '--timeout', '30']))).toBe(35_000);
+    expect(companion.responseTimeoutFor(p(['session', 'wait', 's', '--timeout', '0.1']))).toBe(6_000);
+    expect(companion.responseTimeoutFor(p(['session', 'wait', 's', '--timeout', '9999']))).toBe(545_000);
   });
 
   it('sends caller only when both env vars are set', () => {
@@ -298,6 +334,53 @@ describe('run against a fake app', () => {
     const app = await fakeApp(() => null);
     const r = await runVerb(['version'], { address: app.address, responseTimeoutMs: 80 });
     expect(r).toEqual({ code: 2, out: '', err: 'francois: the app did not respond in time\n' });
+  });
+
+  const statusOf = (name, status, waitingOnUser) => ({
+    session: {
+      name,
+      status,
+      model: { label: 'Sonnet 5' },
+      contextUsedTokens: 42_300,
+      contextLimitTokens: 200_000,
+    },
+    waitingOnUser,
+    agentsRunning: 0,
+  });
+
+  it('prints one session status line', async () => {
+    const app = await fakeApp((_h, req) => ({ id: req.id, result: statusOf('api', 'awaiting_approval', true) }));
+    const r = await runVerb(['session', 'status', 's1'], { address: app.address });
+    expect(r).toEqual({
+      code: 0,
+      out: 'api   awaiting_approval   Sonnet 5   42k/200k   waiting on you\n',
+      err: '',
+    });
+    expect(app.seen[0].request).toEqual({ id: 1, method: 'session.status', params: { sessionId: 's1' } });
+  });
+
+  it('prints a line per waited session and the removed ones', async () => {
+    const result = { timedOut: false, sessions: [statusOf('api', 'idle', false)], removed: ['gone'] };
+    const app = await fakeApp((_h, req) => ({ id: req.id, result }));
+    const r = await runVerb(['session', 'wait', 's1', 'gone'], { address: app.address });
+    expect(r).toEqual({ code: 0, out: 'api   idle   Sonnet 5   42k/200k   —\nremoved · gone\n', err: '' });
+  });
+
+  it('exits 0 with `timed out` on stderr when the wait timed out', async () => {
+    const result = { timedOut: true, sessions: [statusOf('api', 'running', false)] };
+    const app = await fakeApp((_h, req) => ({ id: req.id, result }));
+    const r = await runVerb(['session', 'wait', 's1', '--timeout', '1', '--json'], { address: app.address });
+    expect(r.code).toBe(0);
+    expect(r.out).toBe(`${JSON.stringify(result, null, 2)}\n`);
+    expect(r.err).toBe('timed out\n');
+    expect(app.seen[0].request.params).toEqual({ sessionIds: ['s1'], timeoutMs: 1000 });
+  });
+
+  it('prints a spawn request state for --request', async () => {
+    const result = { timedOut: false, request: { requestId: 'r1', state: 'awaitingApproval' } };
+    const app = await fakeApp((_h, req) => ({ id: req.id, result }));
+    const r = await runVerb(['session', 'wait', '--request', 'r1'], { address: app.address });
+    expect(r).toEqual({ code: 0, out: 'awaiting approval · request r1\n', err: '' });
   });
 
   it('exits 2 with one usage line and never connects on a usage error', async () => {

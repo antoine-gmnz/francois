@@ -381,6 +381,14 @@ pub fn session_compact(
             s.session_env.clone(),
         )
     };
+    // orchestrator FR-3: /compact is a claude spawn too — same mode, tool
+    // denials and scope as the turns, so it never runs with the user's defaultMode.
+    let mut extra_args = extra_args;
+    extra_args.extend(crate::session::commands::turn_args_for(
+        &app,
+        &engine,
+        &session_id,
+    ));
     // multi-account FR-21: a /compact turn is a claude spawn on behalf of the
     // session, so it runs under the session's account like any other.
     let account_config_dir = crate::account::config_dir_of(&app, &account_id);
@@ -427,6 +435,8 @@ pub fn session_compact(
         &extra_args,
         turn_response_mode,
         &session_env,
+        // cli-companion FR-10: /compact is a turn child of this session.
+        &crate::caller_identity::session_vars(&session_id),
         limit,
     );
     {
@@ -455,10 +465,12 @@ pub fn session_compact(
     emit(
         &app,
         SessionEvent::Status {
-            session_id,
+            session_id: session_id.clone(),
             status: status::IDLE.into(),
         },
     );
+    // orchestrator FR-14: a /compact turn leaving `busy` settles a child too.
+    crate::session::orchestrator_pump::on_child_progress(&app, &session_id);
     ok(None)
 }
 

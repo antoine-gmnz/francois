@@ -184,3 +184,14 @@ describe('runChipMetricsTitle (pi-models-metrics)', () => {
     expect(runChipMetricsTitle(metrics({ stale: true }))).toBeNull();
   });
 });
+
+// orchestrator §8 correction to Figma 61: the Conductor's composer chip shows the
+// REAL mode — the core creates every orchestrator with permissionMode 'default'
+// (FR-3) — never the mock's `plan`.
+describe('runChipParts on an orchestrator', () => {
+  it('reads `default`, not plan', () => {
+    const parts = runChipParts(session({ permissionMode: 'default', orchestrator: { scope: ['p1'] } }));
+    expect(parts.mode).toBe('default');
+    expect(parts.danger).toBe(false);
+  });
+});

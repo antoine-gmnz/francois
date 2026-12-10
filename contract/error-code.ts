@@ -20,6 +20,13 @@ export type ErrorCode =
   | 'APP_NOT_RUNNING' // CLI companion: no app instance to talk to
   | 'SESSION_AMBIGUOUS' // cli-companion FR-18: a cwd resolves to several sessions (detail: { candidates: { id, name }[] })
   | 'CLI_BUSY' // cli-companion FR-4: over 16 concurrent CLI connections
+  | 'CLI_CALLER_REQUIRED' // cli-companion FR-14: session.spawn from an anonymous caller
+  | 'CLI_CALLER_INVALID' // cli-companion FR-13: caller token wrong / revoked / unknown session
+  | 'CLI_CAPABILITY_DENIED' // cli-companion FR-21: the spawn gate refuses (v1 gate: always)
+  | 'ORCH_NOT_ORCHESTRATOR' // orchestrator: the id is not an orchestrator session
+  | 'ORCH_REQUEST_NOT_PENDING' // orchestrator: edit/decide on a request that left awaitingApproval
+  | 'ORCH_STEP_NOT_QUEUED' // orchestrator: startNow/drop on a non-queued step
+  | 'ORCH_LIMIT_REACHED' // orchestrator FR-16: detail: { limit: 'parallel' | 'budget' }
   | 'USAGE_UNAVAILABLE' // usage bar: the CLI ran but returned no parseable meters
   | 'QUESTION_NOT_PENDING' // session-questions: answer arrived for a question that is not pending
   | 'PERMISSION_NOT_PENDING' // permission-guardrails: decision arrived for an ask that is not pending

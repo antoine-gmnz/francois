@@ -191,6 +191,10 @@ impl SessionEnv for CoalescingEnv<'_> {
         self.inner.persist();
     }
 
+    fn child_progress(&self, session_id: &str) {
+        self.inner.child_progress(session_id);
+    }
+
     fn publish_meta(&self, session_id: &str) {
         self.flush();
         self.inner.publish_meta(session_id);
