@@ -64,7 +64,7 @@ the bridge is never imposed.
    **BECOMES A COHORTE TICKET** previews the field mapping and the id `orb-412-oauth-state-lost-…`.
    **Take ORB-412 with the lead** (`⌘⏎`) files the ticket; the confirmation strip shows
    cohorte's own question (*Straight to the backlog, no CP0?*); you type `yes` ⏎; Francois runs
-   `take`. The lead starts framing; the roster shows the cohorte row with the key.
+   `take`. The lead starts framing; Francois opens the host session `oauth-state-retry` (key chip, Ticket tab as checkpoints), whose Cohorte tab carries the lead's questions.
 2. **Mirror (68).** CP1 approved → stage `framing`/`building` → Jira *In Progress*. The autopilot
    runs four rounds — Jira is not touched. CP3 ships → stage `pr` → *In Review* + a comment with
    the PR link. A manual move in Jira to *Blocked* is left alone until the next stage change.
@@ -114,7 +114,9 @@ the bridge is never imposed.
   (*cohorte · autopilot · review round 1*, *cohorte · CP4 · waiting on Léa M.*) and **Open in the
   cohorte view**; it cannot be filed twice.
 - **FR-8 Field mapping.** `jira_cohorteDraft { key, root }` returns the `ticket-create` action:
-  - `title` = `"<KEY> <summary>"`, one line, ≤ 120 chars (summary cut with `…`);
+  - `title` = `"<KEY> <short name>"` — the modal's short session name (jira-tickets FR-24,
+    default from the name template; mock 67: `ORB-412 OAuth state retry` → id
+    `orb-412-oauth-state-retry`), one line, ≤ 120 chars;
   - `type` = `bug` for Jira *Bug*, else `feature`; the user may switch to `tech` in the preview;
   - `need` = first line `Jira <KEY> · <url>`, a blank line, then the description with the
     criteria section removed (jira-tickets FR-13/FR-14 rules, ≤ 8 KiB);
@@ -140,9 +142,28 @@ the bridge is never imposed.
      Cancel ⇒ stop: the ticket stays in `validate` (CP0 in cohorte), the modal says so.
      Off ⇒ skip 2 and 3: the ticket waits in `validate` for CP0 in cohorte.
   3. `cohorte_act { action: { verb: 'take', ticket: id } }`.
-  Then the modal closes and opens the cohorte feature view. No Francois session is created and
-  **no Jira write** happens at filing: the mirror (FR-12) moves the Jira status when cohorte's
-  stage changes.
+  4. `jira_cohorteHost { ticket, root, cohorteId, sessionName }` (FR-9b).
+  Then the modal closes on the host session. **No Jira write** happens at filing: the mirror
+  (FR-12) moves the Jira status when cohorte's stage changes.
+- **FR-9b Host session ("the lead opens here", 67/68).** cohorte runs the lead and the autopilot
+  in its own processes; Francois gives the ticket a **host session** so it has a roster row, a
+  header and a Ticket tab like any ticket. `jira_cohorteHost` creates, without a first turn and
+  without any Jira write, an ordinary session with `ticket` (jira-tickets FR-19), the short name,
+  `projectId` = the mapped project and `cwd` = its root (no worktree: cohorte owns the feature's
+  worktree and branch); it creates the `TicketWork` record (jira-tickets FR-20). The host's
+  cohorte linkage is the Jira link (FR-3), not cohorte-native-v4 FR-21's cwd/branch match, so its
+  session panel's **Cohorte** tab shows the linked feature (lead questions, CP1, CP2, CP3 cards)
+  — that is where the lead "opens". A ticket filed by hand in `cohorte ui` gets a host only when
+  the user clicks **Add a session to <KEY>** on it. A host is a normal session: the user may talk
+  to it (it runs in the main checkout, which the banner says).
+- **FR-9c Host in the roster and header (68).** A host session's roster band follows its
+  **cohorte feature**, not its own idle status: a waiting feature (cohorte-native-v4
+  `CohorteWaiting.code` ∉ {`none`, `error`}) ⇒ NEEDS YOU with the ask (cohorte-native-v4 FR-35);
+  a running drive ⇒ RUNNING; otherwise its own status. Its second line reads `cohorte · <stage> ·
+  <drive state>` (*cohorte · review round 1 · autopilot*). Its header's second line reads
+  `⑂ <feature.branch> / cohorte · <stage>`, and the SESSION tab carries a pinned line *cohorte
+  drives <KEY> in its own worktree — Open in the cohorte view*. When the host itself runs a turn,
+  its own state wins for the band.
 - **FR-10 Start/Hand back off.** While a ticket is linked and its cohorte status is neither
   `done` nor `rejected` (and its feature not `abandoned`), `jira-tickets`' four writes are
   refused for it (`JiraWriteResult { outcome: 'skipped', reason: 'cohorte' }`), their lines are
@@ -169,15 +190,21 @@ the bridge is never imposed.
   | `done` | `done` | `Done` | — |
   | `rejected` | `rejected` · (phase `abandoned`) | `Won't Do` | the reason |
 
-  The epic's French defaults (*À faire, En cours, En revue, Recette, Terminé, Abandonné*) are
-  status **names**: the table stores whatever names the user picks from the workflow (FR-21).
+  The defaults are the epic's, as **names to look for**, never written blind: on first use the
+  table preselects, per group, a workflow status whose name equals the English or the epic's
+  French default case-insensitively (*To Do / À faire*, *In Progress / En cours*, *In Review / En
+  revue*, *Acceptance / Recette*, *Done / Terminé*, *Won't Do / Abandonné*), else the only
+  status of the matching category (todo / inProgress / done) when there is exactly one, else
+  *not mirrored*. The user sees and saves the result (FR-21); the runtime uses only saved names
+  (jira-tickets §10.10).
 - **FR-13 Trigger.** A write is considered **only on a change of stage group** for a linked
   ticket. Autopilot rounds, CP2 questions and other changes inside one group never touch Jira.
 - **FR-14 Write rule.** On a group change to a mirrored status `S`: read the issue's current
   status and transitions (jira-tickets FR-33); if current == `S` ⇒ skip (`already`); if no
   transition reaches `S` ⇒ skip (`notInWorkflow`) — **never guessed**; else transition. Then the
-  group's *also posts* comment, if enabled and its source exists (FR-15). Results go to
-  `TicketWork.lastWrites` and a `mirror` event.
+  group's *also posts* comment, if enabled and its source exists (FR-15). Results
+  (`kind: 'mirrorTransition' | 'mirrorComment'`) go to the ticket's `TicketWork.lastWrites` —
+  creating the record on first need for a ticket that has no host session — and a `mirror` event.
 - **FR-15 Post sources.** PR link: `CohorteTicket.pr` / `CohorteFeature.pr`. Acceptance note and
   rejection reason: from the cohorte document that carries them (`feature.decisions` /
   `feature.error`, read tolerantly as cohorte-native-v4 does) — **pinned in FRAN-37**; absent ⇒
@@ -193,7 +220,7 @@ the bridge is never imposed.
   moved it by hand), the mirror leaves it until the next group change; then FR-14 applies as
   usual.
 - **FR-18 Writes are jira-tickets writes.** The mirror goes through `jira-tickets`' `writes.rs`
-  as a fifth caller **kind** `mirror` — the FR-30 grep test lists it. It is not a fifth kind of
+  with the write kinds `mirrorTransition` / `mirrorComment` — the FR-30 grep test still passes (only `writes.rs` calls the client). It is not a fifth kind of
   user-facing write: it is the replacement of Start/Hand back for a cohorte-driven ticket (FR-10),
   and each group can be switched to *not mirrored*.
 
@@ -236,7 +263,7 @@ the bridge is never imposed.
 - **FR-21 Table.** Shown on the Jira page (jira-tickets FR-6) when at least one mapped project
   has cohorte `detected`. Intro text per Figma 70. One row per FR-12 group: the cohorte stages
   (mono), a **status dropdown** (`not mirrored` + the union of status names of the mapped
-  projects' workflows, from `jira_projectStatuses`), and *also posts* with its switch where the
+  projects' workflows, from jira-tickets' `jira_project_statuses`), and *also posts* with its switch where the
   group has one. A name missing from one project's workflow is marked *not in <KEY>* in the
   dropdown and skipped there at runtime (FR-14). Footer: *Many stages, one status: Francois
   writes Jira only when the mapped status actually changes — the autopilot's rounds never touch
@@ -255,7 +282,7 @@ Same domain **`jira`**; file `contract/jira-cohorte-bridge.ts`; events on `franc
 
 ```ts
 // contract/jira-cohorte-bridge.ts
-import type { JiraIssueId, JiraKey } from './common';
+import type { JiraIssueId, JiraKey, SessionMeta, TicketRef } from './common';
 import type { JiraWriteResult } from './jira-tickets';
 import type { CohorteAction, CohorteTicketStatus } from './cohorte-native-v4';
 
@@ -306,7 +333,13 @@ export interface CohorteDraftData {
   folded: ('requester' | 'priority')[]; // sent inside need because 4.2 lacks the flag
 }
 export interface LinksInput { root?: string }            // omit = every root
-export interface StatusesData { byProject: Record<string, string[]> } // jira key → status names
+export interface CohorteHostInput {
+  ticket: TicketRef;              // from the modal's jira_get
+  root: string;
+  cohorteId: string;              // must satisfy FR-3 for ticket.key
+  sessionName: string;            // the short name, 1..60
+}
+// Status names for the table come from jira-tickets' francois:jira:projectStatuses.
 
 export type JiraCohorteErrorCode =
   | 'JIRA_COHORTE_ID_MISMATCH'     // created id does not carry the key prefix (FR-9.1)
@@ -319,8 +352,9 @@ export type JiraCohorteErrorCode =
   `| { type: 'link.update'; links: JiraCohorteLink[] }`
   `| { type: 'mirror'; ticketId: JiraIssueId; group: StageGroup; writes: JiraWriteResult[] }`
   `| { type: 'cp4.proposal'; proposal: Cp4Proposal | null; ticketId: JiraIssueId }`;
-  `JiraWriteResult.reason` gains `'cohorte'` (FR-10); the writes module gains caller kind
-  `mirror` (FR-18).
+  `JiraWriteResult.reason` gains `'cohorte'` (FR-10); `JiraWriteKind` gains
+  `'mirrorTransition' | 'mirrorComment'` (FR-14/FR-18) — the only caller kinds besides the four
+  user writes that `writes.rs` accepts.
 - `contract/cohorte-native-v4.ts`: `CohortePersonDecision` `accept` gains `note?: string` (≤ 8 KiB,
   the user's own text, cohorte-native-v4 FR-12 sanitising; passed as one `--note=<text>` argv
   element). `CohorteAction` `ticket-create` gains `requester?: string` and `priority?: 'high' |
@@ -331,8 +365,8 @@ export type JiraCohorteErrorCode =
 |---|---|---|---|
 | `francois:jira:cohorteSettings` | `jira_cohorte_settings` | `void` → `JiraCohorteSettings` | `INTERNAL` |
 | `francois:jira:saveCohorteSettings` | `jira_save_cohorte_settings` | `JiraCohorteSettings` → `JiraCohorteSettings` | `INVALID_INPUT { field }` |
-| `francois:jira:projectStatuses` | `jira_project_statuses` | `void` → `StatusesData` | `JIRA_NOT_CONNECTED`, `JIRA_UNREACHABLE` |
 | `francois:jira:cohorteDraft` | `jira_cohorte_draft` | `CohorteDraftInput` → `CohorteDraftData` | `JIRA_TICKET_NOT_FOUND`, `JIRA_PROJECT_NOT_MAPPED`, `COHORTE_NOT_DETECTED`, `JIRA_COHORTE_ALREADY_FILED`, `INVALID_INPUT` |
+| `francois:jira:cohorteHost` | `jira_cohorte_host` | `CohorteHostInput` → `SessionMeta` | `INVALID_INPUT { field }`, `JIRA_PROJECT_NOT_MAPPED`, `JIRA_COHORTE_ID_MISMATCH`, every `session_create` error |
 | `francois:jira:links` | `jira_links` | `LinksInput` → `JiraCohorteLink[]` | — |
 | `francois:jira:cp4Proposals` | `jira_cp4_proposals` | `void` → `Cp4Proposal[]` | — |
 
@@ -384,6 +418,7 @@ empty note with **Quote her comment**.
 - [ ] *Through cohorte* appears only when Jira is connected, the project mapped, cohorte detected and the bridge on. (FR-1, FR-7, FR-22) — JI-9
 - [ ] Filing runs `ticket create` (relayed) → the CP0 strip where only typed keys reach the PTY → `take`; the id comes from the create document; a mismatched id stops with `JIRA_COHORTE_ID_MISMATCH`. (FR-8, FR-9) — JI-9
 - [ ] While linked and active, jira-tickets' writes are `skipped: cohorte` and hidden. (FR-10) — JI-9
+- [ ] After `take`, a host session with `ticket` exists (no first turn, no Jira write); its roster band follows the cohorte feature (waiting ⇒ NEEDS YOU, driving ⇒ RUNNING) and its Cohorte tab shows the lead's cards. (FR-9b, FR-9c) — JI-9
 - [ ] A group change writes once; autopilot rounds write nothing; equal or missing status skips; a manual move is not reverted; first sight records without writing. (FR-12–FR-17) — JI-10
 - [ ] The Ticket tab shows the five checkpoints with their mapped Jira status and the frozen-spec criteria tagged by origin. (FR-19) — JI-11
 - [ ] A reporter's move to Done during `acceptance` yields an `ok` proposal in NEEDS YOU; anyone else's yields none; the note field starts empty and only **Quote** fills it; recording needs a typed `yes`. (FR-20–FR-20c) — JI-11
@@ -405,7 +440,8 @@ empty note with **Quote her comment**.
    is only where Pause/Cancel (`cohorte-drive-control`) live. UI strings show the detected version.
 5. **Rejected and abandoned share one group** (mock 70's `rejected · abandoned`): `abandoned` is
    a feature phase, not a `CohorteTicketStatus`, so FR-12 reads it from the feature.
-6. **The mirror is not a fifth write kind for the user.** It replaces Start/Hand back for a
+6. **A host session carries a cohorte-driven ticket** (FR-9b): the roster, header and Ticket tab of 68 need a session, and cohorte runs its agents outside Francois. The host lives in the main checkout without a first turn; 68's transcript of cohorte's review round is shown in the cohorte view (Agent output), not replayed into the host's transcript — a correction to the mock.
+7. **The mirror is not a fifth write kind for the user.** It replaces Start/Hand back for a
    cohorte-driven ticket (FR-10/FR-18), so the four-writes promise of `jira-tickets` stands.
 
 ## 11. Traceability — FR → frame → ticket → test
@@ -413,7 +449,7 @@ empty note with **Quote her comment**.
 | FR | Frame | Ticket | Test |
 |---|---|---|---|
 | FR-1–FR-6 | 67, 70 (intro) | JI-9 FRAN-36 | core: `norm`, link both ways, ambiguity, unmapped never tested |
-| FR-7–FR-10 | 67 | JI-9 FRAN-36 | core: draft mapping, priority map, folding; front: filing sequence stops on failure; writes `skipped: cohorte` |
+| FR-7–FR-10 (incl. FR-9b/9c) | 67, 68 (roster, header) | JI-9 FRAN-36 | core: draft mapping, priority map, folding, host creation (no turn, no write, TicketWork); front: filing sequence stops on failure; writes `skipped: cohorte`; host band follows the feature |
 | FR-11–FR-18 | 68, 70 (table) | JI-10 FRAN-37 | core: group changes vs rounds, skip rules, don't-fight, first-sight, catch-up, grep test includes `mirror` |
 | FR-19–FR-20c | 68, 69 | JI-11 FRAN-38 | core: CP4 proposal from changelog author, stop on stage exit; front: empty note + Quote, attention row |
 | FR-21–FR-23 | 70 | JI-12 FRAN-39 | core: settings validation (one mapping per group); front: dropdown marks *not in <KEY>* |

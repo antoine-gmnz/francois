@@ -66,7 +66,8 @@ it waits on *you*.
   (Geist 16/600); **BRIEF — THE SESSION'S FIRST MESSAGE** + **Edit** (block on `--bg-card`:
   description, *Acceptance criteria* numbered, then comments); the provenance line; three
   fields — **Project** (read-only line), **Branch, in a dedicated worktree** (mono input),
-  **Model** (chip); the mapping/name line; **WHEN WORK STARTS — WRITES TO JIRA** with the single
+  **Model** (chip); the mapping/name line, whose session name is inline-editable (the short
+  name, e.g. `oauth-state-retry`; the branch's slug follows it); **WHEN WORK STARTS — WRITES TO JIRA** with the single
   switch row *Move ORB-412 to In Progress* / `To Do → In Progress` (disabled with the reason
   when the workflow lacks the status).
 - Footer: *Nothing is written to Jira until you start.* · Cancel · **Start work on <KEY> ⌘⏎**.
@@ -77,7 +78,10 @@ it waits on *you*.
   `<session> · <activity>`. A second session on the same ticket nests under it with the 1px rail
   (same as orchestrator children), only within one state band. No-ticket rows: `<name>` /
   *No ticket · …*. Footer: **+ Pick up a ticket** with the last list count (*6 for you*) in mono.
-- **Header**: key chip · session name · state pill; second line `⑂ <branch> / worktree`.
+- **Header**: key chip · session name · state pill (its clock = the ticket's active time, e.g.
+  *Done · 1 h 05 active* in 65); second line `⑂ <branch> / worktree`.
+- **Roster second lines** of settled ticket rows: *Handed back · In Review · PR #128*, or
+  *<session> · 3 / 3 criteria · ready to hand back*, else the usual activity.
 - **Transcript**: the first user message renders as the **BRIEF · <KEY>** block (label in
   Geist Mono caps `--text-muted`, time right).
 - **Ticket tab** (first panel tab, only for ticket sessions): key chip · type · status `↗`;
@@ -166,6 +170,15 @@ In the writes section: *Off for tickets cohorte drives — see With cohorte.*
 7. **Version (67/68)**: show the detected cohorte version; the bridge needs ≥ 4.2.
 8. **CP4 note (69)**: the strip's pre-filled `--note "Accepted in Jira by Léa M. (ORB-412 →
    Done)"` → an empty note the user types or fills with **Quote**.
+9. **Host transcript (68)**: the main column of a cohorte-driven ticket is its *host session*
+   (`jira-cohorte-bridge` FR-9b), with a pinned *cohorte drives <KEY> in its own worktree — Open in
+   the cohorte view* line; cohorte's review round is read in the cohorte view's Agent output, not
+   replayed into the host transcript.
+10. **Status names (65/66/70)**: *In Progress / In Review / Acceptance* are the mock site's names.
+   Settings lists each workflow's own names (e.g. *À faire*, *En cours*) and leaves a write
+   disabled (*pick a status*) when no unambiguous preselection exists.
+11. **Disconnect (66)**: turns the integration off in Francois (it holds no credential) and shows
+   **Reconnect** plus how to sign out of the transport.
 
 ## Notes / constraints
 
