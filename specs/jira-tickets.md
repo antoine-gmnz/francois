@@ -878,3 +878,65 @@ Decisions taken while building §4.1/§4.3. Notes 3, 4, 9 and 10 **change or nar
     re-capture before relying on it; a refusal comes back as a `failed` write, never as a lost
     session.
 
+
+
+## Build notes — JI-5 (FRAN-32), 2026-12-10
+
+Frontend only: no Rust, no contract change beyond the invoke wrapper `jiraGet` the contract
+already named (`jira_get`, FR-17).
+
+1. **The frozen spec beats the ticket text**, as in JI-2..JI-4: three segments
+   `From a ticket · Blank task · Orchestrator` (§10.1), **no** *Assigned to me / Open sprint /
+   Recently viewed* scopes (§10.6, one JQL, client filter), **one** start-write switch (§10.5).
+   The ticket's "mapping ticket → `SessionCreateInput`" is ticket → `JiraStartInput`
+   (`startInput`, JI-4 note 1): `session_create`'s wire is unchanged.
+2. **The write seam.** The start write is data — `startWritePlan(settings, detail)` decides shown /
+   disabled / default — and the only way it leaves the modal is `JiraStartInput.startTransition`,
+   which is `true` only when the row is shown, enabled **and** ticked (tested). The core's
+   `jira_start` → `writes.rs` (JI-4, owned by JI-8) is the single seam; the modal never calls a
+   write verb. Nothing in `writes.rs` was touched.
+3. **Under `acli` the preview is `available: false` with no reason** (JI-2 note 3) while the core
+   still transitions by the saved name (JI-4 note 8), so only `reason: 'notInWorkflow'` disables
+   the switch (*FRAN has no "In Review" — skipped*); `already` shows it **off** (FR-21). Settings'
+   write off or no status picked ⇒ the row is not drawn.
+4. **Segment state** (`jiraSegmentState`): Jira off / unhydrated ⇒ the segment is not rendered
+   (FR-11b); `cli-missing` / `signed-out` / `error` / no mapping ⇒ the state line + **Set up Jira**.
+   The modal calls `hydrateJira()` on open — nothing else probes the connection at app start.
+   The default is fixed once the probe answers, so the body never flips under the user. The
+   last-used segment is window chrome (`localStorage` `francois.newTask.segment`); a settings
+   carry-over (*New session from these*) always opens on *Blank task*.
+5. **Set up Jira / Edit in Settings** close the modal and park a request
+   (`features/jira/settings-request.ts`, the cohorte precedent): `setAccountsOpen(true)` alone
+   lands on Accounts.
+6. **Filter** (`filterTickets`): every whitespace token must prefix-match the key or a summary
+   word (words split on non-letters, so `config.retry.maxAttempts` holds `retry`). Type and status
+   are not searchable.
+7. **"Already worked" line** (`workedLine`): live (non-terminal) sessions matched on `ticket.id`; a
+   session waiting on you wins over a running one; `running` counts from `startedAt`, the others
+   from `lastActivityAt`. The line carries the session's state colour — the only colour in a row.
+8. **Keyboard**: the cursor is not the selection. `↑/↓` move the cursor (from the filter or the
+   list), `⏎` selects (fires `jira_get`), `/` focuses the filter, `⌘⏎` starts, `Esc` closes;
+   none of them act inside the brief, name or branch fields. A `jira_get` answer for a key no
+   longer selected, and any `superseded` error (JI-2 note 10), are dropped.
+9. **Start** (`jira_start` can take ~30 s after the session is live, JI-4 note 12): the modal
+   hands the session over (`onCreated` + close) as soon as its `session.meta` lands in the store
+   — matched on `ticket.id`, not in the roster before the click — and the call runs on. A failed
+   start write then arrives as an error toast (*Session started, but ORB-412 was not moved in
+   Jira — …*). **Retry** for that write is JI-8's (no retry verb in the contract yet).
+10. **Model**: the picker loads the project's default account's catalog and starts on the project
+    default; `modelId` is sent only when changed (the core applies the default otherwise).
+    The profile, effort, permissions etc. are the project defaults the core applies (JI-4 note 4).
+11. **Brief** is measured in UTF-8 bytes against 64 KiB (§7 *Brief over 64 KiB*); the short name
+    1–60 chars; the branch through session-worktree's `isValidBranchName`. Editing the short name
+    re-renders `{slug}` in the branch until the branch is edited by hand.
+12. **List rows carry no sprint or points** today (JI-2 note 14): line 3 renders what is present
+    (`orbit` alone). `jiraStore.lastListCount` keeps the last list's row count for JI-6's footer
+    (§10.4), memory only.
+13. **Components**: `TicketKey` and `TicketRow` in `src/features/jira/` (design brief). The modal
+    is 1040 wide on *From a ticket* (frame 63), 640 otherwise.
+14. **Cross-feature imports** (warn-level ratchet): `jira → sessions` for `ModelPicker`,
+    `isStartChord` and `isValidBranchName`, `sessions → jira` for the body. Moving `ModelPicker`
+    to `src/ui/` would clear the first; not done here.
+15. **Not verified in a running app**: the layout was checked against the 63 screenshot only;
+    L63 relies on tokens alone. FR-21's *Add a session to <KEY>* entry (preselected ticket,
+    `nextTicketBranch`) is wired by JI-7, which owns the button.

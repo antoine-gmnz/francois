@@ -360,3 +360,12 @@
 .new-task__recap-item .provider-mark {
   align-self: center;
 }
+
+/* jira-tickets FR-22 (Figma 63): the plug + site at the head's right, while on From a ticket. */
+.new-task__jira-site {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  color: var(--text-muted);
+  font: var(--type-small);
+}

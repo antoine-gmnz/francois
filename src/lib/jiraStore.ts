@@ -11,15 +11,23 @@ export interface JiraStoreState {
   connection: JiraConnection | null;
   /** Null until hydrated. */
   settings: JiraSettings | null;
+  /**
+   * jira-tickets §10.4: the row count of the last list fetched in this app run (New task's
+   * picker), for the roster footer (JI-6). Memory only; null until a list arrived.
+   */
+  lastListCount: number | null;
   setConnection: (c: JiraConnection) => void;
   setSettings: (s: JiraSettings) => void;
+  setLastListCount: (n: number) => void;
   applyEvent: (e: JiraEvent) => void;
 }
 
 export const useJiraStore = create<JiraStoreState>((set) => ({
   connection: null,
   settings: null,
+  lastListCount: null,
   setConnection: (connection) => set({ connection }),
+  setLastListCount: (lastListCount) => set({ lastListCount }),
   setSettings: (settings) => set({ settings }),
   applyEvent: (e) => {
     if (e.type === 'connection') set({ connection: e.connection });

@@ -27,6 +27,7 @@ import type {
   JiraStartData,
   JiraStartInput,
   JiraStatusesData,
+  JiraTicketDetail,
 } from '../../contract/jira-tickets';
 import type { OpenTargetRequest, OpenTargetResponse } from '../../contract/open-target';
 import type { SessionProjectHealthResponse, SessionTrustFolderResponse } from '../../contract/claude-project-health';
@@ -830,6 +831,8 @@ export const jiraSaveSettings = (settings: JiraSettings) => ipc<Result<JiraSetti
 export const jiraProjects = () => ipc<Result<JiraProjectRef[]>>('jira_projects');
 export const jiraProjectStatuses = () => ipc<Result<JiraStatusesData>>('jira_project_statuses');
 export const jiraList = (input: JiraListInput = {}) => ipc<Result<JiraListData>>('jira_list', input);
+/** FR-17: one ticket's detail and the core's brief draft (fetched when a picker row is selected). */
+export const jiraGet = (key: string) => ipc<Result<JiraTicketDetail>>('jira_get', { key });
 /** FR-18 (JI-4): create the worktree session with `ticket`, send the brief as its first turn, then the start write. */
 export const jiraStart = (input: JiraStartInput) => ipc<Result<JiraStartData>>('jira_start', input);
 /** JI-4: the sessions working one ticket, matched on Jira's issue id, oldest first. */
