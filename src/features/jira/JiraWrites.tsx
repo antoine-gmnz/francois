@@ -6,19 +6,19 @@ import type { ReactNode } from 'react';
 import type { JiraSettings, JiraStatusesData, JiraWriteSettings } from '../../../contract/jira-tickets';
 import { SettingsSelect } from '../../ui/Settings';
 import { Switch } from '../../ui/Switch';
-import { statusOptions } from './jira-settings';
+import { type SettingsUpdate, statusOptions } from './jira-settings';
 
 export interface JiraWritesProps {
   settings: JiraSettings;
   /** Null when not read (signed out, off, failed): the picker then offers the saved name only. */
   statuses: JiraStatusesData | null;
   error: string | null;
-  onSave: (next: JiraSettings) => void;
+  onSave: (update: SettingsUpdate) => void;
 }
 
 export default function JiraWrites({ settings, statuses, error, onSave }: JiraWritesProps): JSX.Element {
   const w = settings.writes;
-  const set = (patch: Partial<JiraWriteSettings>) => onSave({ ...settings, writes: { ...w, ...patch } });
+  const set = (patch: Partial<JiraWriteSettings>) => onSave((s) => ({ ...s, writes: { ...s.writes, ...patch } }));
   return (
     <section className="jira-settings__section" aria-label="What Francois may write to Jira">
       <h2 className="jira-settings__eyebrow">What Francois may write to Jira</h2>
@@ -103,7 +103,7 @@ function TransitionRow({
             <option value="">pick a status</option>
             {options.map((o) => (
               <option key={o.name} value={o.name}>
-                {o.missingIn.length ? `${o.name} — not in ${o.missingIn.join(', ')}` : o.name}
+                {o.missingIn.length ? `${o.name} — not seen in ${o.missingIn.join(', ')}` : o.name}
               </option>
             ))}
           </SettingsSelect>

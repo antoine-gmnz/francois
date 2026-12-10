@@ -256,6 +256,9 @@ pub struct Service {
     pub client: Box<dyn JiraClient>,
     list_gate: Gate,
     get_gate: Gate,
+    /// Settings › Jira's two reads (JI-3, `settings.rs`), one gate per verb kind (FR-5).
+    pub(super) projects_gate: Gate,
+    pub(super) statuses_gate: Gate,
     pub cache: ListCache,
 }
 
@@ -265,6 +268,8 @@ impl Service {
             client,
             list_gate: Gate::default(),
             get_gate: Gate::default(),
+            projects_gate: Gate::default(),
+            statuses_gate: Gate::default(),
             cache: ListCache::default(),
         }
     }

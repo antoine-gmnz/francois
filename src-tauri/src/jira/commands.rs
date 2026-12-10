@@ -55,18 +55,6 @@ fn settings(app: &AppHandle) -> Result<JiraSettings, AppError> {
     ))
 }
 
-/// FR-11b: turned off ⇒ no `acli` call at all.
-fn require_enabled(s: &JiraSettings) -> Result<(), AppError> {
-    if s.enabled {
-        Ok(())
-    } else {
-        Err(AppError::new(
-            ErrorCode::JiraNotConnected,
-            "Jira is turned off in Settings.",
-        ))
-    }
-}
-
 fn emit_connection(app: &AppHandle, connection: &JiraConnection) {
     let _ = app.emit(
         EVENT_CHANNEL,
@@ -173,12 +161,15 @@ pub fn jira_save_settings(
         state.service.cache.clear();
         if saved.enabled {
             let app = app.clone();
+            // A burst of blur-saves shares one probe (FR-5).
             std::thread::spawn(move || {
                 let state = app.state::<Arc<JiraState>>();
-                let c = state
+                if let Some(c) = state
                     .connection
-                    .probe(state.service.client.as_ref(), now_ms());
-                emit_connection(&app, &c);
+                    .reprobe_if_idle(state.service.client.as_ref(), now_ms())
+                {
+                    emit_connection(&app, &c);
+                }
             });
         }
     }
@@ -191,10 +182,7 @@ pub fn jira_projects(
     app: AppHandle,
     state: State<'_, Arc<JiraState>>,
 ) -> IpcResult<Vec<JiraProjectRef>> {
-    let result = settings(&app).and_then(|s| {
-        require_enabled(&s)?;
-        state.service.client.projects()
-    });
+    let result = settings(&app).and_then(|s| state.service.projects(&s));
     after(&app, &result);
     result.into()
 }
@@ -207,21 +195,7 @@ pub fn jira_project_statuses(
     app: AppHandle,
     state: State<'_, Arc<JiraState>>,
 ) -> IpcResult<JiraStatusesData> {
-    let result = settings(&app).and_then(|s| {
-        require_enabled(&s)?;
-        let keys = s.mapped_keys();
-        if keys.is_empty() {
-            return Err(AppError::new(
-                ErrorCode::JiraNoMapping,
-                "Map a Jira project first.",
-            ));
-        }
-        let page = state
-            .service
-            .client
-            .search(&store::statuses_query(&keys), store::STATUS_SAMPLE)?;
-        Ok(store::statuses_by_project(&page, &keys))
-    });
+    let result = settings(&app).and_then(|s| state.service.statuses(&s));
     after(&app, &result);
     result.into()
 }

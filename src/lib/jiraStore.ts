@@ -39,12 +39,19 @@ export function jiraEnabled(s: JiraStoreState): boolean {
   return s.settings?.enabled ?? false;
 }
 
-/** One-shot reads of the settings and the cached probe; failures leave the store as it was. */
-export async function hydrateJira(): Promise<void> {
-  const [settings, connection] = await Promise.all([jiraSettings().catch(() => null), jiraStatus().catch(() => null)]);
+/**
+ * One-shot reads: the settings, then — only when Jira is on — the cached probe (FR-11b: turned
+ * off, no `acli` call is made). Failures leave the store as it was. Resolves whether a probe
+ * result arrived.
+ */
+export async function hydrateJira(): Promise<boolean> {
+  const settings = await jiraSettings().catch(() => null);
   const st = useJiraStore.getState();
   if (settings?.ok) st.setSettings(settings.data);
-  if (connection?.ok) st.setConnection(connection.data);
+  if (!(useJiraStore.getState().settings?.enabled ?? false)) return false;
+  const connection = await jiraStatus().catch(() => null);
+  if (connection?.ok) useJiraStore.getState().setConnection(connection.data);
+  return connection?.ok ?? false;
 }
 
 let started = false;

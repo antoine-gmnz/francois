@@ -11,6 +11,7 @@ import {
   preselectStatuses,
   renderBranch,
   renderSessionName,
+  serialSaves,
   slug,
   statusOptions,
   templateProblem,
@@ -186,5 +187,57 @@ describe('connectionView (FR-4, FR-11b — readable, never a raw error)', () => 
     expect(v.tone).toBe('off');
     expect(v.title).toBe('Jira is turned off in Francois');
     expect(v.hint).toContain('acli jira auth logout');
+  });
+});
+
+describe('serialSaves (edits save when a field is left — never over each other)', () => {
+  type S = { a: number; b: number };
+  function harness(fail = new Set<number>()) {
+    let saved: S = { a: 0, b: 0 };
+    const seen: S[] = [];
+    const release: Array<() => void> = [];
+    const run = (next: S) =>
+      new Promise<S | null>((resolve) => {
+        seen.push(next);
+        release.push(() => {
+          if (fail.has(seen.length)) return resolve(null);
+          saved = next;
+          resolve(next);
+        });
+      });
+    const save = serialSaves<S>(run, () => saved);
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const flush = async () => {
+      for (let i = 0; i < 10; i++) {
+        await tick();
+        release.shift()?.();
+      }
+    };
+    return { save, seen, flush, saved: () => saved };
+  }
+
+  it('applies each update to what the previous save stored, one at a time', async () => {
+    const h = harness();
+    const p1 = h.save((s) => ({ ...s, a: 1 }));
+    const p2 = h.save((s) => ({ ...s, b: 2 }));
+    await h.flush();
+    await Promise.all([p1, p2]);
+    expect(h.seen).toEqual([{ a: 1, b: 0 }, { a: 1, b: 2 }]);
+    expect(h.saved()).toEqual({ a: 1, b: 2 });
+  });
+
+  it('a refused save does not poison the next one, which starts from the stored state', async () => {
+    const h = harness(new Set([1]));
+    const p1 = h.save((s) => ({ ...s, a: 9 }));
+    const p2 = h.save((s) => ({ ...s, b: 2 }));
+    await h.flush();
+    expect(await p1).toBeNull();
+    expect(await p2).toEqual({ a: 0, b: 2 });
+  });
+
+  it('resolves null without running when nothing is loaded yet', async () => {
+    const run = (next: number) => Promise.resolve(next);
+    const save = serialSaves<number>(run, () => null);
+    expect(await save((n) => n + 1)).toBeNull();
   });
 });

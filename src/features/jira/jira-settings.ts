@@ -3,7 +3,7 @@
 // (FR-8), the status pickers and their preselection (FR-11), and the connection card's words
 // (FR-4, FR-11b). The core re-validates every save; these keep the page honest before it asks.
 
-import type { JiraConnection, JiraProjectMapping, JiraProjectRef, JiraStatus } from '../../../contract/jira-tickets';
+import type { JiraConnection, JiraProjectMapping, JiraProjectRef, JiraSettings, JiraStatus } from '../../../contract/jira-tickets';
 
 export const SLUG_MAX = 40;
 
@@ -86,6 +86,29 @@ export function templateProblem(template: string, kind: 'branch' | 'sessionName'
   }
 }
 
+// ---------------------------------------------------------------- saving (FR-6)
+
+/** One edit, applied to the latest stored settings (see `serialSaves`). */
+export type SettingsUpdate = (s: JiraSettings) => JiraSettings;
+
+/**
+ * Edits save when a field is left, so two saves can start from one render (blur a field by
+ * clicking a switch). Each update is therefore a function applied to the **latest stored**
+ * settings, and saves run one at a time — no edit is ever written over a stale snapshot.
+ * `run` resolves what was stored, or null when refused; `latest` reads the stored state.
+ */
+export function serialSaves<T>(run: (next: T) => Promise<T | null>, latest: () => T | null): (update: (s: T) => T) => Promise<T | null> {
+  let chain: Promise<unknown> = Promise.resolve();
+  return (update) => {
+    const p = chain.then(() => {
+      const cur = latest();
+      return cur === null ? null : run(update(cur));
+    });
+    chain = p.catch(() => null);
+    return p;
+  };
+}
+
 // ---------------------------------------------------------------- mappings (FR-8)
 
 const PROJECT_KEY = /^[A-Z][A-Z0-9_]{0,49}$/;
@@ -123,7 +146,7 @@ const HAND_BACK_NAMES = ['in review', 'en revue'];
 
 export interface StatusOption {
   name: string;
-  /** Mapped project keys whose workflow lacks this name — shown as *not in <KEY>*. */
+  /** Mapped project keys where this name was not seen — shown as *not seen in <KEY>* (the names are sampled, build note JI-3/1). */
   missingIn: string[];
 }
 

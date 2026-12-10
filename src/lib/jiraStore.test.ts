@@ -87,10 +87,14 @@ describe('useJiraStore', () => {
     expect(useJiraStore.getState().connection).toEqual(connected);
   });
 
-  it('Disconnect (enabled = false) turns every Jira surface off', async () => {
-    const { useJiraStore, jiraEnabled } = await import('./jiraStore');
-    useJiraStore.getState().setSettings({ ...settings, enabled: false });
+  it('Disconnect (enabled = false) turns every Jira surface off and hydrating never probes', async () => {
+    const { useJiraStore, jiraEnabled, hydrateJira } = await import('./jiraStore');
+    useJiraStore.setState({ connection: null, settings: null });
+    replies = { jira_settings: { ok: true, data: { ...settings, enabled: false } }, jira_status: { ok: true, data: connected } };
+    expect(await hydrateJira()).toBe(false);
     expect(jiraEnabled(useJiraStore.getState())).toBe(false);
+    expect(calls.map((c) => c.cmd)).toEqual(['jira_settings']);
+    expect(useJiraStore.getState().connection).toBeNull();
   });
 
   it('a failed read leaves the store as it was; a connection event replaces the probe', async () => {

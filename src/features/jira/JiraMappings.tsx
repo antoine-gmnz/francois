@@ -10,7 +10,7 @@ import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { SettingsSelect } from '../../ui/Settings';
-import { addMapping, isProjectKey, mappingProblem, unmappedProjects } from './jira-settings';
+import { addMapping, isProjectKey, mappingProblem, type SettingsUpdate, unmappedProjects } from './jira-settings';
 
 export interface JiraMappingsProps {
   settings: JiraSettings;
@@ -20,7 +20,7 @@ export interface JiraMappingsProps {
   jiraProjects: JiraProjectRef[] | null;
   canBrowse: boolean;
   error: string | null;
-  onSave: (next: JiraSettings) => void;
+  onSave: (update: SettingsUpdate) => void;
 }
 
 export default function JiraMappings({ settings, projects, home, jiraProjects, canBrowse, error, onSave }: JiraMappingsProps): JSX.Element {
@@ -28,12 +28,13 @@ export default function JiraMappings({ settings, projects, home, jiraProjects, c
   const [localError, setLocalError] = useState<string | null>(null);
   const ids = projects.map((p) => p.id);
 
-  const commit = (mappings: JiraProjectMapping[]) => {
-    const problem = mappingProblem(mappings, ids);
+  /** Checks `op` against the table on screen, then saves it applied to the latest stored table. */
+  const commit = (op: (ms: JiraProjectMapping[]) => JiraProjectMapping[]) => {
+    const problem = mappingProblem(op(settings.mappings), ids);
     setLocalError(problem);
-    if (!problem) onSave({ ...settings, mappings });
+    if (!problem) onSave((s) => ({ ...s, mappings: op(s.mappings) }));
   };
-  const replace = (i: number, next: JiraProjectMapping) => commit(settings.mappings.map((m, j) => (j === i ? next : m)));
+  const replace = (key: string, next: JiraProjectMapping) => commit((ms) => ms.map((m) => (m.jiraProjectKey === key ? next : m)));
   const nameOf = (key: string) => jiraProjects?.find((p) => p.key === key)?.name;
 
   return (
@@ -47,15 +48,15 @@ export default function JiraMappings({ settings, projects, home, jiraProjects, c
           <span role="columnheader">Base branch</span>
           <span role="columnheader" aria-label="Actions" />
         </div>
-        {settings.mappings.map((m, i) => (
+        {settings.mappings.map((m) => (
           <MappingRow
             key={m.jiraProjectKey}
             mapping={m}
             jiraName={nameOf(m.jiraProjectKey)}
             projects={projects}
             home={home}
-            onChange={(next) => replace(i, next)}
-            onRemove={() => commit(settings.mappings.filter((_, j) => j !== i))}
+            onChange={(next) => replace(m.jiraProjectKey, next)}
+            onRemove={() => commit((ms) => ms.filter((x) => x.jiraProjectKey !== m.jiraProjectKey))}
           />
         ))}
         {adding ? (
@@ -64,13 +65,12 @@ export default function JiraMappings({ settings, projects, home, jiraProjects, c
             projects={projects}
             onCancel={() => setAdding(false)}
             onAdd={(m) => {
-              const next = addMapping(settings.mappings, m);
-              if (next === settings.mappings) {
+              if (addMapping(settings.mappings, m) === settings.mappings) {
                 setLocalError(`${m.jiraProjectKey} is already mapped — a Jira project maps to one Francois project.`);
                 return;
               }
               setAdding(false);
-              commit(next);
+              commit((ms) => addMapping(ms, m));
             }}
           />
         ) : (

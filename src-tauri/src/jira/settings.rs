@@ -7,8 +7,10 @@
 //! `jira.json` — never ticket text (FR-39).
 
 use super::client::SearchPage;
+use super::tickets::{not_enabled, Service};
 use super::{
-    is_project_key, jql, CriteriaSource, JiraSettings, JiraStatus, JiraStatusesData, SETTINGS_FILE,
+    is_project_key, jql, CriteriaSource, JiraProjectRef, JiraSettings, JiraStatus,
+    JiraStatusesData, SETTINGS_FILE,
 };
 use crate::ipc::{AppError, ErrorCode};
 use serde_json::json;
@@ -220,6 +222,34 @@ pub fn statuses_by_project(page: &SearchPage, keys: &[String]) -> JiraStatusesDa
     }
 }
 
+impl Service {
+    /// `jira_projects` (FR-8 *Map a Jira project*): off ⇒ no spawn (FR-11b); gated (FR-5).
+    pub fn projects(&self, settings: &JiraSettings) -> Result<Vec<JiraProjectRef>, AppError> {
+        if !settings.enabled {
+            return Err(not_enabled());
+        }
+        self.projects_gate.run(|| self.client.projects())
+    }
+
+    /// `jira_projectStatuses` (FR-11): off ⇒ no spawn; no mapping ⇒ `JIRA_NO_MAPPING`, no spawn.
+    pub fn statuses(&self, settings: &JiraSettings) -> Result<JiraStatusesData, AppError> {
+        if !settings.enabled {
+            return Err(not_enabled());
+        }
+        let keys = settings.mapped_keys();
+        if keys.is_empty() {
+            return Err(AppError::new(
+                ErrorCode::JiraNoMapping,
+                "Map a Jira project first.",
+            ));
+        }
+        self.statuses_gate.run(|| {
+            let page = self.client.search(&statuses_query(&keys), STATUS_SAMPLE)?;
+            Ok(statuses_by_project(&page, &keys))
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::client::{Issue, Status};
@@ -246,6 +276,39 @@ mod tests {
 
     fn field(e: &AppError) -> Option<&str> {
         e.detail.as_ref()?.get("field")?.as_str()
+    }
+
+    #[test]
+    fn turned_off_or_unmapped_reads_never_reach_jira() {
+        use super::super::client::fake::FakeClient;
+        use std::sync::Arc;
+        let fake = Arc::new(FakeClient::default());
+        let svc = Service::new(Box::new(fake.clone()));
+        let mut s = base();
+        s.enabled = false;
+        s.mappings = vec![mapping("ORB", "p-orbit")];
+        assert_eq!(
+            svc.projects(&s).unwrap_err().code,
+            ErrorCode::JiraNotConnected
+        );
+        assert_eq!(
+            svc.statuses(&s).unwrap_err().code,
+            ErrorCode::JiraNotConnected
+        );
+        s.enabled = true;
+        s.mappings.clear();
+        assert_eq!(svc.statuses(&s).unwrap_err().code, ErrorCode::JiraNoMapping);
+        assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+        s.mappings = vec![mapping("ORB", "p-orbit")];
+        assert!(svc.projects(&s).unwrap().is_empty());
+        assert!(svc.statuses(&s).unwrap().by_project["ORB"].is_empty());
+        assert_eq!(
+            fake.calls(),
+            vec![
+                "projects".to_string(),
+                "search 100 project in (\"ORB\") ORDER BY updated DESC".to_string()
+            ]
+        );
     }
 
     #[test]

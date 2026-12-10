@@ -761,10 +761,13 @@ Decisions taken while building §4.1/§4.3. Notes 3, 4, 9 and 10 **change or nar
    ordered by category. Real names from that project, never an English default; a status no issue
    has reached yet is missing until one does. The saved name is always offered even when absent
    from the sample. Swapping the transport for a workflow read changes only this command.
+   Because the names are a sample, the picker labels a name *not seen in <KEY>* (not *not in*),
+   and the preselection is a claim about the sample — still only shown, then saved, never used
+   at runtime without the user seeing it.
 2. **Preselection runs in the frontend** (`features/jira/jira-settings.ts` `preselectStatuses`,
    unit-tested), not the core: it needs the statuses read, and the core's save never calls Jira.
-   It fires once — after the save that adds the first mapping, when both statuses are still empty
-   — and the preselected names are then saved and shown like any other edit.
+   It fires once — the save that adds the first mapping (both statuses still empty) arms it, the
+   next statuses read applies it — and only if nothing was picked meanwhile.
 3. **Command names are the spec's** (`jira_settings`, `jira_save_settings`, `jira_projects`,
    `jira_project_statuses`), not the ticket's working names (`jira_settings_get` /
    `jira_settings_set`). `jira_save_settings` takes `{ settings }`.
@@ -784,8 +787,27 @@ Decisions taken while building §4.1/§4.3. Notes 3, 4, 9 and 10 **change or nar
    connection probe runs when the Settings page opens.
 8. **Unmap** is a direct `×` per row (the mock's `⋯` menu would hold only that one action).
    Without a connection the *Map a Jira project* row takes a typed key instead of a list.
+9a. **Saves are serialised** (`serialSaves`, unit-tested): each edit is a function applied to
+    the latest stored settings, one save at a time, so a blur that fires two saves (leave a field
+    by clicking a switch) never writes one over the other, and the JQL save after its dry run
+    cannot clobber an edit made meanwhile.
+9b. **FR-5 / FR-11b on the new reads**: `jira_projects` and `jira_projectStatuses` run through
+    `Service` with a gate each; turned off ⇒ `JIRA_NOT_CONNECTED { disabled }` with no spawn. The
+    page reads the probe (`jira_status`) only when Jira is on. A save's re-probe is
+    `reprobe_if_idle`, so a burst of saves shares one `auth status`.
 9. **A transition write with no picked status** shows its switch off and disabled with *Pick a
    status — this write stays off until one is chosen*; the stored boolean is kept.
 10. **Disconnect copy** (FR-11b): *Jira is turned off in Francois* + `acli jira auth logout`;
     sign-in hint `acli jira auth login --web` for `cli-missing` / `signed-out`. Errors show the
     `AppError.message` only, never its `detail`.
+11. **Not done in JI-3, deliberately:** template rendering lives in the frontend only
+    (`jira-settings.ts`, mirrors `slug.rs`) — §5/§11 place it in the core, but no core path needs
+    a rendered name yet (the modal passes `branch`/`sessionName` to `jira_start`); JI-4 adds a core
+    renderer if it must re-derive one. The FR-10 preview always uses `ORB-412 · OAuth state retry`
+    (the store keeps no last list until JI-5). The FR-12 field picker is a typed
+    `customfield_…` id, not a list from the client (the trait has no fields verb).
+12. **Departures from frame 66**: the mapping table edits in place (a project select and a
+    base-branch input where the frame draws text); unmap is `×` (note 8). Visual conformance was
+    checked against the 66 / L66 screenshots only — the page was not rendered in a running app.
+13. **Orphan sweep at startup** is safe: `project::load_projects` runs synchronously in
+    `.setup()`, before any IPC, so `initJiraFeed`'s read sees the loaded registry.

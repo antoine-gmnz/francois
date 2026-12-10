@@ -4,7 +4,7 @@
 // edit saves when its field is left (`jira_saveSettings`); the core re-validates and returns
 // what it saved, which becomes the page's state.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppError } from '../../../contract/common';
 import type { JiraProjectRef, JiraSettings, JiraStatusesData } from '../../../contract/jira-tickets';
 import { jiraList, jiraProjects, jiraProjectStatuses, jiraSaveSettings, jiraTest } from '../../lib/api';
@@ -15,7 +15,7 @@ import { Icon } from '../../ui/Icon';
 import { SettingsField, SettingsHeader, SettingsSelect } from '../../ui/Settings';
 import JiraMappings from './JiraMappings';
 import JiraWrites from './JiraWrites';
-import { connectionView, PREVIEW_TICKET, preselectStatuses, renderBranch, renderSessionName, templateProblem } from './jira-settings';
+import { connectionView, type ConnectionView, PREVIEW_TICKET, preselectStatuses, renderBranch, renderSessionName, serialSaves, type SettingsUpdate, templateProblem } from './jira-settings';
 import './jira.css';
 
 /** A refused save, pinned to the field the core named (`detail.field`). */
@@ -30,6 +30,10 @@ function fieldOf(e: AppError): string {
   return e.code === 'JIRA_JQL_INVALID' ? 'jql' : 'page';
 }
 
+function isSuperseded(e: AppError): boolean {
+  return (e.detail as { superseded?: unknown } | undefined)?.superseded === true;
+}
+
 type JqlCount = { kind: 'idle' } | { kind: 'counting' } | { kind: 'count'; total: number; truncated: boolean } | { kind: 'error'; message: string };
 
 export default function JiraSettingsPage({ home }: { home: string }): JSX.Element {
@@ -42,10 +46,37 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
   const [statuses, setStatuses] = useState<JiraStatusesData | null>(null);
   const [count, setCount] = useState<JqlCount>({ kind: 'idle' });
   const [now, setNow] = useState(() => Date.now());
+  const [probed, setProbed] = useState(false);
   const countSeq = useRef(0);
+  /** FR-11: set when a save adds the first mapping; the next statuses read applies the preselection. */
+  const pendingPreselect = useRef(false);
+
+  // Saves run one at a time, each on the latest stored settings — no edit overwrites another.
+  const save = useMemo(
+    () =>
+      serialSaves<JiraSettings>(
+        async (next) => {
+          try {
+            const r = await jiraSaveSettings(next);
+            if (!r.ok) {
+              setSaveError({ field: fieldOf(r.error), message: r.error.message });
+              return null;
+            }
+            setSaveError(null);
+            useJiraStore.getState().setSettings(r.data);
+            return r.data;
+          } catch {
+            setSaveError({ field: 'page', message: 'Could not reach the core.' });
+            return null;
+          }
+        },
+        () => useJiraStore.getState().settings,
+      ),
+    [],
+  );
 
   useEffect(() => {
-    void hydrateJira();
+    void hydrateJira().finally(() => setProbed(true));
     const t = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(t);
   }, []);
@@ -72,17 +103,24 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per connection/mapping change
   }, [live, mapped > 0]);
 
-  async function loadStatuses(): Promise<JiraStatusesData | null> {
+  async function loadStatuses(): Promise<void> {
     try {
       const r = await jiraProjectStatuses();
-      if (r.ok) {
-        setStatuses(r.data);
-        return r.data;
+      if (!r.ok) {
+        // A superseded read leaves the flag for the newer one; anything else gives up on it.
+        if (!isSuperseded(r.error)) pendingPreselect.current = false;
+        return;
       }
+      setStatuses(r.data);
+      if (!pendingPreselect.current) return;
+      pendingPreselect.current = false;
+      const pre = preselectStatuses(r.data.byProject);
+      if (pre.startStatus === null && pre.handBackStatus === null) return;
+      // Still only when nothing was picked meanwhile — the user's choice always wins.
+      await save((s) => (s.writes.startStatus === null && s.writes.handBackStatus === null ? { ...s, writes: { ...s.writes, ...pre } } : s));
     } catch {
       /* the pickers fall back to the saved names */
     }
-    return null;
   }
 
   /** FR-9 dry run: count only, never cached. Resolves false when Jira refused the query. */
@@ -109,33 +147,13 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
     }
   }
 
-  /** Saves `next`; returns what the core saved, or null (the error is shown by its field). */
-  async function save(next: JiraSettings): Promise<JiraSettings | null> {
-    try {
-      const r = await jiraSaveSettings(next);
-      if (!r.ok) {
-        setSaveError({ field: fieldOf(r.error), message: r.error.message });
-        return null;
-      }
-      setSaveError(null);
-      useJiraStore.getState().setSettings(r.data);
-      return r.data;
-    } catch {
-      setSaveError({ field: 'page', message: 'Could not reach the core.' });
-      return null;
-    }
-  }
-
-  /** FR-11: on the first save with mappings, preselect what is unambiguous — shown, then saved. */
-  async function saveMappings(next: JiraSettings): Promise<void> {
-    const first = (settings?.mappings.length ?? 0) === 0 && next.mappings.length > 0;
-    const saved = await save(next);
-    if (!saved || !first || saved.writes.startStatus !== null || saved.writes.handBackStatus !== null) return;
-    const data = await loadStatuses();
-    if (!data) return;
-    const pre = preselectStatuses(data.byProject);
-    if (pre.startStatus === null && pre.handBackStatus === null) return;
-    await save({ ...saved, writes: { ...saved.writes, ...pre } });
+  /** FR-11: the save that adds the first mapping arms the one-time preselection. */
+  async function saveMappings(update: SettingsUpdate): Promise<void> {
+    const cur = useJiraStore.getState().settings;
+    const arm = cur !== null && cur.mappings.length === 0 && cur.writes.startStatus === null && cur.writes.handBackStatus === null;
+    if (arm) pendingPreselect.current = true;
+    const saved = await save(update);
+    if (!saved || saved.mappings.length === 0) pendingPreselect.current = false;
   }
 
   async function test(): Promise<void> {
@@ -156,7 +174,13 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
     );
   }
 
-  const view = connection ? connectionView(connection, settings.enabled, now) : null;
+  const view: ConnectionView | null = !settings.enabled
+    ? connectionView(connection ?? { state: 'signed-out', transport: 'acli', checkedAt: now }, false, now)
+    : connection
+      ? connectionView(connection, true, now)
+      : probed
+        ? { tone: 'off', title: "Couldn't check the connection", detail: null, hint: 'Press Test to try again.' }
+        : null;
   const site = settings.enabled && connection?.state === 'connected' ? connection.site : undefined;
 
   return (
@@ -177,12 +201,12 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
               <Button size="sm" variant="secondary" disabled={testing} onClick={() => void test()}>
                 {testing ? 'Testing…' : 'Test'}
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => void save({ ...settings, enabled: false })} title="Turn Jira off in Francois">
+              <Button size="sm" variant="ghost" onClick={() => void save((s) => ({ ...s, enabled: false }))} title="Turn Jira off in Francois">
                 Disconnect
               </Button>
             </>
           ) : (
-            <Button size="sm" variant="secondary" onClick={() => void save({ ...settings, enabled: true })}>
+            <Button size="sm" variant="secondary" onClick={() => void save((s) => ({ ...s, enabled: true }))}>
               Reconnect
             </Button>
           )}
@@ -197,7 +221,7 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
         jiraProjects={jiraProjectList}
         canBrowse={live}
         error={saveError?.field === 'mappings' ? saveError.message : null}
-        onSave={(next) => void saveMappings(next)}
+        onSave={(update) => void saveMappings(update)}
       />
 
       <section className="jira-settings__section" aria-label='What "Pick up a ticket" lists'>
@@ -211,14 +235,14 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
           onCommit={async (jql) => {
             setSaveError(null);
             if (live && mapped > 0 && !(await dryRun(jql))) return;
-            await save({ ...settings, jql });
+            await save((s) => ({ ...s, jql }));
           }}
         />
       </section>
 
       <section className="jira-settings__section" aria-label="Branch and session names">
         <h2 className="jira-settings__eyebrow">Branch and session names</h2>
-        <TemplateFields settings={settings} saveError={saveError} onSave={(next) => void save(next)} />
+        <TemplateFields settings={settings} saveError={saveError} onSave={(update) => void save(update)} />
       </section>
 
       <section className="jira-settings__section" aria-label="Acceptance criteria">
@@ -228,7 +252,7 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
           key={JSON.stringify(settings.criteriaSource)}
           settings={settings}
           error={saveError?.field === 'criteriaSource' ? saveError.message : null}
-          onSave={(next) => void save(next)}
+          onSave={(update) => void save(update)}
         />
       </section>
 
@@ -236,7 +260,7 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
         settings={settings}
         statuses={statuses}
         error={saveError?.field === 'writes' ? saveError.message : null}
-        onSave={(next) => void save(next)}
+        onSave={(update) => void save(update)}
       />
 
       <p className="jira-settings__footer">Edits save when you leave a field. Ticket text is sent to the model only for the sessions you start.</p>
@@ -294,7 +318,7 @@ function TemplateFields({
 }: {
   settings: JiraSettings;
   saveError: SaveError | null;
-  onSave: (next: JiraSettings) => void;
+  onSave: (update: SettingsUpdate) => void;
 }): JSX.Element {
   const [branch, setBranch] = useState(settings.branchTemplate);
   const [name, setName] = useState(settings.sessionNameTemplate);
@@ -318,7 +342,7 @@ function TemplateFields({
           value={branch}
           onChange={(e) => setBranch(e.target.value)}
           onBlur={() => {
-            if (branch.trim() !== settings.branchTemplate && !templateProblem(branch, 'branch')) onSave({ ...settings, branchTemplate: branch.trim() });
+            if (branch.trim() !== settings.branchTemplate && !templateProblem(branch, 'branch')) onSave((s) => ({ ...s, branchTemplate: branch.trim() }));
           }}
         />
       </SettingsField>
@@ -333,7 +357,7 @@ function TemplateFields({
           onChange={(e) => setName(e.target.value)}
           onBlur={() => {
             if (name.trim() !== settings.sessionNameTemplate && !templateProblem(name, 'sessionName'))
-              onSave({ ...settings, sessionNameTemplate: name.trim() });
+              onSave((s) => ({ ...s, sessionNameTemplate: name.trim() }));
           }}
         />
       </SettingsField>
@@ -345,13 +369,13 @@ function TemplateFields({
   );
 }
 
-function CriteriaField({ settings, error, onSave }: { settings: JiraSettings; error: string | null; onSave: (next: JiraSettings) => void }): JSX.Element {
+function CriteriaField({ settings, error, onSave }: { settings: JiraSettings; error: string | null; onSave: (update: SettingsUpdate) => void }): JSX.Element {
   const src = settings.criteriaSource;
   const [kind, setKind] = useState(src.kind);
   const [value, setValue] = useState(src.kind === 'section' ? src.heading : src.fieldId);
   const commit = (k: typeof kind, v: string) => {
     const next = k === 'section' ? { kind: 'section' as const, heading: v.trim() } : { kind: 'field' as const, fieldId: v.trim() };
-    if (JSON.stringify(next) !== JSON.stringify(src) && v.trim() !== '') onSave({ ...settings, criteriaSource: next });
+    if (JSON.stringify(next) !== JSON.stringify(src) && v.trim() !== '') onSave((s) => ({ ...s, criteriaSource: next }));
   };
   return (
     <div className="jira-criteria">
