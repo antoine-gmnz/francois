@@ -51,6 +51,7 @@ import {
   type OverviewCard as Card,
   type OverviewGroupBy,
 } from './overview-cards';
+import { withScopedOrchestrators } from './overview';
 import './overview.css';
 
 const TRAIL_LIMIT = 40;
@@ -87,7 +88,7 @@ export default function OverviewView(_props: { home: string }) {
   };
 
   const groups = useMemo(
-    () => groupSessionsByProject(sessions, projects, activeProjectId),
+    () => withScopedOrchestrators(groupSessionsByProject(sessions, projects, activeProjectId), sessions, activeProjectId),
     [sessions, projects, activeProjectId],
   );
   const inScope = useMemo(() => groups.flatMap((g) => g.sessions), [groups]);

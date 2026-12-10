@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isBusyStatus } from '../../../contract/fleet-board';
 import type { EditorId } from '../../../contract/open-in-vscode';
-import { filterSessionsByProject } from '../../../contract/projects';
+import { filterSessionsInProject } from '../../lib/session-scope';
 import { sessionOpenInEditor, sessionRemove, sessionWorktreeRemove, sessionWorktreeStatus } from '../../lib/api';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { focusedSessionId, MAX_PANES, paneCount, paneIndicesOf } from '../../lib/layoutStore';
@@ -104,7 +104,7 @@ export default function Sidebar({ home }: { home: string }) {
   // the two compose by AND, and the pane header count reflects both. The
   // composition itself lives in visibleSessions() so it can be unit-tested.
   const inProject = useMemo(
-    () => filterSessionsByProject(sessions, activeProjectId),
+    () => filterSessionsInProject(sessions, activeProjectId),
     [sessions, activeProjectId],
   );
 
