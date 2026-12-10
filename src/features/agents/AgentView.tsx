@@ -4,8 +4,9 @@
 //
 // Drawn to Figma "Graphite & Signal" 17 · Subagent drill-in (138:6593): a 60px
 // header (back · breadcrumb `session › subagent` · name + state chip + facts ·
-// Stop), the 680px reading column, a live "what it is doing now" line, and a
-// quiet no-input line where a composer would be.
+// Stop), the 680px reading column, and a quiet no-input line where a composer
+// would be. What it is doing now is the step thread's own running row — the
+// session transcript has no separate live line, so neither does this.
 //
 // FRAN-55 (UN-3): the column is the session transcript's own — the parent's
 // task is a user turn (`Task from <parent>`, the parent's mark) and the agent's
@@ -339,13 +340,6 @@ export default function AgentView({ agentId, sessionId, onBack, escapeToBack = t
           ) : state.blocks.length === 0 ? (
             <div className="agent-view-empty">{TRAIL_EMPTY_LABEL}</div>
           ) : null}
-          {/* async-agents FR-10: the newest step's label, live while it runs. */}
-          {running && agent?.lastActivity && (
-            <div className="agent-view__live">
-              <StateIcon kind="running" size={14} />
-              <span className="truncate">{agent.lastActivity}</span>
-            </div>
-          )}
         </div>
       </div>
 

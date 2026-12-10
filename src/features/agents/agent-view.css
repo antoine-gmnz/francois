@@ -118,16 +118,6 @@
   min-width: 0;
 }
 
-/* What it is doing right now (the newest step), while it runs. */
-.agent-view__live {
-  display: flex;
-  align-items: center;
-  gap: var(--space-10);
-  min-width: 0;
-  font: var(--type-mono);
-  color: var(--text-secondary);
-}
-
 /* ── footer: where a composer would be — FRAN-55: a quiet line, not a
    control (no fill, no dashed frame), so it never reads as an input ── */
 .agent-view__footer {
