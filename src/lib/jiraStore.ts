@@ -5,7 +5,7 @@
 
 import { create } from 'zustand';
 import type { JiraConnection, JiraEvent, JiraSettings, TicketWork } from '../../contract/jira-tickets';
-import { jiraSettings, jiraStatus, onJiraEvent } from './api';
+import { jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
 
 /** FR-27: where a session's last report request stands. */
 export type ReportState =
@@ -52,6 +52,39 @@ export const useJiraStore = create<JiraStoreState>((set) => ({
     else if (e.type === 'report.failed') set((s) => ({ reports: { ...s.reports, [e.sessionId]: { state: 'failed', reason: e.reason } } }));
   },
 }));
+
+/**
+ * §6: the ticket ids whose work record should be read — every distinct `ticket.id` among the
+ * sessions that is neither in the store nor already asked for. Records the ask (memory only), so
+ * each ticket is read once per app run; later changes arrive as `work.update`.
+ */
+export function ticketIdsToHydrate(
+  sessions: readonly { ticket?: { id: string } }[],
+  work: Readonly<Record<string, unknown>>,
+  asked: Set<string>,
+): string[] {
+  const out: string[] = [];
+  for (const s of sessions) {
+    const id = s.ticket?.id;
+    if (!id || id in work || asked.has(id)) continue;
+    asked.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+const askedWork = new Set<string>();
+
+/** Reads the work records the roster / header / tab badge need (`jira_work` is local: no `acli`). */
+export function hydrateTicketWork(sessions: readonly { ticket?: { id: string } }[]): void {
+  for (const id of ticketIdsToHydrate(sessions, useJiraStore.getState().work, askedWork)) {
+    void jiraWork(id)
+      .then((r) => {
+        if (r.ok) useJiraStore.getState().setWork(r.data);
+      })
+      .catch(() => {});
+  }
+}
 
 /** Settings › Jira's nav count (FR-6): the number of mappings. */
 export function mappingCount(s: JiraStoreState): number {

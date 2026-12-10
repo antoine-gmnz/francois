@@ -102,6 +102,17 @@ describe('jira channel binding — Ticket tab (JI-7)', () => {
   });
 });
 
+describe('ticketIdsToHydrate (§6)', () => {
+  it('asks once per distinct ticket not already in the store', async () => {
+    const { ticketIdsToHydrate } = await import('./jiraStore');
+    const asked = new Set<string>();
+    const sessions = [{ ticket: { id: '1' } }, { ticket: { id: '1' } }, { ticket: { id: '2' } }, {}, { ticket: { id: '3' } }];
+    expect(ticketIdsToHydrate(sessions, { '3': {} }, asked)).toEqual(['1', '2']);
+    expect(ticketIdsToHydrate(sessions, {}, asked)).toEqual(['3']);
+    expect(ticketIdsToHydrate(sessions, {}, asked)).toEqual([]);
+  });
+});
+
 describe('useJiraStore — work and reports (JI-7)', () => {
   const work = { ticketId: '10042', key: 'ORB-412', sessionIds: ['s1'], criteria: [{ text: 'a', checked: false }], activeMs: 0, pr: null, lastWrites: [] };
 

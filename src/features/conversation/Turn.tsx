@@ -49,7 +49,8 @@ function TurnImpl({
   rowOverride,
   userInitials,
   speaker,
-  brief,
+  briefBlockId,
+  briefKey,
 }: {
   turn: TranscriptTurn;
   /** The session's model, shown on a reply. Absent on an agent trail or before meta lands. */
@@ -69,8 +70,10 @@ function TurnImpl({
   userInitials?: string;
   /** FRAN-44: the vendor behind the replies (mark + name); absent ⇒ the generic label. */
   speaker?: AssistantSpeaker | null;
-  /** jira-tickets FR-25c: this turn holds the ticket session's brief (passed only to that turn). */
-  brief?: { blockId: string; ticketKey: string };
+  /** jira-tickets FR-25c: the brief's block id — passed only to the turn holding it. */
+  briefBlockId?: string;
+  /** jira-tickets FR-25c: the session's ticket key, for the `Brief · <KEY>` head. */
+  briefKey?: string;
 }) {
   const startedAt = turnStartedAt(turn);
   // A reply states what it cost; a prompt states its clock, in its label.
@@ -83,7 +86,7 @@ function TurnImpl({
   // A sent prompt already plays its own land animation — never both.
   const headArrive = useArrive(turn.blocks[0]?.blockId ?? '', sent);
 
-  const body = renderBody(turn.blocks, sessionId, onOpenShell, planBlockId, turnIsStreaming(turn), rowOverride ?? null, sent, brief?.blockId ?? null);
+  const body = renderBody(turn.blocks, sessionId, onOpenShell, planBlockId, turnIsStreaming(turn), rowOverride ?? null, sent, briefKey ? (briefBlockId ?? null) : null);
 
   if (turn.role === 'user') {
     // FRAN-43: no card. A 2px rule down the left edge and a quiet label
@@ -98,7 +101,7 @@ function TurnImpl({
                 {userInitials}
               </span>
             )}
-            <span className="turn__who">{brief ? `Brief · ${brief.ticketKey}` : 'You'}</span>
+            <span className="turn__who">{briefBlockId && briefKey ? `Brief · ${briefKey}` : 'You'}</span>
             {startedAt !== null && <span className="turn__clock">{formatClock(startedAt)}</span>}
           </div>
           <div className="turn__body">{body}</div>

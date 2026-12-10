@@ -19,7 +19,7 @@ import { FilterInput } from './FilterInput';
 import { loadCollapsedTiers, persistCollapsedTiers, withGroupTiers } from './group-tier';
 import { placeOrchestratorChildren } from './orchestrator-placement';
 import { placeTicketSessions } from './ticket-placement';
-import { useJiraStore } from '../../lib/jiraStore';
+import { hydrateTicketWork, useJiraStore } from '../../lib/jiraStore';
 import { pickUpCountLabel, rosterTicketMode } from '../jira/ticket-roster';
 import { requestTicketTask } from '../jira/ticket-task-request';
 import { groupKeyFor, sortSessionsByProject } from './roster-groups';
@@ -154,6 +154,10 @@ export default function Sidebar({ home }: { home: string }) {
     return { groupedStateNodes: tickets.nodes, placement: orch.placement, ticketNested: tickets.placement.nested };
   }, [stateNodes, projects, groupRegistry, sessions, fleets]);
   const ticketMode = useJiraStore(rosterTicketMode);
+  // §6: the ticket rows' derived lines and the header read the work records — read each once.
+  useEffect(() => {
+    hydrateTicketWork(sessions);
+  }, [sessions]);
   const [collapsedTiers, setCollapsedTiers] = useState<ReadonlySet<string>>(loadCollapsedTiers);
 
   // The FLAT painted order — what the keyboard cursor indexes, so ↑/↓ always

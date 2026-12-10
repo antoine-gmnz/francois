@@ -997,8 +997,8 @@ Frontend only: no Rust, no contract change.
    the turn head reads `Brief · <KEY>`, body clamped to 3 lines with an expander. The settings
    sheet's FIXED AT SPAWN leads with `ticket  ORB-412 · <summary>`, and *New session from these*
    on a ticket session closes the sheet and calls `requestTicketTask(key)` (FR-21 path).
-8. **Not verified in a running app**: checked against the 64 screenshot only; light relies on
-   tokens.
+8. **Not verified in a running app**: checked against the 64 / L64 screenshots only; nothing
+   was rendered, so FRAN-33's *conforme aux frames 64 / L64* is unverified.
 
 ## Build notes — JI-7 (FRAN-34), 2026-12-10
 
@@ -1034,17 +1034,28 @@ Frontend only: no Rust, no contract change.
    Known gap: a report turn whose preflight fails never buffers its user block, so its request
    stays parked (memory only) until the next request on that session or its removal.
 6. **The prompt is visible** in the transcript as a user message (it is a real turn).
-7. **Pull request line** reads `TicketWork.pr` (FR-38, JI-8) — *none yet* until then; no second
-   `gh` probe from the tab.
+7. **Pull request line** reads `TicketWork.pr` (FR-38, JI-8) when set, else the PR open on this
+   session's own branch through the Changes card's `useSessionPull` (`gh`, polled while the tab
+   is open; no `gh` ⇒ *none yet*).
 8. **Jira unreachable / ticket deleted / unmapped**: the header shows one *Not refreshed — …*
    line (`refreshErrorLine`), comments say *Comments not refreshed*, and the criteria, checks
    and links (all local) stay. A `superseded` read is dropped.
+9a. **Ask for evidence** is disabled only while the session's turn runs; a re-ask re-parks (so
+    a request lost to a failed preflight never leaves the button dead).
+9b. **Work records are hydrated once per ticket per app run** from the roster
+    (`hydrateTicketWork` / `ticketIdsToHydrate`, §6) so the settled rows' *n / m · ready to hand
+    back* line and the tab badge hold before any Ticket tab is opened; later changes arrive as
+    `work.update`.
 9. **Hand back seam** (`features/jira/hand-back-request.ts`): `requestHandBack({ ticketId, key,
    sessionId })` → the listener JI-8's modal registers with `onHandBackRequest`. With no listener
    (this branch) the button toasts *Hand back is not available in this build yet.* The button is
-   always enabled and turns primary when `n == m` (never with no criteria).
+   always enabled and turns primary when `n == m` (never with no criteria). With Jira turned off
+   (FR-11b) the footer is not drawn; the local criteria and links still are.
 10. **FR-29b default tab**: the first time a ticket session's panel renders in this app run
-    (memory-only set), the panel switches to Ticket; the persisted tab stays a global preference.
+    (memory-only set; the panel only renders while open, so this never opens a closed panel), the
+    panel switches to Ticket through the ordinary tab setter — which also persists `ticket` as
+    the global last tab; a session without a ticket then falls back to the first section.
 11. **Merge point with JI-8**: JI-8 adds `lastWrites`/`activeMs`/`pr` updates and FR-37's
     `handBack: true` to the same `work.rs` / `jira_request_report` — expect a conflict there.
-12. **Not verified in a running app**: layout from the 64 screenshot; light relies on tokens.
+12. **Not verified in a running app**: layout checked against the 64 and L64 screenshots only
+    (L64 adds no colour beyond tokens); nothing was rendered.

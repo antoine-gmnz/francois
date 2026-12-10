@@ -322,11 +322,9 @@ export default function ConversationView({
                             ? planBlockId
                             : undefined
                         }
-                        brief={
-                          briefId !== null && ticketKey !== undefined && item.blocks.some((b) => b.blockId === briefId)
-                            ? { blockId: briefId, ticketKey }
-                            : undefined
-                        }
+                        // Two primitives, not an object, so Turn's memo still bails on a token.
+                        briefBlockId={briefId !== null && item.blocks.some((b) => b.blockId === briefId) ? briefId : undefined}
+                        briefKey={ticketKey}
                         // Like planBlockId: only the turn holding the row gets it,
                         // so every other Turn's memo still bails.
                         rowOverride={

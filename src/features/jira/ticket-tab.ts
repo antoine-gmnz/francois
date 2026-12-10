@@ -78,9 +78,12 @@ export function linkedBranches(linked: readonly LinkedSession[]): string[] {
   return [...new Set(linked.map((l) => l.branch).filter((b): b is string => b !== null))];
 }
 
-/** FR-28 *Pull request*: FR-38's lookup (`#128 · open`), or *none yet*. */
-export function pullRequestLine(work: TicketWork | undefined): string {
-  const pr = work?.pr;
+/**
+ * FR-28 *Pull request*: FR-38's lookup (`#128 · open`, JI-8) when the record has one, else the PR
+ * open on this session's own branch (the Changes card's lookup), else *none yet*.
+ */
+export function pullRequestLine(work: TicketWork | undefined, branchPull?: { number: number; state: string } | null): string {
+  const pr = work?.pr ?? branchPull;
   return pr ? `#${pr.number} · ${pr.state}` : 'none yet';
 }
 

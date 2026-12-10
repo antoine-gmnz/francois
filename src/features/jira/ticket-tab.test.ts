@@ -88,6 +88,8 @@ describe('linked', () => {
   it('pull request line', () => {
     expect(pullRequestLine(undefined)).toBe('none yet');
     expect(pullRequestLine(work([], { pr: { url: 'u', number: 128, state: 'open' } }))).toBe('#128 · open');
+    expect(pullRequestLine(undefined, { number: 7, state: 'draft' })).toBe('#7 · draft');
+    expect(pullRequestLine(work([], { pr: { url: 'u', number: 128, state: 'merged' } }), { number: 7, state: 'open' })).toBe('#128 · merged');
   });
 });
 

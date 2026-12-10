@@ -17,13 +17,14 @@ import type { JiraTicketDetail, TicketWork } from '../../../contract/jira-ticket
 import type { SessionPanelSectionProps } from '../../app/session-panel/sections';
 import { jiraGet, jiraRequestReport, jiraSetCriterion, jiraWork } from '../../lib/api';
 import { useMounted } from '../../lib/hooks/useMounted';
-import { useJiraStore } from '../../lib/jiraStore';
+import { jiraEnabled, useJiraStore } from '../../lib/jiraStore';
 import { useStore } from '../../lib/store';
 import { showToast } from '../../lib/toast';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { SidePanelBody, SidePanelFooter, SidePanelLabel } from '../../ui/SidePanel';
+import { useSessionPull } from '../github/useSessionPull';
 import { requestHandBack } from './hand-back-request';
 import { TicketKey } from './TicketKey';
 import { requestTicketTask } from './ticket-task-request';
@@ -53,6 +54,10 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
   const sessions = useStore((s) => s.sessions);
   const [read, setRead] = useState<Read>({ state: 'loading' });
   const [pending, setPending] = useState<number | null>(null);
+  // FR-28: the PR on this session's branch (the Changes card's own lookup) until FR-38 fills `pr`.
+  const { pull } = useSessionPull(session.id, session.cwd);
+  // FR-11b: turned off, the hand-back write surface goes.
+  const writesOn = useJiraStore(jiraEnabled);
 
   // Keyed on the strings, not the TicketRef: SessionMeta (and so `ticket`) is a new object on
   // every `session.meta`, which must not re-read Jira.
@@ -147,7 +152,7 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
         {(work?.criteria.length ?? 0) > 0 && (
           <div className="ticket-tab__hint">
             <span>Proposed by the sessions from what they changed and ran — tick what you agree with.</span>
-            <Button size="sm" variant="ghost" disabled={busy || report?.state === 'pending'} onClick={() => void askForEvidence()}>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void askForEvidence()}>
               Ask for evidence
             </Button>
           </div>
@@ -165,7 +170,7 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
           <div className="ticket-tab__link">
             <Icon name="arrow-up" size={12} />
             <span className="truncate">Pull request</span>
-            <span className="ticket-tab__link-state">{pullRequestLine(work)}</span>
+            <span className="ticket-tab__link-state">{pullRequestLine(work, pull)}</span>
           </div>
           {linked.map((l) => (
             <div key={l.id} className="ticket-tab__link">
@@ -182,12 +187,14 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
 
         <Comments read={read} />
       </SidePanelBody>
-      <SidePanelFooter>
-        <Button variant={suggested ? 'primary' : 'secondary'} onClick={handBack}>
-          Hand back {ticket.key}…
-        </Button>
-        <span className="ticket-tab__foot">Suggested once every criterion is ticked.</span>
-      </SidePanelFooter>
+      {writesOn && (
+        <SidePanelFooter>
+          <Button variant={suggested ? 'primary' : 'secondary'} onClick={handBack}>
+            Hand back {ticket.key}…
+          </Button>
+          <span className="ticket-tab__foot">Suggested once every criterion is ticked.</span>
+        </SidePanelFooter>
+      )}
     </>
   );
 }
