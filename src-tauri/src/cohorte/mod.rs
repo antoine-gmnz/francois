@@ -28,6 +28,8 @@ mod history;
 pub(crate) use documents::{parse_feature, parse_ticket};
 #[cfg(all(test, unix))] // the live checks build fake `cohorte` shell scripts
 mod live_tests;
+mod open;
+pub use open::*;
 mod poller;
 pub(crate) use poller::window_hidden;
 mod run_log;

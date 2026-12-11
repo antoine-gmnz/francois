@@ -71,7 +71,8 @@ export interface CohorteFeature {
    *  root or a linked worktree of the same repository — from the status document's own
    *  `spec`/`specPath` when it names one, else Cohorte's convention `specs/<ticketId>.md` in the
    *  worktree. Wire path form (`/` separators, no `\\?\` prefix; `//wsl.localhost/<distro>/…` for
-   *  a WSL project). ABSENT when unknown or refused — hide "Open the spec". */
+   *  a WSL project). ABSENT when unknown or refused — hide "Open the spec". Open it with
+   *  `cohorte_open({ target: 'spec' })`. */
   spec?: string | null;
 }
 
@@ -138,7 +139,7 @@ export interface CohorteWaiting {
 export interface CohorteDrive {
   pid: number;
   log: string;                   // path of the drive's log, as Cohorte wrote it (a Linux path for a
-                                 // WSL project) — display only
+                                 // WSL project) — display only; open it with cohorte_open({ target: 'log' })
   running: boolean;
   tail: string[];                // last lines, oldest first, ≤ 20 kept
   startedAt?: string | null;     // ISO, when the drive started
@@ -226,6 +227,18 @@ export interface CohorteRun {
 }
 // invoke('cohorte_run', p): Promise<Result<CohorteRun | null>>   — null: no record to read
 // errors: COHORTE_NOT_DETECTED, COHORTE_OUTPUT_INVALID
+
+// ---------- francois:cohorte:open (cohorte-lisible CL-8) ----------
+// Open the feature's spec or its drive's full log in the first detected IDE (same detection order
+// and launcher as `editor_open_target`). The webview names the ticket; the PATH is the core's own
+// (the last kept state: `feature.spec`, `drive.log` mapped onto this host and required to be an
+// existing `*.log` under `cohorte-ui/drives/`). `editor_open` cannot reach either file — the log is in
+// the account's config dir and the spec in a sibling worktree, outside every EditorRoot.
+export type CohorteOpenTarget = 'log' | 'spec';
+export interface CohorteOpenPayload { root: string; ticket: string; target: CohorteOpenTarget }
+// invoke('cohorte_open', p): Promise<Result<null>>
+// errors: COHORTE_NOT_DETECTED (no kept feature for root/ticket), INVALID_INPUT (no spec / no drive log
+//         to open), EDITOR_NOT_FOUND, EDITOR_LAUNCH_FAILED
 
 // ---------- francois:cohorte:act ----------
 export type CohorteAction =
