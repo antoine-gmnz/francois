@@ -221,13 +221,14 @@ fn same(a: &str, b: &str) -> bool {
 
 /// Jira's `current` status already maps (in the saved table) to a group later than `group`.
 /// A status the table does not name (*Blocked*) is not ahead of anything (FR-17: next change
-/// applies as usual).
+/// applies as usual). A status on several groups counts at its **earliest** one: a team that maps
+/// rejected → *To Do* must not have every forward move from *To Do* read as backward (review N2).
 pub fn is_ahead(bridge: &JiraCohorteSettings, current: &str, group: StageGroup) -> bool {
     StageGroup::ALL
         .iter()
         .filter(|g| bridge.status_for(**g).is_some_and(|s| same(s, current)))
         .map(|g| rank(*g))
-        .max()
+        .min()
         .is_some_and(|r| r > rank(group))
 }
 
@@ -383,7 +384,17 @@ pub fn reconcile(
             }
         }
         let pending = writes_out.iter().any(retryable);
-        if pending {
+        // The transition went through and only the comment is queued: the move is remembered and
+        // the comment is owed, so the replay posts it alone — a retry never re-transitions over a
+        // manual move made in between (review N1, FR-17).
+        let moved = writes_out
+            .iter()
+            .any(|r| r.kind == super::JiraWriteKind::MirrorTransition && !failed(r));
+        if pending && moved {
+            next.comment_owed = comment.is_some();
+            memory.insert(l.key.clone(), next.clone());
+            changed = true;
+        } else if pending {
             // queued: the memory keeps the change to replay, learning only the issue id
             if let Some(slot) = memory.get_mut(&l.key) {
                 if slot.issue_id != next.issue_id {

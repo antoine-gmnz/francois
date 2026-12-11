@@ -492,12 +492,16 @@ fn a_failed_comment_is_retried_without_moving_the_ticket_twice() {
     let mut m = memo(StageGroup::Working, Some("In Progress"));
     let out = pass(&j, &table(), &l, &mut m);
     assert!(out[0].pending);
-    // the transition went through; Jira now reads In Review on the replay → `already`
+    // the transition went through and is remembered; only the comment is owed
+    assert_eq!(m[KEY].last_group, StageGroup::Review);
+    assert_eq!(m[KEY].last_mirrored_status.as_deref(), Some("In Review"));
+    assert!(m[KEY].comment_owed);
     j.issues.get_mut(KEY).unwrap().status = status("In Review");
     j.comment_error = None;
     let out = pass(&j, &table(), &l, &mut m);
-    assert_eq!(out[0].writes[0].reason, Some(WriteReason::Already));
-    assert_eq!(out[0].writes[1].outcome, WriteOutcome::Done);
+    assert_eq!(out[0].writes.len(), 1);
+    assert_eq!(out[0].writes[0].kind, JiraWriteKind::MirrorComment);
+    assert_eq!(out[0].writes[0].outcome, WriteOutcome::Done);
     assert_eq!(
         writes_called(&j)
             .iter()
@@ -505,6 +509,55 @@ fn a_failed_comment_is_retried_without_moving_the_ticket_twice() {
             .count(),
         1
     );
+    assert!(pass(&j, &table(), &l, &mut m).is_empty());
+}
+
+/// Review N1 (FR-17): the transition went through, the comment hit an unreachable Jira, and a
+/// person moved the ticket by hand before the retry — the retry posts the comment and never
+/// moves the ticket back.
+#[test]
+fn a_comment_retry_never_undoes_a_manual_move() {
+    let mut j = jira("In Progress", &[]);
+    j.comment_error = Some(AppError::new(ErrorCode::JiraUnreachable, "offline"));
+    let mut l = linked("pr");
+    l.pr = Some("https://x/pr/1".into());
+    let mut m = memo(StageGroup::Working, Some("In Progress"));
+    assert!(pass(&j, &table(), &l, &mut m)[0].pending);
+    // someone moves it to Blocked; Jira is back
+    j.issues.get_mut(KEY).unwrap().status = status("Blocked");
+    j.comment_error = None;
+    let out = pass(&j, &table(), &l, &mut m);
+    assert_eq!(out[0].writes.len(), 1);
+    assert_eq!(out[0].writes[0].kind, JiraWriteKind::MirrorComment);
+    assert_eq!(out[0].writes[0].outcome, WriteOutcome::Done);
+    assert_eq!(
+        writes_called(&j)
+            .iter()
+            .filter(|c| c.starts_with("transition"))
+            .count(),
+        1,
+        "the manual move to Blocked stands"
+    );
+}
+
+/// Review N2 (FR-17): one status may sit on an early and a late group (a team without
+/// *Won't Do* maps rejected → To Do). Shared, it is not "ahead" — a ticket at To Do still moves
+/// forward into working.
+#[test]
+fn a_status_shared_by_an_early_and_a_late_group_does_not_block_forward_moves() {
+    let mut b = table();
+    for st in &mut b.stages {
+        if st.group == StageGroup::Rejected {
+            st.status = Some("To Do".into());
+        }
+    }
+    assert!(!is_ahead(&b, "To Do", StageGroup::Working));
+    assert!(is_ahead(&b, "Done", StageGroup::Working));
+    let j = jira("To Do", &[]);
+    let mut m = memo(StageGroup::Backlog, Some("To Do"));
+    let out = pass(&j, &b, &linked("building"), &mut m);
+    assert_eq!(out[0].writes[0].outcome, WriteOutcome::Done);
+    assert_eq!(writes_called(&j), vec!["transition 10042 to-In Progress"]);
 }
 
 // ---------- FR-11: the subscription ----------
