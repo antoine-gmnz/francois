@@ -12,6 +12,11 @@ describe('sessionMetaLine', () => {
     expect(line).toEqual({ branch: 'feat/auth-retry', text: 'feat/auth-retry  /  worktree', title: '~/code/orbit/api' });
   });
 
+  it('a cohorte host reads its feature: <branch> / cohorte · <stage> (jira-cohorte-bridge FR-9c)', () => {
+    const line = sessionMetaLine(base, '/home/me', null, 'feat/orb-412 / cohorte · review round 1');
+    expect(line).toEqual({ branch: 'feat/orb-412 / cohorte · review round 1', text: 'feat/orb-412 / cohorte · review round 1', title: '~/code/orbit/api' });
+  });
+
   it('falls back to the abbreviated cwd when there is no worktree (no branch probe runs)', () => {
     const line = sessionMetaLine(base, '/home/me', null);
     expect(line).toEqual({ branch: null, text: '~/code/orbit/api', title: '~/code/orbit/api' });

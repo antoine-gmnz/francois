@@ -37,6 +37,9 @@ pub struct Status {
 pub struct Comment {
     pub id: String,
     pub author: String,
+    /// The author's Jira account id (jira-cohorte-bridge FR-20: the reporter's comment is the
+    /// one a CP4 proposal carries). `None` when the payload had none.
+    pub author_id: Option<String>,
     pub created_at: i64,
     /// ADF document or plain text.
     pub body: Value,
@@ -65,13 +68,15 @@ pub struct Whoami {
     pub user: Option<UserRef>,
 }
 
+/// One changed field of one changelog history (jira-cohorte-bridge FR-20: who moved the status).
 #[derive(Clone, Debug, PartialEq)]
-#[allow(dead_code)] // read by jira-cohorte-bridge's requester-move proposal (CP4)
 pub struct ChangelogEntry {
     pub at: i64,
     pub field: String,
     pub from: Option<String>,
     pub to: Option<String>,
+    /// The history's author; `None` for an automation without a user.
+    pub author: Option<UserRef>,
 }
 
 /// FR-2, exactly these methods. Write methods are called from `writes.rs` only (FR-30, JI-8).
@@ -89,7 +94,7 @@ pub trait JiraClient: Send + Sync {
     fn transition(&self, id: &str, transition_id: &str) -> Result<(), AppError>;
     fn add_comment(&self, id: &str, body: &str) -> Result<(), AppError>;
     fn add_worklog(&self, id: &str, seconds: u64, started: i64) -> Result<(), AppError>;
-    #[allow(dead_code)] // jira-cohorte-bridge
+    /// Status (and other field) changes since `since` (epoch ms), oldest first.
     fn changelog(&self, id: &str, since: i64) -> Result<Vec<ChangelogEntry>, AppError>;
 }
 
@@ -110,6 +115,9 @@ pub mod fake {
         pub issues: HashMap<String, Issue>,
         pub issue_error: Option<AppError>,
         pub comments: HashMap<String, Vec<Comment>>,
+        /// Changelog per issue id or key (entries filtered by `since` like the REST client).
+        pub changelog: HashMap<String, Vec<ChangelogEntry>>,
+        pub changelog_error: Option<AppError>,
         /// `None` = the transport cannot list transitions.
         pub transitions: Option<HashMap<String, Vec<Transition>>>,
         /// Injected write failures (JI-8): each makes that write method return the error.
@@ -190,9 +198,21 @@ pub mod fake {
             self.record(format!("add_worklog {id} {seconds}"));
             self.worklog_error.clone().map_or(Ok(()), Err)
         }
-        fn changelog(&self, id: &str, _since: i64) -> Result<Vec<ChangelogEntry>, AppError> {
+        fn changelog(&self, id: &str, since: i64) -> Result<Vec<ChangelogEntry>, AppError> {
             self.record(format!("changelog {id}"));
-            Ok(Vec::new())
+            if let Some(e) = &self.changelog_error {
+                return Err(e.clone());
+            }
+            let mut all: Vec<ChangelogEntry> = self
+                .changelog
+                .get(id)
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|e| e.at >= since)
+                .collect();
+            all.sort_by_key(|e| e.at);
+            Ok(all)
         }
     }
 
@@ -248,6 +268,7 @@ pub mod fake {
                 .map(|i| Comment {
                     id: i.to_string(),
                     author: "a".into(),
+                    author_id: None,
                     created_at: i,
                     body: Value::Null,
                 })

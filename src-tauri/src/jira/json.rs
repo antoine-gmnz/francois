@@ -61,7 +61,7 @@ fn status(v: &Value) -> Option<Status> {
     Some(Status { name, category })
 }
 
-fn user(v: Option<&Value>) -> Option<UserRef> {
+pub(super) fn user(v: Option<&Value>) -> Option<UserRef> {
     let v = v?;
     Some(UserRef {
         account_id: v
@@ -183,6 +183,9 @@ pub fn comments(v: &Value) -> Result<Vec<Comment>, AppError> {
                 author: str_at(c, &["author", "displayName"])
                     .unwrap_or("Unknown")
                     .to_string(),
+                author_id: str_at(c, &["author", "accountId"])
+                    .filter(|a| !a.is_empty())
+                    .map(str::to_string),
                 created_at: str_at(c, &["created"])
                     .and_then(parse_time)
                     .ok_or_else(|| invalid("comments[].created"))?,
@@ -286,6 +289,10 @@ mod tests {
         let c = comments(&fixture("comments_one.json")).unwrap();
         assert_eq!(c.len(), 1);
         assert_eq!(c[0].author, "Commenter Two");
+        assert_eq!(
+            c[0].author_id.as_deref(),
+            Some("557058:00000000-0000-0000-0000-000000000002")
+        );
         assert_eq!(c[0].body["type"], "doc");
         assert!(comments(&fixture("comments_FRAN-27.json"))
             .unwrap()

@@ -241,6 +241,9 @@ const KIND_LINE: Record<JiraWriteKind, HandBackLineId | null> = {
   handBackTransition: 'transition',
   handBackComment: 'comment',
   worklog: 'worklog',
+  // jira-cohorte-bridge JI-10: the mirror's writes are not hand-back lines
+  mirrorTransition: null,
+  mirrorComment: null,
 };
 
 function reasonText(w: JiraWriteResult, to: string, key: string): string {

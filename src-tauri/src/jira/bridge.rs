@@ -484,6 +484,8 @@ mod tests {
             parent: None,
             pr: None,
             updated: "2026-12-10T00:00:00Z".into(),
+            acceptance: None,
+            acceptance_at: None,
         }
     }
 
@@ -497,6 +499,7 @@ mod tests {
                 .map(|(a, b)| (a.to_string(), b.to_string()))
                 .collect(),
             snapshotted: true,
+            features: Default::default(),
         }
     }
 
