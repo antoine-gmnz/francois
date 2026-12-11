@@ -23,9 +23,9 @@ export default function AgentOutput({ root, state, now }: { root: string; state:
 
   const items = run ? outputItems(run.entries) : [];
   return (
-    <section className="cohorte-block cohorte-output" aria-label="Agent output">
+    <section className="cohorte-block cohorte-output" aria-label="Run transcript">
       <h3 className="cohorte-block__title">
-        Agent output
+        Run transcript
         {run && (
           <span className="cohorte-block__meta">
             {[run.command, run.model, run.status].filter(Boolean).join(' · ')}
