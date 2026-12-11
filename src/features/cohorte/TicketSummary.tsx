@@ -20,10 +20,11 @@ export default function TicketSummary({ root, row, onTake }: { root: string; row
   const { ticket, feature } = row;
   const busy = useCohorteStore((s) => s.busy[`${root}\u0000${ticket.id}`] === true);
   // cohorte-abandon: the strip is mounted here, not in AbandonControl, so Cohorte's result stays
-  // readable after the poll that moved the feature. A CP0 confirmation has its own in Cp0Card.
+  // readable after the poll that moved the feature. Only the kinds this panel starts: CP0 has its own
+  // in Cp0Card, and a waiting card elsewhere mounts the strip of its own confirmations.
   const stripOpen = useCohorteStore((s) => {
     const c = s.confirms[root];
-    return c?.ticket === ticket.id && c.decision.kind !== 'cp0';
+    return c?.ticket === ticket.id && (c.decision.kind === 'abandon' || c.decision.kind === 'take-over');
   });
   return (
     <article className="ticket-summary" aria-label={`Ticket ${ticket.id}`}>
