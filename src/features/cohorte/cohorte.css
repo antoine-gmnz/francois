@@ -404,42 +404,6 @@
 .cohorte-group__count {
   font: var(--type-mono-small);
 }
-.cohorte-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: 34px;
-  padding: 0 var(--space-8);
-  border-radius: var(--radius-md);
-}
-.cohorte-row:hover {
-  background: var(--bg-raised);
-}
-.cohorte-row__dot {
-  width: 7px;
-  height: 7px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--state-attention);
-}
-.cohorte-row__dot--off {
-  background: transparent;
-}
-.cohorte-row__id {
-  flex-shrink: 0;
-  font: var(--type-mono-small);
-  color: var(--text-faint);
-}
-.cohorte-row__title {
-  flex: 1;
-  min-width: 0;
-  color: var(--text-primary);
-}
-.cohorte-row__actions {
-  display: flex;
-  gap: var(--space-4);
-}
-
 /* ---------- actions menu (FR-37) ---------- */
 
 .cohorte-menu {
