@@ -15,8 +15,8 @@ import type { StateKind } from '../../ui/state-kind';
 import { Tag } from '../../ui/Tag';
 import { openTickets } from './actions';
 import { clock, decisionRows, headline, stageRows, type RunState, type Tone } from './feature-detail';
-import { phaseLine } from './feature-layout';
-import { DRIVE_TAIL_MAX, driveTail, phaseStrip } from './feature-view';
+import { phaseLine, phaseSegments } from './feature-layout';
+import { DRIVE_TAIL_MAX, driveTail } from './feature-view';
 import { isWaitingOnYou } from './linkage';
 import { costLabel } from './settings';
 import DriveControls from './DriveControls';
@@ -62,7 +62,7 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
                 <p className="cohorte-block__empty">No feature has started for this ticket yet.</p>
               </div>
               <aside className="cohorte-cols__aside">
-                <TicketCard ticket={ticket} now={now} />
+                <TicketCard key={ticket.id} ticket={ticket} now={now} />
               </aside>
             </div>
           </div>
@@ -115,7 +115,7 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
             <DecisionsSection state={state} now={now} />
           </div>
           <aside className="cohorte-cols__aside">
-            {ticket && <TicketCard ticket={ticket} now={now} />}
+            {ticket && <TicketCard key={ticket.id} ticket={ticket} now={now} />}
             <RunBox root={root} feature={f} />
             <DriveControls root={root} state={state} />
           </aside>
@@ -128,12 +128,13 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
 /** Ten segments, one per Cohorte phase (named on hover), and one line saying where it stands. */
 function PhaseBar({ state, tone, now }: { state: CohorteFeatureState; tone: Tone; now: number }) {
   const f = state.feature;
-  const strip = phaseStrip(f.phase);
+  const segments = phaseSegments(f);
   const line = phaseLine(state, now);
+  const terminal = f.phase === 'failed' || f.phase === 'abandoned' ? f.phase : null;
   return (
-    <div className={`cohorte-phases cohorte-phases--${strip.terminal ?? tone}`}>
+    <div className={`cohorte-phases cohorte-phases--${terminal ?? tone}`}>
       <ol className="cohorte-phases__bar" aria-label={`Phase ${f.phase}`}>
-        {strip.steps.map((s) => (
+        {segments.map((s) => (
           <li key={s.id} className={`cohorte-phases__seg cohorte-phases__seg--${s.state}`} title={s.id} aria-current={s.state === 'live' ? 'step' : undefined} />
         ))}
       </ol>

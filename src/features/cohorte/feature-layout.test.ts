@@ -1,7 +1,7 @@
 // FRAN-79 (CL-4): the feature view's phase line, ticket card and Run box, as pure data.
 import { describe, expect, it } from 'vitest';
 import { feature, featureState, ticket } from './cohorte.testutil';
-import { phaseLine, runFacts, ticketCard } from './feature-layout';
+import { phaseLine, phaseSegments, runFacts, ticketCard } from './feature-layout';
 
 const NOW = Date.parse('2026-12-03T12:00:00Z');
 
@@ -64,5 +64,36 @@ describe('runFacts', () => {
     ]);
     expect(runFacts(feature({ pr: 'https://github.com/o/r/pull/7' }))[2]).toMatchObject({ value: 'https://github.com/o/r/pull/7', url: 'https://github.com/o/r/pull/7' });
     expect(runFacts(feature())[0].value).toBe('—');
+  });
+});
+
+describe('phaseSegments', () => {
+  const states = (over: Parameters<typeof feature>[0]) => phaseSegments(feature(over)).map((s) => s.state);
+
+  it('marks the phases before the current one done and the current one live', () => {
+    expect(states({ phase: 'building' })).toEqual(['done', 'done', 'done', 'done', 'live', 'todo', 'todo', 'todo', 'todo', 'todo']);
+    expect(states({ phase: 'done' })).toEqual(Array(10).fill('done'));
+    expect(phaseSegments(feature({ phase: 'pr' }))[6]).toEqual({ id: 'pr', state: 'live' });
+  });
+
+  it('shows where a failed or abandoned feature stopped', () => {
+    const failed = states({ phase: 'failed', stages: [{ stage: 'review', runId: 'r', model: null, status: 'failed', costUsd: null, startedAt: null, endedAt: null, note: null }] });
+    expect(failed).toEqual(['done', 'done', 'done', 'done', 'done', 'failed', 'todo', 'todo', 'todo', 'todo']);
+    expect(states({ phase: 'abandoned' })).toEqual(['abandoned', ...Array(9).fill('todo')]);
+  });
+
+  it('places an open checkpoint by its kind, not by the generic phase', () => {
+    const at = (kind: 'cp0' | 'cp1' | 'cp2' | 'cp3' | 'cp4') => states({ phase: 'checkpoint', checkpoint: { kind, reason: null, openedAt: 'x' } }).indexOf('live');
+    expect(at('cp0')).toBe(1);
+    expect(at('cp1')).toBe(2);
+    expect(at('cp2')).toBe(5);
+    expect(at('cp3')).toBe(5);
+    expect(at('cp4')).toBe(8);
+    const s = featureState({ code: 'checkpoint', word: 'cp1' }, { phase: 'checkpoint', checkpoint: { kind: 'cp1', reason: null, openedAt: 'x' } });
+    expect(phaseLine(s, NOW)).toMatchObject({ phase: 'Checkpoint 1', step: 3 });
+  });
+
+  it('leaves an unknown phase all todo', () => {
+    expect(states({ phase: 'teleporting' })).toEqual(Array(10).fill('todo'));
   });
 });

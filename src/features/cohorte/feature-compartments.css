@@ -16,15 +16,24 @@
   padding: 0;
   list-style: none;
 }
+/* a 3px bar on a 9px hit area, so each phase's name can be hovered */
 .cohorte-phases__seg {
-  height: 3px;
+  height: 9px;
+  padding: 3px 0;
   border-radius: var(--radius-xs);
   background: var(--bg-strong);
+  background-clip: content-box;
 }
 .cohorte-phases__seg--done {
   background: var(--state-success);
 }
 .cohorte-phases__seg--live {
+  background: var(--text-faint);
+}
+.cohorte-phases__seg--failed {
+  background: var(--state-danger);
+}
+.cohorte-phases__seg--abandoned {
   background: var(--text-faint);
 }
 .cohorte-phases--running .cohorte-phases__seg--live {

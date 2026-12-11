@@ -138,6 +138,8 @@
 /* Readable | Raw */
 .drive-out__modes {
   display: inline-flex;
+  letter-spacing: normal;
+  text-transform: none;
   padding: 2px;
   border-radius: var(--radius-4);
   background: var(--bg-input);

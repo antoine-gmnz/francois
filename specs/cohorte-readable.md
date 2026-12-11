@@ -2,7 +2,7 @@
 id: cohorte-readable
 feature_id: cohorte-readable
 title: Cohorte lisible — readable agent output (CL-3) and a three-compartment feature view (CL-4)
-status: frozen
+status: in-review
 branch: feat/fran-75-feature-view
 created: 2026-12-11
 depends_on: [cohorte-native-v4, cohorte-drive-control, jira-cohorte-bridge]
@@ -81,7 +81,7 @@ on the left; the ticket card and the Run box on a 300px right column.
   Updated. A ticket without need or criteria shows no empty section, only its tags and footer.
 - **FR-8** Run box: Branch, Worktree, PR (link via `githubOpenUrl`, `—` when none), Rounds, Cost. The
   `Details` `dl` is removed; pid / start time stay as the agent output's foot.
-- **FR-9** Phase bar: 10 segments (`PHASES`), each titled with its phase name; under it one line
+- **FR-9** Phase bar: 10 segments (`PHASES`), each titled with its phase name; an open checkpoint sits at its own phase (cp0 framing, cp1 freezing, cp2/cp3 checkpoint, cp4 closing); a failed / abandoned feature marks where it stopped; under it one line
   `<Phase> · step N of 10 · <what>` and the branch on the right. `failed` / `abandoned` / an unknown phase
   show no `step N of 10`.
 - **FR-10** Pause / Cancel only when `showsControls` (unchanged `DriveControls`).
@@ -115,8 +115,8 @@ duration (C2) are not in the tail text and are not drawn; "Open log" is not buil
 - [x] Parser is pure and tested on the v4.2.0 / v4.3.0 fixture tails and on unknown lines (FR-1).
 - [x] Raw = exact tail; Readable = same lines minus blanks (FR-2, FR-4).
 - [x] Compact form available for the session panel (FR-5).
-- [x] No empty ticket section (FR-7); untaken ticket shows its card (FR-11).
-- [x] Right column under the left below 1080px (FR-12).
-- [x] Phase line + hover names (FR-9); controls only when `showsControls` (FR-10).
+- [ ] No empty ticket section (FR-7); untaken ticket shows its card (FR-11) — logic tested, not yet seen rendered.
+- [ ] Right column under the left below 1080px (FR-12) — CSS only, not visually verified.
+- [ ] Phase line + hover names (FR-9) — logic tested, not visually verified; controls only when `showsControls` (FR-10, unchanged `DriveControls`).
 
 ## Remediation
