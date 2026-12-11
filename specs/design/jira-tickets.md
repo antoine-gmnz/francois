@@ -165,8 +165,9 @@ In the writes section: *Off for tickets cohorte drives — see With cohorte.*
 4. **Criteria (64)**: *Ticked from what the sessions changed and ran* → criteria are ticked by
    the user; the session's evidence is a **proposal** with **Tick** (epic decision 3).
 5. **Branch type (63)**: a Bug's branch is `fix/…`, not `feat/…` (`{type}` rule).
-6. **Connection (66/70)**: *API token in the OS keychain* → the transport's own line per
-   `specs/research/jira-transport.md` (`acli` login; Francois stores no secret).
+6. **Connection (66/70)**: *API token in the OS keychain* → *saved for this user on this machine*:
+   REST v3 + an API token kept in a user-only file, no keychain (`jira-tickets` FR-3b, FR-6b;
+   FRAN-29 L8).
 7. **Version (67/68)**: show the detected cohorte version; the bridge needs ≥ 4.2.
 8. **CP4 note (69)**: the strip's pre-filled `--note "Accepted in Jira by Léa M. (ORB-412 →
    Done)"` → an empty note the user types or fills with **Quote**.

@@ -213,6 +213,20 @@ describe('groupSessionsByState · forceAttention (cohorte-native-v4 FR-35)', () 
   });
 });
 
+describe('groupSessionsByState · forceRunning (jira-cohorte-bridge FR-9c)', () => {
+  it("puts an idle host under RUNNING while cohorte drives its feature, but its own waiting state wins", () => {
+    const nodes = groupSessionsByState(
+      [session({ id: 'h', status: 'idle' }), session({ id: 'w', status: 'awaiting_input' }), session({ id: 'x', status: 'archived' as never })],
+      undefined,
+      undefined,
+      new Set(['h', 'w', 'x']),
+    );
+    const at = (id: string) => nodes.find((n) => n.sessions.some((s) => s.id === id))?.state;
+    expect(at('h')).toBe('running');
+    expect(at('w')).toBe('attention');
+  });
+});
+
 describe('rosterCursorRows · Cohorte orphan rows (cohorte-native-v4 FR-35)', () => {
   const orphans = [
     { root: '/repo/orbit', ticket: 'T-1' },

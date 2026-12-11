@@ -231,3 +231,21 @@
     max-width: 100%;
   }
 }
+
+/* jira-tickets FR-25b (Figma 64): the ticket key leads the name and opens the Ticket tab. */
+.session-header__ticket {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.session-header__ticket:hover .ticket-key {
+  background: var(--bg-selected);
+}
+.session-header__ticket:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+  border-radius: var(--radius-4);
+}

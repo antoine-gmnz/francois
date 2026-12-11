@@ -39,6 +39,9 @@ import type { RosterPlacement } from './orchestrator-placement';
 import { OrchestratorRowBody, QueuedStepRow, ViaLine } from './OrchestratorRows';
 import './sidebar.css';
 import type { RosterStateNode, SessionState } from './state-groups';
+import { TicketKey } from '../jira/TicketKey';
+import { noTicketLine, ticketSecondLine } from '../jira/ticket-roster';
+import { useJiraStore } from '../../lib/jiraStore';
 
 /** What every row shape needs, whatever its state. */
 export interface StateRowContext {
@@ -67,6 +70,10 @@ export interface StateRowContext {
   cohorte?: CohorteRosterModel;
   /** orchestrator FR-20 — absent ⇒ no orchestrator nesting, via lines or queued rows. */
   placement?: RosterPlacement;
+  /** jira-tickets FR-25: rows nested under their ticket's lead (they read as plain rows). */
+  ticketNested?: ReadonlySet<string>;
+  /** jira-tickets FR-25: Jira is set up — a row without a ticket says *No ticket*. */
+  ticketMode?: boolean;
 }
 
 export interface StateRosterBodyProps extends StateRowContext {
@@ -231,7 +238,13 @@ function StateRow({ session, state, index, ...ctx }: StateRowProps) {
   const parked = useStore((s) => (session.status === 'awaiting_approval' ? s.pendingAsk.get(session.id) : undefined));
   const card = state === 'attention' && parked !== undefined;
   const via = ctx.placement?.via.get(session.id) ?? null;
-  const nested = ctx.placement?.nested.has(session.id) ?? false;
+  const ticketNested = ctx.ticketNested?.has(session.id) ?? false;
+  const nested = (ctx.placement?.nested.has(session.id) ?? false) || ticketNested;
+  // jira-tickets FR-25: a ticket row leads with its key + summary; a nested one reads as a plain row.
+  const ticket: TicketLine = { keyed: session.ticket !== undefined && !ticketNested, noTicket: ctx.ticketMode === true && !session.ticket };
+  // jira-cohorte-bridge FR-9c: a host reads `cohorte · <stage> · <drive>` — unless it runs a turn
+  // of its own, whose activity wins.
+  const hostLine = session.status === 'running' || session.status === 'starting' ? null : (ctx.cohorte?.hostLines.get(session.id) ?? null);
   const classNames = [`roster-row roster-row--${state}`];
   if (card) classNames.push('roster-row--card');
   if (state === 'idle' || state === 'archived') classNames.push('roster-row--quiet');
@@ -262,7 +275,7 @@ function StateRow({ session, state, index, ...ctx }: StateRowProps) {
         }}
       >
         {card ? (
-          <AskCard session={session} parked={parked} tags={tags} via={via} now={ctx.now} onOpen={() => ctx.onSelect(session.id)} />
+          <AskCard session={session} parked={parked} tags={tags} via={via} now={ctx.now} ticket={ticket} onOpen={() => ctx.onSelect(session.id)} />
         ) : session.orchestrator ? (
           <OrchestratorRowBody
             session={session}
@@ -272,11 +285,11 @@ function StateRow({ session, state, index, ...ctx }: StateRowProps) {
             cohorteAsk={ctx.cohorte?.bySession.get(session.id)?.line ?? null}
           />
         ) : state === 'attention' ? (
-          <AttentionBody session={session} tags={tags} via={via} now={ctx.now} cohorteAsk={ctx.cohorte?.bySession.get(session.id)?.line ?? null} />
+          <AttentionBody session={session} tags={tags} via={via} now={ctx.now} ticket={ticket} cohorteAsk={ctx.cohorte?.bySession.get(session.id)?.line ?? null} />
         ) : state === 'running' ? (
-          <RunningBody session={session} tags={tags} via={via} now={ctx.now} />
+          <RunningBody session={session} tags={tags} via={via} now={ctx.now} ticket={ticket} hostLine={hostLine} />
         ) : (
-          <QuietBody session={session} state={state} tags={tags} via={via} now={ctx.now} derived={ctx.derived.get(session.id)} />
+          <QuietBody session={session} state={state} tags={tags} via={via} now={ctx.now} ticket={ticket} derived={ctx.derived.get(session.id)} hostLine={hostLine} />
         )}
       </div>
     </div>
@@ -333,26 +346,30 @@ function AttentionBody({
   tags,
   via,
   now,
+  ticket,
   cohorteAsk,
 }: {
   session: SessionMeta;
   tags: JSX.Element;
   via: string | null;
   now: number;
+  ticket: TicketLine;
   cohorteAsk: string | null;
 }) {
+  const note = cohorteAsk ?? attentionNote(session);
+  const line = useTicketSub(session, ticket, false, note) ?? note;
   return (
     <>
       <div className="roster-row__head">
         <StateIcon status={session.status} />
-        <span className="roster-row__name truncate">{session.name}</span>
+        <RowName session={session} ticket={ticket} />
         {tags}
         <span className="app-flex-spacer" />
         <span className="roster-row__age">{formatRelativeTime(session.lastActivityAt, now)}</span>
       </div>
       <ViaLine text={via} />
       <div className={session.status === 'error' ? 'roster-row__sub roster-row__sub--danger' : 'roster-row__sub'}>
-        {cohorteAsk ?? attentionNote(session)}
+        {line}
       </div>
     </>
   );
@@ -369,6 +386,7 @@ function AskCard({
   tags,
   via,
   now,
+  ticket,
   onOpen,
 }: {
   session: SessionMeta;
@@ -376,6 +394,7 @@ function AskCard({
   tags: JSX.Element;
   via: string | null;
   now: number;
+  ticket: TicketLine;
   onOpen: () => void;
 }) {
   const { actions, writable, inFlight, failed, decide } = useInlineDecision(session, parked);
@@ -386,12 +405,13 @@ function AskCard({
     <>
       <div className="roster-row__head">
         <StateIcon kind="approval" />
-        <span className="roster-row__name truncate">{session.name}</span>
+        <RowName session={session} ticket={ticket} />
         {tags}
         <span className="roster-row__lead truncate">{line.lead.toLowerCase()}</span>
         <span className="roster-row__age">{formatRelativeTime(session.lastActivityAt, now)}</span>
       </div>
       <ViaLine text={via} />
+      {ticket.keyed && <div className="roster-row__sub truncate">{session.name}</div>}
       {line.code && (
         <div className="roster-row__command" title={parked.ask.summary || parked.ask.toolName}>
           <code className="truncate">{line.code}</code>
@@ -427,25 +447,41 @@ function AskCard({
 
 /** RUNNING. Live numbers — the only rows whose numbers move: elapsed since the
  *  turn began, and what it is doing right now. */
-function RunningBody({ session, tags, via, now }: { session: SessionMeta; tags: JSX.Element; via: string | null; now: number }) {
+function RunningBody({
+  session,
+  tags,
+  via,
+  now,
+  ticket,
+  hostLine,
+}: {
+  session: SessionMeta;
+  tags: JSX.Element;
+  via: string | null;
+  now: number;
+  ticket: TicketLine;
+  hostLine: string | null;
+}) {
   const since = useStore((s) => s.runningSince.get(session.id));
   const activity = useStore((s) => s.sessionActivity.get(session.id));
   // audit C4: a turn waiting out a provider retry is not working — say so.
   const retry = activeRetry(session);
+  const sub = useTicketSub(session, ticket, false, retry ? retrySubLine(retry, now) : (activity ?? null));
+  const line = hostLine ?? sub;
   return (
     <>
       <div className="roster-row__head">
         <StateIcon status={session.status} />
-        <span className="roster-row__name truncate">{session.name}</span>
+        <RowName session={session} ticket={ticket} />
         {tags}
         <span className="app-flex-spacer" />
         <span className="roster-row__age roster-row__age--live">{formatRelativeTime(since ?? session.lastActivityAt, now)}</span>
       </div>
       <ViaLine text={via} />
       {retry ? (
-        <div className="roster-row__sub roster-row__sub--retry truncate">{retrySubLine(retry, now)}</div>
+        <div className="roster-row__sub roster-row__sub--retry truncate">{line ?? retrySubLine(retry, now)}</div>
       ) : (
-        activity && <div className="roster-row__sub truncate">{activity}</div>
+        (line ?? activity) && <div className="roster-row__sub truncate">{line ?? activity}</div>
       )}
     </>
   );
@@ -460,22 +496,28 @@ function QuietBody({
   tags,
   via,
   now,
+  ticket,
   derived,
+  hostLine,
 }: {
   session: SessionMeta;
   state: SessionState;
   tags: JSX.Element;
   via: string | null;
   now: number;
+  ticket: TicketLine;
   derived: SessionDerived | undefined;
+  hostLine: string | null;
 }) {
   const work = workLine(derived);
+  const sub = useTicketSub(session, ticket, true, null);
+  const line = hostLine ?? sub;
   const unseen = useStore((s) => s.unseenTurns[session.id] === true);
   return (
     <>
       <div className="roster-row__head">
         {unseen ? <StateIcon kind="done" title="Turn finished" /> : <StateIcon status={session.status} />}
-        <span className={`roster-row__name truncate${unseen ? '' : ' roster-row__name--quiet'}`}>{session.name}</span>
+        <RowName session={session} ticket={ticket} quiet={!unseen} />
         {tags}
         <span className="app-flex-spacer" />
         {unseen && <span className="roster-row__finished" title="Turn finished while you were elsewhere — open to clear">done</span>}
@@ -484,6 +526,7 @@ function QuietBody({
         </span>
       </div>
       <ViaLine text={via} />
+      {line && <div className="roster-row__sub truncate">{line}</div>}
       {work && (
         <div className="roster-row__work">
           <span className="roster-row__add">+{formatLineCount(work.added)}</span>
@@ -494,4 +537,38 @@ function QuietBody({
       )}
     </>
   );
+}
+
+/** jira-tickets FR-25: how a row carries its ticket — keyed (lead or own row) or *No ticket*. */
+interface TicketLine {
+  keyed: boolean;
+  noTicket: boolean;
+}
+
+/** The row's title: `Ticket key` + summary for a keyed ticket row, the session name otherwise. */
+function RowName({ session, ticket, quiet = false }: { session: SessionMeta; ticket: TicketLine; quiet?: boolean }) {
+  const cls = `roster-row__name truncate${quiet ? ' roster-row__name--quiet' : ''}`;
+  if (!ticket.keyed || !session.ticket) return <span className={cls}>{session.name}</span>;
+  return (
+    <>
+      <TicketKey value={session.ticket.key} className="roster-row__key" />
+      <span className={cls} title={session.ticket.summary}>
+        {session.ticket.summary}
+      </span>
+    </>
+  );
+}
+
+/**
+ * FR-25's second line, or null when the row keeps today's: a keyed row reads
+ * `<session> · <activity>` (or a settled row's derived line), a row without a ticket in ticket
+ * mode reads `No ticket · <activity>`.
+ */
+function useTicketSub(session: SessionMeta, ticket: TicketLine, settled: boolean, activity: string | null): string | null {
+  const ticketId = ticket.keyed ? session.ticket?.id : undefined;
+  const work = useJiraStore((s) => (ticketId ? s.work[ticketId] : undefined));
+  const handBackStatus = useJiraStore((s) => s.settings?.writes.handBackStatus ?? null);
+  if (ticket.keyed) return ticketSecondLine({ session, settled, activity, work, handBackStatus });
+  if (ticket.noTicket) return noTicketLine(activity);
+  return null;
 }

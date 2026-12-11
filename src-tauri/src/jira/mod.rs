@@ -3,7 +3,10 @@
 //!
 //! Module map (this file owns the shared data model, per the core convention):
 //!  * `client`     — the `JiraClient` trait (FR-2) and its transport-neutral types.
-//!  * `acli`       — `AcliClient`, the only v1 implementation (FR-3). Nothing else knows the transport.
+//!  * `rest`       — `RestClient`, Jira Cloud REST v3 over `ureq` behind an `Http` seam, the only
+//!    implementation (FR-3, decision 1). Nothing else knows the transport.
+//!  * `credentials` — the saved site, email and API token (FR-3b): user-only token file, never
+//!    across IPC.
 //!  * `json`       — Jira's issue / comment / transition JSON → the client types.
 //!  * `adf`        — Atlassian Document Format (or plain text) → blocks → text.
 //!  * `criteria`   — `extract_criteria` (FR-13) and the criteria-section strip the brief uses.
@@ -20,27 +23,47 @@
 //!    so this module never reaches into `session` (no `jira <-> session` module cycle).
 //!  * `writes`     — the only caller of a `JiraClient` write method (FR-30); JI-4 adds the start
 //!    transition (FR-31, FR-33).
+//!  * `work`       — the ticket work record, `jira-work.json` (JI-7, FR-20/FR-26/FR-27): criteria
+//!    checks aligned by text, set only by the user; session proposals in memory.
+//!  * `report`     — FR-27's core-authored report prompt and the pure ```francois-criteria parser.
+//!  * `link`       — jira-cohorte-bridge FR-2–FR-5 (JI-9): the key-prefix join, pure.
+//!  * `bridge_settings` — jira-cohorte-bridge JI-12: Settings › With cohorte — the model, its
+//!    validated save into `jira.json` › `cohorte`, and one accessor per concern for JI-10/JI-11.
+//!  * `cp4`        — jira-cohorte-bridge JI-11: the CP4 watch — a requester's move in Jira read
+//!    as a proposal during `acceptance` only (FR-20), memory only, reads only.
+//!  * `bridge`     — jira-cohorte-bridge JI-9: FR-1's gate, the
+//!    "is this ticket driven by cohorte" query (FR-10) and the `ticket create` draft (FR-8).
 //!  * `commands`   — the Tauri command surface.
 //!
 //! Confidentiality (FR-5, FR-39): no ticket text reaches a log line, and nothing in this module
-//! writes the list or a detail to disk. The only file it touches is `jira.json`, written by
-//! `settings` alone.
+//! writes the list or a detail to disk. The only files it touches are `jira.json` (written by
+//! `settings` alone), `jira-work.json` (written by `work` alone: ids, keys, session ids,
+//! check state and criteria strings, FR-39) and, in the app config dir, `jira/connection.json` +
+//! `jira/<site>.token` (written by `credentials` alone, the token user-only, FR-3b).
 
-mod acli;
 mod adf;
+pub mod bridge;
+pub mod bridge_settings;
 mod brief;
 mod client;
 mod commands;
 mod connection;
+pub mod cp4;
+mod credentials;
 mod criteria;
 mod jql;
 mod json;
+pub mod link;
+pub mod mirror;
+pub mod report;
+mod rest;
 mod settings;
 mod slug;
 pub mod start;
 mod status;
 mod tickets;
-mod writes;
+pub mod work;
+pub mod writes;
 
 pub use commands::*;
 
@@ -73,7 +96,6 @@ pub struct UserRef {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConnectionState {
-    CliMissing,
     SignedOut,
     Connected,
     Error,
@@ -82,7 +104,7 @@ pub enum ConnectionState {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Transport {
-    Acli,
+    Rest,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -90,13 +112,27 @@ pub enum Transport {
 pub struct JiraConnection {
     pub state: ConnectionState,
     pub transport: Transport,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// FR-3b: present ⇔ a token is saved. The token itself is never in this struct.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_saved_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<UserRef>,
     pub checked_at: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<AppError>,
+}
+
+/// contract `JiraConnectInput` — the only payload carrying the token (FR-3b). Deliberately not
+/// `Debug`/`Serialize`/`Clone`: it is read once, into `credentials::Credentials`, and dropped.
+#[derive(Deserialize)]
+pub struct JiraConnectInput {
+    pub site: String,
+    pub email: String,
+    pub token: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -325,12 +361,13 @@ pub struct TicketRef {
 #[serde(rename_all = "camelCase")]
 pub enum JiraWriteKind {
     StartTransition,
-    #[allow(dead_code)] // JI-8 (FRAN-35): hand back
     HandBackTransition,
-    #[allow(dead_code)] // JI-8 (FRAN-35): hand back
     HandBackComment,
-    #[allow(dead_code)] // JI-8 (FRAN-35): hand back
     Worklog,
+    /// jira-cohorte-bridge FR-14/FR-18 (JI-10): the mirror's stage → status transition.
+    MirrorTransition,
+    /// jira-cohorte-bridge FR-15: the comment a stage group also posts.
+    MirrorComment,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -347,9 +384,13 @@ pub enum WriteReason {
     NotInWorkflow,
     Already,
     Disabled,
-    #[allow(dead_code)] // JI-8 (FRAN-35): a mapping removed after start
     NotMapped,
     NoStatus,
+    /// jira-cohorte-bridge FR-10: cohorte drives the ticket, so this write is off.
+    Cohorte,
+    /// jira-cohorte-bridge (JI-10): Jira's current status already maps to a later stage group —
+    /// the mirror never moves a ticket backward.
+    Backward,
 }
 
 /// contract `JiraWriteResult`.
@@ -371,13 +412,60 @@ pub struct JiraListData {
     pub truncated: bool,
 }
 
-/// The `JiraEvent` variants this ticket emits. `work.update` / `report` / `report.failed` land
-/// with the tickets that produce them (JI-7, JI-8).
+/// contract `report.failed.reason`.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ReportFailedReason {
+    #[allow(dead_code)]
+    // decided before the turn is sent: `jira_request_report` returns SESSION_BUSY
+    Busy,
+    NoBlock,
+    Malformed,
+}
+
+/// contract `JiraEvent`.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type")]
 pub enum JiraEvent {
     #[serde(rename = "connection")]
     Connection { connection: JiraConnection },
+    /// FR-20: a work record changed (a check, Jira's criteria, a proposal, its sessions).
+    #[serde(rename = "work.update")]
+    WorkUpdate { work: work::TicketWork },
+    /// FR-27: a session's report was read. `handBackDraft` is JI-8's (FR-37).
+    #[serde(rename = "report", rename_all = "camelCase")]
+    Report {
+        session_id: String,
+        ticket_id: String,
+        proposals: Vec<work::ProposalInput>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        hand_back_draft: Option<String>,
+    },
+    #[serde(rename = "report.failed", rename_all = "camelCase")]
+    ReportFailed {
+        session_id: String,
+        ticket_id: String,
+        reason: ReportFailedReason,
+    },
+    /// jira-cohorte-bridge FR-14 (JI-10): the mirror acted on a stage-group change — each
+    /// write `done` / `skipped` / `failed`.
+    #[serde(rename = "mirror", rename_all = "camelCase")]
+    Mirror {
+        ticket_id: String,
+        group: bridge::StageGroup,
+        writes: Vec<JiraWriteResult>,
+    },
+    /// jira-cohorte-bridge FR-20 (JI-11): the CP4 watch read a change — once per change.
+    /// `proposal: null` withdraws one.
+    #[serde(rename = "cp4.proposal", rename_all = "camelCase")]
+    Cp4Proposal {
+        proposal: Option<cp4::Cp4Proposal>,
+        ticket_id: String,
+        /// Additive: the Jira key, so a withdrawal names it too.
+        key: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        other_move: Option<cp4::Cp4OtherMove>,
+    },
 }
 
 // ---------- validation ----------
@@ -469,8 +557,15 @@ mod tests {
                 .filter_map(|m| src.find(m))
                 .min()
                 .map_or(src.as_str(), |i| &src[..i]);
-            // `settings.rs` writes `jira.json` and nothing else (FR-7); it still never logs.
-            let is_settings = path.file_name().and_then(|n| n.to_str()) == Some("settings.rs");
+            // `settings.rs` writes `jira.json` and nothing else (FR-7), `work.rs` writes
+            // `jira-work.json` and nothing else (FR-20, FR-39), `credentials.rs` writes
+            // `jira/connection.json` (its token file goes through `write_user_only_file`,
+            // FR-3b), `mirror.rs` writes `jira-bridge.json` (jira-cohorte-bridge FR-16); all four
+            // still never log.
+            let is_settings = matches!(
+                path.file_name().and_then(|n| n.to_str()),
+                Some("settings.rs" | "work.rs" | "credentials.rs" | "mirror.rs")
+            );
             for banned in [
                 "println!",
                 "eprintln!",
@@ -640,20 +735,24 @@ mod tests {
     #[test]
     fn connection_serializes_in_the_contract_shape() {
         let c = JiraConnection {
-            state: ConnectionState::CliMissing,
-            transport: Transport::Acli,
+            state: ConnectionState::SignedOut,
+            transport: Transport::Rest,
             site: None,
+            email: None,
+            token_saved_at: None,
             user: None,
             checked_at: 5,
             error: None,
         };
         assert_eq!(
             serde_json::to_value(&c).unwrap(),
-            json!({ "state": "cli-missing", "transport": "acli", "checkedAt": 5 })
+            json!({ "state": "signed-out", "transport": "rest", "checkedAt": 5 })
         );
         let connected = JiraConnection {
             state: ConnectionState::Connected,
             site: Some("acme.atlassian.net".into()),
+            email: Some("me@example.com".into()),
+            token_saved_at: Some(4),
             user: Some(UserRef {
                 account_id: "a".into(),
                 display_name: "Antoine G.".into(),
@@ -749,12 +848,47 @@ mod tests {
     }
 
     #[test]
+    fn work_and_report_events_match_the_contract() {
+        let w = work::TicketWork::new("10042", "ORB-412");
+        let v = serde_json::to_value(JiraEvent::WorkUpdate { work: w }).unwrap();
+        assert_eq!(v["type"], "work.update");
+        assert_eq!(v["work"]["ticketId"], "10042");
+        let v = serde_json::to_value(JiraEvent::Report {
+            session_id: "s".into(),
+            ticket_id: "1".into(),
+            proposals: vec![work::ProposalInput {
+                index: 0,
+                met: true,
+                evidence: "e".into(),
+            }],
+            hand_back_draft: None,
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            json!({"type":"report","sessionId":"s","ticketId":"1","proposals":[{"index":0,"met":true,"evidence":"e"}]})
+        );
+        let v = serde_json::to_value(JiraEvent::ReportFailed {
+            session_id: "s".into(),
+            ticket_id: "1".into(),
+            reason: ReportFailedReason::NoBlock,
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            json!({"type":"report.failed","sessionId":"s","ticketId":"1","reason":"noBlock"})
+        );
+    }
+
+    #[test]
     fn connection_event_is_tagged() {
         let e = JiraEvent::Connection {
             connection: JiraConnection {
                 state: ConnectionState::SignedOut,
-                transport: Transport::Acli,
+                transport: Transport::Rest,
                 site: None,
+                email: None,
+                token_saved_at: None,
                 user: None,
                 checked_at: 1,
                 error: None,

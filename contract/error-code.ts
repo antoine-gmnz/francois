@@ -149,12 +149,14 @@ export type ErrorCode =
   | 'COHORTE_PERSON_ONLY' // cohorte-native-v4: exit 5: the verb needs a person-typed confirmation
   | 'COHORTE_CONFIRM_BUSY' // cohorte-native-v4: a confirmation PTY is already open for this root
   | 'COHORTE_CONFIRM_GONE' // cohorte-native-v4: the confirmation PTY is no longer alive
-  | 'JIRA_CLI_MISSING' // jira-tickets: acli not on the login-shell PATH
-  | 'JIRA_NOT_CONNECTED' // jira-tickets: acli has no usable login
-  | 'JIRA_UNREACHABLE' // jira-tickets: network / site down / timeout
+  | 'JIRA_NOT_CONNECTED' // jira-tickets: no API token saved, or Jira refused it (401)
+  | 'JIRA_UNREACHABLE' // jira-tickets: network / site down / timeout / 429 / 5xx
   | 'JIRA_JQL_INVALID' // jira-tickets: detail: { message }
   | 'JIRA_NO_MAPPING' // jira-tickets: list with zero mappings
   | 'JIRA_PROJECT_NOT_MAPPED' // jira-tickets: detail: { projectKey }
   | 'JIRA_TICKET_NOT_FOUND' // jira-tickets: deleted, or no permission
   | 'JIRA_WRITE_FAILED' // jira-tickets: detail: { kind, message }
-  | 'JIRA_OUTPUT_INVALID'; // jira-tickets: acli stdout over 4 MiB, or missing a required field
+  | 'JIRA_OUTPUT_INVALID' // jira-tickets: a response over 4 MiB, or missing a required field
+  | 'JIRA_COHORTE_ID_MISMATCH' // jira-cohorte-bridge FR-9.1: the created cohorte id does not carry the key prefix
+  | 'JIRA_COHORTE_ALREADY_FILED' // jira-cohorte-bridge FR-7: a linked cohorte ticket exists (detail: { cohorteId })
+  | 'JIRA_COHORTE_READING'; // jira-cohorte-bridge FR-10: cohorte's ticket list for the root is not read yet — retry

@@ -181,10 +181,17 @@ export function preselectStatuses(byProject: Record<string, JiraStatus[]>): { st
   return { startStatus: inProgress.length === 1 ? inProgress[0] : null, handBackStatus: handBack?.name ?? null };
 }
 
-// ---------------------------------------------------------------- connection (FR-4, FR-11b)
+/**
+ * FR-9's dry-run figure. REST's `POST /search/jql` carries no total (FRAN-29 L8 note 5): a
+ * truncated page whose total is just the rows returned reads `50+`, never `50 of 50`.
+ */
+export function countFigure(total: number, truncated: boolean): string {
+  if (truncated && total > 50) return `50 of ${total} results`;
+  if (truncated) return `${total}+ results`;
+  return `${total} result${total === 1 ? '' : 's'}`;
+}
 
-export const SIGN_IN_COMMAND = 'acli jira auth login --web';
-export const SIGN_OUT_COMMAND = 'acli jira auth logout';
+// ---------------------------------------------------------------- connection (FR-4, FR-11b)
 
 export interface ConnectionView {
   /** ok = green plug; bad = red; off = neutral. Colour is state only. */
@@ -207,8 +214,8 @@ export function connectionView(c: JiraConnection, enabled: boolean, now: number)
     return {
       tone: 'off',
       title: 'Jira is turned off in Francois',
-      detail: 'Mappings and options are kept. Nothing is read from or written to Jira.',
-      hint: `Francois holds no Jira credential. To sign out of Jira itself, run ${SIGN_OUT_COMMAND} in a terminal.`,
+      detail: 'Mappings, options and the saved token are kept. Nothing is read from or written to Jira.',
+      hint: null,
     };
   }
   switch (c.state) {
@@ -216,23 +223,25 @@ export function connectionView(c: JiraConnection, enabled: boolean, now: number)
       return {
         tone: 'ok',
         title: `Connected as ${c.user?.displayName ?? 'you'}`,
-        detail: [c.site, 'signed in through the Atlassian CLI (acli)', checkedAgo(c.checkedAt, now)].filter(Boolean).join(' · '),
+        detail: [c.site, c.email, c.tokenSavedAt !== undefined ? `token saved ${savedOn(c.tokenSavedAt)}` : null, checkedAgo(c.checkedAt, now)]
+          .filter(Boolean)
+          .join(' · '),
         hint: null,
       };
-    case 'cli-missing':
-      return {
-        tone: 'off',
-        title: 'The Atlassian CLI is not installed',
-        detail: 'Francois reads Jira through acli and stores no credential of its own.',
-        hint: `Install acli from developer.atlassian.com/cloud/acli, run ${SIGN_IN_COMMAND}, then Test.`,
-      };
     case 'signed-out':
-      return {
-        tone: 'off',
-        title: 'Not signed in to Jira',
-        detail: 'acli is installed but has no usable login.',
-        hint: `Run ${SIGN_IN_COMMAND} in a terminal, then Test.`,
-      };
+      return c.tokenSavedAt === undefined
+        ? {
+            tone: 'off',
+            title: 'Jira is not connected',
+            detail: null,
+            hint: 'Paste an API token from your Atlassian account to connect.',
+          }
+        : {
+            tone: 'bad',
+            title: 'Jira refused the saved token',
+            detail: null,
+            hint: 'It may have expired. Paste a new one.',
+          };
     case 'error':
       return {
         tone: 'bad',
@@ -241,4 +250,17 @@ export function connectionView(c: JiraConnection, enabled: boolean, now: number)
         hint: 'Check your network, then Test.',
       };
   }
+}
+
+/** `2026-12-10` — the day a token was saved, in the user's calendar. */
+export function savedOn(at: number): string {
+  const d = new Date(at);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** FR-6b: the `detail.field` a refused connect names, when it is one of the form's fields. */
+export function connectErrorField(e: { detail?: unknown }): 'site' | 'email' | 'token' | null {
+  const f = (e.detail as { field?: unknown } | undefined)?.field;
+  return f === 'site' || f === 'email' || f === 'token' ? f : null;
 }
