@@ -276,6 +276,69 @@
   font: var(--type-small);
 }
 
+/* ── with cohorte (jira-cohorte-bridge FR-21–FR-23, Figma 70 `349:34913` / L70 `349:35867`) ── */
+.jira-cohorte__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+.jira-cohorte__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.jira-stages {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-6);
+  background: var(--bg-rail);
+}
+.jira-stages__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.8fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-12);
+  min-height: 42px;
+  padding: var(--space-6) var(--space-14);
+  border-bottom: 1px solid var(--line-subtle);
+}
+.jira-stages__row:last-child {
+  border-bottom: none;
+}
+.jira-stages__row--head {
+  min-height: 32px;
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.jira-stages__stages {
+  color: var(--text-primary);
+  font: var(--type-mono-small);
+}
+.jira-stages__dot {
+  color: var(--text-faint);
+}
+.jira-stages__row .settings-select {
+  width: auto;
+  max-width: 100%;
+}
+.jira-stages__status {
+  height: 26px;
+  font: var(--type-ui);
+}
+.jira-stages__posts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  color: var(--text-secondary);
+  font: var(--type-small);
+}
+.jira-stages__posts--off {
+  color: var(--text-muted);
+}
+
 /* ── connect form (FR-6b) ── */
 .jira-connect {
   display: flex;

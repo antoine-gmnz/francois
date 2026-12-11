@@ -102,6 +102,18 @@ describe('jira channel binding — Ticket tab (JI-7)', () => {
   });
 });
 
+describe('jira channel binding — With cohorte (jira-cohorte-bridge JI-12)', () => {
+  it('reads with no payload and saves under { settings }', async () => {
+    const api = await import('./api');
+    calls.length = 0;
+    const bridge = { enabled: true, stages: [], todoCountsAsValidated: true, offerCohorteFirst: true, cp4FromJira: true, tableSaved: true };
+    await api.jiraCohorteSettings();
+    await api.jiraSaveCohorteSettings(bridge);
+    expect(calls.map((c) => c.cmd)).toEqual(['jira_cohorte_settings', 'jira_save_cohorte_settings']);
+    expect(calls[1].args).toEqual({ settings: bridge });
+  });
+});
+
 describe('ticketIdsToHydrate (§6)', () => {
   it('asks once per distinct ticket not already in the store', async () => {
     const { ticketIdsToHydrate } = await import('./jiraStore');

@@ -27,7 +27,9 @@
 //!    checks aligned by text, set only by the user; session proposals in memory.
 //!  * `report`     — FR-27's core-authored report prompt and the pure ```francois-criteria parser.
 //!  * `link`       — jira-cohorte-bridge FR-2–FR-5 (JI-9): the key-prefix join, pure.
-//!  * `bridge`     — jira-cohorte-bridge JI-9: the bridge's settings (read), FR-1's gate, the
+//!  * `bridge_settings` — jira-cohorte-bridge JI-12: Settings › With cohorte — the model, its
+//!    validated save into `jira.json` › `cohorte`, and one accessor per concern for JI-10/JI-11.
+//!  * `bridge`     — jira-cohorte-bridge JI-9: FR-1's gate, the
 //!    "is this ticket driven by cohorte" query (FR-10) and the `ticket create` draft (FR-8).
 //!  * `commands`   — the Tauri command surface.
 //!
@@ -39,6 +41,7 @@
 
 mod adf;
 pub mod bridge;
+pub mod bridge_settings;
 mod brief;
 mod client;
 mod commands;

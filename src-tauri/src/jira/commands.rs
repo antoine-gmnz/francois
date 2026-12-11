@@ -320,10 +320,24 @@ pub fn cohorte_settings(app: &AppHandle) -> super::bridge::JiraCohorteSettings {
 }
 
 /// francois:jira:cohorteSettings — `void` → `JiraCohorteSettings` (jira-cohorte-bridge FR-22/FR-23).
-/// JI-9 reads; JI-12 (FRAN-39) adds `jira_save_cohorte_settings`.
+/// Read from disk on every call — the next layers' accessors run on this value.
 #[tauri::command(async)]
 pub fn jira_cohorte_settings(app: AppHandle) -> IpcResult<super::bridge::JiraCohorteSettings> {
     Ok::<_, AppError>(cohorte_settings(&app)).into()
+}
+
+/// francois:jira:saveCohorteSettings — `invoke('jira_save_cohorte_settings', { settings })`
+/// (jira-cohorte-bridge FR-21–FR-23, JI-12). Validates and writes `jira.json` › `cohorte` only:
+/// no Jira call, no event, no mirror memory — a new table applies from the next stage change.
+/// Returns what was saved. Errors: `INVALID_INPUT { field: 'stages' }`, `INTERNAL`.
+#[tauri::command(async)]
+pub fn jira_save_cohorte_settings(
+    app: AppHandle,
+    settings: super::bridge::JiraCohorteSettings,
+) -> IpcResult<super::bridge::JiraCohorteSettings> {
+    data_dir(&app)
+        .and_then(|dir| super::bridge_settings::save_cohorte_settings(&dir, &settings))
+        .into()
 }
 
 /// francois:jira:cohorteDraft — `CohorteDraftInput { key, root, name? }` → `CohorteDraftData`

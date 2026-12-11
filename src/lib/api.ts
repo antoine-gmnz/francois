@@ -866,6 +866,7 @@ export const jiraHandBack = (input: JiraHandBackInput) => ipc<Result<JiraHandBac
 // ---------- jira-cohorte-bridge (francois:jira:cohorte*) — JI-9 ----------
 /** FR-22/FR-23: `jira.json` › `cohorte`, defaults when absent (read only until JI-12). */
 export const jiraCohorteSettings = () => ipc<Result<JiraCohorteSettings>>('jira_cohorte_settings');
+export const jiraSaveCohorteSettings = (settings: JiraCohorteSettings) => ipc<Result<JiraCohorteSettings>>('jira_save_cohorte_settings', { settings });
 /** FR-8: the `ticket create` a Jira ticket becomes; reads the issue, writes nothing. */
 export const jiraCohorteDraft = (input: CohorteDraftInput) => ipc<Result<CohorteDraftData>>('jira_cohorte_draft', input);
 /** FR-9b: the host session of a cohorte-driven ticket — no first turn, no Jira write. */

@@ -520,3 +520,37 @@ Read by JI-12 (FRAN-39), JI-10 (FRAN-37) and JI-11 (FRAN-38), stacked on this la
     (and so `take`) waits for the typed `yes`. A cancelled strip leaves a `validate` ticket in cohorte
     (the modal says so). Making creation itself wait on `yes` would need cohorte's person-only
     *create to the backlog* through the confirmation PTY — a new `CohortePersonDecision`.
+
+## Build notes — JI-12 (FRAN-39), 2026-12-11
+
+1. **Model + accessors** live in `src-tauri/src/jira/bridge_settings.rs` (re-exported from `bridge`).
+   JI-10/JI-11 read a value fresh from disk (`commands::cohorte_settings(app)`) and ask it one
+   question each: `bridge_enabled()`, `status_for(group)`, `posts(group)`,
+   `todo_counts_as_validated()`, `offer_cohorte_first()`, `cp4_from_jira()`, `posts_cp1_plan()`.
+   Every read is `normalised()`: seven rows in FR-12 order, blank ⇒ not mirrored, `post` only on
+   working / review / acceptance / rejected.
+2. **`jira_save_cohorte_settings { settings }`** validates (exactly one row per group → else
+   `INVALID_INPUT { field: 'stages' }`; status trimmed, ≤ 255, no control chars; the same status on
+   several groups is fine) and writes **only** `jira.json` › `cohorte` — no Jira call, no event, no
+   `jira-bridge.json`. That is how a new table applies from the next stage change without rewriting
+   the past (unit-tested). Both `jira.json` writers now go through `settings.rs` under one lock, and
+   `jira_save_settings` keeps the `cohorte` key (JI-9 note 4 closed; tested both orders).
+3. **`tableSaved`** (additive on `JiraCohorteSettings`): the contract could not tell *never saved*
+   from *saved all not mirrored*. Settings preselects the table (FR-12: EN/FR name, case-insensitive,
+   the workflow's casing kept; else the only status of the category, for backlog / working / done
+   only) and saves it once the mapped workflows' names are known; any table edit sets it; the core
+   never clears it. Status names are those `jira_project_statuses` has seen (jira-tickets build note
+   JI-3/1), so a project with no recent issue offers none until it has some.
+4. **Also posts.** Frame 70 draws the column as text; FR-21 asks for a switch where the group has
+   one. Built: review / acceptance / rejected carry a switch in the row; working's is the fourth
+   switch *Post the CP1 plan on the ticket* (`stages[working].post`, no separate field) and its
+   row reads *(on)/(off)*.
+5. **Visibility.** The section shows iff a **mapped** project's root is cohorte `detected` (the page
+   detects mapped roots itself via `cohorte_detect` + the cohorte store), whatever the bridge switch
+   says — the switch lives in the section header (FR-22). Off ⇒ the table and switches fold to one
+   line. Without cohorte the page is JI-3's, and the writes section's *Off for tickets cohorte
+   drives — see With cohorte.* appears only with the section.
+6. **Copy corrections**: the intro names the detected version and the mapped projects; a name absent
+   from a project's workflow reads *<name> — not in <KEY>*; the footer adds FR-11's *mirroring happens
+   while Francois runs with that project open*. Not checked in a running app — the frame is matched
+   with tokens only (both themes).

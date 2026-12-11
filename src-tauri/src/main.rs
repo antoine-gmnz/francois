@@ -363,6 +363,7 @@ fn main() {
             francois::jira::jira_project_statuses,
             francois::jira::jira_set_criterion,
             francois::jira::jira_cohorte_settings,
+            francois::jira::jira_save_cohorte_settings,
             francois::jira::jira_cohorte_draft,
             session::jira_start,
             session::jira_ticket_sessions,
