@@ -71,4 +71,9 @@ describe('deriveRowCursor', () => {
     deriveRowCursor(visible, null, anchor);
     expect(anchor).toEqual({ index: 0, cursoredId: null });
   });
+
+  it('a tree line stands for its child when the open session has no row of its own (FRAN-70)', () => {
+    const visible = [{ id: 'o1' }, { id: 'step:o1:r1:1', session: { id: 'c1' } }];
+    expect(deriveRowCursor(visible, 'c1', { index: 9, cursoredId: null })).toEqual({ index: 1, cursoredId: 'step:o1:r1:1' });
+  });
 });

@@ -1,6 +1,6 @@
 // The sidebar's project scope picker — the pure half. Redesign "Graphite &
 // Signal", Figma "24 · Sidebar / Project scope picker" (134:4687; light frame
-// 142:17085). Opened from the scope chips' `+N ▾`: a search field, then the
+// 142:17085). Opened from the roster's scope control: a search field, then the
 // projects in four tiers — PINNED (your pins, in pin order), ACTIVE NOW (a session
 // is running or blocked on you), one tier per project group, and the rest —
 // each row a state glyph, the name, its session count and a pin toggle.

@@ -18,8 +18,8 @@ export interface UseSidebarKeyboardOptions {
   menuOpen: boolean;
   /** session-settings-sheet FR-19: true while the settings sheet is up — pane [1] keys are off. */
   sessionSettingsOpen: boolean;
-  /** Enter on the cursored row: a session id, or a non-session row's id. */
-  selectSession: (id: string) => void;
+  /** Enter on the cursored row, by row id. `false` ⇒ it opened nothing in the main pane (a fold). */
+  activateRow: (id: string) => boolean;
   setFocusedPane: (p: Pane) => void;
 }
 
@@ -38,7 +38,7 @@ export function useSidebarKeyboard(options: UseSidebarKeyboardOptions): void {
     projectsOpen,
     menuOpen,
     sessionSettingsOpen,
-    selectSession,
+    activateRow,
     setFocusedPane,
   } = options;
 
@@ -63,8 +63,7 @@ export function useSidebarKeyboard(options: UseSidebarKeyboardOptions): void {
         case 'Enter':
           if (visible.length > 0 && visible[rowCursor]) {
             e.preventDefault();
-            selectSession(visible[rowCursor].id);
-            setFocusedPane('main'); // FR-17: commit AND jump into the conversation
+            if (activateRow(visible[rowCursor].id)) setFocusedPane('main'); // FR-17: commit AND jump into the conversation
           }
           break;
         case '/':
@@ -98,7 +97,7 @@ export function useSidebarKeyboard(options: UseSidebarKeyboardOptions): void {
     setRowCursor,
     setSidebarFilter,
     setFocusedPane,
-    selectSession,
+    activateRow,
     filterRef,
   ]);
 }

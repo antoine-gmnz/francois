@@ -61,3 +61,13 @@ function activityDetail(tool: string, summary: string): string {
   const text = PATH_TOOLS.has(tool) ? (pathLeaf(flat) || flat) : flat;
   return text.length > MAX ? `${text.slice(0, MAX - 1)}…` : text;
 }
+
+/**
+ * FRAN-68: the activity line in two tones — the verb, then what it acts on. Every verb above is one
+ * word, so the first space is the seam.
+ */
+export function splitActivity(line: string): { verb: string; target: string } {
+  const text = line.trim();
+  const at = text.indexOf(' ');
+  return at === -1 ? { verb: text, target: '' } : { verb: text.slice(0, at), target: text.slice(at + 1).trim() };
+}

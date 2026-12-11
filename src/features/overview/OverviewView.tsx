@@ -178,8 +178,8 @@ export default function OverviewView(_props: { home: string }) {
 
 /**
  * "All projects ▾". A FILTER, not a navigation: it re-scopes the dashboard and
- * leaves you on it (setActiveProjectId), unlike the roster's scope chips, which
- * land you inside the project they pick (switchProject, projects FR-39).
+ * leaves you on it (setActiveProjectId), unlike the roster's scope control, which
+ * lands you inside the project you pick (switchProject, projects FR-39).
  */
 function ProjectFilter() {
   const projects = useStore((s) => s.projects);

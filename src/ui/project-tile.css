@@ -1,0 +1,73 @@
+/* Project tile (ProjectTile.tsx) — Figma "Roster Live / Tile" 414:42339. The face is the hue at
+   16% with the monogram in the hue itself; the badge is a 14px circle cut out of the rail. */
+.project-tile {
+  position: relative;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+}
+.project-tile__face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-7);
+  background: color-mix(in srgb, var(--tile-hue) var(--tile-tint, 16%), transparent);
+  color: var(--tile-hue);
+  font: 600 10px/12px var(--font-ui);
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+.project-tile__face--teal {
+  --tile-hue: var(--hue-teal);
+}
+.project-tile__face--clay {
+  --tile-hue: var(--hue-clay);
+}
+.project-tile__face--slate {
+  --tile-hue: var(--hue-slate);
+}
+.project-tile__face--purple {
+  --tile-hue: var(--hue-purple);
+}
+.project-tile__face--blue {
+  --tile-hue: var(--hue-blue);
+}
+.project-tile__face--flow-running {
+  --tile-hue: var(--state-running);
+  --tile-tint: 14%;
+}
+.project-tile__face--flow-attention {
+  --tile-hue: var(--state-attention);
+  --tile-tint: 14%;
+}
+.project-tile__face--flow-idle {
+  --tile-hue: var(--text-muted);
+  --tile-tint: 14%;
+}
+.project-tile__face--dim {
+  opacity: 0.55;
+}
+.project-tile__badge {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--bg-rail);
+}
+/* FRAN-72: a turn just finished — .6 → 1, once. */
+.project-tile__badge--pop {
+  animation: project-tile-pop 180ms var(--ease-calm);
+}
+@keyframes project-tile-pop {
+  from {
+    transform: scale(0.6);
+  }
+}

@@ -23,6 +23,7 @@ beforeEach(() => {
     sessionActivity: new Map(),
     runningSince: new Map(),
     pendingAsk: new Map(),
+    pendingQuestion: new Map(),
   });
 });
 
@@ -80,5 +81,29 @@ describe('roster slice', () => {
     const activity = useStore.getState().sessionActivity;
     useStore.getState().clearRosterSignals('nobody');
     expect(useStore.getState().sessionActivity).toBe(activity);
+  });
+});
+
+describe('roster slice — the pending question (FRAN-73)', () => {
+  const q = { blockId: 'q1', text: 'Which base branch?' };
+
+  it('asking sets the text, answering clears it', () => {
+    useStore.getState().setPendingQuestion('s1', q);
+    expect(useStore.getState().pendingQuestion.get('s1')).toEqual(q);
+    useStore.getState().setPendingQuestion('s1', null);
+    expect(useStore.getState().pendingQuestion.has('s1')).toBe(false);
+  });
+
+  it('keeps the same map when the question is re-sent', () => {
+    useStore.getState().setPendingQuestion('s1', q);
+    const before = useStore.getState().pendingQuestion;
+    useStore.getState().setPendingQuestion('s1', { ...q });
+    expect(useStore.getState().pendingQuestion).toBe(before);
+  });
+
+  it('goes with the session', () => {
+    useStore.getState().setPendingQuestion('s1', q);
+    useStore.getState().clearRosterSignals('s1');
+    expect(useStore.getState().pendingQuestion.has('s1')).toBe(false);
   });
 });

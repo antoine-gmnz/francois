@@ -14,7 +14,7 @@
 //  · the run chip (model · effort · permission) → the composer;
 //  · the context bar → the session panel's footer;
 //  · the layout segments → the app bar;
-//  · the project switcher → the roster's scope chips (+N opens the same menu);
+//  · the project switcher → the roster's scope control (ScopeControl.tsx);
 //  · the roster fold chevron → the roster footer / the rail / `[`.
 
 import { useEffect, useRef, useState } from 'react';

@@ -32,6 +32,7 @@ import {
   COMMANDS,
   CONTEXT_BREAKDOWN,
   DIFF,
+  DOCS_QUESTION,
   MCP,
   MODELS,
   PROJECTS,
@@ -40,6 +41,7 @@ import {
   SHELL_BANNER,
   SKILLS,
   S_API,
+  S_DOCS_PREVIEW,
   T0,
   TRANSCRIPT,
   USAGE,
@@ -335,6 +337,7 @@ function route(cmd: string, a: Args): unknown {
     // is just the whole thing — `before`/`limit` are accepted but ignored,
     // and hasMore is always false (there is nothing further back to page to).
     case 'conversation_get_transcript':
+      if (sid(a) === S_DOCS_PREVIEW) return ok({ blocks: [DOCS_QUESTION], hasMore: false });
       return ok({ blocks: sid(a) === S_API ? transcriptNow() : [], hasMore: false });
 
     // ---- agents ----

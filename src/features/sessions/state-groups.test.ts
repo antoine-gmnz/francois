@@ -260,3 +260,28 @@ describe('rosterCursorRows · Cohorte orphan rows (cohorte-native-v4 FR-35)', ()
     expect(orphanRowId(orphans[0])).not.toBe(orphanRowId(orphans[1]));
   });
 });
+
+describe('rosterCursorRows · a conductor and its tree (FRAN-70)', () => {
+  const line = (key: string, child: SessionMeta | null) => ({
+    id: `step:o:${key}`,
+    name: key,
+    number: 1,
+    kind: 'active' as const,
+    ask: null,
+    child,
+    after: [],
+  });
+  const waiting = session({ id: 'c1', status: 'awaiting_approval' });
+  const nodes = groupSessionsByState([waiting, session({ id: 'o', status: 'running' }), session({ id: 'z', status: 'running' })]);
+  const trees = new Map([['o', [line('1', waiting), line('2', null), line('3', session({ id: 'c3', status: 'running' }))]]]);
+  const rows = rosterCursorRows(nodes, new Set(), undefined, [], trees);
+
+  it('walks the started steps right after their conductor, and skips a queued one', () => {
+    expect(rows.map((r) => r.id)).toEqual(['c1', 'o', 'step:o:1', 'step:o:3', 'z']);
+  });
+
+  it('a waiting child is two stops with two ids, both opening it', () => {
+    expect(rows.filter((r) => r.session?.id === 'c1').map((r) => r.id)).toEqual(['c1', 'step:o:1']);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
+  });
+});

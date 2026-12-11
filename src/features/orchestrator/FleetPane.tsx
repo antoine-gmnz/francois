@@ -29,7 +29,6 @@ import type { StateKind } from '../../ui/state-kind';
 import {
   fleetAskBlock,
   fleetAskPreview,
-  fleetCards,
   fleetCountItems,
   fleetCounts,
   fleetMetaLine,
@@ -39,11 +38,10 @@ import {
   parallelMeter,
   queuedLine,
   startNowRefusal,
-  tokenMeter,
   fleetMarkLive,
-  type FleetCard,
   type FleetCountKey,
 } from './fleet-view';
+import { fleetCards, tokenMeter, type FleetCard } from '../../lib/fleet-cards';
 import { LimitSteppers } from './LimitSteppers';
 import { openChild } from './open-child';
 import { stepLimit, validateLimits, type LimitValues } from './orchestrator-form';

@@ -8,8 +8,8 @@
 // else a session renders as its own row with its key. So a ticket one of whose sessions waits on
 // you is in NEEDS YOU — as that session's own keyed row, its inline Allow / Deny intact.
 //
-// Runs on the output of `placeOrchestratorChildren`: a row already nested under an orchestrator
-// (or an orchestrator) keeps its place, so the two nestings never fight. The lead is judged
+// Runs on the output of `placeOrchestratorChildren`: a child in its conductor's tree has already
+// left these lists, so the two nestings never fight. The lead is judged
 // against the UNFILTERED session list, like a live orchestrator is. Returns the same node / list
 // objects when nothing moved.
 
@@ -39,14 +39,13 @@ export function ticketLeads(allSessions: readonly SessionMeta[]): Map<string, Se
 function nestList(
   list: SessionMeta[],
   leads: ReadonlyMap<string, SessionId>,
-  skip: ReadonlySet<SessionId>,
   nested: Set<SessionId>,
 ): SessionMeta[] {
   const inList = new Set(list.map((s) => s.id));
   const followers = new Map<SessionId, SessionMeta[]>();
   for (const s of list) {
     const lead = s.ticket ? leads.get(s.ticket.id) : undefined;
-    if (!lead || lead === s.id || !inList.has(lead) || skip.has(s.id) || s.orchestrator) continue;
+    if (!lead || lead === s.id || !inList.has(lead) || s.orchestrator) continue;
     const bucket = followers.get(lead);
     if (bucket) bucket.push(s);
     else followers.set(lead, [s]);
@@ -69,13 +68,11 @@ function nestList(
 
 /**
  * Reorders each painted list so a ticket's in-list sessions follow its lead (oldest first), and
- * records which nested. `orchestratorNested` are the rows the orchestrator placement already
- * nested — left where they are.
+ * records which nested.
  */
 export function placeTicketSessions(
   nodes: readonly RosterStateNode[],
   allSessions: readonly SessionMeta[],
-  orchestratorNested: ReadonlySet<SessionId> = new Set(),
 ): { nodes: readonly RosterStateNode[]; placement: TicketPlacement } {
   const nested = new Set<SessionId>();
   if (!allSessions.some((s) => s.ticket)) return { nodes, placement: { nested } };
@@ -87,13 +84,13 @@ export function placeTicketSessions(
     let sessions: SessionMeta[];
     if (node.tiers) {
       const nextTiers = node.tiers.map((tier) => {
-        const reordered = nestList(tier.sessions, leads, orchestratorNested, nested);
+        const reordered = nestList(tier.sessions, leads, nested);
         return reordered === tier.sessions ? tier : { ...tier, sessions: reordered };
       });
       if (nextTiers.some((t, i) => t !== node.tiers![i])) tiers = nextTiers;
       sessions = tiers === node.tiers ? node.sessions : nextTiers.flatMap((t) => t.sessions);
     } else {
-      sessions = nestList(node.sessions, leads, orchestratorNested, nested);
+      sessions = nestList(node.sessions, leads, nested);
     }
     if (sessions === node.sessions && tiers === node.tiers) return node;
     changed = true;

@@ -1,13 +1,13 @@
 // The sidebar's project scope picker — redesign "Graphite & Signal", Figma
 // "24 · Sidebar / Project scope picker" (134:4687; light 142:17085). Opened from
-// the scope chips' `+N ▾`; it replaces the flat ProjectMenu that chip opened
-// before. A search field (focused on open), the projects in tiers — Pinned ·
-// Active now · each project group · the rest — capped with "N more · type to
-// search", and "Manage projects…" in the footer. Selecting a project scopes the
-// roster to it (the store's switchProject, which also lands you inside it);
-// "All projects" stays the `All` chip beside the trigger.
+// the roster's scope control (FRAN-66). A search field (focused on open), "All
+// projects" — the way back out of a scope, since the control replaced the chip
+// that held it — then the projects in tiers — Pinned · Active now · each project
+// group · the rest — capped with "N more · type to search", and "Manage
+// projects…" in the footer. Selecting a project scopes the roster to it (the
+// store's switchProject, which also lands you inside it).
 //
-// The parent (ScopeChips) owns `open` and outside-click / Escape dismissal —
+// The parent (ScopeControl) owns `open` and outside-click / Escape dismissal —
 // it owns the ref that contains both the trigger and this panel.
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
@@ -23,6 +23,7 @@ import { Icon } from '../../ui/Icon';
 import { StateIcon } from '../../ui/StateIcon';
 import { safeCall } from '../projects/projects';
 import { SCOPE_ROW_LIMIT, flattenScopeTiers, projectScopeView, scopeFlyoutPlacement, type ScopeRow } from './project-scope';
+import { ALL_PROJECTS_LABEL } from './scope-control';
 import './project-scope.css';
 
 /** The sessions flyout's fixed width; its height is derived from its row count. */
@@ -50,7 +51,8 @@ export function ProjectScopePicker({ onClose, position }: { onClose: () => void;
   const togglePin = useProjectPins((s) => s.toggleProjectPin);
   const mounted = useMounted();
   const [query, setQuery] = useState('');
-  const [cursor, setCursor] = useState(0);
+  // Stop 0 is "All projects"; the cursor still opens on the first project, as ⏎ always did.
+  const [cursor, setCursor] = useState(1);
   const [flyoutRowId, setFlyoutRowId] = useState<string | null>(null);
   const [flyoutPosition, setFlyoutPosition] = useState<{ left: number; top: number } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -69,15 +71,20 @@ export function ProjectScopePicker({ onClose, position }: { onClose: () => void;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Hidden until the parent has measured where it goes, and a hidden field takes no focus.
+  const placed = position !== null;
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    if (placed) inputRef.current?.focus();
+  }, [placed]);
 
   // orchestrator FR-21: a pending plan needs you — its scope projects show the attention glyph.
   const fleets = useOrchestratorStore((s) => s.fleets);
   const view = projectScopeView(projects, groups, sessions, pinned, query, SCOPE_ROW_LIMIT, pendingOrchestratorIds(sessions, fleets));
   const rows = flattenScopeTiers(view);
-  const at = rows.length === 0 ? -1 : Math.min(cursor, rows.length - 1);
+  // While nothing is typed the list opens on "All projects": it takes stop 0 and the rows follow.
+  const lead = query.trim() === '' ? 1 : 0;
+  const stops = rows.length + lead;
+  const at = stops === 0 ? -1 : Math.min(cursor, stops - 1);
 
   useLayoutEffect(() => {
     listRef.current?.querySelector<HTMLElement>('.project-scope__row--cursor')?.scrollIntoView?.({ block: 'nearest' });
@@ -115,6 +122,11 @@ export function ProjectScopePicker({ onClose, position }: { onClose: () => void;
     switchProject(row.id);
   };
 
+  const pickAll = () => {
+    onClose();
+    switchProject(null);
+  };
+
   const pickSession = (row: ScopeRow, sessionId: SessionId) => {
     onClose();
     if (row.id !== activeProjectId) setActiveProjectId(row.id);
@@ -127,13 +139,14 @@ export function ProjectScopePicker({ onClose, position }: { onClose: () => void;
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      if (rows.length === 0) return;
+      if (stops === 0) return;
       const step = e.key === 'ArrowDown' ? 1 : -1;
-      setCursor((at + step + rows.length) % rows.length);
+      setCursor((at + step + stops) % stops);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      const row = rows[at];
-      if (row) pick(row);
+      const row = rows[at - lead];
+      if (lead === 1 && at === 0) pickAll();
+      else if (row) pick(row);
     }
   };
 
@@ -157,7 +170,7 @@ export function ProjectScopePicker({ onClose, position }: { onClose: () => void;
             aria-label="Find a project"
             onChange={(e) => {
               setQuery(e.target.value);
-              setCursor(0);
+              setCursor(e.target.value.trim() === '' ? 1 : 0);
             }}
           />
           <span className="project-scope__total">
@@ -167,12 +180,29 @@ export function ProjectScopePicker({ onClose, position }: { onClose: () => void;
       </div>
 
       <div ref={listRef} role="listbox" aria-label="Projects" className="scz project-scope__list">
+        {lead === 1 && (
+          <div
+            role="option"
+            aria-selected={activeProjectId === null}
+            className={['project-scope__row project-scope__row--all', at === 0 ? 'project-scope__row--cursor' : null, activeProjectId === null ? 'project-scope__row--current' : null]
+              .filter(Boolean)
+              .join(' ')}
+            onMouseEnter={() => setCursor(0)}
+            onClick={pickAll}
+          >
+            <span className="project-scope__state">
+              <Icon name="folder" size={12} />
+            </span>
+            <span className="project-scope__name truncate">{ALL_PROJECTS_LABEL}</span>
+            <span className="project-scope__count">{sessions.length}</span>
+          </div>
+        )}
         {rows.length === 0 && <div className="project-scope__empty">{projects.length === 0 ? 'No projects yet' : 'No matching projects'}</div>}
         {view.tiers.map((tier) => (
           <div key={tier.key} role="group" aria-label={tier.label}>
             <div className="project-scope__tier">{tier.label}</div>
             {tier.rows.map((row) => {
-              const i = rows.indexOf(row);
+              const i = rows.indexOf(row) + lead;
               const cls = ['project-scope__row'];
               if (i === at) cls.push('project-scope__row--cursor');
               if (row.id === activeProjectId) cls.push('project-scope__row--current');

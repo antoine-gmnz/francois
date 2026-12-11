@@ -15,6 +15,7 @@
 import type { SessionId, SessionMeta } from '../../contract/common';
 import { statusNeedsAttention } from '../../contract/fleet-board';
 import type { FleetState } from '../../contract/orchestrator';
+import { tokenMeter } from './fleet-cards';
 
 export type OrchestratorPhase =
   | { kind: 'pending'; planSize: number }
@@ -76,6 +77,45 @@ export function pendingOrchestratorIds(
   const out = new Set<SessionId>();
   for (const s of sessions) {
     if (s.orchestrator && fleets[s.id]?.pending) out.add(s.id);
+  }
+  return out;
+}
+
+/**
+ * FRAN-71 — the token budget is spent while the fleet still has work to do, so new spawns are held
+ * until you raise it. A fleet whose steps are all settled holds nothing: it has no more to ask.
+ */
+export function budgetHolds(fleet: FleetState | undefined): boolean {
+  return fleet !== undefined && tokenMeter(fleet.meters).reached && fleet.steps.some((s) => s.state === 'active' || s.state === 'queued');
+}
+
+/**
+ * The orchestrators the ROSTER lists under NEEDS YOU: a pending plan, or a spent budget. Wider than
+ * `pendingOrchestratorIds` on purpose — the badge, the rail, the focus walk and the notification
+ * still follow the plan alone.
+ */
+export function rosterAttentionIds(
+  sessions: readonly SessionMeta[],
+  fleets: Readonly<Record<SessionId, FleetState | undefined>>,
+): Set<SessionId> {
+  const out = pendingOrchestratorIds(sessions, fleets);
+  for (const s of sessions) if (s.orchestrator && budgetHolds(fleets[s.id])) out.add(s.id);
+  return out;
+}
+
+/**
+ * FRAN-70 — the orchestrators that are conducting: a step is active, or a child's turn is live. They
+ * read RUNNING between their own turns too, since what they run is still running.
+ */
+export function conductingOrchestratorIds(
+  sessions: readonly SessionMeta[],
+  fleets: Readonly<Record<SessionId, FleetState | undefined>>,
+): Set<SessionId> {
+  const live = new Set<SessionId>();
+  for (const s of sessions) if (s.parentId && (s.status === 'running' || s.status === 'starting')) live.add(s.parentId);
+  const out = new Set<SessionId>();
+  for (const s of sessions) {
+    if (s.orchestrator && (live.has(s.id) || fleets[s.id]?.steps.some((st) => st.state === 'active'))) out.add(s.id);
   }
   return out;
 }

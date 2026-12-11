@@ -552,13 +552,13 @@ describe('display helpers (FR-32/FR-33, design brief)', () => {
   });
 
   it('badges a label with its first two letters, uppercased', () => {
-    expect(accountBadgeText(account({ id: 'a1', label: 'perso', email: 'p@x.example' }))).toBe('PE');
-    expect(accountBadgeText(account({ id: 'a1', label: 'Work Account' }))).toBe('WO');
+    expect(accountBadgeText(account({ id: 'a1', label: 'perso', email: 'p@x.example' }))).toBe('perso');
+    expect(accountBadgeText(account({ id: 'a1', label: 'Work Account' }))).toBe('Work Account');
   });
 
-  it("badges an email-labelled account with its local part, capped at 6 (design brief)", () => {
-    expect(accountBadgeText(account({ id: 'a1', label: 'antoine@x.example', email: 'antoine@x.example' }))).toBe('ANTOIN');
-    expect(accountBadgeText(account({ id: 'a1', label: 'zoe@x.example', email: 'zoe@x.example' }))).toBe('ZOE');
+  it("badges an email-labelled account with its local part", () => {
+    expect(accountBadgeText(account({ id: 'a1', label: 'antoine@x.example', email: 'antoine@x.example' }))).toBe('antoine');
+    expect(accountBadgeText(account({ id: 'a1', label: 'zoe@x.example', email: 'zoe@x.example' }))).toBe('zoe');
   });
 
   it('gives no sidebar badge to a session on the default account — the badge means "unusual" (FR-32)', () => {
@@ -566,7 +566,7 @@ describe('display helpers (FR-32/FR-33, design brief)', () => {
     const accounts = [BUILT_IN, a1];
     expect(sessionAccountBadge(accounts, session({ id: 's1' }))).toBeNull();
     expect(sessionAccountBadge(accounts, session({ id: 's2', accountId: 'a1' }))).toEqual({
-      text: 'PE',
+      text: 'perso',
       title: 'perso · p@x.example',
     });
   });

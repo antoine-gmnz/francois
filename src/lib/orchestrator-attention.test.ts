@@ -5,11 +5,14 @@ import { describe, expect, it } from 'vitest';
 import type { SessionMeta, SessionStatus } from '../../contract/common';
 import type { FleetState, FleetStep, FleetStepState, PlanStep, SpawnPlan } from '../../contract/orchestrator';
 import {
+  budgetHolds,
+  conductingOrchestratorIds,
   needsYouCount,
   orchestratorPhase,
   orchestratorPillText,
   orchestratorRosterLine,
   pendingOrchestratorIds,
+  rosterAttentionIds,
   sessionNeedsYou,
   spawnPlanLabel,
 } from './orchestrator-attention';
@@ -169,5 +172,35 @@ describe('spawnPlanLabel', () => {
   it('names the ask the notification carries', () => {
     expect(spawnPlanLabel(3)).toBe('spawn 3 sessions');
     expect(spawnPlanLabel(1)).toBe('spawn 1 session');
+  });
+});
+
+describe('a spent token budget (FRAN-71)', () => {
+  const spent = { ...fleet().meters, tokensUsed: 3_000_000 };
+
+  it('holds the fleet while a step is active or queued', () => {
+    expect(budgetHolds(fleet({ meters: spent, steps: [step(1, 'done'), step(2, 'queued')] }))).toBe(true);
+    expect(budgetHolds(fleet({ meters: spent, steps: [step(1, 'active')] }))).toBe(true);
+  });
+
+  it('says nothing once every step settled, under budget, or without a fleet', () => {
+    expect(budgetHolds(fleet({ meters: spent, steps: [step(1, 'done'), step(2, 'failed')] }))).toBe(false);
+    expect(budgetHolds(fleet({ steps: [step(1, 'active')] }))).toBe(false);
+    expect(budgetHolds(undefined)).toBe(false);
+  });
+
+  it('puts the orchestrator in the roster’s NEEDS YOU without touching the app-wide rule', () => {
+    const fleets = { o1: fleet({ meters: spent, steps: [step(1, 'active')] }), o2: fleet({ orchestratorId: 'o2', pending: plan(1) }) };
+    const sessions = [orch('o1'), orch('o2')];
+    expect([...rosterAttentionIds(sessions, fleets)].sort()).toEqual(['o1', 'o2']);
+    expect([...pendingOrchestratorIds(sessions, fleets)]).toEqual(['o2']);
+  });
+});
+
+describe('conductingOrchestratorIds (FRAN-70)', () => {
+  it('names an orchestrator with an active step, or a child whose turn is live', () => {
+    const fleets = { o1: fleet({ steps: [step(1, 'active')] }), o2: fleet({ orchestratorId: 'o2', steps: [step(1, 'done', 'c2')] }) };
+    const sessions = [orch('o1'), orch('o2'), orch('o3'), child('c2', 'o2', 'running'), child('c3', 'o3', 'idle')];
+    expect([...conductingOrchestratorIds(sessions, fleets)].sort()).toEqual(['o1', 'o2']);
   });
 });

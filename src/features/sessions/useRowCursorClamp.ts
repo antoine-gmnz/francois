@@ -4,6 +4,8 @@ import type { ProjectId } from '../../../contract/common';
 /** A cursor stop — a session row, or any other row keyed by an id no session takes. */
 export interface CursorRow {
   id: string;
+  /** The session the row opens, when its id is not that session's own (a conductor's tree line). */
+  session?: { id: string } | null;
 }
 
 /** What the cursor remembers between renders: where it sat, and on whom. */
@@ -41,9 +43,18 @@ export function deriveRowCursor(
     return { index: anchor.index, cursoredId: visible[anchor.index].id };
   }
 
-  const activeIdx = visible.findIndex((session) => session.id === activeSessionId);
+  const activeIdx = visible.findIndex((row) => row.id === activeSessionId || (activeSessionId !== null && row.session?.id === activeSessionId));
   const index = activeIdx >= 0 ? activeIdx : 0;
   return { index, cursoredId: visible[index].id };
+}
+
+/**
+ * The cursor's anchor, held by the caller so the roster can read WHICH row is under the cursor
+ * while it decides what to fold (FRAN-69: that row never folds) — before the painted list the clamp
+ * below needs exists.
+ */
+export function useRowCursorAnchor(): [RowCursorAnchor, Dispatch<SetStateAction<RowCursorAnchor>>] {
+  return useState<RowCursorAnchor>({ index: 0, cursoredId: null });
 }
 
 /**
@@ -55,12 +66,11 @@ export function deriveRowCursor(
  * so the project-scope reset wins over the clamp on the same render.
  */
 export function useRowCursorClamp(
+  [anchor, setAnchor]: [RowCursorAnchor, Dispatch<SetStateAction<RowCursorAnchor>>],
   visible: readonly CursorRow[],
   activeSessionId: string | null,
   activeProjectId: ProjectId | null,
 ): [number, Dispatch<SetStateAction<number>>] {
-  const [anchor, setAnchor] = useState<RowCursorAnchor>({ index: 0, cursoredId: null });
-
   // The setter below runs from the j/k handlers, after render, and has to
   // re-anchor onto whichever session the new index lands on.
   const visibleRef = useRef(visible);
@@ -73,11 +83,11 @@ export function useRowCursorClamp(
         ? current
         : next;
     });
-  }, [visible, activeSessionId]);
+  }, [visible, activeSessionId, setAnchor]);
 
   useEffect(() => {
     setAnchor({ index: 0, cursoredId: null });
-  }, [activeProjectId]);
+  }, [activeProjectId, setAnchor]);
 
   const setRowCursor: Dispatch<SetStateAction<number>> = (action) => {
     setAnchor((current) => {

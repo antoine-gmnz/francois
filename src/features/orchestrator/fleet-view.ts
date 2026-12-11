@@ -15,43 +15,7 @@ import { formatContextTokens, formatElapsed } from '../../../contract/conversati
 import { formatRelativeTime, type SessionDerived } from '../../../contract/fleet-board';
 import type { FleetMeters, FleetState, FleetStep, PlanStep } from '../../../contract/orchestrator';
 import type { AskLine } from '../../lib/ask-line';
-import { fleetStepNumbers } from '../../lib/fleet-steps';
-
-export type FleetCardKind = 'active' | 'needsYou' | 'done' | 'failed' | 'queued';
-export type FleetAsk = 'approval' | 'question';
-
-export interface FleetCard {
-  key: string;
-  /** 1-based painted position. */
-  number: number;
-  step: FleetStep;
-  kind: FleetCardKind;
-  ask: FleetAsk | null;
-  /** The child session, or null before it exists / after it was removed. */
-  child: SessionMeta | null;
-}
-
-export function fleetCardKind(step: FleetStep, child: SessionMeta | undefined): { kind: FleetCardKind; ask: FleetAsk | null } {
-  if (step.state === 'queued') return { kind: 'queued', ask: null };
-  if (step.state === 'failed' || step.state === 'dropped') return { kind: 'failed', ask: null };
-  if (child?.status === 'awaiting_approval') return { kind: 'needsYou', ask: 'approval' };
-  if (child?.status === 'awaiting_input') return { kind: 'needsYou', ask: 'question' };
-  return { kind: step.state === 'done' ? 'done' : 'active', ask: null };
-}
-
-export function fleetCards(fleet: FleetState | undefined, sessions: readonly SessionMeta[]): FleetCard[] {
-  if (!fleet) return [];
-  const byId = new Map(sessions.map((s) => [s.id, s]));
-  const numbers = fleetStepNumbers(fleet);
-  const out: FleetCard[] = [];
-  for (const step of fleet.steps) {
-    const number = numbers.get(step.key);
-    if (number === undefined) continue; // dropped
-    const child = step.sessionId ? byId.get(step.sessionId) : undefined;
-    out.push({ key: step.key, number, step, ...fleetCardKind(step, child), child: child ?? null });
-  }
-  return out;
-}
+import { stepDeadDeps, type FleetAsk, type FleetCard } from '../../lib/fleet-cards';
 
 /**
  * FRAN-56 (TC-8): the fleet row's provider mark is alive only while its child is
@@ -97,23 +61,7 @@ export function fleetCountItems(counts: FleetCounts): { key: FleetCountKey; labe
   return COUNT_ORDER.filter((k) => counts[k] > 0).map((key) => ({ key, label: `${counts[key]} ${COUNT_WORD[key]}` }));
 }
 
-/** `950`, `12.3K`, `250K`, `1.2M`, `3M`. */
-export function formatTokenCount(n: number): string {
-  const trim = (v: number) => String(Math.round(v * 10) / 10);
-  if (n >= 1_000_000) return `${trim(n / 1_000_000)}M`;
-  if (n >= 1_000) return `${trim(n / 1_000)}K`;
-  return String(Math.max(0, Math.round(n)));
-}
-
 const ratio = (a: number, b: number) => (b > 0 ? Math.min(1, Math.max(0, a / b)) : 0);
-
-export const PARTIAL_USAGE_TITLE = "some sessions don't report usage";
-
-/** *Tokens* `used / budget` — `~` and a tooltip when some child reports no usage (FR-17, §7.5). */
-export function tokenMeter(m: FleetMeters): { text: string; fraction: number; title: string | null; reached: boolean } {
-  const text = `${m.tokensPartial ? '~' : ''}${formatTokenCount(m.tokensUsed)} / ${formatTokenCount(m.tokenBudget)}`;
-  return { text, fraction: ratio(m.tokensUsed, m.tokenBudget), title: m.tokensPartial ? PARTIAL_USAGE_TITLE : null, reached: m.tokensUsed >= m.tokenBudget };
-}
 
 /** *Parallel* `active / maxParallel`. */
 export function parallelMeter(m: FleetMeters): { text: string; fraction: number } {
@@ -149,9 +97,9 @@ export type QueuedTone = 'waits' | 'held' | 'blocked';
  */
 export function queuedLine(step: FleetStep, fleet: FleetState): { tone: QueuedTone; text: string } {
   const deps = step.afterKeys.map((k) => ({ key: k, step: fleet.steps.find((s) => s.key === k) }));
-  const dead = deps.filter((d) => !d.step || d.step.state === 'failed' || d.step.state === 'dropped');
+  const dead = stepDeadDeps(step, fleet);
   if (dead.length > 0) {
-    const names = dead.map((d) => d.step?.step.name ?? 'an unknown step');
+    const names = dead.map((d) => d?.step.name ?? 'an unknown step');
     return { tone: 'blocked', text: `Won't start on its own: ${joinNames(names)} did not finish` };
   }
   if (fleet.paused) return { tone: 'held', text: 'Held: fleet paused' };

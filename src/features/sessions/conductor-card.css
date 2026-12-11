@@ -1,0 +1,154 @@
+/* An orchestrator in the roster (ConductorCard.tsx) — Figma S3 417:44026 "Conductor", rows
+   415:42574. Conducting, it is the one framed card of the pane, holding its tree; waiting on you it
+   takes the attention tint like any other ask, with the tree under it. */
+.conductor--live {
+  overflow: hidden;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-8);
+  background: var(--bg-card);
+}
+.conductor--live > .roster-row {
+  border-radius: var(--radius-7);
+}
+.conductor--live > .roster-row:hover:not(.roster-row--selected) {
+  background: var(--bg-raised);
+}
+
+.conductor__line {
+  color: var(--text-secondary);
+  font: var(--type-small);
+}
+.conductor__line--conducting {
+  display: flex;
+  gap: var(--space-6);
+  min-width: 0;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.conductor__needs {
+  flex-shrink: 0;
+  color: var(--state-attention-text);
+}
+.conductor__names {
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+}
+
+/* A 14px line: a bar, then its figure. */
+.conductor__meterline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  height: 14px;
+}
+.conductor__figure {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.conductor__strip {
+  display: flex;
+  flex: 0 1 142px;
+  gap: 3px;
+  min-width: 0;
+}
+.conductor__step {
+  flex: 1 1 0;
+  min-width: 1px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line-strong);
+  transition: background-color 240ms var(--ease-calm);
+}
+.conductor__step--draft {
+  background: var(--tint-attention-line);
+}
+.conductor__step--done {
+  background: var(--state-success);
+}
+.conductor__step--needsYou {
+  background: var(--state-attention);
+}
+.conductor__step--active {
+  background: var(--state-running);
+}
+.conductor__step--blocked,
+.conductor__step--failed {
+  background: var(--state-danger);
+}
+.conductor__tokens {
+  flex: 0 1 96px;
+  background: var(--line-default);
+}
+.conductor__tokens:not(.meter--attention) .meter__fill {
+  background: var(--text-muted);
+}
+
+/* ── the tree: one 24px line per step behind a 1px rule ── */
+.conductor__tree {
+  margin: var(--space-4) 0 var(--space-6) 22px;
+  border-left: 1px solid var(--line-default);
+}
+.conductor__child {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: 24px;
+  padding: 0 var(--space-10);
+  border-radius: 0 var(--radius-5) var(--radius-5) 0;
+  overflow: hidden;
+}
+.conductor__child--open {
+  cursor: pointer;
+}
+.conductor__child--open:hover {
+  background: var(--bg-raised);
+}
+.conductor__child--selected,
+.conductor__child--selected:hover {
+  background: var(--bg-selected);
+}
+.conductor__child--cursor {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.conductor__child-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-secondary);
+  font: var(--type-small);
+}
+.conductor__child--needsYou .conductor__child-name {
+  color: var(--text-primary);
+}
+.conductor__child--queued .conductor__child-name,
+.conductor__child--blocked .conductor__child-name {
+  color: var(--text-muted);
+}
+.conductor__child-status {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.conductor__child--active .conductor__child-status {
+  color: var(--state-running);
+}
+.conductor__child--needsYou .conductor__child-status {
+  color: var(--state-attention-text);
+}
+.conductor__child--blocked .conductor__child-status,
+.conductor__child--failed .conductor__child-status {
+  color: var(--state-danger-text);
+}
+/* FRAN-72: a step that joins the fleet unfolds into the tree. */
+.conductor__child--unfold {
+  animation: conductor-unfold var(--dur-base) var(--ease-calm);
+}
+@keyframes conductor-unfold {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+}

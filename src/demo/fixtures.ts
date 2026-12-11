@@ -153,6 +153,8 @@ export const S_DOCS = 'sess-docs';
 // attention tint) and rate-limit (mid-turn, the running tint).
 export const S_AUTH_RETRY = 'sess-orbit-auth-retry';
 export const S_RATE_LIMIT = 'sess-orbit-rate-limit';
+// FRAN-73: waiting on a question since before the app opened — the roster reads it off the transcript.
+export const S_DOCS_PREVIEW = 'sess-docs-preview';
 
 // Spread into each session below rather than applied by a helper function:
 // a top-level CALL is a possible side effect, so Rollup would keep it — and
@@ -299,7 +301,98 @@ export const SESSIONS: SessionMeta[] = [
     lastActivityAt: T0 - (232) * MIN,
     errorMessage: 'npm run build exited 1 — see transcript',
   },
+  {
+    ...BASE,
+    id: S_DOCS_PREVIEW,
+    name: 'docs-preview',
+    cwd: '~/code/orbit/apps/docs',
+    projectId: PROJECT_ORBIT,
+    status: 'awaiting_input',
+    contextUsedTokens: 22_600,
+    startedAt: T0 - (31) * MIN,
+    lastActivityAt: T0 - (6) * MIN,
+  },
+  // FRAN-69: enough settled sessions for IDLE to fold its oldest ones.
+  {
+    ...BASE,
+    id: 'sess-old-1',
+    name: 'auth-spike',
+    cwd: '~/code/orbit',
+    projectId: PROJECT_ORBIT,
+    contextUsedTokens: 30_000,
+    startedAt: T0 - 1 * 24 * 60 * MIN,
+    lastActivityAt: T0 - 1 * 24 * 60 * MIN,
+  },
+  {
+    ...BASE,
+    id: 'sess-old-2',
+    name: 'worker-queue',
+    cwd: '~/code/orbit/services/worker',
+    projectId: PROJECT_ORBIT,
+    contextUsedTokens: 30_000,
+    startedAt: T0 - 2 * 24 * 60 * MIN,
+    lastActivityAt: T0 - 2 * 24 * 60 * MIN,
+  },
+  {
+    ...BASE,
+    id: 'sess-old-3',
+    name: 'cache-headers',
+    cwd: '~/code/orbit/apps/web',
+    projectId: PROJECT_ORBIT,
+    contextUsedTokens: 30_000,
+    startedAt: T0 - 3 * 24 * 60 * MIN,
+    lastActivityAt: T0 - 3 * 24 * 60 * MIN,
+  },
+  {
+    ...BASE,
+    id: 'sess-old-4',
+    name: 'flaky-e2e',
+    cwd: '~/code/orbit',
+    projectId: PROJECT_ORBIT,
+    contextUsedTokens: 30_000,
+    startedAt: T0 - 5 * 24 * 60 * MIN,
+    lastActivityAt: T0 - 5 * 24 * 60 * MIN,
+  },
+  {
+    ...BASE,
+    id: 'sess-old-5',
+    name: 'sdk-typings',
+    cwd: '~/code/orbit',
+    projectId: PROJECT_ORBIT,
+    contextUsedTokens: 30_000,
+    startedAt: T0 - 9 * 24 * 60 * MIN,
+    lastActivityAt: T0 - 9 * 24 * 60 * MIN,
+  },
+  {
+    ...BASE,
+    id: 'sess-old-6',
+    name: 'state-locking',
+    cwd: '~/code/infra',
+    projectId: PROJECT_INFRA,
+    contextUsedTokens: 30_000,
+    startedAt: T0 - 21 * 24 * 60 * MIN,
+    lastActivityAt: T0 - 21 * 24 * 60 * MIN,
+  },
 ];
+
+/** The question docs-preview waits on. */
+export const DOCS_QUESTION: ConversationBlock = {
+  kind: 'question',
+  blockId: 'q-docs-preview',
+  isStreaming: true,
+  state: 'pending',
+  questions: [
+    {
+      question: 'Which base branch should the preview deploy target?',
+      header: 'Base branch',
+      multiSelect: false,
+      options: [
+        { label: 'main', description: 'Preview against production docs' },
+        { label: 'next', description: 'Preview against the 0.47 docs' },
+      ],
+    },
+  ],
+};
 
 /** The session the demo opens on and animates. */
 export const ACTIVE_SESSION = S_API;

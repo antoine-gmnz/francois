@@ -17,7 +17,8 @@ import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { useStore } from '../../lib/store';
 import { StateIcon } from '../../ui/StateIcon';
 import type { StateKind } from '../../ui/state-kind';
-import { afterLabel, conductorSummary, fleetCards, needsYouNotices, stepWhere, watchingLine, type FleetCard } from './fleet-view';
+import { fleetCards, type FleetCard } from '../../lib/fleet-cards';
+import { afterLabel, conductorSummary, needsYouNotices, stepWhere, watchingLine } from './fleet-view';
 import { openChild } from './open-child';
 import './fleet.css';
 
