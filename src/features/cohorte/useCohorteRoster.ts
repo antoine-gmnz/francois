@@ -21,6 +21,6 @@ export function useCohorteRoster(sessions: readonly SessionMeta[], activeProject
       const r = pathKey(root);
       return r === scope || r.startsWith(`${scope}/`) || scope.startsWith(`${r}/`);
     };
-    return { bySession: model.bySession, orphans: model.orphans.filter((o) => inScope(o.root)) };
+    return { ...model, orphans: model.orphans.filter((o) => inScope(o.root)) };
   }, [sessions, detections, roots, activeProjectRoot]);
 }

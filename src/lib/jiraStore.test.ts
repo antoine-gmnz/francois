@@ -152,6 +152,16 @@ describe('useJiraStore', () => {
     expect(useJiraStore.getState().connection).toEqual(connected);
   });
 
+  it('hydrates the cohorte bridge settings with Jira on (jira-cohorte-bridge FR-22)', async () => {
+    const { useJiraStore, hydrateJira } = await import('./jiraStore');
+    useJiraStore.setState({ connection: null, settings: null, cohorte: null });
+    const bridge = { enabled: true, stages: [], todoCountsAsValidated: true, offerCohorteFirst: false, cp4FromJira: true };
+    replies = { jira_settings: { ok: true, data: settings }, jira_status: { ok: true, data: connected }, jira_cohorte_settings: { ok: true, data: bridge } };
+    await hydrateJira();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(useJiraStore.getState().cohorte).toEqual(bridge);
+  });
+
   it('Disconnect (enabled = false) turns every Jira surface off and hydrating never probes', async () => {
     const { useJiraStore, jiraEnabled, hydrateJira } = await import('./jiraStore');
     useJiraStore.setState({ connection: null, settings: null });

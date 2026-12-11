@@ -409,6 +409,29 @@ pub fn validate_host(
     })
 }
 
+/// [`validate_host`] with the mapped project's cohorte view read from the app (the cohorte caches
+/// only). The session side calls this, so `session` names `jira`, never `cohorte` (no cycle:
+/// `cohorte` already names `session`).
+pub fn validate_host_in_app(
+    app: &tauri::AppHandle,
+    input: CohorteHostInput,
+    settings: &JiraSettings,
+) -> Result<HostPlan, AppError> {
+    use tauri::Manager;
+    let project_root = settings
+        .project_for(project_of(input.ticket.key.trim()))
+        .and_then(|m| crate::project::name_and_root(app, &m.project_id).ok())
+        .map(|(_, r)| r);
+    let view = match (
+        project_root,
+        app.try_state::<crate::cohorte::CohorteState>(),
+    ) {
+        (Some(r), Some(state)) => crate::cohorte::view_for_dir(&state, &r),
+        _ => None,
+    };
+    validate_host(input, settings, view.as_ref())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

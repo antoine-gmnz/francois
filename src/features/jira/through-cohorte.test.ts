@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest';
+import type { CohorteActData, CohorteDetection } from '../../../contract/cohorte-native-v4';
+import type { Result, SessionMeta } from '../../../contract/common';
+import type { CohorteDraftData, JiraCohorteSettings } from '../../../contract/jira-cohorte-bridge';
+import { featureState, ticket } from '../cohorte/cohorte.testutil';
+import { bridgeOffer, cohorteLine, cohorteRowLine, defaultWorkMode, drivesTicket, fileThroughCohorte, previewRows, type FilingDeps } from './through-cohorte';
+
+const bridge: JiraCohorteSettings = { enabled: true, stages: [], todoCountsAsValidated: true, offerCohorteFirst: true, cp4FromJira: true };
+const detected: CohorteDetection = { state: 'detected', root: '/orbit', cli: { version: '4.2.0', path: '/bin/cohorte' }, supportedRange: '>=4.2.0 <5.0.0' };
+
+describe('bridgeOffer (FR-1)', () => {
+  it('offers Through cohorte only when Jira is ready, the bridge is on and cohorte is detected', () => {
+    expect(bridgeOffer('ready', bridge, detected, 'ORB-412')).toEqual({ root: '/orbit', version: '4.2.0' });
+    expect(bridgeOffer('no-mapping', bridge, detected, 'ORB-412')).toBeNull();
+    expect(bridgeOffer('ready', { ...bridge, enabled: false }, detected, 'ORB-412')).toBeNull();
+    expect(bridgeOffer('ready', null, detected, 'ORB-412')).toBeNull();
+    expect(bridgeOffer('ready', bridge, undefined, 'ORB-412')).toBeNull();
+    // cohorte < 4.2 or ≥ 5 is `cli-incompatible`; missing is `cli-missing` — no section either way.
+    expect(bridgeOffer('ready', bridge, { ...detected, state: 'cli-incompatible' }, 'ORB-412')).toBeNull();
+    expect(bridgeOffer('ready', bridge, { ...detected, state: 'cli-missing' }, 'ORB-412')).toBeNull();
+    expect(bridgeOffer('ready', bridge, detected, `${'A'.repeat(45)}-1`)).toBeNull();
+  });
+
+  it('selects Through cohorte first unless Settings says otherwise (FR-23)', () => {
+    const offer = bridgeOffer('ready', bridge, detected, 'ORB-412');
+    expect(defaultWorkMode(offer, bridge)).toBe('cohorte');
+    expect(defaultWorkMode(offer, { ...bridge, offerCohorteFirst: false })).toBe('session');
+    expect(defaultWorkMode(null, bridge)).toBe('session');
+  });
+});
+
+describe('cohorteLine (FR-7, Figma 67)', () => {
+  it('reads the autopilot round, CP4 on the requester, and an ask on you', () => {
+    const t = ticket({ id: 'orb-398-x', status: 'building', requester: 'Léa M.' });
+    const running = featureState({}, { phase: 'autopilot', rounds: 1 }, { drive: { pid: 1, log: '/l', running: true, tail: [] } });
+    expect(cohorteLine(t, running)).toEqual({ text: 'cohorte · autopilot · review round 1', tone: 'running' });
+    expect(cohorteLine({ ...t, status: 'acceptance' }, featureState({ code: 'none' }))).toEqual({ text: 'cohorte · CP4 · waiting on Léa M.', tone: 'neutral' });
+    expect(cohorteLine(t, featureState({ code: 'checkpoint' }, { checkpoint: { kind: 'cp1', reason: null, openedAt: '' } })).tone).toBe('attention');
+    expect(cohorteLine({ ...t, status: 'backlog' }, undefined)).toEqual({ text: 'cohorte · backlog', tone: 'neutral' });
+  });
+
+  it('drives the ticket while active (FR-10)', () => {
+    expect(drivesTicket(ticket({ status: 'framing' }), undefined)).toBe(true);
+    expect(drivesTicket(ticket({ status: 'done' }), undefined)).toBe(false);
+    expect(drivesTicket(ticket({ status: 'building' }), featureState({}, { phase: 'abandoned' }))).toBe(false);
+    expect(drivesTicket(null, undefined)).toBe(false);
+  });
+});
+
+describe('cohorteRowLine (Figma 67)', () => {
+  const t = ticket({ id: 'orb-405-cap', title: 'ORB-405 Cap the backoff', status: 'acceptance', requester: 'Léa M.' });
+  const roots = { '/orbit': { tickets: [t], features: {}, health: null, metrics: null, pollError: null, loaded: true } };
+  it("replaces the session status with the linked ticket's cohorte line", () => {
+    expect(cohorteRowLine('ORB-405', '/orbit', roots)).toEqual({ text: 'cohorte · CP4 · waiting on Léa M.', kind: 'idle', sessionId: '' });
+    expect(cohorteRowLine('ORB-406', '/orbit', roots)).toBeNull();
+    expect(cohorteRowLine('ORB-405', null, roots)).toBeNull();
+  });
+});
+
+describe('previewRows (FR-8)', () => {
+  const draft: CohorteDraftData = {
+    action: { verb: 'ticket-create', title: 'ORB-412 OAuth state retry', need: 'Jira ORB-412', type: 'bug', criteria: ['a', 'b', 'c'], requester: 'Léa M.', priority: 'high' },
+    expectedId: 'orb-412-oauth-state-retry',
+    folded: [],
+  };
+  it('maps each cohorte field to its Jira source, value and out of scope left empty', () => {
+    const rows = previewRows(draft, { type: 'Bug', priority: 'High' }, true);
+    expect(rows.map((r) => r.field)).toEqual(['type', 'need', 'criteria', 'requester', 'priority', 'value · out of scope', 'status']);
+    expect(rows[0].value).toBe('bug ← Jira Bug');
+    expect(rows[2].value).toBe('← the 3 acceptance criteria');
+    expect(rows[3].value).toBe('Léa M. ← reporter (accepts at CP4)');
+    expect(rows[5]).toEqual({ field: 'value · out of scope', value: 'left empty — the lead asks you at CP1', muted: true });
+    expect(rows[6].value).toMatch(/^backlog/);
+    expect(previewRows(draft, { type: 'Bug' }, false).slice(-1)[0].value).toMatch(/^validate/);
+  });
+});
+
+// ---------------------------------------------------------------- FR-9 filing
+
+const meta = { id: 'host-1', name: 'oauth-state-retry' } as SessionMeta;
+const ok = <T,>(data: T): Result<T> => ({ ok: true, data });
+const err = (code: string, message: string): Result<never> => ({ ok: false, error: { code, message } as never });
+const act = (id: string, title = 'ORB-412 OAuth state retry'): Result<CohorteActData> =>
+  ok({ exitCode: 0, feature: null, ticket: ticket({ id, title, status: 'validate' }) });
+
+function deps(over: Partial<FilingDeps> = {}): FilingDeps & { calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    create: async () => (calls.push('create'), act('orb-412-oauth-state-retry')),
+    confirmBacklog: async (id) => (calls.push(`confirm:${id}`), { ok: true }),
+    take: async (id) => (calls.push(`take:${id}`), ok({ exitCode: 0, feature: null, ticket: null })),
+    host: async (id) => (calls.push(`host:${id}`), ok(meta)),
+    ...over,
+  };
+}
+
+describe('fileThroughCohorte (FR-9)', () => {
+  it('runs create → the typed-yes strip → take → host, the id from the create document', async () => {
+    const d = deps();
+    const r = await fileThroughCohorte('ORB-412', true, d);
+    expect(r).toEqual({ ok: true, session: meta, cohorteId: 'orb-412-oauth-state-retry' });
+    expect(d.calls).toEqual(['create', 'confirm:orb-412-oauth-state-retry', 'take:orb-412-oauth-state-retry', 'host:orb-412-oauth-state-retry']);
+  });
+
+  it("accepts cohorte's -2 suffix", async () => {
+    const d = deps({ create: async () => act('orb-412-oauth-state-retry-2') });
+    expect((await fileThroughCohorte('ORB-412', true, d)).ok).toBe(true);
+  });
+
+  it('stops with JIRA_COHORTE_ID_MISMATCH when the created id does not carry the key', async () => {
+    const d = deps({ create: async () => act('oauth-state-retry', 'OAuth state retry') });
+    const r = await fileThroughCohorte('ORB-412', true, d);
+    expect(r).toMatchObject({ ok: false, step: 'create', code: 'JIRA_COHORTE_ID_MISMATCH', cohorteId: 'oauth-state-retry' });
+    expect(d.calls).toEqual([]);
+  });
+
+  it('stops when cohorte returns no ticket document', async () => {
+    const d = deps({ create: async () => ok({ exitCode: 0, feature: null, ticket: null }) });
+    expect(await fileThroughCohorte('ORB-412', true, d)).toMatchObject({ ok: false, step: 'create' });
+  });
+
+  it('nothing is taken without the typed yes: a cancelled or declined strip stops before take', async () => {
+    const d = deps({ confirmBacklog: async () => ({ ok: false }) });
+    const r = await fileThroughCohorte('ORB-412', true, d);
+    expect(r).toEqual({ ok: false, step: 'confirm', cohorteId: 'orb-412-oauth-state-retry', message: 'Filed in cohorte as orb-412-oauth-state-retry, waiting for CP0 there.' });
+    expect(d.calls.some((c) => c.startsWith('take') || c.startsWith('host'))).toBe(false);
+  });
+
+  it('a take refused (driven elsewhere) stops before the host', async () => {
+    const d = deps({ take: async () => err('COHORTE_DRIVEN_ELSEWHERE', 'Another process is driving this feature (pid 7).') });
+    const r = await fileThroughCohorte('ORB-412', true, d);
+    expect(r).toMatchObject({ ok: false, step: 'take', code: 'COHORTE_DRIVEN_ELSEWHERE' });
+    expect(d.calls.some((c) => c.startsWith('host'))).toBe(false);
+  });
+
+  it('a create failure stops at once', async () => {
+    const d = deps({ create: async () => err('COHORTE_CLI_FAILED', 'boom') });
+    expect(await fileThroughCohorte('ORB-412', true, d)).toMatchObject({ ok: false, step: 'create', message: 'boom' });
+  });
+
+  it('with To Do not counting as validated, skips the strip and take and only opens the host', async () => {
+    const d = deps();
+    expect((await fileThroughCohorte('ORB-412', false, d)).ok).toBe(true);
+    expect(d.calls).toEqual(['create', 'host:orb-412-oauth-state-retry']);
+  });
+});

@@ -6,7 +6,8 @@
 import { create } from 'zustand';
 import type { SessionId } from '../../contract/common';
 import type { JiraConnection, JiraEvent, JiraSettings, TicketWork } from '../../contract/jira-tickets';
-import { jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
+import type { JiraCohorteSettings } from '../../contract/jira-cohorte-bridge';
+import { jiraCohorteSettings, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
 
 /** FR-27: where a session's last report request stands. */
 export type ReportState =
@@ -18,6 +19,9 @@ export interface JiraStoreState {
   connection: JiraConnection | null;
   /** Null until hydrated. */
   settings: JiraSettings | null;
+  /** jira-cohorte-bridge FR-22/FR-23 — `jira.json` › `cohorte`; null until hydrated (the bridge stays off). */
+  cohorte: JiraCohorteSettings | null;
+  setCohorte: (c: JiraCohorteSettings) => void;
   /**
    * jira-tickets §10.4: the row count of the last list fetched in this app run (New task's
    * picker), for the roster footer (JI-6). Memory only; null until a list arrived.
@@ -46,6 +50,8 @@ export type HandBackDraft = { text: string; at: number } | { failed: 'busy' | 'n
 export const useJiraStore = create<JiraStoreState>((set) => ({
   connection: null,
   settings: null,
+  cohorte: null,
+  setCohorte: (cohorte) => set({ cohorte }),
   lastListCount: null,
   work: {},
   reports: {},
@@ -135,6 +141,11 @@ export async function hydrateJira(): Promise<boolean> {
   const st = useJiraStore.getState();
   if (settings?.ok) st.setSettings(settings.data);
   if (!(useJiraStore.getState().settings?.enabled ?? false)) return false;
+  void jiraCohorteSettings()
+    .then((r) => {
+      if (r.ok) useJiraStore.getState().setCohorte(r.data);
+    })
+    .catch(() => {});
   const connection = await jiraStatus().catch(() => null);
   if (connection?.ok) useJiraStore.getState().setConnection(connection.data);
   return connection?.ok ?? false;

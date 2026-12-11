@@ -10,10 +10,10 @@
 use super::orchestrator::CreatePreset;
 use super::ticket::ticket_session_ids;
 use crate::ipc::{ok, AppError, ErrorCode, IpcResult};
-use crate::jira::bridge::{validate_host, CohorteHostInput, HostPlan};
+use crate::jira::bridge::{validate_host_in_app, CohorteHostInput, HostPlan};
 use crate::session::Engine;
 use serde_json::Value;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 fn ipc_result<T: serde::Serialize>(r: IpcResult<T>) -> Result<T, AppError> {
     match r {
@@ -76,18 +76,7 @@ pub fn jira_cohorte_host(
         }))
         .map_err(|e| AppError::new(ErrorCode::InvalidInput, e.to_string()))?;
         let settings = crate::jira::current_settings(&app)?;
-        let project_root = settings
-            .project_for(crate::jira::project_of(input.ticket.key.trim()))
-            .and_then(|m| crate::project::name_and_root(&app, &m.project_id).ok())
-            .map(|(_, r)| r);
-        let view = match (
-            project_root,
-            app.try_state::<crate::cohorte::CohorteState>(),
-        ) {
-            (Some(r), Some(state)) => crate::cohorte::view_for_dir(&state, &r),
-            _ => None,
-        };
-        let plan = validate_host(input, &settings, view.as_ref())?;
+        let plan = validate_host_in_app(&app, input, &settings)?;
         let session = create(&app, &engine, &plan)?;
         // FR-20 (jira-tickets): the ticket's work record, created with its host.
         let _ = crate::jira::work_ensure(

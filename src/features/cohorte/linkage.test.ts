@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { CohorteDetection } from '../../../contract/cohorte-native-v4';
 import type { SessionMeta } from '../../../contract/common';
 import type { CohorteRootState } from '../../lib/cohorteStore';
-import { featureState } from './cohorte.testutil';
+import { featureState, ticket } from './cohorte.testutil';
 import { isWaitingOnYou, linkedFeature, rosterModel, sessionRoot } from './linkage';
 
 const session = (over: Partial<SessionMeta> & { id: string }): SessionMeta => ({ cwd: '/wt/t42', ...over }) as SessionMeta;
 const root = (...fs: ReturnType<typeof featureState>[]): CohorteRootState => ({
-  tickets: [],
+  tickets: fs.map((f) => ticket({ id: f.feature.ticketId, title: f.feature.title })),
   features: Object.fromEntries(fs.map((f) => [f.feature.id, f])),
   health: null,
   metrics: null,
@@ -57,6 +57,34 @@ describe('rosterModel (FR-35)', () => {
 
   it('shows nothing for a feature that is not waiting on you', () => {
     const m = rosterModel([], {}, { '/repo': root(featureState({ code: 'elsewhere' })) });
+    expect(m.orphans).toEqual([]);
+  });
+});
+
+// jira-cohorte-bridge FR-9b/FR-9c (FRAN-36): a host session carries the Jira ticket; its cohorte
+// feature is the one whose ticket carries the key (the prefix link), not a cwd/branch match.
+describe('linkedFeature through the Jira link (jira-cohorte-bridge FR-9b)', () => {
+  const ref = { id: '10042', key: 'ORB-412', url: 'u', summary: 's', type: 'Bug' };
+  const filed = featureState({ code: 'lead', word: 'lead' }, { id: 'orb-412-oauth-retry', ticketId: 'orb-412-oauth-retry', title: 'ORB-412 OAuth retry' });
+  it('links a ticket session to the feature of its cohorte ticket', () => {
+    const host = session({ id: 'h', cwd: '/repo', ticket: ref });
+    expect(linkedFeature(host, root(filed))).toBe(filed);
+  });
+  it('does not link on the prefix alone — the title must carry the key', () => {
+    const renamed = featureState({}, { id: 'orb-412-x', ticketId: 'orb-412-x', title: 'Renamed' });
+    expect(linkedFeature(session({ id: 'h', cwd: '/repo', ticket: ref }), root(renamed))).toBeNull();
+    expect(linkedFeature(session({ id: 'h', cwd: '/repo', ticket: { ...ref, key: 'ORB-41' } }), root(filed))).toBeNull();
+  });
+  it('puts a waiting host under its ask, and marks a host whose feature is being driven', () => {
+    const det2 = { '/repo': det };
+    const host = session({ id: 'h', cwd: '/repo', ticket: ref });
+    expect(rosterModel([host], det2, { '/repo': root(filed) }).bySession.get('h')?.ticket).toBe('orb-412-oauth-retry');
+    const driving = featureState({ code: 'none' }, { id: 'orb-412-oauth-retry', ticketId: 'orb-412-oauth-retry', title: 'ORB-412 OAuth retry' }, {
+      drive: { pid: 1, log: '/l', running: true, tail: [] },
+    });
+    const m = rosterModel([host], det2, { '/repo': root(driving) });
+    expect(m.bySession.has('h')).toBe(false);
+    expect(m.driving.has('h')).toBe(true);
     expect(m.orphans).toEqual([]);
   });
 });

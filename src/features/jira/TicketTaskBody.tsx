@@ -8,6 +8,11 @@
 // runs the start write if it was sent ticked — the single write seam (writes.rs, JI-4/JI-8). The
 // call can outlive the modal (JI-4 note 12): the modal hands the session over as soon as its
 // `session.meta` lands, and a failed write arrives later as a toast.
+//
+// jira-cohorte-bridge (JI-9, Figma 67): when the ticket's project has cohorte ≥ 4.2 and the bridge
+// is on, *How to work it* offers **Through cohorte** — ⌘⏎ then files the ticket in cohorte, opens
+// cohorte's own CP0 strip above the footer for the user to type `yes`, takes it, and opens the host
+// session (useThroughCohorte.ts). A ticket cohorte already drives has its Start write hidden (FR-10).
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppError, SessionMeta } from '../../../contract/common';
@@ -17,6 +22,7 @@ import { modelPickerProviderHeading } from '../../lib/account-selection';
 import { jiraGet, jiraList, jiraStart } from '../../lib/api';
 import { useModelCatalog } from '../../lib/hooks/useModelCatalog';
 import { useMounted } from '../../lib/hooks/useMounted';
+import { useCohorteStore } from '../../lib/cohorteStore';
 import { useJiraStore } from '../../lib/jiraStore';
 import { useStore } from '../../lib/store';
 import { showToast } from '../../lib/toast';
@@ -24,12 +30,17 @@ import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { ModelCatalogStatus } from '../../ui/ModelCatalogStatus';
 import { Switch } from '../../ui/Switch';
+import ConfirmStrip from '../cohorte/ConfirmStrip';
+import { openFeature } from '../cohorte/actions';
 import ModelPicker from '../sessions/ModelPicker';
 import { isStartChord } from '../sessions/new-task';
 import { isValidBranchName } from '../sessions/worktree';
 import { requestJiraSettings } from './settings-request';
 import { TicketKey } from './TicketKey';
 import { TicketRow } from './TicketRow';
+import { ThroughCohorte } from './ThroughCohorte';
+import { cohorteRowLine, filingFooter } from './through-cohorte';
+import { useThroughCohorte } from './useThroughCohorte';
 import {
   briefProblem,
   detailMetaLine,
@@ -149,6 +160,15 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
   const visible = useMemo(() => filterTickets(tickets, query), [tickets, query]);
   const now = Date.now();
   const projectName = (id: string) => projects.find((p) => p.id === id)?.name ?? null;
+  // Figma 67: a row cohorte already has shows its cohorte line (bridge on, project detected).
+  const bridgeOn = useJiraStore((s) => s.cohorte?.enabled ?? false);
+  const cohorteRoots = useCohorteStore((s) => s.roots);
+  const detections = useCohorteStore((s) => s.detections);
+  const cohorteRootOf = (projectId: string): string | null => {
+    const root = projects.find((p) => p.id === projectId)?.root;
+    const d = root ? detections[root] : undefined;
+    return bridgeOn && d?.state === 'detected' && d.root ? d.root : null;
+  };
 
   useEffect(() => {
     setCursor((c) => (visible.length === 0 ? -1 : Math.min(Math.max(c, 0), visible.length - 1)));
@@ -207,13 +227,33 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
   const briefErr = draft ? briefProblem(draft.brief) : null;
   const nameErr = draft ? sessionNameProblem(draft.sessionName) : null;
   const branchErr = draft && !isValidBranchName(draft.branch.trim()) ? 'Invalid branch name' : null;
-  const canStart = !!ticket && !!draft && !briefErr && !nameErr && !branchErr && !submitting && !!project?.rootExists;
+  const tc = useThroughCohorte('ready', ticket, project, draft?.sessionName ?? '');
+  // FR-10: cohorte drives this ticket — the start write is off (the core refuses it too).
+  const cohorteDrives = tc.linked?.active ?? false;
+  const canStart = tc.filing
+    ? !!ticket && !!draft && !nameErr && tc.draft.phase === 'ok' && !tc.step && !submitting && !!project?.rootExists
+    : !!ticket && !!draft && !briefErr && !nameErr && !branchErr && !submitting && !!project?.rootExists;
+
+  // FR-9: Take <KEY> with the lead. Stops at the first failure; the reason stays in the footer.
+  const fileWithCohorte = async () => {
+    setSubmitting(true);
+    setSubmitError(null);
+    const meta = await tc.run();
+    if (!mounted.current) return;
+    if (meta) {
+      onCreated(meta);
+      onClose();
+      return;
+    }
+    setSubmitting(false);
+  };
 
   const start = async () => {
     if (!canStart || !ticket || !draft || !plan) return;
+    if (tc.filing) return void fileWithCohorte();
     setSubmitting(true);
     setSubmitError(null);
-    const input = startInput(ticket, draft, { modelId, modelTouched }, plan, startTicked);
+    const input = startInput(ticket, draft, { modelId, modelTouched }, plan, startTicked && !cohorteDrives);
     const before = new Set(useStore.getState().sessions.map((s) => s.id));
     let handed = false;
     const hand = (meta: SessionMeta) => {
@@ -247,6 +287,9 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
   // ---- keys: list navigation, ⌘⏎, Esc (the body owns them while shown, like Orchestrator)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // While a filing runs, the keys belong to cohorte's strip (its own Esc cancels it, Enter
+      // submits what was typed) — never close the modal or file a second ticket under it.
+      if (tc.step) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
         onClose();
@@ -348,7 +391,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
                 id={`ticket-row-${i}`}
                 ticket={t}
                 meta={ticketMetaLine(t, projectName(t.projectId))}
-                worked={workedLine(t.id, sessions, now)}
+                worked={cohorteRowLine(t.key, cohorteRootOf(t.projectId), cohorteRoots) ?? workedLine(t.id, sessions, now)}
                 selected={t.key === selectedKey}
                 cursor={i === cursor}
                 onSelect={() => {
@@ -410,64 +453,80 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
               {ticket.movedTo && <p className="ticket-task__hint">Moved to {ticket.movedTo}</p>}
               <h3 className="ticket-task__summary">{ticket.summary}</h3>
 
-              <div className="ticket-task__section-head">
-                <span className="ticket-task__eyebrow">Brief — the session's first message</span>
-                <button type="button" className="ticket-task__link" onClick={() => setEditingBrief(!editingBrief)}>
-                  {editingBrief ? 'Done' : 'Edit'}
-                </button>
-              </div>
-              {editingBrief ? (
-                <textarea
-                  className="ticket-task__brief ticket-task__brief--edit"
-                  aria-label="Brief"
-                  value={draft.brief}
-                  autoFocus
-                  onChange={(e) => setDraft({ ...draft, brief: e.target.value })}
-                />
+              {tc.filing ? (
+                <>
+                    <span className="ticket-task__eyebrow">The ticket</span>
+                    <div className="ticket-task__brief" tabIndex={0} aria-label="The ticket">
+                      {ticket.description || ticket.summary}
+                    </div>
+                    <p className="ticket-task__hint">Read from Jira. Attachments stay there.</p>
+                </>
               ) : (
-                <div className="ticket-task__brief" tabIndex={0} aria-label="Brief">
-                  {draft.brief}
-                </div>
+                <>
+                  <div className="ticket-task__section-head">
+                    <span className="ticket-task__eyebrow">Brief — the session's first message</span>
+                    <button type="button" className="ticket-task__link" onClick={() => setEditingBrief(!editingBrief)}>
+                      {editingBrief ? 'Done' : 'Edit'}
+                    </button>
+                  </div>
+                  {editingBrief ? (
+                    <textarea
+                      className="ticket-task__brief ticket-task__brief--edit"
+                      aria-label="Brief"
+                      value={draft.brief}
+                      autoFocus
+                      onChange={(e) => setDraft({ ...draft, brief: e.target.value })}
+                    />
+                  ) : (
+                    <div className="ticket-task__brief" tabIndex={0} aria-label="Brief">
+                      {draft.brief}
+                    </div>
+                )}
+                {briefErr && <p className="ticket-task__error">{briefErr}</p>}
+                <p className="ticket-task__hint">
+                  Built from the description, its acceptance criteria and {ticket.comments.length}{' '}
+                  {ticket.comments.length === 1 ? 'comment' : 'comments'}. Attachments stay in Jira.
+                </p>
+                </>
               )}
-              {briefErr && <p className="ticket-task__error">{briefErr}</p>}
-              <p className="ticket-task__hint">
-                Built from the description, its acceptance criteria and {ticket.comments.length}{' '}
-                {ticket.comments.length === 1 ? 'comment' : 'comments'}. Attachments stay in Jira.
-              </p>
 
-              <div className="ticket-task__fields">
-                <div className="ticket-task__field">
-                  <span className="ticket-task__label">Project</span>
-                  <div className="ticket-task__readonly">
-                    <span>{project?.name ?? 'Unknown project'}</span>
-                    {project && <span className="ticket-task__readonly-path truncate">{project.root}</span>}
+              <ThroughCohorte tc={tc} ticket={ticket} projectName={project?.name ?? ''} onOpen={onClose} />
+
+              {!tc.filing && (
+                <div className="ticket-task__fields">
+                  <div className="ticket-task__field">
+                    <span className="ticket-task__label">Project</span>
+                    <div className="ticket-task__readonly">
+                      <span>{project?.name ?? 'Unknown project'}</span>
+                      {project && <span className="ticket-task__readonly-path truncate">{project.root}</span>}
+                    </div>
+                  </div>
+                  <label className="ticket-task__field ticket-task__field--grow">
+                    <span className="ticket-task__label">Branch, in a dedicated worktree</span>
+                    <input
+                      className="ticket-task__input ticket-task__input--mono"
+                      aria-label="Branch"
+                      value={draft.branch}
+                      onChange={(e) => setDraft({ ...draft, branch: e.target.value, branchTouched: true })}
+                    />
+                  </label>
+                  <div className="ticket-task__field ticket-task__field--model">
+                    <span className="ticket-task__label">Model</span>
+                    <ModelPicker
+                      models={models}
+                      modelId={modelId}
+                      loading={modelsLoading}
+                      providerHeading={providerHeading}
+                      onChange={(id) => {
+                        setModelId(id);
+                        setModelTouched(true);
+                      }}
+                    />
+                    <ModelCatalogStatus state={catalogState} />
                   </div>
                 </div>
-                <label className="ticket-task__field ticket-task__field--grow">
-                  <span className="ticket-task__label">Branch, in a dedicated worktree</span>
-                  <input
-                    className="ticket-task__input ticket-task__input--mono"
-                    aria-label="Branch"
-                    value={draft.branch}
-                    onChange={(e) => setDraft({ ...draft, branch: e.target.value, branchTouched: true })}
-                  />
-                </label>
-                <div className="ticket-task__field ticket-task__field--model">
-                  <span className="ticket-task__label">Model</span>
-                  <ModelPicker
-                    models={models}
-                    modelId={modelId}
-                    loading={modelsLoading}
-                    providerHeading={providerHeading}
-                    onChange={(id) => {
-                      setModelId(id);
-                      setModelTouched(true);
-                    }}
-                  />
-                  <ModelCatalogStatus state={catalogState} />
-                </div>
-              </div>
-              {branchErr && <p className="ticket-task__error">{branchErr}</p>}
+              )}
+              {branchErr && !tc.filing && <p className="ticket-task__error">{branchErr}</p>}
               {project && !project.rootExists && <p className="ticket-task__error">The project's folder is missing — fix it in Settings › Projects.</p>}
 
               <p className="ticket-task__hint ticket-task__mapping">
@@ -483,7 +542,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
               </p>
               {nameErr && <p className="ticket-task__error">{nameErr}</p>}
 
-              {plan.shown && (
+              {plan.shown && !tc.filing && !cohorteDrives && (
                 <div className="ticket-task__writes">
                   <span className="ticket-task__eyebrow">When work starts — writes to Jira</span>
                   <div className={plan.disabled ? 'ticket-task__write ticket-task__write--disabled' : 'ticket-task__write'}>
@@ -507,13 +566,39 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
         </div>
       </div>
 
+      {tc.step === 'confirm' && tc.offer && (
+        <div className="through-cohorte__strip">
+          <ConfirmStrip root={tc.offer.root} />
+        </div>
+      )}
       <div className="new-task__footer">
-        <span className={submitError ? 'new-task__footer-note new-task__footer-note--error' : 'new-task__footer-note'}>
-          {submitError ? submitError.message : 'Nothing is written to Jira until you start.'}
-        </span>
+        {tc.result && tc.filing ? (
+          <span className="new-task__footer-note new-task__footer-note--error">
+            {tc.result.message}
+            {tc.result.cohorteId && tc.offer && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className="ticket-task__link"
+                  onClick={() => {
+                    onClose();
+                    openFeature(tc.offer!.root, tc.result!.cohorteId!);
+                  }}
+                >
+                  Open in cohorte
+                </button>
+              </>
+            )}
+          </span>
+        ) : (
+          <span className={submitError ? 'new-task__footer-note new-task__footer-note--error' : 'new-task__footer-note'}>
+            {submitError ? submitError.message : tc.filing ? filingFooter(tc.title) : 'Nothing is written to Jira until you start.'}
+          </span>
+        )}
         <Button onClick={onClose}>Cancel</Button>
         <Button variant="primary" shortcut="⌘⏎" onClick={() => void start()} disabled={!canStart} busy={submitting}>
-          {ticket ? `Start work on ${ticket.key}` : 'Start work'}
+          {ticket ? (tc.filing ? `Take ${ticket.key} with the lead` : `Start work on ${ticket.key}`) : 'Start work'}
         </Button>
       </div>
     </>

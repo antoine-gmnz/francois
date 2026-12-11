@@ -28,6 +28,8 @@ import { useSessionPull } from '../github/useSessionPull';
 import { requestHandBack } from './hand-back-request';
 import { TicketKey } from './TicketKey';
 import { requestTicketTask } from './ticket-task-request';
+import { openFeature } from '../cohorte/actions';
+import { useCohorteDrives } from './useThroughCohorte';
 import {
   criteriaCounter,
   criterionView,
@@ -56,6 +58,9 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
   const [pending, setPending] = useState<number | null>(null);
   // FR-28: the PR on this session's branch (the Changes card's own lookup) until FR-38 fills `pr`.
   const { pull } = useSessionPull(session.id, session.cwd);
+  // jira-cohorte-bridge FR-10: cohorte drives this ticket — its writes are off, Hand back becomes
+  // Open in the cohorte view.
+  const drives = useCohorteDrives(session);
   // FR-11b: turned off, the hand-back write surface goes.
   const writesOn = useJiraStore(jiraEnabled);
 
@@ -185,7 +190,12 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
 
         <Comments read={read} />
       </SidePanelBody>
-      {writesOn && (
+      {drives ? (
+        <SidePanelFooter>
+          <Button onClick={() => openFeature(drives.root, drives.linked.ticket.id)}>Open in the cohorte view</Button>
+          <span className="ticket-tab__foot">cohorte drives {ticket.key}: Francois's own Start and Hand back writes are off for it.</span>
+        </SidePanelFooter>
+      ) : writesOn && (
         <SidePanelFooter>
           <Button variant={suggested ? 'primary' : 'secondary'} onClick={handBack}>
             Hand back {ticket.key}…

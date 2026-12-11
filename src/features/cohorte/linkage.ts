@@ -4,6 +4,7 @@
 
 import type { CohorteDetection, CohorteFeatureState, CohorteWaitingCode } from '../../../contract/cohorte-native-v4';
 import type { SessionMeta } from '../../../contract/common';
+import { findCohorteTicket } from '../../lib/cohorte-jira-link';
 import { pathKey } from '../../lib/path';
 import type { CohorteRootState } from '../../lib/cohorteStore';
 import { askLine } from './waiting-card';
@@ -29,8 +30,21 @@ export function linkedFeature(session: SessionMeta, root: CohorteRootState | und
   return (
     features.find((f) => f.feature.worktree !== null && (pathKey(f.feature.worktree) === cwd || pathKey(f.feature.worktree) === wt)) ??
     features.find((f) => branch !== null && f.feature.branch !== null && f.feature.branch === branch) ??
-    null
+    ticketFeature(session, root)
   );
+}
+
+/**
+ * jira-cohorte-bridge FR-9b: a session that works a Jira ticket (a host, or a plain session on
+ * that ticket) is linked to the feature of the cohorte ticket carrying its key (FR-3's prefix +
+ * title rule) — cohorte drives it in its own worktree, so no cwd/branch match exists.
+ */
+export function ticketFeature(session: Pick<SessionMeta, 'ticket'>, root: CohorteRootState): CohorteFeatureState | null {
+  if (!session.ticket) return null;
+  const found = findCohorteTicket(session.ticket.key, root.tickets);
+  if (!found) return null;
+  const id = found.ticket.id;
+  return root.features[id] ?? Object.values(root.features).find((f) => f.feature.ticketId === id) ?? null;
 }
 
 export interface CohorteRosterAsk {
@@ -44,6 +58,8 @@ export interface CohorteRosterModel {
   bySession: Map<string, CohorteRosterAsk>;
   /** waiting features with no linked session: a project-level row each */
   orphans: Array<CohorteRosterAsk & { feature: CohorteFeatureState }>;
+  /** jira-cohorte-bridge FR-9c: sessions whose linked feature is being driven (not waiting on you) — RUNNING. */
+  driving: Set<string>;
 }
 
 export function rosterModel(
@@ -52,12 +68,17 @@ export function rosterModel(
   roots: Readonly<Record<string, CohorteRootState>>,
 ): CohorteRosterModel {
   const bySession = new Map<string, CohorteRosterAsk>();
+  const driving = new Set<string>();
   const claimed = new Set<string>();
   for (const s of sessions) {
     const root = sessionRoot(s, detections);
     if (!root) continue;
     const f = linkedFeature(s, roots[root]);
-    if (!f || !isWaitingOnYou(f.waiting.code)) continue;
+    if (!f) continue;
+    if (!isWaitingOnYou(f.waiting.code)) {
+      if (f.drive?.running) driving.add(s.id);
+      continue;
+    }
     bySession.set(s.id, { root, ticket: f.feature.ticketId, line: askLine(f) });
     claimed.add(`${root}\u0000${f.feature.ticketId}`);
   }
@@ -68,5 +89,5 @@ export function rosterModel(
       orphans.push({ root, ticket: f.feature.ticketId, line: askLine(f), feature: f });
     }
   }
-  return { bySession, orphans };
+  return { bySession, orphans, driving };
 }
