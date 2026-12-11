@@ -95,6 +95,8 @@ export interface ConversationViewProps {
   aboveComposer?: ReactNode;
   composerPlaceholder?: string;
   onRenderedBlocks?: (blocks: readonly ConversationBlock[]) => void;
+  /** FRAN-56: a role name the reply header shows in place of the vendor's (`Orchestrator`). */
+  speakerName?: string;
   /**
    * jira-cohorte-bridge FR-9c — a line pinned above the transcript (a cohorte host's *cohorte
    * drives <KEY> in its own worktree*). Filled by the app shell, so this feature names no other.
@@ -118,6 +120,7 @@ export default function ConversationView({
   aboveComposer,
   composerPlaceholder,
   onRenderedBlocks,
+  speakerName,
   pinned,
 }: ConversationViewProps) {
   const meta = useSessionMeta(sessionId);
@@ -126,8 +129,8 @@ export default function ConversationView({
   const userInitials = useMemo(() => userTurnInitials(accounts, meta?.accountId), [accounts, meta?.accountId]);
   // FRAN-44: memoised on its inputs so every Turn keeps the same object reference.
   const speaker = useMemo(
-    () => assistantSpeaker(accounts, meta?.agentRuntime, meta?.accountId),
-    [accounts, meta?.agentRuntime, meta?.accountId],
+    () => assistantSpeaker(accounts, meta?.agentRuntime, meta?.accountId, speakerName),
+    [accounts, meta?.agentRuntime, meta?.accountId, speakerName],
   );
   const {
     state,
