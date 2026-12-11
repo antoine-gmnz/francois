@@ -20,7 +20,7 @@ import { useHeldCp4 } from './useHeldCp4';
 import { pendingQuestions } from './agent-output';
 import { cardKey } from './feature-view';
 import QuestionChoices from './QuestionChoices';
-import { choicesOf, noteFor, pickOption, readQuestions, type Picks } from './question-choices';
+import { askedBesideChoices, choicesOf, choicesSignature, noteFor, pickOption, picksFor, readQuestions, type Picks } from './question-choices';
 import RunQuestions from './RunQuestions';
 import { useCohorteRun } from './useCohorteRun';
 import TerminalAnswer from './TerminalAnswer';
@@ -77,8 +77,11 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
   const items = readQuestions(state.waiting.questions);
   const choices = choicesOf(items);
   const texts = items.flatMap((i) => (i.kind === 'text' ? [i.text] : []));
-  const [picks, setPicks] = useState<Picks>({});
-  const pick = (q: number, label: string, multi: boolean) => setPicks((p) => pickOption(p, q, label, multi));
+  // picks belong to one question set: a new question never inherits the last one's pick
+  const sig = choicesSignature(choices);
+  const [heldPicks, setHeldPicks] = useState<{ sig: string; picks: Picks }>({ sig, picks: {} });
+  const picks = picksFor(heldPicks, sig);
+  const pick = (q: number, label: string, multi: boolean) => setHeldPicks((h) => ({ sig, picks: pickOption(picksFor(h, sig), q, label, multi) }));
   const hasDate = Boolean(state.feature.checkpoint?.openedAt);
   const age = waitingAge(state, useElapsedClock(hasDate, AGE_TICK_MS));
   // The agent's own questions live only in its run record (AskUserQuestion): read it
@@ -93,7 +96,8 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
     stamp: f.updatedAt,
     live: false,
   });
-  const asked = asksInWords ? pendingQuestions(agentRun) : null;
+  // one picker per question: the run's copy of a question already shown as choices goes
+  const asked = asksInWords ? askedBesideChoices(pendingQuestions(agentRun), choices) : null;
   const setNote = (v: string) => useCohorteStore.getState().setDraft(key, v);
   // jira-cohorte-bridge FR-20c: the requester answered in Jira — the CP4 card proposes her answer.
   const held = useHeldCp4(root, ticket);
@@ -125,11 +129,13 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
 
   // Cohorte's generic "waits for your reply" says nothing once the agent's own questions show.
   const reason = cardReason(state);
-  const { title: reasonTitle, context } = splitReason(asked && reason && GENERIC_WAIT.test(reason) ? null : reason);
+  const shownReason = asked && reason && GENERIC_WAIT.test(reason) ? null : reason;
+  // a failure is not an ask: its message stays plain text rather than a title
+  const { title: reasonTitle, context } = kind === 'failed' ? { title: '', context: shownReason } : splitReason(shownReason);
   // CL-2: a choice repeats the reason's question as its own title — say it once.
   const title = choices.some((q) => q.question.trim() === reasonTitle) ? '' : reasonTitle;
   const failure = kind === 'failed' && f.error && f.error !== reason ? f.error : null;
-  const rule = noteRule(kind);
+  const rule = noteRule(kind, { choices: choices.length > 0 && !atTerminal });
   const hintBefore = confirmHintBefore(ordered);
   const cls = `cohorte-card cohorte-card--${kind}${compact ? ' cohorte-card--compact' : ''}`;
   const buttons = ordered.map((a) => (

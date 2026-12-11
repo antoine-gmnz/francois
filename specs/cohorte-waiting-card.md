@@ -52,20 +52,26 @@ options as choices instead of raw text.
   review`; cp4 `Checkpoint 4 · acceptance`; merge `Ready to merge`; elsewhere `Driven elsewhere`;
   failed `Failed`; other / none `Waiting on you`. Icon (`StateIcon` kind): `question` for lead / cp2,
   `approval` for cp0 / cp1 / cp3 / cp4 / merge / other, `failed` for failed, `idle` for
-  elsewhere / none. The label is followed by the feature's `phase` in grey.
+  elsewhere / none. The label is followed by the feature's `phase` in grey (`phaseNote`), except
+  when the phase only repeats the checkpoint (`checkpoint`, `cp0`–`cp4`). The run record's
+  "The lead asks" sub-label goes (the heading says it); "The agent asks" stays.
 - **FR-2** `splitReason(text)` → `{ title, context }`, pure:
   - trimmed empty / null → `{ title: '', context: null }`;
+  - a line break always ends a sentence, and the context keeps its line breaks;
   - a leading `<step> asks:` prefix (Cohorte's `fix asks: …`) and leading dashes in the context are dropped;
   - the title is the **first question** (the first sentence ending in `?`) if there is one, else the
     **first sentence**; sentences end at `.`, `?` or `!` followed by whitespace or the end;
   - the context is everything else, in order, trimmed — `null` when nothing is left (one sentence = no context).
-- **FR-3** The reason is `waiting.reason`, else `checkpoint.reason` (unchanged). The generic
+- **FR-3** The reason is `waiting.reason`, else `checkpoint.reason` (unchanged). A `failed`
+  card is not split: its message stays plain context, with no title. The generic
   `The lead waits for your reply.` is still hidden once the run's own questions show.
 - **FR-4** The answer zone holds the reply box and a footer: the rule on the left
   (`noteRule(kind)`), the buttons on the right. Rules: lead `Required — the lead reads it as-is`;
   cp1 `Required for Approve and for Correct — Cohorte keeps them as your validation`; cp2
-  `Required — the chosen option is sent first, your words after it`. Kinds without a note keep a
-  plain button row.
+  `Required — the chosen option is sent first, your words after it` when pickable choices show,
+  else `Required — Cohorte records your words`. Kinds without a note keep a plain button row.
+  `orderActions` lays the buttons out with the answer rightmost: `…` confirms, then relays, then
+  the primary.
 - **FR-5** `buttonKind(cardKind, action)`: a `primary`-tier action on a kind that waits on the
   person (lead, cp0–cp4, merge, other) renders as `attention`; `failed`'s Retry stays `primary`;
   `secondary` / `danger` are unchanged.
@@ -86,13 +92,17 @@ options as choices instead of raw text.
 - **FR-10** A choice renders its `header` as a `Tag`, its `question` as the title, and one row per
   option: a radio (single) or a `☐`/`☑` box (multiSelect), label + description. A selected row has
   `--bg-selected` and a violet (`--state-attention`) outline. When the reason's title repeats a
-  choice's question, the reason title is not shown twice.
+  choice's question, the reason title is not shown twice; a run-record question
+  (`RunQuestions`) already shown as choices is dropped (`askedBesideChoices`), so one question
+  never has two pickers.
 - **FR-11** `pickOption(picks, qIndex, label, multi)` toggles a pick; `composeNote(picks, questions,
   words)` → `"<option> — <words>"` (multi-select labels joined by `, `, several questions joined by
-  `; `); no pick → the words alone. Only **Continue** sends the composed note; Correct / Reframe…
+  `; `); no pick → the words alone. Only labels that are still options of that question are
+  sent, and picks are held per question set (`choicesSignature` / `picksFor`), so a new
+  question never inherits the last one's pick. Only **Continue** sends the composed note; Correct / Reframe…
   send the words. `canRun` still reads the typed words, so a pick with an empty note leaves
   Continue disabled.
-- **FR-12** Exports for CL-6: `splitReason`, `cardHeading`, `waitingAge`, `readQuestions`,
+- **FR-12** Exports for CL-6: `splitReason`, `cardHeading`, `phaseNote`, `waitingAge`, `readQuestions`,
   `composeNote` (`waiting-card.ts` / `question-choices.ts`), and the components `WaitingCardHead`
   (icon · label · phase · age · title · context) and `QuestionChoices`.
 - **FR-13** The terminal-only variant (`answeredAtTerminal`) keeps its command + Copy block; its

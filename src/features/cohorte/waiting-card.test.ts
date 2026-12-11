@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { featureState } from './cohorte.testutil';
-import { actErrorMessage, answeredAtTerminal, askLine, buttonKind, canRun, cardActions, cardBody, cardHeading, cardKind, confirmHintBefore, decisionFor, drivenByLine, noteRule, orderActions, phaseNote, questionText, splitReason, takesNote, terminalCommand, waitingAge } from './waiting-card';
+import { actErrorMessage, answeredAtTerminal, askLine, buttonKind, canRun, cardActions, cardHeading, cardKind, confirmHintBefore, decisionFor, drivenByLine, noteRule, orderActions, phaseNote, questionText, splitReason, takesNote, terminalCommand, waitingAge } from './waiting-card';
 
 const cp = (kind: 'cp0' | 'cp1' | 'cp2' | 'cp3' | 'cp4', code: 'checkpoint' | 'person' = 'checkpoint') =>
   featureState({ code, word: 'checkpoint' }, { phase: 'checkpoint', checkpoint: { kind, reason: 'why', openedAt: 'x' } });
@@ -49,15 +49,9 @@ describe('labels and body', () => {
     expect(askLine(cp('cp3'))).toBe('T-42 · CP3');
   });
 
-  it('renders the reason and every question as plain text', () => {
-    const s = featureState({ code: 'question', word: 'question', reason: 'Need input', questions: ['Which db?', { question: 'Which cache?' }, { x: 1 }] });
-    expect(cardBody(s)).toEqual(['Need input', 'Which db?', 'Which cache?', '{"x":1}']);
+  it('words any question as text', () => {
+    expect(['Which db?', { question: 'Which cache?' }, { x: 1 }].map(questionText)).toEqual(['Which db?', 'Which cache?', '{"x":1}']);
     expect(questionText(7)).toBe('7');
-  });
-
-  it('adds the failure message once', () => {
-    const s = featureState({ code: 'error', word: 'failed', reason: 'boom' }, { error: 'boom' });
-    expect(cardBody(s)).toEqual(['boom']);
   });
 
   it('names who drives it', () => {
@@ -240,6 +234,13 @@ describe('splitReason (CL-1 FR-2)', () => {
     });
   });
 
+  it('treats a line break as a boundary and keeps the context\'s lines', () => {
+    expect(splitReason('Three decisions taken\nChannel: email\nScheduler: node-cron')).toEqual({
+      title: 'Three decisions taken',
+      context: 'Channel: email\nScheduler: node-cron',
+    });
+  });
+
   it('does not cut inside a number or a path', () => {
     expect(splitReason('Bump to 4.3.0 first? See src/a.ts.').title).toBe('Bump to 4.3.0 first?');
   });
@@ -249,7 +250,9 @@ describe('the answer zone (CL-1 FR-4/5/7)', () => {
   it('states the note rule for the kinds that take one', () => {
     expect(noteRule('lead')).toBe('Required — the lead reads it as-is');
     expect(noteRule('cp1')).toMatch(/^Required for Approve and for Correct/);
-    expect(noteRule('cp2')).toMatch(/^Required — the chosen option is sent first/);
+    expect(noteRule('cp2', { choices: true })).toMatch(/^Required — the chosen option is sent first/);
+    // nothing to pick (a text question, or the terminal-only variant): no promise about an option
+    expect(noteRule('cp2')).toBe('Required — Cohorte records your words');
     expect(noteRule('cp3')).toBeNull();
   });
 

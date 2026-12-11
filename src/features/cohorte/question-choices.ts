@@ -55,7 +55,8 @@ export function isChosen(picks: Picks, q: number, label: string): boolean {
 
 /** CL-2 FR-11 — `"<option> — <words>"`; several questions joined by `; `, a multi-select's labels by `, `. */
 export function composeNote(picks: Picks, questions: readonly CohorteQuestion[], words: string): string {
-  const chosen = questions.map((_, i) => (picks[i] ?? []).join(', ')).filter(Boolean);
+  // only labels that are still options of that question — a stale pick is never sent
+  const chosen = questions.map((q, i) => (picks[i] ?? []).filter((l) => q.options.some((o) => o.label === l)).join(', ')).filter(Boolean);
   const w = words.trim();
   if (chosen.length === 0) return w;
   return `${chosen.join('; ')} — ${w}`;
@@ -64,4 +65,25 @@ export function composeNote(picks: Picks, questions: readonly CohorteQuestion[],
 /** The note an action sends: only Continue carries the pick — Correct and Reframe are the person's own words. */
 export function noteFor(action: CardAction, picks: Picks, questions: readonly CohorteQuestion[], words: string): string {
   return action.id === 'continue' ? composeNote(picks, questions, words) : words;
+}
+
+/** Identifies a question set, so picks made for one never carry over to the next. */
+export function choicesSignature(questions: readonly CohorteQuestion[]): string {
+  return JSON.stringify(questions.map((q) => [q.question, q.multiSelect, q.options.map((o) => o.label)]));
+}
+
+/** The picks held for `sig`; none when they were made for another question set. */
+export function picksFor(held: { sig: string; picks: Picks }, sig: string): Picks {
+  return held.sig === sig ? held.picks : {};
+}
+
+/**
+ * The run record's questions still worth a picker of their own: the ones the card does not
+ * already show as choices. Two pickers for one question would write the answer twice.
+ */
+export function askedBesideChoices(asked: CohorteQuestion[] | null, choices: readonly CohorteQuestion[]): CohorteQuestion[] | null {
+  if (!asked) return null;
+  const shown = new Set(choices.map((q) => q.question.trim()));
+  const rest = asked.filter((q) => !shown.has(q.question.trim()));
+  return rest.length > 0 ? rest : null;
 }

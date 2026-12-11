@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import STATUS_QUESTION from '../../../src-tauri/src/cohorte/fixtures/v4.2.0/status-question.synthetic.json';
 import { cardActions, canRun } from './waiting-card';
-import { choicesOf, composeNote, isChosen, noteFor, pickOption, readQuestions, type Picks } from './question-choices';
+import { askedBesideChoices, choicesOf, choicesSignature, composeNote, isChosen, noteFor, pickOption, picksFor, readQuestions, type Picks } from './question-choices';
 
 // What the core hands over as `waiting.questions`: every `waiting[].questions[]` item, verbatim
 // (documents.rs `question_texts`). The fixture is SYNTHETIC — not a recorded cohorte 4.3 CP2.
@@ -74,6 +74,20 @@ describe('picks and the note (CL-2 FR-11)', () => {
     expect(isChosen(p, 1, 'a')).toBe(false);
   });
 
+  it('drops a pick whose label is not an option of that question any more', () => {
+    expect(composeNote({ 0: ['Gone'], 1: ['a', 'zzz'] }, qs, 'w')).toBe('a — w');
+    expect(composeNote({ 5: ['OIDC'] }, qs, 'w')).toBe('w');
+  });
+
+  it('forgets the picks when the question set changes', () => {
+    const sig = choicesSignature(qs);
+    expect(choicesSignature(qs)).toBe(sig);
+    const other = choicesOf(readQuestions([{ question: 'Another?', options: [{ label: 'OIDC' }] }]));
+    expect(choicesSignature(other)).not.toBe(sig);
+    expect(picksFor({ sig, picks: { 0: ['OIDC'] } }, sig)).toEqual({ 0: ['OIDC'] });
+    expect(picksFor({ sig, picks: { 0: ['OIDC'] } }, choicesSignature(other))).toEqual({});
+  });
+
   it('puts the chosen option first, the words after it', () => {
     expect(composeNote({ 0: ['OIDC'] }, qs, '  go ahead ')).toBe('OIDC — go ahead');
     expect(composeNote({ 0: ['OIDC'], 1: ['a', 'b'] }, qs, 'ok')).toBe('OIDC; a, b — ok');
@@ -94,5 +108,20 @@ describe('picks and the note (CL-2 FR-11)', () => {
     expect(canRun(cont, '')).toBe(false);
     expect(canRun(cont, '   ')).toBe(false);
     expect(canRun(cont, 'yes that one')).toBe(true);
+  });
+});
+
+describe('one picker per question (CL-2 FR-10)', () => {
+  const choices = choicesOf(readQuestions(fromFixture));
+  const asked = (question: string) => ({ question, header: null, multiSelect: false, options: [{ label: 'x', description: null }] });
+
+  it('drops the run record\'s copy of a question the card already shows as choices', () => {
+    expect(askedBesideChoices([asked('Which auth provider?')], choices)).toBeNull();
+    expect(askedBesideChoices([asked(' Which auth provider? '), asked('Which port?')], choices)).toEqual([asked('Which port?')]);
+  });
+
+  it('keeps the run questions when there are no choices, and nothing stays nothing', () => {
+    expect(askedBesideChoices([asked('Q?')], [])).toEqual([asked('Q?')]);
+    expect(askedBesideChoices(null, choices)).toBeNull();
   });
 });

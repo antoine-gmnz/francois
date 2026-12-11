@@ -150,6 +150,7 @@
 .cohorte-card__title {
   margin: 0;
   font: var(--type-card-title);
+  white-space: pre-wrap;
   color: var(--text-primary);
   overflow-wrap: anywhere;
 }

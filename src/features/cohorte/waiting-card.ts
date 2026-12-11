@@ -111,24 +111,32 @@ export function phaseNote(phase: string | null | undefined): string | null {
   return p === '' || p === 'checkpoint' || /^cp[0-4]$/i.test(p) ? null : p;
 }
 
-// A sentence ends at . ? ! (closing quotes/brackets allowed after) followed by whitespace or the end,
-// so `4.3.0` or `src/a.ts` inside a sentence never cuts it.
-function sentences(text: string): string[] {
-  const out: string[] = [];
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    if (!'.?!'.includes(text[i])) continue;
-    let j = i + 1;
-    while (j < text.length && '.?!"\'”’)]'.includes(text[j])) j++;
-    if (j === text.length || /\s/.test(text[j])) {
-      out.push(text.slice(start, j).trim());
-      start = j;
-      i = j - 1;
+// A sentence ends at . ? ! (closing quotes/brackets allowed after) followed by whitespace or
+// the end, so `4.3.0` or `src/a.ts` never cuts it; a line break always ends one.
+interface Sentence {
+  text: string;
+  /** ended by a line break, which the context keeps */
+  newline: boolean;
+}
+function sentences(text: string): Sentence[] {
+  const out: Sentence[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    let start = 0;
+    for (let i = 0; i < line.length; i++) {
+      if (!'.?!'.includes(line[i])) continue;
+      let j = i + 1;
+      while (j < line.length && '.?!"\'”’)]'.includes(line[j])) j++;
+      if (j === line.length || /\s/.test(line[j])) {
+        out.push({ text: line.slice(start, j).trim(), newline: false });
+        start = j;
+        i = j - 1;
+      }
     }
+    const rest = line.slice(start).trim();
+    if (rest) out.push({ text: rest, newline: false });
+    if (out.length > 0) out[out.length - 1].newline = true;
   }
-  const rest = text.slice(start).trim();
-  if (rest) out.push(rest);
-  return out.filter(Boolean);
+  return out.filter((p) => p.text !== '');
 }
 
 const ASKS_PREFIX = /^[\w-]+ asks:\s*/i;
@@ -142,14 +150,15 @@ export function splitReason(text: string | null | undefined): { title: string; c
   const t = (text ?? '').trim().replace(ASKS_PREFIX, '');
   if (!t) return { title: '', context: null };
   const parts = sentences(t);
-  const asked = parts.findIndex((p) => /\?["'”’)\]]*$/.test(p));
+  const asked = parts.findIndex((p) => /\?["'”’)\]]*$/.test(p.text));
   const at = asked >= 0 ? asked : 0;
   const context = parts
     .filter((_, i) => i !== at)
-    .join(' ')
+    .map((p) => p.text + (p.newline ? '\n' : ' '))
+    .join('')
     .replace(LEADING_DASH, '')
     .trim();
-  return { title: parts[at], context: context || null };
+  return { title: parts[at].text, context: context || null };
 }
 
 /** The reason the card shows: the waiting reason, else the open checkpoint's. */
@@ -158,14 +167,14 @@ export function cardReason(state: CohorteFeatureState): string | null {
 }
 
 /** FRAN-76 (CL-1 FR-4) — the rule written left of the buttons in the answer zone. */
-export function noteRule(kind: CardKind): string | null {
+export function noteRule(kind: CardKind, opts: { choices?: boolean } = {}): string | null {
   switch (kind) {
     case 'lead':
       return 'Required — the lead reads it as-is';
     case 'cp1':
       return 'Required for Approve and for Correct — Cohorte keeps them as your validation';
     case 'cp2':
-      return 'Required — the chosen option is sent first, your words after it';
+      return opts.choices ? 'Required — the chosen option is sent first, your words after it' : 'Required — Cohorte records your words';
     default:
       return null;
   }
@@ -236,17 +245,6 @@ export function questionText(q: unknown): string {
     }
   }
   return String(q);
-}
-
-/** The card's text: the reason, then one line per question. Never HTML — rendered as plain text. */
-export function cardBody(state: CohorteFeatureState): string[] {
-  const lines: string[] = [];
-  const { waiting, feature } = state;
-  if (waiting.reason) lines.push(waiting.reason);
-  else if (feature.checkpoint?.reason) lines.push(feature.checkpoint.reason);
-  for (const q of waiting.questions ?? []) lines.push(questionText(q));
-  if (cardKind(state) === 'failed' && feature.error && !lines.includes(feature.error)) lines.push(feature.error);
-  return lines;
 }
 
 // A detached drive that meets a security / irreversible / cost question parks
