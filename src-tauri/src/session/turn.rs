@@ -435,7 +435,7 @@ fn finish_turn_with_error(
         s.current = None;
         s.context.note_turn_ended(); // token-viewer FR-4: the breakdown predates this
         let at = now_ms();
-        let agent_ems = if s.agent_runtime == AgentRuntime::Codex {
+        let agent_ems = if adapter::adapter_for(s.agent_runtime).owns_subagent_lifecycle() {
             Vec::new()
         } else {
             finalize_agents(s, errored, at)

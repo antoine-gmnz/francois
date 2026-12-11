@@ -31,7 +31,6 @@ pub(crate) mod tools;
 pub(crate) mod wire;
 
 pub(crate) use adapter::OpenAiAdapter;
-pub(crate) use runner::OpenAiPort;
 
 use std::fmt;
 use std::str::FromStr;

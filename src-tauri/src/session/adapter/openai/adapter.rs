@@ -52,6 +52,17 @@ impl SessionAdapter for OpenAiAdapter {
         };
         resolve_models(None, fetched)
     }
+
+    fn port(
+        &self,
+        app: &AppHandle,
+        _state: &crate::session::runtime_bridge::EngineState,
+        _ctx: &TurnContext,
+    ) -> Result<std::sync::Arc<dyn crate::session::application::RuntimePort>, AppError> {
+        Ok(std::sync::Arc::new(super::runner::OpenAiPort {
+            app: app.clone(),
+        }))
+    }
 }
 
 pub(super) fn not_an_endpoint_error() -> AppError {

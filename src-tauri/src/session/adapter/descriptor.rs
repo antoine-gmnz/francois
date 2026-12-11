@@ -40,6 +40,9 @@ pub(crate) struct ProviderDescriptor {
     /// the account's registry row is gone, so execution can report
     /// ACCOUNT_NOT_FOUND instead of silently re-routing the saved thread.
     pub native_continuity: bool,
+    /// A permission decision of `Cancel` ends the turn: the runtime's own
+    /// approval protocol carries a cancel (MP-3).
+    pub cancel_via_permission: bool,
     /// Execution is gone; saved records stay readable as raw data.
     pub retired: bool,
 }
@@ -70,6 +73,7 @@ static CLAUDE_CODE: ProviderDescriptor = ProviderDescriptor {
     ],
     live_only_keys: &[],
     native_continuity: true,
+    cancel_via_permission: false,
     retired: false,
 };
 
@@ -84,6 +88,7 @@ static FRANCOIS: ProviderDescriptor = ProviderDescriptor {
     capability_baseline: &["skills", "permissions", "modelSwitching", "images"],
     live_only_keys: &[],
     native_continuity: false,
+    cancel_via_permission: false,
     retired: false,
 };
 
@@ -110,6 +115,7 @@ static CODEX: ProviderDescriptor = ProviderDescriptor {
     ],
     live_only_keys: &["permissions", "remoteControl"],
     native_continuity: true,
+    cancel_via_permission: true,
     retired: false,
 };
 
@@ -126,6 +132,7 @@ static GROK: ProviderDescriptor = ProviderDescriptor {
     capability_baseline: &["modelSwitching", "images"],
     live_only_keys: &[],
     native_continuity: false,
+    cancel_via_permission: false,
     retired: false,
 };
 
@@ -139,6 +146,7 @@ static PI: ProviderDescriptor = ProviderDescriptor {
     capability_baseline: &[],
     live_only_keys: &[],
     native_continuity: false,
+    cancel_via_permission: false,
     retired: true,
 };
 

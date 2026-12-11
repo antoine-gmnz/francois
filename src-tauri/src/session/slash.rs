@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::ipc::ErrorCode;
-use crate::session::interactive::help_entries_for_runtime;
 
 use crate::ipc::{err, ok, IpcResult};
 use serde::Serialize;
@@ -124,12 +123,8 @@ pub fn session_list_commands(
     if agent_runtime == AgentRuntime::Pi {
         return ok(Vec::new());
     }
-    if agent_runtime == AgentRuntime::Codex {
-        return ok(merge_commands(
-            &help_entries_for_runtime(agent_runtime),
-            &[],
-            &[],
-        ));
+    if let Some(own) = adapter::adapter_for(agent_runtime).own_slash_menu() {
+        return ok(merge_commands(&own, &[], &[]));
     }
     ok(merge_commands(
         &help_entries(),

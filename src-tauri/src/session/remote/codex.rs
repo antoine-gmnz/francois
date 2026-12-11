@@ -5,7 +5,7 @@ use crate::{
     session::{application::ResourceRequest, Engine},
 };
 
-pub(super) fn command(
+pub(crate) fn command(
     engine: &Engine,
     id: &str,
     request: ResourceRequest,

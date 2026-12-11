@@ -46,7 +46,7 @@ pub(crate) fn validate_catalog_selection(
 
 /// Probe outside the engine lock, then apply the entire patch only if the
 /// settings used by validation still match. Running turns retain their snapshot.
-fn update_codex_settings(
+pub(crate) fn update_codex_settings(
     app: &AppHandle,
     engine: &Engine,
     session_id: &str,
@@ -948,17 +948,14 @@ pub fn apply_model_switch(
     engine
         .require_capability(session_id, "modelSwitching")
         .map_err(|(code, message)| AppError::new(code, message))?;
-    if engine.with_session(session_id, |s| s.agent_runtime) == Some(AgentRuntime::Codex) {
-        let meta = update_codex_settings(
-            app,
-            &engine,
-            session_id,
-            &SessionSettingsPatch {
-                model_id: Some(model_id.to_string()),
-                ..Default::default()
-            },
-        )?;
-        return Ok(meta);
+    let patch = SessionSettingsPatch {
+        model_id: Some(model_id.to_string()),
+        ..Default::default()
+    };
+    if let Some(applied) = adapter::session_adapter(&engine, session_id)
+        .and_then(|a| a.apply_settings(app, &engine, session_id, &patch))
+    {
+        return applied;
     }
     let account_id = engine
         .with_session(session_id, |s| s.account_id.clone())
@@ -1142,16 +1139,17 @@ pub fn session_switch_effort(
         return e.into();
     }
 
-    if engine.with_session(&session_id, |s| s.agent_runtime) == Some(AgentRuntime::Codex) {
-        return session_update_settings(
-            app,
-            engine,
-            session_id,
-            SessionSettingsPatch {
-                effort: Some(effort.unwrap_or_default()),
-                ..Default::default()
-            },
-        );
+    let patch = SessionSettingsPatch {
+        effort: Some(effort.clone().unwrap_or_default()),
+        ..Default::default()
+    };
+    if let Some(applied) = adapter::session_adapter(&engine, &session_id)
+        .and_then(|a| a.apply_settings(&app, &engine, &session_id, &patch))
+    {
+        return match applied {
+            Ok(meta) => ok(serde_json::to_value(meta).unwrap()),
+            Err(e) => e.into(),
+        };
     }
     // pi-models-metrics FR-6: levels are whatever the runtime REPORTS for the
     // CURRENT model — never Claude's `valid_effort` subset, and never
@@ -1620,12 +1618,12 @@ pub fn session_update_settings(
         return e.into();
     }
 
-    if !patch.is_empty()
-        && engine.with_session(&session_id, |s| s.agent_runtime) == Some(AgentRuntime::Codex)
-    {
-        // Name-only changes remain allowed after a session ends.
-        if patch.touches_run_key() {
-            return match update_codex_settings(&app, &engine, &session_id, &patch) {
+    // Name-only changes remain allowed after a session ends.
+    if !patch.is_empty() && patch.touches_run_key() {
+        if let Some(applied) = adapter::session_adapter(&engine, &session_id)
+            .and_then(|a| a.apply_settings(&app, &engine, &session_id, &patch))
+        {
+            return match applied {
                 Ok(meta) => ok(serde_json::to_value(meta).unwrap()),
                 Err(e) => e.into(),
             };

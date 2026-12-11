@@ -161,7 +161,7 @@ impl SessionStatePort for EngineState<'_> {
 
 /// The on-disk sign-in marker each vendor CLI leaves in its account home —
 /// a field of the runtime's ProviderDescriptor (MP-2).
-fn signed_in(runtime: AgentRuntime, home: &str) -> bool {
+pub(crate) fn signed_in(runtime: AgentRuntime, home: &str) -> bool {
     (adapter::descriptor::descriptor(runtime).signed_in)(home)
 }
 
@@ -257,68 +257,19 @@ pub(crate) fn start_runtime(
         ctx.resume.is_none(),
     )
     .map(str::to_string);
-    let port = runtime_port(app, &state, runtime, &ctx)?;
+    // MP-3: whatever a runtime needs resolved outside its adapter, then the
+    // port that starts its turn — `SessionAdapter::port`.
+    let port = adapter::adapter_for(runtime).port(app, &state, &ctx)?;
     application::start(&state, port.as_ref(), effects, ctx).map(|_| ())
 }
 
-/// The per-runtime hook: whatever a runtime needs resolved OUTSIDE its adapter
-/// (account resources, a session-owned native connection, a once-per-session
-/// notice claim — all session or account mutations an adapter must not make),
-/// then the port that starts its turn. `start_runtime` has one path after it.
-fn runtime_port(
-    app: &AppHandle,
-    state: &EngineState,
-    runtime: AgentRuntime,
-    ctx: &TurnContext,
-) -> Result<Arc<dyn RuntimePort>, AppError> {
-    match runtime {
-        AgentRuntime::ClaudeCode => Ok(Arc::new(adapter::ClaudeCodeAdapter)),
-        AgentRuntime::Codex => {
-            if let Some(home) = ctx.execution.identity.home.as_deref() {
-                crate::account::inherit_codex_resources(home)?;
-            }
-            let resource = state.session_runtime(
-                &ctx.session_id,
-                &ctx.execution.identity,
-                adapter::codex::session_runtime(),
-            )?;
-            Ok(resource)
-        }
-        AgentRuntime::Grok => Ok(Arc::new(adapter::GrokPort {
-            app: app.clone(),
-            // FR-27: once per session, Windows only. The claim mutates the
-            // session, so it is made here and handed to the port as a flag.
-            sandbox_notice: cfg!(windows)
-                && state
-                    .0
-                    .with_session_mut(&ctx.session_id, |s| s.claim_grok_sandbox_notice())
-                    .unwrap_or(false),
-        })),
-        AgentRuntime::Francois => Ok(Arc::new(adapter::OpenAiPort { app: app.clone() })),
-        AgentRuntime::Pi => Err(crate::ipc::retired_pi_error()),
-    }
-}
-
-// Catalog and old outer dispatch retain their existing shape, but no Tauri
-// parameter crosses the migrated Codex runtime's own entry points.
-impl SessionAdapter for adapter::codex::CodexAdapter {
-    fn agent_runtime(&self) -> AgentRuntime {
-        AgentRuntime::Codex
-    }
-    fn preflight(&self, app: &AppHandle, ctx: &TurnContext) -> Result<(), AppError> {
-        let mut resolved = ctx.clone();
-        let account = crate::account::execution_account(app, &ctx.account_id)?;
-        resolve_execution(&mut resolved, AgentRuntime::Codex, account, signed_in)?;
-        let result = RuntimePort::preflight(self, &resolved);
-        if result.is_err() {
-            crate::account::mark_auth_failed(app, &ctx.account_id);
-        }
-        result
-    }
-    fn models(&self, app: &AppHandle, id: &str) -> Vec<ModelInfo> {
-        adapter::codex::model_catalog(app, id, false)
-            .map(|c| c.models)
-            .unwrap_or_default()
+impl EngineState<'_> {
+    /// Grok FR-27: claim the session's once-only sandbox notice. A session
+    /// mutation, so the bridge makes it and the adapter's port gets the flag.
+    pub(crate) fn claim_sandbox_notice(&self, session_id: &str) -> bool {
+        self.0
+            .with_session_mut(session_id, |s| s.claim_grok_sandbox_notice())
+            .unwrap_or(false)
     }
 }
 
@@ -342,6 +293,19 @@ impl SessionAdapter for adapter::ClaudeCodeAdapter {
     /// fetch also mirrors the catalog and reconciles every session's window.
     fn models(&self, app: &AppHandle, _account_id: &str) -> Vec<ModelInfo> {
         refresh_models_for(Some(app))
+    }
+    fn port(
+        &self,
+        _app: &AppHandle,
+        _state: &EngineState,
+        _ctx: &TurnContext,
+    ) -> Result<Arc<dyn RuntimePort>, AppError> {
+        Ok(Arc::new(adapter::ClaudeCodeAdapter))
+    }
+    /// Claude Code's own `models()` is a live `/v1/models` fetch that re-enters
+    /// the display reconcile — resolve from the cached tables instead.
+    fn display_models(&self, _app: &AppHandle, _account_id: &str) -> Option<Vec<ModelInfo>> {
+        None
     }
 }
 

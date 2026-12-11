@@ -338,21 +338,21 @@ pub fn remote_start(
     session_id: String,
     name: Option<String>,
 ) -> IpcResult<RemoteStatus> {
-    if engine.with_session(&session_id, |s| s.agent_runtime) == Some(AgentRuntime::Codex) {
-        if let Err((code, msg)) = engine.require_capability(&session_id, "remoteControl") {
-            return err(code, msg);
-        }
-        let name = engine
-            .with_session(&session_id, |s| resolve_host_name(name, &s.name))
-            .unwrap_or_else(|| "Codex".into());
-        return super::codex::command(
-            &engine,
-            &session_id,
-            crate::session::application::ResourceRequest::RemoteStart(name),
-        );
-    }
+    // Both paths gate on the capability before anything else.
     if let Err((code, msg)) = engine.require_capability(&session_id, "remoteControl") {
         return err(code, msg);
+    }
+    if let Some(native) = adapter::session_adapter(&engine, &session_id).and_then(|a| {
+        let host = engine
+            .with_session(&session_id, |s| resolve_host_name(name.clone(), &s.name))
+            .unwrap_or_default();
+        a.remote_control(
+            &engine,
+            &session_id,
+            crate::session::application::ResourceRequest::RemoteStart(host),
+        )
+    }) {
+        return native;
     }
     let mut map = reg.0.lock().unwrap();
 

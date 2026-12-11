@@ -527,7 +527,10 @@ pub fn mcp_approvals(
     engine: State<'_, Engine>,
     session_id: String,
 ) -> IpcResult<McpApprovalState> {
-    if engine.with_session(&session_id, |s| s.agent_runtime == AgentRuntime::Codex) == Some(true) {
+    // MP-3: a runtime that manages MCP trust natively has nothing pending here.
+    if adapter::session_adapter(&engine, &session_id)
+        .is_some_and(|a| a.native_mcp_trust().is_some())
+    {
         return ok(McpApprovalState {
             pending: vec![],
             approved: vec![],
@@ -559,11 +562,10 @@ pub fn mcp_decide(
     reject: Vec<String>,
     trust: bool,
 ) -> IpcResult<McpApprovalState> {
-    if engine.with_session(&session_id, |s| s.agent_runtime == AgentRuntime::Codex) == Some(true) {
-        return err(
-            ErrorCode::RuntimeUnsupported,
-            "Codex MCP authentication and project trust are managed by native Codex configuration",
-        );
+    if let Some(reason) =
+        adapter::session_adapter(&engine, &session_id).and_then(|a| a.native_mcp_trust())
+    {
+        return err(ErrorCode::RuntimeUnsupported, reason);
     }
 
     let Some((cwd, runtime, config_dir)) = target_of(&app, &engine, &session_id) else {

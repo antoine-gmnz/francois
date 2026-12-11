@@ -41,6 +41,8 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
 
 mod codex;
+/// MP-3: remote control through a runtime's own process.
+pub(crate) use codex::command as native_command;
 mod start;
 pub use start::*;
 
@@ -172,12 +174,14 @@ pub fn remote_stop(
     session_id: String,
 ) -> IpcResult<RemoteStatus> {
     let engine = app.state::<Engine>();
-    if engine.with_session(&session_id, |s| s.agent_runtime) == Some(AgentRuntime::Codex) {
-        return codex::command(
+    if let Some(native) = adapter::session_adapter(&engine, &session_id).and_then(|a| {
+        a.remote_control(
             &engine,
             &session_id,
             crate::session::application::ResourceRequest::RemoteStop,
-        );
+        )
+    }) {
+        return native;
     }
     if let Some(entry) = reg.0.lock().unwrap().remove(&session_id) {
         teardown_entry(entry);
@@ -198,12 +202,14 @@ pub fn remote_get(
     session_id: String,
 ) -> IpcResult<RemoteStatus> {
     let engine = app.state::<Engine>();
-    if engine.with_session(&session_id, |s| s.agent_runtime) == Some(AgentRuntime::Codex) {
-        return codex::command(
+    if let Some(native) = adapter::session_adapter(&engine, &session_id).and_then(|a| {
+        a.remote_control(
             &engine,
             &session_id,
             crate::session::application::ResourceRequest::RemoteGet,
-        );
+        )
+    }) {
+        return native;
     }
     let state = reg
         .0

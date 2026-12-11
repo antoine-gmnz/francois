@@ -114,23 +114,9 @@ pub fn help_entries() -> Vec<HelpEntry> {
     ]
 }
 
-/// The commands that remain meaningful in a Codex `exec --json` session.
-/// `/context` is a Claude Code turn command and must not be advertised when
-/// Codex would receive it as an ordinary prompt instead.
+/// The `/help` entries of a runtime (MP-3: `SessionAdapter::help_entries`).
 pub fn help_entries_for_runtime(runtime: AgentRuntime) -> Vec<HelpEntry> {
-    let mut entries = help_entries();
-    if runtime == AgentRuntime::Codex {
-        entries.push(HelpEntry {
-            command: "compact",
-            description: "compact the native Codex thread",
-        });
-        entries
-            .into_iter()
-            .filter(|entry| entry.command != "context")
-            .collect()
-    } else {
-        entries
-    }
+    adapter::adapter_for(runtime).help_entries()
 }
 
 /// FR-1 grammar — mirrors parseCommand: the trimmed text is a command iff it is a
@@ -464,9 +450,11 @@ pub fn run_model_command(app: &AppHandle, session_id: &str, arg: Option<&str>) {
     }) else {
         return;
     };
-    let models = if runtime == AgentRuntime::Codex {
-        match crate::session::models::catalog_for_account(app, Some(&account_id), false) {
-            Ok(catalog) => catalog.models,
+    let models = if let Some(native) =
+        adapter::adapter_for(runtime).model_command_catalog(app, &account_id)
+    {
+        match native {
+            Ok(models) => models,
             Err(error) => {
                 finalize_command_block(
                     app,
