@@ -37,3 +37,11 @@
     padding: var(--space-28) var(--space-24);
   }
 }
+
+/* FRAN-62: Appearance — a short column of fields under the header. */
+.settings-view__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 420px;
+}

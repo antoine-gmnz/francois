@@ -14,6 +14,7 @@
 import { useMemo, useState, type MouseEvent } from 'react';
 import { editorOpenTarget } from '../../lib/api';
 import { isOpenModifier } from '../../lib/open-target';
+import { requestReveal } from '../../lib/transcriptReveal';
 import type { SessionMeta } from '../../../contract/common';
 import type { DiffFileSummary } from '../../../contract/diff-view';
 import type { SessionPanelSectionProps } from '../../app/session-panel/sections';
@@ -136,6 +137,8 @@ export default function ChangesSection({ session, context }: SessionPanelSection
             ) : (
               <FileRow key={row.key} file={row.node.file} depth={row.depth} onOpen={(e) => {
                 if (isOpenModifier(e)) {
+                  // FRAN-62: the transcript also unfolds the step that last touched the file.
+                  requestReveal(session.id, { kind: 'path', path: row.key });
                   void editorOpenTarget({ sessionId: session.id, target: row.key })
                     .then(res => setOpenError(res.ok ? null : res.error.message))
                     .catch(err => setOpenError(`Could not open file: ${String(err)}`));

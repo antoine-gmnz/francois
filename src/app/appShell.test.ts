@@ -181,6 +181,7 @@ describe('buildShortcutActions', () => {
       toggleLeftPane: vi.fn(),
       toggleSessionPanel: vi.fn(),
       notifyUnavailable: vi.fn(),
+      toggleDensity: vi.fn(),
     };
     const ctx: ShortcutActionsContext = {
       preventDefault: spies.preventDefault,
@@ -196,6 +197,7 @@ describe('buildShortcutActions', () => {
       toggleSessionPanel: spies.toggleSessionPanel,
       getSubagentsCapability: () => ({ available: true }),
       notifyUnavailable: spies.notifyUnavailable,
+      toggleDensity: spies.toggleDensity,
       ...overrides,
     };
     return { ctx, spies };
@@ -207,8 +209,36 @@ describe('buildShortcutActions', () => {
     const { ctx } = fakeCtx();
     const actions = buildShortcutActions(ctx);
     expect(Object.keys(actions).sort()).toEqual(
-      ['1', '2', '3', '4', '5', '6', '[', ']', 'A', 'D', 'N', 'O', 'T', 'W', 'a', 'd', 'n', 'o', 't', 'w'].sort(),
+      ['1', '2', '3', '4', '5', '6', '[', ']', 'A', 'D', 'N', 'O', 'T', 'V', 'W', 'a', 'd', 'n', 'o', 't', 'v', 'w'].sort(),
     );
+  });
+
+  // FRAN-62: `v` flips the density of the transcript that has the keyboard.
+  it('v/V toggles the focused session density on the SESSION tab', () => {
+    const { ctx, spies } = fakeCtx({ getActiveSessionId: () => 's1', getFocusedPane: () => 'main', getMainTab: () => 'session' });
+    buildShortcutActions(ctx).v();
+    buildShortcutActions(ctx).V();
+    expect(spies.toggleDensity).toHaveBeenCalledTimes(2);
+    expect(spies.toggleDensity).toHaveBeenCalledWith('s1');
+    expect(spies.preventDefault).toHaveBeenCalledTimes(2);
+  });
+
+  it('v still works after a mouse click into the transcript left focusedPane on the roster', () => {
+    const { ctx, spies } = fakeCtx({ getActiveSessionId: () => 's1', getFocusedPane: () => 'sidebar', getMainTab: () => 'session' });
+    buildShortcutActions(ctx).v();
+    expect(spies.toggleDensity).toHaveBeenCalledWith('s1');
+  });
+
+  it('v does nothing on another tab or with no session', () => {
+    for (const overrides of [
+      { getActiveSessionId: () => 's1', getFocusedPane: () => 'main' as const, getMainTab: () => 'diff' as const },
+      { getActiveSessionId: () => null, getFocusedPane: () => 'main' as const, getMainTab: () => 'session' as const },
+    ]) {
+      const { ctx, spies } = fakeCtx(overrides);
+      buildShortcutActions(ctx).v();
+      expect(spies.toggleDensity).not.toHaveBeenCalled();
+      expect(spies.preventDefault).not.toHaveBeenCalled();
+    }
   });
 
   it('n/N opens the new-session modal and prevents default', () => {

@@ -26,7 +26,7 @@ function ThinkingBodyImpl({ b, durationMs }: { b: ThinkingConversationBlock; dur
   const label = thinkingLabel(b, durationMs ?? liveMs);
   if (!thinkingExpandable(b)) {
     return (
-      <div className={'thinking' + (b.isStreaming ? ' thinking--live' : '')}>
+      <div className={'thinking' + (b.isStreaming ? ' thinking--live' : '')} data-block-id={b.blockId}>
         <div className="thinking__row">
           <span className="thinking__dot" aria-hidden="true" />
           <span className="thinking__label">{label}</span>
@@ -37,7 +37,7 @@ function ThinkingBodyImpl({ b, durationMs }: { b: ThinkingConversationBlock; dur
   }
   const bodyId = `thinking-${b.blockId}`;
   return (
-    <div className={'thinking' + (open ? ' thinking--open' : '')}>
+    <div className={'thinking' + (open ? ' thinking--open' : '')} data-block-id={b.blockId}>
       <button
         type="button"
         className="thinking__row thinking__toggle"

@@ -31,6 +31,7 @@ import { useProjectSettings } from '../../features/projects/useProjectSettings';
 import { mappingCount, useJiraStore } from '../../lib/jiraStore';
 import { useStore } from '../../lib/store';
 import { SettingsNavGroup, SettingsNavItem } from '../../ui/Settings';
+import AppearancePage from './AppearancePage';
 import { flagsForPage, resolveSettingsPage, type SettingsFlags, type SettingsPage } from './settings-nav';
 import './settings-view.css';
 
@@ -170,6 +171,7 @@ export default function SettingsView({ home, paneSessionId }: SettingsViewProps)
         <SettingsNavGroup label="App">
           <SettingsNavItem label="Accounts" count={connectedProviders} selected={page === 'accounts'} onSelect={() => go('accounts')} />
           <SettingsNavItem label="Jira" count={jiraMappings} selected={page === 'jira'} onSelect={() => go('jira')} />
+          <SettingsNavItem label="Appearance" selected={page === 'appearance'} onSelect={() => go('appearance')} />
           <SettingsNavItem
             label="Extensions"
             count={extensionsCount}
@@ -195,6 +197,7 @@ export default function SettingsView({ home, paneSessionId }: SettingsViewProps)
           {page === 'cohorte' && <CohorteSettingsPage project={selectedProject ?? null} />}
           {page === 'accounts' && <AccountsPage />}
           {page === 'jira' && <JiraSettingsPage home={home} />}
+          {page === 'appearance' && <AppearancePage />}
         </div>
       </main>
     </div>

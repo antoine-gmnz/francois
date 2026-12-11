@@ -94,3 +94,16 @@
   font: var(--type-small);
   color: var(--text-faint);
 }
+
+/* FRAN-62: "jump to step" — quiet until the row is hovered or it has focus. */
+.activity-row__jump {
+  color: var(--text-faint);
+  opacity: 0;
+}
+.activity-row:hover .activity-row__jump,
+.activity-row__jump:focus-visible {
+  opacity: 1;
+}
+.activity-row__jump:hover {
+  color: var(--text-primary);
+}

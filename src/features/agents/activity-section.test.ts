@@ -35,6 +35,13 @@ describe('groupActivity', () => {
     expect(g.finished.map((i) => i.id)).toEqual(['x', 'b']);
   });
 
+  // FRAN-62: "jump to step" finds the dispatch by what the transcript names it.
+  it('names each row by what its dispatch reads in the transcript', () => {
+    const g = groupActivity([agent('a', 'running', 0, { lastActivity: 'Reading x.ts' })], [run('w', 'running', 1)]);
+    // A subagent block's summary is its `subagent_type` — AgentInfo.name (tools.rs summary_subagent).
+    expect(g.running.map((i) => i.match)).toEqual(['a', 'w']);
+  });
+
   it('reads the newest activity, falling back to the task', () => {
     const g = groupActivity([agent('a', 'running', 0, { lastActivity: 'Reading x.ts' }), agent('b', 'running', 1)], []);
     expect(g.running.map((i) => i.line)).toEqual(['Reading x.ts', 'b task']);

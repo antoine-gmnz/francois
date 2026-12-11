@@ -295,6 +295,8 @@ export interface ShortcutActionsContext {
   getSubagentsCapability: () => CapabilityState;
   /** How the shortcut surfaces an unavailable reason — a toast, same as the palette. */
   notifyUnavailable: (reason: string) => void;
+  /** FRAN-62: flip a session's transcript density (Focus ↔ Detailed). */
+  toggleDensity: (sessionId: string) => void;
 }
 
 /**
@@ -360,6 +362,16 @@ export function buildShortcutActions(ctx: ShortcutActionsContext): Record<string
       ctx.closeAgentTab(id);
     }
   };
+  // FRAN-62: `v` flips the transcript's density — only while the focused pane
+  // shows SESSION. Not gated on `getFocusedPane()`: that starts on 'sidebar'
+  // and a mouse click into the transcript never moves it, like `d`/`t`/`o`.
+  // The caller already suppresses it in the composer and every typing target.
+  const toggleDensity = () => {
+    const sessionId = ctx.getActiveSessionId();
+    if (sessionId === null || ctx.getMainTab() !== 'session') return;
+    ctx.preventDefault();
+    ctx.toggleDensity(sessionId);
+  };
   return {
     n: openNewSession,
     N: openNewSession,
@@ -379,6 +391,8 @@ export function buildShortcutActions(ctx: ShortcutActionsContext): Record<string
     O: toggleOverviewTab,
     w: closeActiveAgentTab,
     W: closeActiveAgentTab,
+    v: toggleDensity,
+    V: toggleDensity,
     // `[` folds the roster; `]` (redesign "Graphite & Signal") shows / hides the
     // right-hand session panel — the Figma panel's own "Hidden with ]". `c` stays
     // gone with the 7a right column it collapsed.

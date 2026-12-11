@@ -56,6 +56,7 @@ function TurnImpl({
   speaker,
   density = DEFAULT_DENSITY,
   promptAt,
+  reveal,
   userLabel,
   userMark,
   briefBlockId,
@@ -83,6 +84,13 @@ function TurnImpl({
   density?: TranscriptDensity;
   /** FRAN-60: the stamp of the prompt this reply answers — where "Worked" starts when the reply's own blocks carry none. */
   promptAt?: number;
+  /**
+   * FRAN-62: a reveal (search hit, jump to step) aimed at one of this turn's
+   * blocks — passed ONLY to the turn holding it, like planBlockId, so every
+   * other Turn's memo still bails. A new `seq` opens the work line if the
+   * block folded into it.
+   */
+  reveal?: { blockId: string; seq: number };
   /** FRAN-55: a prompt someone else sent — the drill-in's `Task from <parent>` in place of `You`. */
   userLabel?: string;
   /** FRAN-55: the sender's provider mark, drawn in place of the initials avatar. */
@@ -133,6 +141,13 @@ function TurnImpl({
     () => (fold === null ? [] : fold.segments.flatMap((s) => (s.kind === 'block' && s.block.kind === 'tool' && s.block.isStreaming ? [s.block] : []))),
     [fold],
   );
+  // FRAN-62: open the work line under a reveal aimed into it — decided during
+  // render, so the row is in the DOM by the commit the host scrolls after.
+  const [revealSeen, setRevealSeen] = useState<number | undefined>(undefined);
+  if (reveal !== undefined && reveal.seq !== revealSeen) {
+    setRevealSeen(reveal.seq);
+    if (!workOpen && work?.kind === 'work' && work.steps.some((s) => s.block.blockId === reveal.blockId)) setWorkOpen(true);
+  }
   const leaving = useFoldingOut(liveSteps, work?.kind === 'work' ? work.steps : NO_STEPS);
 
   const ctx: BodyCtx = { sessionId, onOpenShell, planBlockId, live, rowOverride: rowOverride ?? null, sent, blocks: turn.blocks, briefId: briefKey ? (briefBlockId ?? null) : null };
@@ -249,7 +264,7 @@ function renderBody(segments: FoldSegment[], ctx: BodyCtx, focus?: FocusCtx) {
   // the tree never changes shape); a rail's rows arrive one by one inside it
   // (ToolRow), which is what lets a row appended to an existing rail fade in.
   const piece = (id: string, node: React.ReactNode) => (
-    <Arrive key={id} id={id} className="turn__piece" off={sent}>
+    <Arrive key={id} id={id} className="turn__piece" off={sent} anchor={id}>
       {node}
     </Arrive>
   );

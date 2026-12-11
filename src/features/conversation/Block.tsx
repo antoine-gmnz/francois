@@ -324,6 +324,7 @@ function ToolRowImpl({
           arriveClass(arriving)
         }
         style={arriveStyle(arriving)}
+        data-block-id={b.blockId}
         onClick={expandable ? handleClick : undefined}
         onKeyDown={expandable ? handleKeyDown : undefined}
         role={expandable ? 'button' : undefined}

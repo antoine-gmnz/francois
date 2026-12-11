@@ -36,6 +36,12 @@ import { subagentRuns } from './subagent-line';
 import { SubagentRunsContext } from './subagent-runs-context';
 import { foldTranscript } from './transcript-fold';
 import { EarlierTurnsLabel, TurnDigestRow } from './TurnDigest';
+import { resolveDensity, useDensityStore, useSessionDensity } from '../../lib/densityStore';
+import { onRevealRequest, type RevealTarget } from '../../lib/transcriptReveal';
+import { densityHint, densityHintParts, findMatches, foldTally, resolveRevealTarget, revealPlan } from './transcript-reveal';
+import { TranscriptFind } from './TranscriptFind';
+import { Kbd } from '../../ui/Kbd';
+import { showToast } from '../../lib/toast';
 
 // transcript-perf: this component now owns ONLY the transcript's own state
 // (the reducer, hydration, the worktree/resume/limit banners) plus the
@@ -208,9 +214,11 @@ export default function ConversationView({
   // history arrives folded. `openedTurns` is the user's sticky choice, keyed by
   // the prompt's block id; this mount is keyed by session, so it never leaks.
   const [openedTurns, setOpenedTurns] = useState<ReadonlySet<string>>(NO_OPENED);
+  // FRAN-62 (TC-14): Focus ↔ Detailed, per session (src/lib/densityStore).
+  const density = useSessionDensity(sessionId);
   const entries = useMemo(
-    () => foldTranscript(items, { opened: openedTurns, hold: overrideId !== null ? new Set([overrideId]) : undefined }),
-    [items, openedTurns, overrideId],
+    () => foldTranscript(items, { density, opened: openedTurns, hold: overrideId !== null ? new Set([overrideId]) : undefined }),
+    [items, density, openedTurns, overrideId],
   );
   // The toggled row stays where the reader clicked it: its viewport offset is
   // taken before the toggle and restored after the commit, whatever grew or
@@ -241,12 +249,143 @@ export default function ConversationView({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- recheckPin is rebuilt every render; only a toggle should run this
   }, [openedTurns, scrollRef]);
 
+  // plan-view: only the latest TodoWrite is drawn as a card (see ./plan-view).
+  const planBlockId = useMemo(() => latestPlanBlockId(state.blocks), [state.blocks]);
+
+  // ---------- FRAN-62: nothing Focus folds is out of reach ----------
+  //
+  // A reveal (⌘F hit, Ctrl/Cmd-click in Changes, Activity's jump to step)
+  // resolves to one rendered block, reopens the digest holding it, opens the
+  // work line holding it (the target Turn decides during its render), and then
+  // — after that commit — scrolls it into view and flashes it.
+  const [reveal, setReveal] = useState<{ blockId: string; turnId: string | null; seq: number } | null>(null);
+  const revealSeq = useRef(0);
+  const latest = useRef({ items, entries });
+  latest.current = { items, entries };
+  const revealBlock = useCallback((blockId: string) => {
+    const plan = revealPlan(latest.current.items, latest.current.entries, blockId);
+    if (plan === null) return false;
+    if (plan.promptId !== null) {
+      const promptId = plan.promptId;
+      setOpenedTurns((prev) => (prev.has(promptId) ? prev : new Set(prev).add(promptId)));
+    }
+    revealSeq.current += 1;
+    setReveal({ blockId, turnId: plan.turnId, seq: revealSeq.current });
+    return true;
+  }, []);
+  useEffect(
+    () =>
+      onRevealRequest(sessionId, (target: RevealTarget) => {
+        const blockId = resolveRevealTarget(latest.current.items, target);
+        if (blockId !== null) revealBlock(blockId);
+        else if (target.kind === 'dispatch') showToast('That step is not in the loaded part of the transcript.', 'error');
+      }),
+    [sessionId, revealBlock],
+  );
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (reveal === null || !visible || scroller === null) return;
+    const el = [...scroller.querySelectorAll<HTMLElement>(`[data-block-id="${CSS.escape(reveal.blockId)}"]`)].find(
+      (n) => n.closest('.work-fold-out') === null,
+    );
+    setReveal(null);
+    if (el === undefined) return;
+    // The scroller alone moves (scrollIntoView would also scroll the shell's
+    // overflow-hidden ancestors): the block lands centred, or at the top if taller.
+    const box = el.getBoundingClientRect();
+    const view = scroller.getBoundingClientRect();
+    scroller.scrollTop += box.top - view.top - Math.max(0, (scroller.clientHeight - box.height) / 2);
+    el.classList.remove('conv-reveal-hit');
+    void el.offsetWidth; // restart the flash on a second hit of the same block
+    el.classList.add('conv-reveal-hit');
+    window.setTimeout(() => el.classList.remove('conv-reveal-hit'), REVEAL_FLASH_MS);
+    // The jump moved the reader off the tail: stop following it.
+    recheckPin();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- recheckPin is rebuilt every render; only a reveal should run this
+  }, [reveal, visible, scrollRef]);
+
+  // ⌘F: the transcript's own search — the webview's find cannot see folded blocks.
+  // `index` is -1 until the reader steps (Enter / ↑↓): typing only counts —
+  // revealing on every keystroke would reopen a digest per intermediate query.
+  const [find, setFind] = useState<{ query: string; index: number; focusSeq: number } | null>(null);
+  const findText = find?.query ?? null;
+  const matches = useMemo(() => (findText === null ? NO_MATCHES : findMatches(items, findText)), [items, findText]);
+  useEffect(() => {
+    if (!visible || inert) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || (e.key !== 'f' && e.key !== 'F')) return;
+      const st = useStore.getState();
+      // Settings (and its modals) cover the transcript; the CODE tab has its own ⌘F.
+      if (st.projectsOpen || st.accountsOpen) return;
+      e.preventDefault();
+      setFind((f) => ({ query: f?.query ?? '', index: f?.index ?? -1, focusSeq: (f?.focusSeq ?? 0) + 1 }));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [visible, inert]);
+  const findQuery = useCallback((query: string) => setFind((f) => (f === null ? f : { ...f, query, index: -1 })), []);
+  const findStep = useCallback(
+    (delta: 1 | -1) => {
+      if (find === null || matches.length === 0) return;
+      const index = find.index === -1 ? (delta === 1 ? 0 : matches.length - 1) : (find.index + delta + matches.length) % matches.length;
+      setFind({ ...find, index });
+      revealBlock(matches[index]!);
+    },
+    [find, matches, revealBlock],
+  );
+  const closeFind = useCallback(() => setFind(null), []);
+
+  // The foot line, and keeping the reader's place when the density flips.
+  const hint = useMemo(() => {
+    const keep = new Set<string>();
+    if (overrideId !== null) keep.add(overrideId);
+    if (planBlockId !== null) keep.add(planBlockId);
+    const tally = foldTally(entries, keep);
+    const parts = densityHintParts(density, tally);
+    return parts === null ? null : { ...parts, label: densityHint(density, tally)! };
+  }, [density, entries, overrideId, planBlockId]);
+  // The rows to hold in place across a flip; 'tail' when the reader was following the bottom.
+  const densityAnchorRef = useRef<ViewportAnchor[] | 'tail' | null>(null);
+  const shownDensity = useRef(density);
+  useEffect(
+    () =>
+      useDensityStore.subscribe((next, prev) => {
+        // Captured BEFORE React re-renders the flip: the first rows at the top
+        // of the viewport, so the same text is still under the reader after.
+        const scroller = scrollRef.current;
+        if (resolveDensity(next, sessionId) === resolveDensity(prev, sessionId)) return;
+        if (scroller === null) return;
+        densityAnchorRef.current = isPinned ? 'tail' : viewportAnchor(scroller);
+      }),
+    [scrollRef, isPinned, sessionId],
+  );
+  useLayoutEffect(() => {
+    const anchors = densityAnchorRef.current;
+    const scroller = scrollRef.current;
+    densityAnchorRef.current = null;
+    if (shownDensity.current === density) return;
+    shownDensity.current = density;
+    if (scroller !== null && anchors === 'tail') scroller.scrollTop = scroller.scrollHeight;
+    else if (scroller !== null && anchors !== null && anchors !== 'tail') {
+      for (const a of anchors) {
+        const el = scroller.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(a.id)}"]`);
+        if (el === null) continue;
+        scroller.scrollTop += el.getBoundingClientRect().top - a.top;
+        break;
+      }
+    }
+    recheckPin();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- recheckPin is rebuilt every render; only a density flip should run this
+  }, [density, scrollRef]);
+  const toggleDensity = useCallback(() => {
+    useDensityStore.getState().toggleSessionDensity(sessionId);
+  }, [sessionId]);
+
   // session-questions FR-20 / permission-guardrails FR-23: whether the
   // composer's placeholder should swap. Derived here (not passed as raw
   // `state.blocks`) so ComposerPane only re-renders when one of these
   // booleans actually flips, not on every streamed token.
   // plan-view: only the latest TodoWrite is drawn as a card (see ./plan-view).
-  const planBlockId = useMemo(() => latestPlanBlockId(state.blocks), [state.blocks]);
   // jira-tickets FR-25c: a ticket session's first user block renders as its BRIEF.
   const ticketKey = meta?.ticket?.key;
   const hasMoreOnDisk = earlierRow.visible && earlierRow.count === null;
@@ -372,6 +511,7 @@ export default function ConversationView({
                       id={item.kind === 'turn' ? item.turnId : item.block.blockId}
                       off={item.kind === 'turn'}
                       className="conv-item"
+                      anchor={item.kind === 'turn' ? undefined : item.block.blockId}
                     >
                       {item.kind === 'turn' ? (
                         // transcript-perf FR-4: the ticking clock reaches only the
@@ -385,6 +525,9 @@ export default function ConversationView({
                           speaker={speaker}
                           now={turnIsStreaming(item) ? transcriptClock : 0}
                           promptAt={promptStampFor(items, i)}
+                          density={density}
+                          // FRAN-62: like planBlockId — only the turn holding the target.
+                          reveal={reveal !== null && reveal.turnId === item.turnId ? reveal : undefined}
                           sessionId={sessionId}
                           onOpenShell={onOpenShell}
                           planBlockId={
@@ -412,11 +555,42 @@ export default function ConversationView({
                   );
                 })}
                 </SubagentRunsContext.Provider>
+                {/* FRAN-62: what Focus folded, and the way to Detailed — one key or one click. */}
+                {hint !== null && (
+                  // .conv-item: the reading column's width cap, so the line sits flush under the last turn.
+                  <div className="conv-item">
+                  <button
+                    type="button"
+                    className="conv-density-hint"
+                    onClick={toggleDensity}
+                    disabled={inert}
+                    aria-label={hint.label}
+                    title={`Switch to ${hint.other}`}
+                  >
+                    <span className="conv-density-hint__mode">{hint.mode}</span>
+                    {hint.folded !== null && <span> · {hint.folded}</span>}
+                    <span> · press </span>
+                    <Kbd keys="v" />
+                    <span> for {hint.other}</span>
+                  </button>
+                  </div>
+                )}
               </>
             )}
           </div>
 
           {!isPinned && <JumpToLatestChip count={newSinceUnpin} onClick={jumpToLatest} />}
+          {find !== null && (
+            <TranscriptFind
+              query={find.query}
+              onQuery={findQuery}
+              index={find.index}
+              count={matches.length}
+              onStep={findStep}
+              onClose={closeFind}
+              focusSeq={find.focusSeq}
+            />
+          )}
         </div>
 
         {/* input bar — split-session FR-6: an unfocused pane renders the SAME
@@ -450,6 +624,30 @@ export default function ConversationView({
 }
 
 const NO_OPENED: ReadonlySet<string> = new Set();
+const NO_MATCHES: string[] = [];
+/** How long a revealed block keeps its highlight (`.conv-reveal-hit`). */
+const REVEAL_FLASH_MS = 1600;
+
+interface ViewportAnchor {
+  id: string;
+  top: number;
+}
+
+/**
+ * FRAN-62: the rows at the top of the viewport, first visible first — a few,
+ * because the first may be a step the density flip is about to fold away.
+ */
+function viewportAnchor(scroller: HTMLElement): ViewportAnchor[] {
+  const top = scroller.getBoundingClientRect().top;
+  const out: ViewportAnchor[] = [];
+  for (const el of scroller.querySelectorAll<HTMLElement>('[data-block-id]')) {
+    const rect = el.getBoundingClientRect();
+    if (rect.bottom <= top) continue;
+    out.push({ id: el.dataset.blockId!, top: rect.top });
+    if (out.length >= 24) break;
+  }
+  return out;
+}
 
 /** The hydration-failure notice — the only thing left that stands alone. */
 function Centered({ children }: { children: React.ReactNode }) {

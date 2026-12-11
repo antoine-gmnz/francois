@@ -10,10 +10,13 @@
 // It reads through the same hydrate-then-subscribe feeds the AGENTS and FLOWS
 // tabs use (useAgentsFeed / useWorkflowsFeed), scoped to this one session.
 
+import { LocateFixed } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { SessionMeta } from '../../../contract/common';
 import type { SessionPanelSectionProps } from '../../app/session-panel/sections';
 import { agentsKill } from '../../lib/api';
+import { clampPaneIndex, paneCount } from '../../lib/layoutStore';
+import { requestReveal } from '../../lib/transcriptReveal';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { sessionCapability } from '../../lib/runtimeCapability';
 import { useStore } from '../../lib/store';
@@ -85,6 +88,18 @@ export default function ActivitySection({ session }: SessionPanelSectionProps) {
     });
   };
 
+  // FRAN-62: "jump to step" — the transcript's own dispatch of this run,
+  // unfolded if Focus folded it. The panel follows the focused pane, so that
+  // pane is the one put back on SESSION.
+  const jump = (item: ActivityItem) => {
+    const st = useStore.getState();
+    st.setFocusedPane('main');
+    const count = paneCount(st);
+    if (count === 1) st.setMainTab('session');
+    else st.setPaneTab(clampPaneIndex(st.focusedPaneIndex, count), 'session');
+    requestReveal(session.id, { kind: 'dispatch', workflow: item.kind === 'workflow', match: item.match, at: item.startedAt });
+  };
+
   const empty = groups.running.length === 0 && groups.finished.length === 0;
 
   return (
@@ -109,6 +124,7 @@ export default function ActivitySection({ session }: SessionPanelSectionProps) {
                     canStop={canStop && item.stoppable && !stopping.has(item.id)}
                     onStop={() => stop([item.id])}
                     onOpen={() => open(item)}
+                    onJump={() => jump(item)}
                   />
                 ))}
               </>
@@ -117,7 +133,17 @@ export default function ActivitySection({ session }: SessionPanelSectionProps) {
               <>
                 <SidePanelLabel count={groups.finished.length}>Finished</SidePanelLabel>
                 {groups.finished.map((item) => (
-                  <ActivityRow key={item.id} item={item} provider={provider} now={now} lead={false} canStop={false} onStop={() => {}} onOpen={() => open(item)} />
+                  <ActivityRow
+                    key={item.id}
+                    item={item}
+                    provider={provider}
+                    now={now}
+                    lead={false}
+                    canStop={false}
+                    onStop={() => {}}
+                    onOpen={() => open(item)}
+                    onJump={() => jump(item)}
+                  />
                 ))}
               </>
             )}
@@ -151,6 +177,7 @@ function ActivityRow({
   canStop,
   onStop,
   onOpen,
+  onJump,
 }: {
   item: ActivityItem;
   provider: ProviderKind;
@@ -159,6 +186,8 @@ function ActivityRow({
   canStop: boolean;
   onStop: () => void;
   onOpen: () => void;
+  /** FRAN-62: show this run's dispatch step in the transcript. */
+  onJump: () => void;
 }) {
   const live = item.status === 'running' || item.status === 'idle';
   const classes = ['activity-row'];
@@ -177,6 +206,17 @@ function ActivityRow({
           <span className={live ? 'activity-row__clock activity-row__clock--live' : 'activity-row__clock'}>
             {activityElapsed(item, now)}
           </span>
+          <IconButton
+            size={24}
+            className="activity-row__jump"
+            title="Jump to step — show its dispatch in the transcript"
+            onClick={(e) => {
+              e.stopPropagation();
+              onJump();
+            }}
+          >
+            <LocateFixed size={12} aria-hidden="true" />
+          </IconButton>
           {live ? (
             canStop ? (
               <IconButton

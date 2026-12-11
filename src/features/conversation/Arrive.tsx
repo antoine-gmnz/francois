@@ -9,17 +9,20 @@ export function Arrive({
   id,
   className,
   off,
+  anchor,
   children,
 }: {
   /** The block id the arrival is looked up by. */
   id: string;
   className: string;
   off?: boolean;
+  /** FRAN-62: the block id a reveal (search, jump to step) scrolls to — `data-block-id`. */
+  anchor?: string;
   children: ReactNode;
 }) {
   const index = useArrive(id, off);
   return (
-    <div className={className + arriveClass(index)} style={arriveStyle(index)}>
+    <div className={className + arriveClass(index)} style={arriveStyle(index)} data-block-id={anchor}>
       {children}
     </div>
   );

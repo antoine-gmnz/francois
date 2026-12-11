@@ -10,10 +10,11 @@
 import type { ConversationBlock, ToolConversationBlock } from '../../../contract/conversation-view';
 import { thinkingDurationMs } from './thinking-blocks';
 import { isFailedStep, toolRunLength } from './tool-runs';
+import { DEFAULT_DENSITY, type TranscriptDensity } from '../../lib/densityStore';
 import { formatTurnDuration, turnStartedAt, type TranscriptItem, type TurnBlock } from './transcript-turns';
 
-export type TranscriptDensity = 'focus' | 'detailed';
-export const DEFAULT_DENSITY: TranscriptDensity = 'focus';
+// FRAN-62: the density lives in src/lib (the shortcut, palette and Settings read it too).
+export { DEFAULT_DENSITY, type TranscriptDensity } from '../../lib/densityStore';
 
 /** The step dots preview how many steps folded — capped so 30 never overflow. */
 export const MAX_WORK_DOTS = 8;

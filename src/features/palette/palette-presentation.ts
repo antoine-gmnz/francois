@@ -66,6 +66,7 @@ const LOOK: Record<string, CommandLook> = {
   'manage-extensions': { icon: 'layout-4', section: 'goto' },
   'toggle-sessions-column': { icon: 'panel-left', section: 'app', keycap: '[' },
   'toggle-theme': { icon: 'moon', section: 'app' },
+  'toggle-density': { icon: 'layers', section: 'app', keycap: 'v' },
   'add-account': { icon: 'plus', section: 'app' },
   'refresh-usage': { icon: 'refresh', section: 'app' },
   'check-for-updates': { icon: 'arrow-up', section: 'app' },

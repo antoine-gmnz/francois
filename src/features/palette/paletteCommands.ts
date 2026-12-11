@@ -14,6 +14,7 @@ import { pendingOrchestratorIds, sessionNeedsYou } from '../../lib/orchestrator-
 import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { permissionRulesCapability, sessionCapability, sessionIsRetired } from '../../lib/runtimeCapability';
 import { filterSessionsInProject } from '../../lib/session-scope';
+import { resolveDensity, useDensityStore } from '../../lib/densityStore';
 import { useStore } from '../../lib/store';
 import { useJiraStore } from '../../lib/jiraStore';
 import { pickUpCountLabel, rosterTicketMode } from '../jira/ticket-roster';
@@ -748,6 +749,23 @@ export function registerBuiltinCommands(): void {
     hint: () => (useStore.getState().theme === 'dark' ? 'switch to light' : 'switch to dark'),
     run: () => {
       useStore.getState().toggleTheme();
+    },
+  });
+
+  // FRAN-62 (TC-14): Focus ↔ Detailed for the active session's transcript —
+  // the same flip as `v`, persisted per session.
+  registerPaletteCommand({
+    id: 'toggle-density',
+    glyph: '≡',
+    name: 'Transcript: toggle Focus / Detailed',
+    hint: () => {
+      const sessionId = useStore.getState().activeSessionId;
+      return resolveDensity(useDensityStore.getState(), sessionId) === 'focus' ? 'now Focus' : 'now Detailed';
+    },
+    enabled: (ctx) => ctx.activeSessionId !== null,
+    run: (ctx) => {
+      if (ctx.activeSessionId === null) return;
+      useDensityStore.getState().toggleSessionDensity(ctx.activeSessionId);
     },
   });
 

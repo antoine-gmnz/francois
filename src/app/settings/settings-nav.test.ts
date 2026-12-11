@@ -26,6 +26,12 @@ describe('resolveSettingsPage', () => {
     expect(resolveSettingsPage(f(true, false), f(true, false), 'mcp')).toBe('mcp');
   });
 
+  // FRAN-62: Appearance is an app page — it stays up with the accounts flag.
+  it('keeps the Appearance page while the accounts flag stays up', () => {
+    expect(resolveSettingsPage(f(false, true), f(false, true), 'appearance')).toBe('appearance');
+    expect(resolveSettingsPage(f(false, true), f(true, true), 'appearance')).toBe('general');
+  });
+
   it('keeps App › Jira while the accounts flag stays up (jira-tickets FR-6)', () => {
     expect(resolveSettingsPage(f(false, true), f(false, true), 'jira')).toBe('jira');
     expect(resolveSettingsPage(f(false, true), f(true, true), 'jira')).toBe('general');
@@ -47,6 +53,7 @@ describe('flagsForPage', () => {
     expect(flagsForPage('general')).toEqual(f(true, false));
     expect(flagsForPage('mcp')).toEqual(f(true, false));
     expect(flagsForPage('accounts')).toEqual(f(false, true));
+    expect(flagsForPage('appearance')).toEqual(f(false, true));
     expect(flagsForPage('jira')).toEqual(f(false, true));
   });
 });
