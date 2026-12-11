@@ -14,7 +14,11 @@ import './cohorte.css';
 
 const SHOWN_LINES = 8;
 
-export default function ConfirmStrip({ root }: { root: string }): JSX.Element | null {
+/**
+ * `prompt` (jira-cohorte-bridge FR-20c): the question the strip asks beside its field — the CP4
+ * card from Jira passes *Record CP4 as accepted? Type yes*. Absent, the strip is unchanged.
+ */
+export default function ConfirmStrip({ root, prompt }: { root: string; prompt?: string | null }): JSX.Element | null {
   const confirm = useCohorteStore((s) => s.confirms[root]);
   // The typed text lives here, empty on every open, and nowhere else (not in the reply drafts).
   const [typed, setTyped] = useState('');
@@ -80,6 +84,7 @@ export default function ConfirmStrip({ root }: { root: string }): JSX.Element | 
       {note && <p className="cohorte-confirm__note cohorte-confirm__note--error">{note}</p>}
       {!exited && (
         <div className="cohorte-confirm__row">
+          {prompt && <span className="cohorte-confirm__ask">{prompt}</span>}
           <input
             ref={inputRef}
             className="cohorte-confirm__field"

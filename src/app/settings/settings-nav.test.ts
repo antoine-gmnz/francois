@@ -26,6 +26,12 @@ describe('resolveSettingsPage', () => {
     expect(resolveSettingsPage(f(true, false), f(true, false), 'mcp')).toBe('mcp');
   });
 
+  it('keeps App › Jira while the accounts flag stays up (jira-tickets FR-6)', () => {
+    expect(resolveSettingsPage(f(false, true), f(false, true), 'jira')).toBe('jira');
+    expect(resolveSettingsPage(f(false, true), f(true, true), 'jira')).toBe('general');
+    expect(resolveSettingsPage(f(false, true), f(false, false), 'jira')).toBeNull();
+  });
+
   it('closes when both flags drop', () => {
     expect(resolveSettingsPage(f(true, false), f(false, false), 'mcp')).toBeNull();
   });
@@ -41,5 +47,6 @@ describe('flagsForPage', () => {
     expect(flagsForPage('general')).toEqual(f(true, false));
     expect(flagsForPage('mcp')).toEqual(f(true, false));
     expect(flagsForPage('accounts')).toEqual(f(false, true));
+    expect(flagsForPage('jira')).toEqual(f(false, true));
   });
 });

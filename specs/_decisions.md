@@ -106,6 +106,12 @@
 - 2026-12-09 · security · A NEW tool call Francois auto-approves for an agent matches an EXACT grammar (closed verb list, no shell metacharacters, quoted heredoc only), never a first-word match — because a prefix allow on a shell is a shell escape (allowGit's first-token match predates this rule and is a known gap) · orchestrator
 - 2026-12-09 · ui · Tree-wide limits (parallel slots, token budget, pause) gate what STARTS and never stop work already running — because killing a turn mid-edit leaves a worktree half-written · orchestrator
 - 2026-12-09 · scope · An agent may plan and spawn sessions but never decides for the user: no approval, question, plan or merge is answered by another session — because "nothing merges without you" is only true if no agent holds the pen · orchestrator
+- 2026-12-10 · scope · An external tracker feeds work in, it is never mirrored: one query, ≤ 50 rows, fetched on open, never on disk; its UI lives in Sessions, not a new app-bar view · jira-tickets
+- 2026-12-10 · api · A tracker write targets a status by NAME from that project's workflow; a name it lacks is skipped and reported, never matched to a nearest one — because a guess moves a ticket nobody moved · jira-tickets
+- 2026-12-10 · ui · Acceptance criteria are ticked by the user only; a session may PROPOSE with evidence — because an agent grading its own work closes the loop it should be checked by · jira-tickets
+- 2026-12-10 · data · Link records across tools by an identifier both sides already carry (the Jira key heading the cohorte title/id), never a side table — because a table is state to lose and to sync · jira-cohorte-bridge
+- 2026-12-10 · api · One writer per external record: while cohorte drives a ticket only the stage mirror writes Jira, and the user-facing writes are off for it — because two writers fight · jira-cohorte-bridge
+- 2026-12-10 · security · Third-party text enters a relayed answer only by an explicit user gesture (Quote), attributed and editable, never pre-filled — because the note is the user's validation · refines 2026-12-07 security · jira-cohorte-bridge
 
 ## Superseded
 

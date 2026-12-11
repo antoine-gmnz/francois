@@ -1,0 +1,399 @@
+//! jira-cohorte-bridge JI-11 (FRAN-38): the CP4 watch — a requester's move in Jira becomes a
+//! **proposal**, never a decision (FR-20, FR-20b).
+//!
+//!  * **What is watched**: linked tickets (FR-3/FR-4) whose cohorte stage is `acceptance`, and
+//!    only those, while Jira, the bridge and *Turn Done / Reopened in Jira into a CP4 proposal*
+//!    (FR-23, [`JiraCohorteSettings::cp4_from_jira`]) are on. Read from the documents
+//!    cohorte-native-v4 keeps — no spawn.
+//!  * **Since when**: `ticket.acceptance.at` (cohorte 4.2.0 stamps it with the acceptance note
+//!    in `flow.onAcceptanceEnd`), else the ticket's `updated`. Both come from cohorte's
+//!    documents, so a proposal is re-derived the same after a restart.
+//!  * **Reading**: `issue` + `changelog(since)` + the newest comments. The latest status move
+//!    since acceptance began, while Jira still sits where it put it: by the **reporter** into a
+//!    `done` category ⇒ `ok`; back to `todo`/`inProgress` ⇒ `not-quite`; by anyone else ⇒ no
+//!    proposal, an [`Cp4OtherMove`] note. A move into the acceptance status itself (the
+//!    mirror's own transition) is neither. The reporter's latest comment since then rides along.
+//!  * **Cadence**: every [`POLL_MS`] (×[`HIDDEN_FACTOR`] while the window is hidden); Jira
+//!    unreachable ⇒ doubling up to [`BACKOFF_MAX_MS`]; the ticket gone ⇒ stopped for it.
+//!  * **Once per change**: a state is emitted only when it differs from the last one emitted;
+//!    leaving `acceptance` (or the switch going off) withdraws a held one (`proposal: null`).
+//!
+//! Memory only: nothing here writes a file, and nothing here calls a Jira write — a Jira status
+//! never runs anything by itself; recording CP4 is the user's typed `yes` (FR-20c).
+
+use super::bridge::{JiraCohorteSettings, StageGroup};
+use super::client::{ChangelogEntry, Comment, Issue, JiraClient};
+use super::{StatusCategory, UserRef};
+use crate::ipc::{AppError, ErrorCode};
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+/// FR-20: one reading a minute per watched ticket while the window shows.
+pub const POLL_MS: i64 = 60_000;
+/// FR-20: ×4 while the window is hidden.
+pub const HIDDEN_FACTOR: i64 = 4;
+/// §7: an unreachable Jira backs off ×2 up to 10 min.
+pub const BACKOFF_MAX_MS: i64 = 600_000;
+/// How many of the newest comments are read for the reporter's.
+const COMMENTS_READ: u32 = 20;
+
+// ---------- contract mirror (contract/jira-cohorte-bridge.ts) ----------
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Verdict {
+    Ok,
+    NotQuite,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Cp4Comment {
+    pub body: String,
+    pub at: i64,
+}
+
+/// contract `Cp4Proposal`.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Cp4Proposal {
+    pub ticket_id: String,
+    pub key: String,
+    pub cohorte_id: String,
+    pub root: String,
+    pub verdict: Verdict,
+    pub moved_to: String,
+    pub by: UserRef,
+    pub at: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comment: Option<Cp4Comment>,
+}
+
+/// contract `Cp4OtherMove`: moved by someone who is not the requester — the tab notes it.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Cp4OtherMove {
+    pub moved_to: String,
+    pub by: UserRef,
+    pub at: i64,
+}
+
+/// contract `Cp4State`: one reading of one watched ticket (`jira_cp4_proposals` row).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Cp4State {
+    pub ticket_id: String,
+    pub key: String,
+    pub proposal: Option<Cp4Proposal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub other_move: Option<Cp4OtherMove>,
+}
+
+impl Cp4State {
+    fn says_something(&self) -> bool {
+        self.proposal.is_some() || self.other_move.is_some()
+    }
+
+    fn withdrawn(&self) -> Cp4State {
+        Cp4State {
+            ticket_id: self.ticket_id.clone(),
+            key: self.key.clone(),
+            proposal: None,
+            other_move: None,
+        }
+    }
+}
+
+// ---------- what is watched ----------
+
+/// A linked ticket in `acceptance`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Watched {
+    pub key: String,
+    pub cohorte_id: String,
+    pub root: String,
+    /// When acceptance began (epoch ms): the changelog is read from here.
+    pub since: i64,
+}
+
+/// The linked tickets of one root (FR-4, tested only against `mapped`) whose stage is
+/// `acceptance`, each with the moment acceptance began.
+pub fn watched_in(view: &crate::cohorte::RootView, mapped: &[String]) -> Vec<Watched> {
+    super::mirror::linked_tickets(view, mapped)
+        .into_iter()
+        .filter(|l| l.group == StageGroup::Acceptance)
+        .filter_map(|l| {
+            let ticket = view.tickets.iter().find(|t| t.id == l.cohorte_id)?;
+            let since = ticket
+                .acceptance_at
+                .as_deref()
+                .and_then(super::json::parse_time)
+                .or_else(|| super::json::parse_time(&ticket.updated))?;
+            Some(Watched {
+                key: l.key,
+                cohorte_id: l.cohorte_id,
+                root: view.root.clone(),
+                since,
+            })
+        })
+        .collect()
+}
+
+// ---------- one reading ----------
+
+fn same(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+/// FR-20 over one reading. `acceptance_status` is the saved status the acceptance group mirrors
+/// to: a move into it is the mirror's own (or a step back to acceptance), never a signal.
+pub fn derive(
+    w: &Watched,
+    issue: &Issue,
+    changelog: &[ChangelogEntry],
+    comments: &[Comment],
+    acceptance_status: Option<&str>,
+) -> Cp4State {
+    let mut state = Cp4State {
+        ticket_id: issue.id.clone(),
+        key: w.key.clone(),
+        proposal: None,
+        other_move: None,
+    };
+    let Some(last) = changelog
+        .iter()
+        .filter(|e| e.field == "status" && e.at >= w.since)
+        .max_by_key(|e| e.at)
+    else {
+        return state;
+    };
+    let (Some(to), Some(by)) = (last.to.as_deref(), last.author.as_ref()) else {
+        return state;
+    };
+    // Only while Jira still sits where that move put it (the category is the issue's).
+    if !same(to, &issue.status.name) || acceptance_status.is_some_and(|a| same(a, to)) {
+        return state;
+    }
+    let reporter = issue.reporter.as_ref().filter(|r| !r.account_id.is_empty());
+    if reporter.is_some_and(|r| r.account_id == by.account_id) {
+        let verdict = match issue.status.category {
+            StatusCategory::Done => Verdict::Ok,
+            StatusCategory::Todo | StatusCategory::InProgress => Verdict::NotQuite,
+        };
+        let comment = comments
+            .iter()
+            .filter(|c| c.created_at >= w.since && c.author_id.as_deref() == Some(&by.account_id))
+            .max_by_key(|c| c.created_at)
+            .map(|c| Cp4Comment {
+                body: super::adf::to_text(&c.body).trim().to_string(),
+                at: c.created_at,
+            })
+            .filter(|c| !c.body.is_empty());
+        state.proposal = Some(Cp4Proposal {
+            ticket_id: issue.id.clone(),
+            key: w.key.clone(),
+            cohorte_id: w.cohorte_id.clone(),
+            root: w.root.clone(),
+            verdict,
+            moved_to: issue.status.name.clone(),
+            by: by.clone(),
+            at: last.at,
+            comment,
+        });
+    } else {
+        state.other_move = Some(Cp4OtherMove {
+            moved_to: issue.status.name.clone(),
+            by: by.clone(),
+            at: last.at,
+        });
+    }
+    state
+}
+
+/// Reads one watched ticket: `issue`, `changelog(since)`, the newest comments. Reads only.
+pub fn poll(
+    client: &dyn JiraClient,
+    w: &Watched,
+    acceptance_status: Option<&str>,
+) -> Result<Cp4State, AppError> {
+    let issue = client.issue(&w.key)?;
+    let changelog = client.changelog(&issue.id, w.since)?;
+    let comments = client.comments(&issue.id, COMMENTS_READ)?;
+    Ok(derive(w, &issue, &changelog, &comments, acceptance_status))
+}
+
+// ---------- the watch: cadence, memory, once per change ----------
+
+#[derive(Clone, Debug)]
+struct Entry {
+    due: i64,
+    failures: u32,
+    /// The Jira ticket is gone (or unreadable for good): no more reads for it.
+    stopped: bool,
+    last: Option<Cp4State>,
+}
+
+/// Memory-only state of the watch, keyed by Jira key.
+#[derive(Default, Debug)]
+pub struct Watch {
+    entries: BTreeMap<String, Entry>,
+}
+
+fn retryable(e: &AppError) -> bool {
+    matches!(
+        e.code,
+        ErrorCode::JiraUnreachable | ErrorCode::JiraNotConnected
+    )
+}
+
+impl Watch {
+    /// When the ticket under `key` is next read (tests, diagnostics).
+    pub fn next_due(&self, key: &str) -> Option<i64> {
+        self.entries.get(key).filter(|e| !e.stopped).map(|e| e.due)
+    }
+
+    /// The readings worth showing: a held proposal or an other-move note.
+    pub fn states(&self) -> Vec<Cp4State> {
+        self.entries
+            .values()
+            .filter_map(|e| e.last.clone())
+            .filter(Cp4State::says_something)
+            .collect()
+    }
+
+    /// Keeps only the tickets in `keys`; a dropped one that said something is withdrawn.
+    fn retain(&mut self, keys: &[&str], now: i64) -> Vec<Cp4State> {
+        let mut out = Vec::new();
+        self.entries.retain(|k, e| {
+            let keep = keys.contains(&k.as_str());
+            if !keep {
+                if let Some(last) = e.last.as_ref().filter(|l| l.says_something()) {
+                    out.push(last.withdrawn());
+                }
+            }
+            keep
+        });
+        for k in keys {
+            self.entries.entry(k.to_string()).or_insert(Entry {
+                due: now,
+                failures: 0,
+                stopped: false,
+                last: None,
+            });
+        }
+        out
+    }
+
+    /// Records one reading; returns the state to emit when it changed.
+    fn record(
+        &mut self,
+        key: &str,
+        result: Result<Cp4State, AppError>,
+        now: i64,
+        every: i64,
+    ) -> Option<Cp4State> {
+        let e = self.entries.get_mut(key)?;
+        match result {
+            Ok(state) => {
+                e.failures = 0;
+                e.due = now + every;
+                let changed = e.last.as_ref() != Some(&state);
+                let worth =
+                    state.says_something() || e.last.as_ref().is_some_and(Cp4State::says_something);
+                e.last = Some(state.clone());
+                (changed && worth).then_some(state)
+            }
+            Err(err) if retryable(&err) => {
+                e.failures = e.failures.saturating_add(1);
+                let factor = 1i64 << e.failures.min(10);
+                e.due = now + (every * factor).min(BACKOFF_MAX_MS.max(every));
+                None
+            }
+            Err(_) => {
+                // §7: the ticket was deleted (or is no longer readable) — the watch stops for it.
+                e.stopped = true;
+                e.last
+                    .take()
+                    .filter(Cp4State::says_something)
+                    .map(|l| l.withdrawn())
+            }
+        }
+    }
+}
+
+/// The watch is on: Jira's switch, the bridge switch (FR-22) and FR-23's CP4 switch.
+pub fn watch_on(jira_enabled: bool, bridge: &JiraCohorteSettings) -> bool {
+    jira_enabled && bridge.bridge_enabled() && bridge.cp4_from_jira()
+}
+
+/// One pass: reconcile the watched set, read every due ticket, return what changed (each to be
+/// emitted as one `cp4.proposal` event). With the watch off, nothing is read and every held
+/// reading is withdrawn.
+pub fn pass(
+    watch: &mut Watch,
+    client: &dyn JiraClient,
+    watched: &[Watched],
+    bridge: &JiraCohorteSettings,
+    now: i64,
+    hidden: bool,
+) -> Vec<Cp4State> {
+    pass_gated(watch, client, watched, bridge, true, now, hidden)
+}
+
+/// [`pass`] with Jira's own switch.
+pub fn pass_gated(
+    watch: &mut Watch,
+    client: &dyn JiraClient,
+    watched: &[Watched],
+    bridge: &JiraCohorteSettings,
+    jira_enabled: bool,
+    now: i64,
+    hidden: bool,
+) -> Vec<Cp4State> {
+    let on = watch_on(jira_enabled, bridge);
+    let keys: Vec<&str> = if on {
+        watched.iter().map(|w| w.key.as_str()).collect()
+    } else {
+        Vec::new()
+    };
+    let mut out = watch.retain(&keys, now);
+    if !on {
+        return out;
+    }
+    let every = POLL_MS * if hidden { HIDDEN_FACTOR } else { 1 };
+    let acceptance = bridge.status_for(StageGroup::Acceptance);
+    for w in watched {
+        let due = watch
+            .entries
+            .get(&w.key)
+            .is_some_and(|e| !e.stopped && e.due <= now);
+        if !due {
+            continue;
+        }
+        let result = poll(client, w, acceptance);
+        if let Some(state) = watch.record(&w.key, result, now, every) {
+            out.push(state);
+        }
+    }
+    out
+}
+
+// ---------- the app: the watch's thread ----------
+
+/// How often the thread looks at cohorte's kept documents (no Jira call unless a ticket is due).
+const TICK_MS: u64 = 5_000;
+
+/// FR-20: the watch on its own thread. Called once from `.setup()`. Each tick reads cohorte's
+/// kept documents (no spawn) and calls Jira only for tickets in `acceptance` that are due.
+pub fn start(app: &tauri::AppHandle) {
+    let app = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("jira-cp4".into())
+        .spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_millis(TICK_MS));
+            super::commands::cp4_tick(&app, crate::cohorte::window_hidden(&app));
+        });
+}
+
+#[cfg(test)]
+#[path = "cp4_tests.rs"]
+mod tests;

@@ -32,6 +32,7 @@ pub(crate) mod fs_util;
 pub mod github;
 pub(crate) mod ids;
 pub(crate) mod ipc;
+pub mod jira;
 pub mod lsp;
 pub(crate) mod orchestrator;
 pub mod permissions;

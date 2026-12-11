@@ -4,8 +4,10 @@
 
 import type { CohorteDetection, CohorteFeatureState, CohorteWaitingCode } from '../../../contract/cohorte-native-v4';
 import type { SessionMeta } from '../../../contract/common';
+import { findCohorteTicket } from '../../lib/cohorte-jira-link';
 import { pathKey } from '../../lib/path';
 import type { CohorteRootState } from '../../lib/cohorteStore';
+import { hostActive, hostRosterLine } from './host-line';
 import { askLine } from './waiting-card';
 
 /** Blocked on the person: a failure counts (it needs a decision); `elsewhere` does not (someone else holds it). */
@@ -20,7 +22,11 @@ export function sessionRoot(session: Pick<SessionMeta, 'cwd'>, detections: Reado
 }
 
 /** FR-21: linked when the session's cwd is the feature's worktree or its branch equals the feature's branch. */
-export function linkedFeature(session: SessionMeta, root: CohorteRootState | undefined): CohorteFeatureState | null {
+/**
+ * `ticketLink` (jira-cohorte-bridge FR-1/FR-9b): also link a Jira-ticket session through its key —
+ * only while the bridge is on (`jiraStore.cohorte.enabled`); off, linkage is cohorte-native-v4's alone.
+ */
+export function linkedFeature(session: SessionMeta, root: CohorteRootState | undefined, ticketLink = false): CohorteFeatureState | null {
   if (!root) return null;
   const features = Object.values(root.features);
   const cwd = pathKey(session.cwd);
@@ -29,8 +35,21 @@ export function linkedFeature(session: SessionMeta, root: CohorteRootState | und
   return (
     features.find((f) => f.feature.worktree !== null && (pathKey(f.feature.worktree) === cwd || pathKey(f.feature.worktree) === wt)) ??
     features.find((f) => branch !== null && f.feature.branch !== null && f.feature.branch === branch) ??
-    null
+    (ticketLink ? ticketFeature(session, root) : null)
   );
+}
+
+/**
+ * jira-cohorte-bridge FR-9b: a session that works a Jira ticket (a host, or a plain session on
+ * that ticket) is linked to the feature of the cohorte ticket carrying its key (FR-3's prefix +
+ * title rule) — cohorte drives it in its own worktree, so no cwd/branch match exists.
+ */
+export function ticketFeature(session: Pick<SessionMeta, 'ticket'>, root: CohorteRootState): CohorteFeatureState | null {
+  if (!session.ticket) return null;
+  const found = findCohorteTicket(session.ticket.key, root.tickets);
+  if (!found) return null;
+  const id = found.ticket.id;
+  return root.features[id] ?? Object.values(root.features).find((f) => f.feature.ticketId === id) ?? null;
 }
 
 export interface CohorteRosterAsk {
@@ -44,20 +63,35 @@ export interface CohorteRosterModel {
   bySession: Map<string, CohorteRosterAsk>;
   /** waiting features with no linked session: a project-level row each */
   orphans: Array<CohorteRosterAsk & { feature: CohorteFeatureState }>;
+  /** jira-cohorte-bridge FR-9c: sessions whose linked feature is being driven (not waiting on you) — RUNNING. */
+  driving: Set<string>;
+  /** jira-cohorte-bridge FR-9c (JI-11): a host's second line, `cohorte · <stage> · <drive state>`. */
+  hostLines: Map<string, string>;
 }
 
 export function rosterModel(
   sessions: readonly SessionMeta[],
   detections: Readonly<Record<string, CohorteDetection>>,
   roots: Readonly<Record<string, CohorteRootState>>,
+  /** jira-cohorte-bridge FR-1: the bridge is on — Jira-ticket sessions link through their key. */
+  ticketLink = false,
 ): CohorteRosterModel {
   const bySession = new Map<string, CohorteRosterAsk>();
+  const driving = new Set<string>();
+  const hostLines = new Map<string, string>();
   const claimed = new Set<string>();
   for (const s of sessions) {
     const root = sessionRoot(s, detections);
     if (!root) continue;
-    const f = linkedFeature(s, roots[root]);
-    if (!f || !isWaitingOnYou(f.waiting.code)) continue;
+    const f = linkedFeature(s, roots[root], ticketLink);
+    if (!f) continue;
+    // FR-9c is about hosts: only a session linked through its Jira ticket follows the feature.
+    const viaTicket = ticketLink && roots[root] ? ticketFeature(s, roots[root]) === f : false;
+    if (viaTicket && hostActive(f.feature)) hostLines.set(s.id, hostRosterLine(f));
+    if (!isWaitingOnYou(f.waiting.code)) {
+      if (viaTicket && f.drive?.running) driving.add(s.id);
+      continue;
+    }
     bySession.set(s.id, { root, ticket: f.feature.ticketId, line: askLine(f) });
     claimed.add(`${root}\u0000${f.feature.ticketId}`);
   }
@@ -68,5 +102,5 @@ export function rosterModel(
       orphans.push({ root, ticket: f.feature.ticketId, line: askLine(f), feature: f });
     }
   }
-  return { bySession, orphans };
+  return { bySession, orphans, driving, hostLines };
 }

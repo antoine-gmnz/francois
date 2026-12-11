@@ -170,6 +170,12 @@ export interface FixedAtSpawnLine {
 export function fixedAtSpawnLines(session: SessionMeta, projects: ProjectMeta[], accounts: Account[]): FixedAtSpawnLine[] {
   const lines: FixedAtSpawnLine[] = [];
 
+  // jira-tickets FR-25d: the ticket is a spawn fact, like the checkout.
+  if (session.ticket) {
+    const value = `${session.ticket.key} · ${session.ticket.summary}`;
+    lines.push({ label: 'ticket', value, title: value });
+  }
+
   const project = session.projectId ? (projects.find((p) => p.id === session.projectId) ?? null) : null;
   if (project) lines.push({ label: 'project', value: project.name });
 

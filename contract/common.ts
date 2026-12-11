@@ -1,5 +1,6 @@
 import type { RuntimeToolCall } from './runtime-tool-call';
 import type { ErrorCode } from './error-code';
+import type { TicketRef } from './ticket-ref';
 // contract/common.ts — shared vocabulary for all Francois feature contracts.
 // Feature contracts (contract/<feature-id>.ts) import from this file and never redefine these types.
 // Specs reference these names verbatim.
@@ -27,6 +28,7 @@ export interface AppError {
 
 // The ErrorCode union lives in ./error-code.ts (re-exported here, so imports from common keep working).
 export type { ErrorCode } from './error-code';
+export type { JiraIssueId, JiraKey, TicketRef } from './ticket-ref';
 
 // ---------- sessions ----------
 
@@ -515,6 +517,8 @@ export interface SessionMeta {
   parentId?: SessionId;
   /** orchestrator FR-1: present ⇔ this session is an orchestrator; set at creation only. */
   orchestrator?: OrchestratorMarker;
+  /** jira-tickets FR-19: the Jira ticket this session works; set at creation only, never edited. */
+  ticket?: TicketRef;
 }
 
 /** orchestrator FR-1: presence on SessionMeta = the session kind. Kept tiny, because SessionMeta

@@ -302,6 +302,28 @@ pub enum ErrorCode {
     CohorteConfirmBusy,
     /// cohorte-native-v4
     CohorteConfirmGone,
+    /// jira-tickets
+    JiraNotConnected,
+    /// jira-tickets
+    JiraUnreachable,
+    /// jira-tickets
+    JiraJqlInvalid,
+    /// jira-tickets
+    JiraNoMapping,
+    /// jira-tickets
+    JiraProjectNotMapped,
+    /// jira-tickets
+    JiraTicketNotFound,
+    /// jira-tickets
+    JiraWriteFailed,
+    /// jira-tickets
+    JiraOutputInvalid,
+    /// jira-cohorte-bridge FR-9.1: the created cohorte id does not carry the key prefix.
+    JiraCohorteIdMismatch,
+    /// jira-cohorte-bridge FR-7: a linked cohorte ticket exists (detail: { cohorteId }).
+    JiraCohorteAlreadyFiled,
+    /// jira-cohorte-bridge FR-10: the root's cohorte tickets are not read yet — retry.
+    JiraCohorteReading,
 }
 
 impl ErrorCode {
@@ -453,6 +475,17 @@ impl ErrorCode {
         ErrorCode::CohortePersonOnly,
         ErrorCode::CohorteConfirmBusy,
         ErrorCode::CohorteConfirmGone,
+        ErrorCode::JiraNotConnected,
+        ErrorCode::JiraUnreachable,
+        ErrorCode::JiraJqlInvalid,
+        ErrorCode::JiraNoMapping,
+        ErrorCode::JiraProjectNotMapped,
+        ErrorCode::JiraTicketNotFound,
+        ErrorCode::JiraWriteFailed,
+        ErrorCode::JiraOutputInvalid,
+        ErrorCode::JiraCohorteIdMismatch,
+        ErrorCode::JiraCohorteAlreadyFiled,
+        ErrorCode::JiraCohorteReading,
     ];
 
     /// The wire spelling — identical to what `Serialize` produces (pinned by
@@ -604,6 +637,17 @@ impl ErrorCode {
             ErrorCode::CohortePersonOnly => "COHORTE_PERSON_ONLY",
             ErrorCode::CohorteConfirmBusy => "COHORTE_CONFIRM_BUSY",
             ErrorCode::CohorteConfirmGone => "COHORTE_CONFIRM_GONE",
+            ErrorCode::JiraNotConnected => "JIRA_NOT_CONNECTED",
+            ErrorCode::JiraUnreachable => "JIRA_UNREACHABLE",
+            ErrorCode::JiraJqlInvalid => "JIRA_JQL_INVALID",
+            ErrorCode::JiraNoMapping => "JIRA_NO_MAPPING",
+            ErrorCode::JiraProjectNotMapped => "JIRA_PROJECT_NOT_MAPPED",
+            ErrorCode::JiraTicketNotFound => "JIRA_TICKET_NOT_FOUND",
+            ErrorCode::JiraWriteFailed => "JIRA_WRITE_FAILED",
+            ErrorCode::JiraOutputInvalid => "JIRA_OUTPUT_INVALID",
+            ErrorCode::JiraCohorteIdMismatch => "JIRA_COHORTE_ID_MISMATCH",
+            ErrorCode::JiraCohorteAlreadyFiled => "JIRA_COHORTE_ALREADY_FILED",
+            ErrorCode::JiraCohorteReading => "JIRA_COHORTE_READING",
         }
     }
 }
