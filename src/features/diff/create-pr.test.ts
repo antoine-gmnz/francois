@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CREATE_PR_PROMPT, createPrAvailability } from './create-pr';
+import { CREATE_PR_PROMPT, createPrAvailability, createRequestPrompt } from './create-pr';
 
 describe('createPrAvailability', () => {
   it('is available on an idle session', () => {
@@ -26,5 +26,20 @@ describe('CREATE_PR_PROMPT', () => {
     expect(CREATE_PR_PROMPT).toMatch(/commit/i);
     expect(CREATE_PR_PROMPT).toMatch(/push/i);
     expect(CREATE_PR_PROMPT).toMatch(/gh pr create/);
+  });
+});
+
+describe('createRequestPrompt title prefix (jira-tickets FR-36.1)', () => {
+  it('leaves the prompt byte-identical without a prefix', () => {
+    expect(createRequestPrompt('github')).toBe(CREATE_PR_PROMPT);
+    expect(createRequestPrompt('github', {})).toBe(CREATE_PR_PROMPT);
+  });
+
+  it('asks for the key-prefixed title on GitHub and GitLab', () => {
+    expect(createRequestPrompt('github', { titlePrefix: 'ORB-412: ' })).toBe(
+      `${CREATE_PR_PROMPT}\n\nStart the pull request title with \`ORB-412: \`.`,
+    );
+    expect(createRequestPrompt('gitlab', { titlePrefix: 'ORB-412: ' })).toMatch(/Start the merge request title with `ORB-412: `\.$/);
+    expect(createRequestPrompt('unknown', { titlePrefix: 'X: ' })).toBeNull();
   });
 });

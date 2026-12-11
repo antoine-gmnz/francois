@@ -1,0 +1,453 @@
+/* jira-tickets — New task › From a ticket (Figma 63 `338:32123`, light L63 `343:33101`) and the
+   two components it introduces: Ticket key (`338:32107`) and Ticket row (`338:32109`).
+   Colour is state only: key, type and status are neutral; the one coloured line is a live
+   session's own status ("worker-max-attempts · running 12m"). Tokens only; both themes. */
+
+/* ── Ticket key (338:32107) ── */
+.ticket-key {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 20px;
+  padding: 0 var(--space-7);
+  background: var(--bg-raised);
+  border: 1px solid var(--line-default);
+  border-radius: var(--radius-4);
+  color: var(--text-primary);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+
+/* ── Ticket row (338:32109) ── */
+.ticket-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-12) var(--space-16);
+  border-bottom: 1px solid var(--line-subtle);
+  cursor: pointer;
+}
+.ticket-row:hover {
+  background: var(--bg-raised);
+}
+.ticket-row--selected,
+.ticket-row--selected:hover {
+  background: var(--bg-selected);
+}
+/* The keyboard cursor: the focus ring, shown only while the list has focus. */
+.ticket-task__list:focus-visible .ticket-row--cursor,
+.ticket-task__list:focus .ticket-row--cursor {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+.ticket-row__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.ticket-row__type {
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.ticket-row__status {
+  margin-left: auto;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.ticket-row__summary {
+  color: var(--text-primary);
+  font: var(--type-ui);
+}
+.ticket-row__meta {
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.ticket-row__worked {
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.ticket-row__worked--running {
+  color: var(--state-running);
+}
+.ticket-row__worked--approval,
+.ticket-row__worked--question {
+  color: var(--state-attention-text);
+}
+.ticket-row--skeleton {
+  cursor: default;
+}
+.ticket-row--skeleton:hover {
+  background: none;
+}
+
+/* ── the body: list pane (400px) | detail pane ── */
+.ticket-task {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 640px;
+  max-height: calc(100vh - 260px);
+}
+.ticket-task--state {
+  align-items: center;
+  justify-content: center;
+  height: 280px;
+}
+.ticket-task__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-12);
+  max-width: 380px;
+  text-align: center;
+}
+.ticket-task__empty-icon {
+  color: var(--text-muted);
+}
+.ticket-task__empty-line {
+  margin: 0;
+  color: var(--text-secondary);
+  font: var(--type-ui);
+}
+
+.ticket-task__list-pane {
+  display: flex;
+  flex: 0 1 400px;
+  flex-direction: column;
+  min-width: 260px;
+  min-height: 0;
+  border-right: 1px solid var(--line-subtle);
+}
+.ticket-task__filter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: 32px;
+  margin: var(--space-12) var(--space-16);
+  padding: 0 var(--space-6) 0 var(--space-10);
+  background: var(--bg-input);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-5);
+}
+.ticket-task__filter:focus-within {
+  border-color: var(--border-focus);
+}
+.ticket-task__filter-icon {
+  color: var(--text-muted);
+}
+.ticket-task__filter-input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font: var(--type-ui);
+}
+.ticket-task__filter-input::placeholder {
+  color: var(--text-faint);
+}
+.ticket-task__refresh {
+  display: inline-flex;
+  padding: var(--space-4);
+  background: none;
+  border: none;
+  border-radius: var(--radius-4);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.ticket-task__refresh:hover {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+.ticket-task__refresh:focus-visible {
+  outline: 2px solid var(--border-focus);
+}
+.ticket-task__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--line-subtle);
+  outline: none;
+}
+.ticket-task__truncated,
+.ticket-task__jql {
+  margin: 0;
+  padding: var(--space-10) var(--space-16);
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+  border-top: 1px solid var(--line-subtle);
+  overflow-wrap: anywhere;
+}
+.ticket-task__truncated {
+  font: var(--type-small);
+}
+
+/* loading skeleton (after 300ms) */
+.ticket-task__bar {
+  display: block;
+  width: 70%;
+  height: 10px;
+  background: var(--bg-raised);
+  border-radius: var(--radius-3);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.ticket-task__bar--short {
+  width: 30%;
+}
+.ticket-task__bar--mid {
+  width: 45%;
+}
+.ticket-task__bar--block {
+  width: 100%;
+  height: 120px;
+}
+
+.ticket-task__notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-20) var(--space-16);
+}
+.ticket-task__notice-line {
+  margin: 0;
+  color: var(--text-secondary);
+  font: var(--type-ui);
+}
+.ticket-task__notice-detail {
+  margin: 0;
+  color: var(--text-muted);
+  font: var(--type-small);
+  overflow-wrap: anywhere;
+}
+.ticket-task__notice-actions {
+  display: flex;
+  gap: var(--space-8);
+  margin-top: var(--space-4);
+}
+
+/* ── detail pane ── */
+.ticket-task__detail-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+.ticket-task__placeholder {
+  margin: 0;
+  padding: var(--space-24);
+  color: var(--text-faint);
+  font: var(--type-small);
+}
+.ticket-task__detail-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-24);
+}
+.ticket-task__detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-20) var(--space-24) var(--space-24);
+}
+.ticket-task__detail-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.ticket-task__detail-meta {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.ticket-task__open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-shrink: 0;
+  color: var(--text-primary);
+  font: var(--type-small-medium);
+  text-decoration: none;
+}
+.ticket-task__open:hover {
+  text-decoration: underline;
+}
+.ticket-task__open:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+.ticket-task__summary {
+  margin: var(--space-4) 0 0;
+  color: var(--text-primary);
+  font: var(--type-heading);
+}
+.ticket-task__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ticket-task__eyebrow {
+  color: var(--text-secondary);
+  font: var(--type-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+.ticket-task__link {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--text-primary);
+  font: var(--type-small-medium);
+  cursor: pointer;
+}
+.ticket-task__link:hover {
+  text-decoration: underline;
+}
+.ticket-task__link:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+.ticket-task__brief {
+  max-height: 260px;
+  overflow-y: auto;
+  padding: var(--space-14) var(--space-16);
+  background: var(--bg-card);
+  border-radius: var(--radius-6);
+  color: var(--text-secondary);
+  font: var(--type-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ticket-task__brief:focus-visible {
+  outline: 2px solid var(--border-focus);
+}
+.ticket-task__brief--edit {
+  width: 100%;
+  min-height: 220px;
+  resize: vertical;
+  border: 1px solid var(--line-default);
+  outline: none;
+  color: var(--text-primary);
+}
+.ticket-task__brief--edit:focus {
+  border-color: var(--border-focus);
+}
+.ticket-task__hint {
+  margin: 0;
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.ticket-task__error {
+  margin: 0;
+  color: var(--state-danger-text);
+  font: var(--type-small);
+}
+
+.ticket-task__fields {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  margin-top: var(--space-6);
+}
+.ticket-task__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+.ticket-task__field--grow {
+  flex: 1 1 auto;
+}
+.ticket-task__field--model {
+  flex: 0 0 auto;
+}
+.ticket-task__label {
+  color: var(--text-secondary);
+  font: var(--type-small);
+}
+.ticket-task__readonly {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  max-width: 180px;
+  height: 34px;
+  padding: 0 var(--space-10);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-5);
+  color: var(--text-primary);
+  font: var(--type-ui);
+}
+.ticket-task__readonly-path {
+  min-width: 0;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+}
+.ticket-task__input {
+  height: 34px;
+  padding: 0 var(--space-10);
+  background: var(--bg-canvas);
+  border: 1px solid var(--line-default);
+  border-radius: var(--radius-5);
+  outline: none;
+  color: var(--text-primary);
+  font: var(--type-ui);
+}
+.ticket-task__input--mono {
+  font: var(--type-mono);
+}
+.ticket-task__input:focus {
+  border-color: var(--border-focus);
+}
+.ticket-task__mapping {
+  line-height: 22px;
+}
+.ticket-task__name {
+  max-width: 100%;
+  padding: 0 var(--space-4);
+  background: var(--bg-input);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-3);
+  outline: none;
+  color: var(--text-primary);
+  font: var(--type-mono-small);
+}
+.ticket-task__name:focus {
+  border-color: var(--border-focus);
+}
+
+.ticket-task__writes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin-top: var(--space-6);
+}
+.ticket-task__write {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-6) 0 var(--space-10);
+  border-bottom: 1px solid var(--line-subtle);
+}
+.ticket-task__write-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.ticket-task__write-title {
+  color: var(--text-primary);
+  font: var(--type-ui);
+}
+.ticket-task__write-sub {
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.ticket-task__write--disabled .ticket-task__write-title {
+  color: var(--text-muted);
+}

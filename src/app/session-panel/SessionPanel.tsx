@@ -7,7 +7,9 @@
 // The selected tab reads icon + label + count; the others fold to icon + their
 // compact figure, exactly as drawn.
 
+import { useEffect } from 'react';
 import type { SessionMeta } from '../../../contract/common';
+import { takeTicketDefault } from '../../features/jira/ticket-tab';
 import { useCohorteStore } from '../../lib/cohorteStore';
 import { useStore } from '../../lib/store';
 import { Icon } from '../../ui/Icon';
@@ -17,6 +19,9 @@ import { panelContext } from './panel-context';
 import { resolveSection, SESSION_PANEL_SECTIONS, type SessionPanelSection } from './sections';
 import './session-panel.css';
 
+/** FR-29b: ticket sessions whose panel already opened once in this app run. */
+const TICKET_DEFAULTED = new Set<string>();
+
 export default function SessionPanel({ session }: { session: SessionMeta | null }) {
   const tab = useStore((s) => s.sessionPanelTab);
   const setTab = useStore((s) => s.setSessionPanelTab);
@@ -24,6 +29,15 @@ export default function SessionPanel({ session }: { session: SessionMeta | null 
   const cohorteDetections = useCohorteStore((s) => s.detections);
   const sections = SESSION_PANEL_SECTIONS.filter((s) => !s.available || s.available(session, { cohorteDetections }));
   const current = resolveSection(sections, tab);
+  // jira-tickets FR-29b: the Ticket tab is the default the first time a ticket session's panel
+  // opens (this component renders only while the panel is open).
+  const sessionId = session?.id ?? null;
+  const hasTicket = session?.ticket !== undefined;
+  useEffect(() => {
+    if (takeTicketDefault(TICKET_DEFAULTED, sessionId, hasTicket)) {
+      setTab('ticket');
+    }
+  }, [sessionId, hasTicket, setTab]);
 
   return (
     <aside className="session-panel" aria-label="session panel">

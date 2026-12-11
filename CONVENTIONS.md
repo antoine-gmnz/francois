@@ -91,7 +91,7 @@ that owns the feature — never in a new top-level file.
 - **frontend** (`src/`): `src/features/<feature>/` holds that feature's components, its
   pure helpers, its tests, **and its stylesheet** together (`accounts`, `agents`,
   `cloud-sessions`, `code`, `cohorte`, `commands`, `context`, `conversation`, `diff`,
-  `extensions`, `github`, `mcp`,
+  `extensions`, `github`, `jira`, `mcp`,
   `notifications`, `orchestrator`, `overview`, `palette`, `permissions`, `profiles`, `projects`,
   `questions`, `remote`, `sessions`, `shell`, `skills`, `update`, `usage`,
   `workflows`).
@@ -125,7 +125,7 @@ that owns the feature — never in a new top-level file.
     files anywhere — import the module directly.
 - **core** (`src-tauri/src/`): each large domain is a module directory (`session/`,
   `diff/`, `permissions/`, `project/`, `profiles/`, `extensions/`, `account/`,
-  `shell/`, `editor/`, `update/`, `github/`, `lsp/`, `vsx/`, `cohorte/`). Its `mod.rs` owns the **shared data model** — the types whose
+  `shell/`, `editor/`, `update/`, `github/`, `lsp/`, `vsx/`, `cohorte/`, `jira/`). Its `mod.rs` owns the **shared data model** — the types whose
   fields the whole domain touches — and declares the child modules; each child owns one
   concern plus its own `#[cfg(test)] mod tests`. Keeping the model in `mod.rs` is
   deliberate: Rust lets a child read an ancestor's private fields, so children need no
@@ -282,5 +282,5 @@ that owns the feature — never in a new top-level file.
 | `code-editor-agents` | agent-aware editor: send selections to a session, see what an agent touched, stay out of its way | code-editor, session-engine, conversation-view, multi-provider-codex, open-in-vscode, wsl-filesystem, audio-cues |
 | `pi-retirement-data-compatibility` | Pi execution is retired (with `pi-rollback-inventory`, `pi-selective-rollback`); saved Pi sessions, accounts and profiles stay readable as raw, read-only compatibility data. The other `pi-*` specs are superseded | session-engine, multi-account, durable-sessions, session-profiles |
 | `session-env` *(draft)* | optional `env` on `session_create`, allow-listed key prefixes only (`HAMEAU_`; else `SESSION_ENV_DENIED`), persisted and added to every turn child of every runtime; `HAMEAU_CONTROL=observed` automatically when `hameau` resolves on the login-shell PATH (never executed) — byte-identical spawn otherwise | session-engine, durable-sessions, multi-account, multi-provider-seam, multi-provider-codex, multi-provider-grok, wsl-filesystem, ext-path-resolution |
-| `jira-tickets` *(frozen)* | a Jira ticket as the unit of work: `acli`-backed `JiraClient`, Settings › Jira (project ↔ repo mapping, one JQL ≤ 50, templates, four writes), New task *From a ticket*, `SessionMeta.ticket`, roster key + nesting, Ticket tab (hand-checked criteria, session proposals), Hand back — exactly four Jira writes, statuses never guessed (`francois:jira:*`) | session-engine, sessions-sidebar, session-settings-sheet, session-worktree, github-page, projects, durable-sessions, orchestrator |
+| `jira-tickets` *(frozen)* | a Jira ticket as the unit of work: REST v3 + API-token `JiraClient` (`RestClient`), Settings › Jira (project ↔ repo mapping, one JQL ≤ 50, templates, four writes), New task *From a ticket*, `SessionMeta.ticket`, roster key + nesting, Ticket tab (hand-checked criteria, session proposals), Hand back — exactly four Jira writes, statuses never guessed (`francois:jira:*`) | session-engine, sessions-sidebar, session-settings-sheet, session-worktree, github-page, projects, durable-sessions, orchestrator |
 | `jira-cohorte-bridge` *(frozen)* | Jira connected + cohorte ≥ 4.2: file a Jira ticket as `"<KEY> <name>"` in cohorte (the id prefix is the link, no side table), stage → status mirror with Francois as the only Jira writer, Ticket tab as checkpoints, CP4 proposal from a requester's Jira move (recorded with a typed `yes`) | jira-tickets, cohorte-native-v4, cohorte-watch-stream |

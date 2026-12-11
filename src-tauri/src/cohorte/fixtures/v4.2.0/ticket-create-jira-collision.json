@@ -1,0 +1,23 @@
+{
+  "ticket": {
+    "id": "orb-412-oauth-state-retry-2",
+    "title": "ORB-412 OAuth state retry",
+    "type": "tech",
+    "status": "validate",
+    "requester": "",
+    "priority": "medium",
+    "size": "?",
+    "created": "2026-12-10",
+    "updated": "2026-12-10T23:35:37.440Z",
+    "parent": null,
+    "pr": null,
+    "conversation": null,
+    "need": "",
+    "value": "",
+    "criteria": [],
+    "outOfScope": [],
+    "notes": "",
+    "acceptance": null,
+    "feedback": []
+  }
+}
