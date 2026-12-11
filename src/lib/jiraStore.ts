@@ -5,8 +5,8 @@
 
 import { create } from 'zustand';
 import type { SessionId } from '../../contract/common';
-import type { JiraConnection, JiraEvent, JiraSettings, TicketWork } from '../../contract/jira-tickets';
-import type { JiraCohorteSettings } from '../../contract/jira-cohorte-bridge';
+import type { JiraConnection, JiraEvent, JiraSettings, JiraWriteResult, TicketWork } from '../../contract/jira-tickets';
+import type { JiraCohorteSettings, StageGroup } from '../../contract/jira-cohorte-bridge';
 import { jiraCohorteSettings, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
 
 /** FR-27: where a session's last report request stands. */
@@ -36,6 +36,11 @@ export interface JiraStoreState {
    * its report failed. The Hand back modal reads it; memory only.
    */
   handBackDrafts: Record<SessionId, HandBackDraft>;
+  /**
+   * jira-cohorte-bridge FR-14 (JI-10): the mirror's last action per Jira issue id (`mirror` event) —
+   * the stage group it acted on and each write done / skipped / failed. Memory only.
+   */
+  mirror: Readonly<Record<string, MirrorState>>;
   clearHandBackDraft: (sessionId: SessionId) => void;
   setConnection: (c: JiraConnection) => void;
   setWork: (w: TicketWork) => void;
@@ -43,6 +48,11 @@ export interface JiraStoreState {
   setSettings: (s: JiraSettings) => void;
   setLastListCount: (n: number) => void;
   applyEvent: (e: JiraEvent) => void;
+}
+
+export interface MirrorState {
+  group: StageGroup;
+  writes: JiraWriteResult[];
 }
 
 export type HandBackDraft = { text: string; at: number } | { failed: 'busy' | 'noBlock' | 'malformed'; at: number };
@@ -58,6 +68,7 @@ export const useJiraStore = create<JiraStoreState>((set) => ({
   setWork: (w) => set((s) => ({ work: { ...s.work, [w.ticketId]: w } })),
   markReportPending: (sessionId) => set((s) => ({ reports: { ...s.reports, [sessionId]: { state: 'pending' } } })),
   handBackDrafts: {},
+  mirror: {},
   clearHandBackDraft: (sessionId) =>
     set((s) => {
       const { [sessionId]: _gone, ...rest } = s.handBackDrafts;
@@ -75,6 +86,9 @@ export const useJiraStore = create<JiraStoreState>((set) => ({
         const draft: HandBackDraft = { text: e.handBackDraft, at: Date.now() };
         set((s) => ({ handBackDrafts: { ...s.handBackDrafts, [e.sessionId]: draft } }));
       }
+    } else if (e.type === 'mirror') {
+      const m: MirrorState = { group: e.group, writes: e.writes };
+      set((s) => ({ mirror: { ...s.mirror, [e.ticketId]: m } }));
     } else if (e.type === 'report.failed') {
       const draft: HandBackDraft = { failed: e.reason, at: Date.now() };
       set((s) => ({

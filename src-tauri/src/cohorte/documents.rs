@@ -71,6 +71,13 @@ pub fn parse_ticket(v: &Value) -> Result<Ticket, AppError> {
         parent: s(v, "parent"),
         pr: s(v, "pr"),
         updated: s_or(v, "updated", ""),
+        acceptance: v
+            .get("acceptance")
+            .and_then(|a| a.get("summary"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned),
     })
 }
 

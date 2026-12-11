@@ -51,6 +51,7 @@ mod criteria;
 mod jql;
 mod json;
 pub mod link;
+pub mod mirror;
 pub mod report;
 mod rest;
 mod settings;
@@ -360,6 +361,10 @@ pub enum JiraWriteKind {
     HandBackTransition,
     HandBackComment,
     Worklog,
+    /// jira-cohorte-bridge FR-14/FR-18 (JI-10): the mirror's stage → status transition.
+    MirrorTransition,
+    /// jira-cohorte-bridge FR-15: the comment a stage group also posts.
+    MirrorComment,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -380,6 +385,9 @@ pub enum WriteReason {
     NoStatus,
     /// jira-cohorte-bridge FR-10: cohorte drives the ticket, so this write is off.
     Cohorte,
+    /// jira-cohorte-bridge (JI-10): Jira's current status already maps to a later stage group —
+    /// the mirror never moves a ticket backward.
+    Backward,
 }
 
 /// contract `JiraWriteResult`.
@@ -435,6 +443,14 @@ pub enum JiraEvent {
         session_id: String,
         ticket_id: String,
         reason: ReportFailedReason,
+    },
+    /// jira-cohorte-bridge FR-14 (JI-10): the mirror acted on a stage-group change — each
+    /// write `done` / `skipped` / `failed`.
+    #[serde(rename = "mirror", rename_all = "camelCase")]
+    Mirror {
+        ticket_id: String,
+        group: bridge::StageGroup,
+        writes: Vec<JiraWriteResult>,
     },
 }
 
@@ -530,10 +546,11 @@ mod tests {
             // `settings.rs` writes `jira.json` and nothing else (FR-7), `work.rs` writes
             // `jira-work.json` and nothing else (FR-20, FR-39), `credentials.rs` writes
             // `jira/connection.json` (its token file goes through `write_user_only_file`,
-            // FR-3b); all three still never log.
+            // FR-3b), `mirror.rs` writes `jira-bridge.json` (jira-cohorte-bridge FR-16); all four
+            // still never log.
             let is_settings = matches!(
                 path.file_name().and_then(|n| n.to_str()),
-                Some("settings.rs" | "work.rs" | "credentials.rs")
+                Some("settings.rs" | "work.rs" | "credentials.rs" | "mirror.rs")
             );
             for banned in [
                 "println!",

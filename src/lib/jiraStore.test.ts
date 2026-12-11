@@ -150,6 +150,20 @@ describe('useJiraStore — work and reports (JI-7)', () => {
   });
 });
 
+describe('useJiraStore — the mirror (jira-cohorte-bridge JI-10)', () => {
+  it('a mirror event keeps the last group and writes per Jira issue', async () => {
+    const { useJiraStore } = await import('./jiraStore');
+    useJiraStore.setState({ mirror: {} });
+    const done = { kind: 'mirrorTransition' as const, outcome: 'done' as const, at: 1 };
+    const dup = { kind: 'mirrorComment' as const, outcome: 'skipped' as const, reason: 'already' as const, at: 1 };
+    useJiraStore.getState().applyEvent({ type: 'mirror', ticketId: '10042', group: 'review', writes: [done, dup] });
+    expect(useJiraStore.getState().mirror['10042']).toEqual({ group: 'review', writes: [done, dup] });
+    const back = { kind: 'mirrorTransition' as const, outcome: 'skipped' as const, reason: 'backward' as const, at: 2 };
+    useJiraStore.getState().applyEvent({ type: 'mirror', ticketId: '10042', group: 'working', writes: [back] });
+    expect(useJiraStore.getState().mirror['10042']).toEqual({ group: 'working', writes: [back] });
+  });
+});
+
 describe('useJiraStore', () => {
   it('hydrates settings and connection, counts mappings, and reads enabled', async () => {
     const { useJiraStore, hydrateJira, mappingCount, jiraEnabled } = await import('./jiraStore');

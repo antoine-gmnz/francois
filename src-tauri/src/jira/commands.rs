@@ -29,6 +29,8 @@ pub struct JiraState {
     creds: Arc<CredentialSlot>,
     /// FR-20: `jira-work.json`, loaded on first use.
     work: WorkStore,
+    /// jira-cohorte-bridge FR-16 (JI-10): `jira-bridge.json`, loaded on first use.
+    mirror: super::mirror::MemoryStore,
 }
 
 impl Default for JiraState {
@@ -42,6 +44,7 @@ impl Default for JiraState {
             connection: ConnectionCache::default(),
             creds,
             work: WorkStore::default(),
+            mirror: super::mirror::MemoryStore::default(),
         }
     }
 }
@@ -591,4 +594,93 @@ pub fn hand_back_writes(
         }
     }
     Ok(out)
+}
+
+// ---------- jira-cohorte-bridge JI-10 (FRAN-37): the mirror's pass over one root ----------
+
+/// The Jira project keys mapped to a Francois project whose detected cohorte root is `root`
+/// (FR-1 / FR-4: unmapped projects are never tested).
+fn mapped_keys_for_root(
+    app: &AppHandle,
+    settings: &JiraSettings,
+    root: &str,
+) -> (Vec<String>, Option<crate::cohorte::RootView>) {
+    let Some(state) = app.try_state::<crate::cohorte::CohorteState>() else {
+        return (Vec::new(), None);
+    };
+    let mut view = None;
+    let mut keys = Vec::new();
+    for m in &settings.mappings {
+        let Ok((_, dir)) = crate::project::name_and_root(app, &m.project_id) else {
+            continue;
+        };
+        let Some(v) = crate::cohorte::view_for_dir(&state, &dir) else {
+            continue;
+        };
+        if crate::cohorte::same_root(&v.root, root) {
+            keys.push(m.jira_project_key.clone());
+            view = Some(v);
+        }
+    }
+    (keys, view)
+}
+
+/// FR-11–FR-18 for one root, on the mirror's thread: links derived from the kept documents, one
+/// [`super::mirror::reconcile`] pass, results into each ticket's `lastWrites` + a `mirror` event.
+/// Returns whether a change is still queued (a write failed — replayed later).
+pub(super) fn mirror_root(app: &AppHandle, root: &str) -> bool {
+    use super::mirror;
+    let Ok(settings) = settings(app) else {
+        return false;
+    };
+    let bridge = cohorte_settings(app);
+    if !mirror::mirror_on(&settings, &bridge) {
+        return false;
+    }
+    let (keys, view) = mapped_keys_for_root(app, &settings, root);
+    let Some(view) = view else {
+        return false;
+    };
+    let links = mirror::linked_tickets(&view, &keys);
+    if links.is_empty() {
+        return false;
+    }
+    let Ok((state, dir)) = work_store(app) else {
+        return false;
+    };
+    let outcomes = state.mirror.with(&dir, |memory| {
+        mirror::reconcile(
+            state.service.client.as_ref(),
+            &settings,
+            &bridge,
+            &links,
+            memory,
+            now_ms(),
+        )
+    });
+    let mut pending = false;
+    for o in outcomes {
+        pending |= o.pending;
+        if let Some(e) = o.writes.iter().find_map(|r| r.error.as_ref()) {
+            after::<()>(app, &Err(e.clone()));
+        }
+        let Some(ticket_id) = o.ticket_id else {
+            continue;
+        };
+        if let Some(work) = state
+            .work
+            .record_mirror_writes(&dir, &ticket_id, &o.key, &o.writes)
+        {
+            emit_work(app, work);
+        }
+        let _ = app.emit(
+            EVENT_CHANNEL,
+            JiraEvent::Mirror {
+                ticket_id,
+                group: o.group,
+                writes: o.writes,
+            },
+        );
+    }
+    pending
 }

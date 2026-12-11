@@ -556,3 +556,49 @@ Read by JI-12 (FRAN-39), JI-10 (FRAN-37) and JI-11 (FRAN-38), stacked on this la
    from a project's workflow reads *<name> — not in <KEY>*; the footer adds FR-11's *mirroring happens
    while Francois runs with that project open*. Not checked in a running app — the frame is matched
    with tokens only (both themes).
+
+## Build notes — JI-10 (FRAN-37), 2026-12-11
+
+1. **Where it lives.** `src-tauri/src/jira/mirror.rs` (pure engine + the app glue's listener/thread),
+   tests in `mirror_tests.rs`; the per-root pass is `commands::mirror_root`; the two writes are
+   `writes::mirror_transition` / `writes::mirror_comment` (the FR-30 grep test still passes).
+   `mirror::start` runs once from `.setup()`.
+2. **Input (FR-11).** An in-process Tauri listener on `francois://cohorte/event` (`snapshot`,
+   `ticket.changed`, `ticket.removed`, `feature.changed`) queues the event's root; a `jira-mirror`
+   thread reads the kept documents through `cohorte::view_for_dir` — no spawn, and `cohorte` still
+   names no `jira`. `RootView` gained `features` (ticket id → `Feature`) for FR-15's sources.
+3. **Trigger, stated exactly.** A pass acts on a linked ticket only when its stage group differs from
+   the memory's `lastGroup`, and **transitions only when the group's saved status differs from
+   `lastMirroredStatus`** — Settings' footer promise (*writes only when the mapped status actually
+   changes*). So two groups mapped to one status never re-assert it over a manual move (FR-17).
+4. **Never backward (additive reason).** `JiraWriteResult.reason` gains `'backward'`: when Jira's
+   current status is one the saved table maps to a **later** group than the target, the transition is
+   skipped. This is what keeps the start-up catch-up (FR-16) forward-only, and also a CP4 *not quite*
+   (acceptance → building) from pulling a ticket back to *In Progress*; a status the table does not
+   name (*Blocked*) is not ahead of anything, so the next change applies as usual. Group ranks:
+   intake < backlog < working < review < acceptance < done = rejected.
+5. **FR-15 sources, pinned against cohorte 4.2.0's own code** (`flow.onAcceptanceEnd`,
+   `flow.checkpoint`): the acceptance note is the **ticket** document's `acceptance.summary`
+   (`Ticket.acceptance`, `#[serde(skip)]` — not on the wire); the rejection reason is the words after
+   `": "` in the rationale of the feature's last `chosen: "abandon"` decision (`typed at a terminal:
+   <words>`). A CP0 reject records no reason, so nothing is posted. The CP1 plan is `plan.summary`
+   (≤ 4 KiB); since the trigger is the group change, a plan that appears after `framing` is not posted.
+   Bodies: `cohorte · <stage>\n\n<text>` (`Pull request: <url>` for `pr`).
+6. **No double comment.** Before posting, `mirror_comment` reads the newest 100 comments and skips
+   (`already`) one whose text equals the body, whitespace ignored (ADF paragraphs / hard breaks read
+   back equal). A transition re-run reads `already`. Unreadable comments ⇒ `failed`, never a blind post.
+7. **Jira unreachable.** A failed read or write leaves the memory as it was (the change stays queued)
+   and the root is replayed every 60 s on the mirror thread until Jira answers; a done transition with
+   a failed comment replays as `already` + the comment. cohorte is never waited on.
+8. **Off means off.** Jira off or the bridge switch off ⇒ no call, no write, memory untouched (turning
+   it back on catches up once, forward-only). A group set to *not mirrored* advances the memory with no
+   call. An unlinked cohorte ticket (no mapped key, or a title without the key) is never resolved, so
+   it costs no Jira call; first sight records without any call.
+9. **Results.** `JiraWriteKind` gains `mirrorTransition` / `mirrorComment`; results land in the
+   ticket's `TicketWork.lastWrites` (record created without a session on first need,
+   `WorkStore::record_mirror_writes`) + `work.update`, and the spec's `{ type: 'mirror', ticketId,
+   group, writes }` event (the ticket text says `mirror.update`; the frozen contract name is kept).
+   `jiraStore.mirror` keeps the last one per issue id; no UI reads it yet (JI-11's Ticket tab will).
+10. **Not built here:** `jira_links` / `link.update` (the frontend still derives links, JI-9 note 5).
+    Memory is keyed by Jira key; a key moved to another project (§7) keeps mirroring under the old key
+    only while the old project stays mapped.

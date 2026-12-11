@@ -343,6 +343,32 @@ impl WorkStore {
         .ok()
         .flatten()
     }
+
+    /// jira-cohorte-bridge FR-14 (JI-10): the mirror's results join `lastWrites` like the
+    /// hand-back's — the record is created on first need for a ticket with no host session
+    /// (no session listed; `ensure` sets them when one opens). `None` when `writes` is empty.
+    pub fn record_mirror_writes(
+        &self,
+        dir: &Path,
+        ticket_id: &str,
+        key: &str,
+        writes: &[JiraWriteResult],
+    ) -> Option<TicketWork> {
+        if writes.is_empty() {
+            return None;
+        }
+        self.with(dir, |m| {
+            let w = m
+                .entry(ticket_id.to_string())
+                .or_insert_with(|| TicketWork::new(ticket_id, key));
+            w.last_writes
+                .retain(|old| !writes.iter().any(|new| new.kind == old.kind));
+            w.last_writes.extend(writes.iter().cloned());
+            Ok((Some(w.clone()), true))
+        })
+        .ok()
+        .flatten()
+    }
 }
 
 #[cfg(test)]
@@ -478,7 +504,7 @@ mod tests {
         store.set_criterion(dir.path(), "1", 1, true).unwrap();
         let w = store
             .propose(
-                dir.path(),
+                &dir.0,
                 "1",
                 "s1",
                 &[ProposalInput {
@@ -576,7 +602,7 @@ mod tests {
         assert!(store.record_writes(dir.path(), "1", &[]).is_none());
         store
             .record_writes(
-                dir.path(),
+                &dir.0,
                 "1",
                 &[
                     write(HandBackTransition, WriteOutcome::Done, 1),
@@ -587,7 +613,7 @@ mod tests {
         // Retry re-runs the comment alone: its result replaces the failed one, the rest stay.
         let w = store
             .record_writes(
-                dir.path(),
+                &dir.0,
                 "1",
                 &[write(HandBackComment, WriteOutcome::Done, 2)],
             )
@@ -609,5 +635,42 @@ mod tests {
         std::fs::create_dir_all(dir.path()).unwrap();
         std::fs::write(dir.path().join(WORK_FILE), b"not json").unwrap();
         assert!(load_work(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn mirror_writes_create_the_record_without_a_session_and_keep_the_latest_per_kind() {
+        let dir = tmp();
+        let store = WorkStore::default();
+        let w = |kind, at| JiraWriteResult {
+            kind,
+            outcome: WriteOutcome::Done,
+            reason: None,
+            error: None,
+            at,
+        };
+        assert_eq!(store.record_mirror_writes(&dir.0, "1", "ORB-1", &[]), None);
+        let got = store
+            .record_mirror_writes(
+                &dir.0,
+                "1",
+                "ORB-1",
+                &[w(JiraWriteKind::MirrorTransition, 1)],
+            )
+            .unwrap();
+        assert!(got.session_ids.is_empty());
+        assert_eq!(got.key, "ORB-1");
+        let got = store
+            .record_mirror_writes(
+                &dir.0,
+                "1",
+                "ORB-1",
+                &[
+                    w(JiraWriteKind::MirrorTransition, 2),
+                    w(JiraWriteKind::MirrorComment, 2),
+                ],
+            )
+            .unwrap();
+        assert_eq!(got.last_writes.len(), 2);
+        assert!(got.last_writes.iter().all(|r| r.at == 2));
     }
 }
