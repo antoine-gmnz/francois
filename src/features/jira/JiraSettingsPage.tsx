@@ -356,7 +356,7 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
         settings={settings}
         statuses={statuses}
         error={saveError?.field === 'writes' ? saveError.message : null}
-        cohorteNote={showCohorte}
+        cohorteNote={showCohorte && cohorte.enabled}
         onSave={(update) => void save(update)}
       />
 
