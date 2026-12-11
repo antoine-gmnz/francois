@@ -108,6 +108,12 @@ fn main() {
             // jira-tickets FR-3b: the saved Jira site/email/token into the REST client (two small
             // file reads; no request is made until a Jira command runs).
             francois::jira::load_credentials(app.handle());
+            // jira-cohorte-bridge FR-11 (JI-10): the stage → status mirror listens to cohorte's
+            // documents in-process, on its own thread (no spawn, no request until a stage moves).
+            francois::jira::mirror::start(app.handle());
+            // jira-cohorte-bridge FR-20 (JI-11): the CP4 watch — reads Jira only for linked
+            // tickets in cohorte's `acceptance` stage, on its own thread.
+            francois::jira::cp4::start(app.handle());
             // session-profiles: no ordering dependency on session load — a
             // session's profile ref is snapshotted verbatim and never
             // re-resolved (FR-16) — loaded here alongside its registry peers.
@@ -363,6 +369,8 @@ fn main() {
             francois::jira::jira_project_statuses,
             francois::jira::jira_set_criterion,
             francois::jira::jira_cohorte_settings,
+            francois::jira::jira_save_cohorte_settings,
+            francois::jira::jira_cp4_proposals,
             francois::jira::jira_cohorte_draft,
             session::jira_start,
             session::jira_ticket_sessions,

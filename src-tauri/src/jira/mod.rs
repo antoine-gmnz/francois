@@ -27,7 +27,11 @@
 //!    checks aligned by text, set only by the user; session proposals in memory.
 //!  * `report`     — FR-27's core-authored report prompt and the pure ```francois-criteria parser.
 //!  * `link`       — jira-cohorte-bridge FR-2–FR-5 (JI-9): the key-prefix join, pure.
-//!  * `bridge`     — jira-cohorte-bridge JI-9: the bridge's settings (read), FR-1's gate, the
+//!  * `bridge_settings` — jira-cohorte-bridge JI-12: Settings › With cohorte — the model, its
+//!    validated save into `jira.json` › `cohorte`, and one accessor per concern for JI-10/JI-11.
+//!  * `cp4`        — jira-cohorte-bridge JI-11: the CP4 watch — a requester's move in Jira read
+//!    as a proposal during `acceptance` only (FR-20), memory only, reads only.
+//!  * `bridge`     — jira-cohorte-bridge JI-9: FR-1's gate, the
 //!    "is this ticket driven by cohorte" query (FR-10) and the `ticket create` draft (FR-8).
 //!  * `commands`   — the Tauri command surface.
 //!
@@ -39,15 +43,18 @@
 
 mod adf;
 pub mod bridge;
+pub mod bridge_settings;
 mod brief;
 mod client;
 mod commands;
 mod connection;
+pub mod cp4;
 mod credentials;
 mod criteria;
 mod jql;
 mod json;
 pub mod link;
+pub mod mirror;
 pub mod report;
 mod rest;
 mod settings;
@@ -357,6 +364,10 @@ pub enum JiraWriteKind {
     HandBackTransition,
     HandBackComment,
     Worklog,
+    /// jira-cohorte-bridge FR-14/FR-18 (JI-10): the mirror's stage → status transition.
+    MirrorTransition,
+    /// jira-cohorte-bridge FR-15: the comment a stage group also posts.
+    MirrorComment,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -377,6 +388,9 @@ pub enum WriteReason {
     NoStatus,
     /// jira-cohorte-bridge FR-10: cohorte drives the ticket, so this write is off.
     Cohorte,
+    /// jira-cohorte-bridge (JI-10): Jira's current status already maps to a later stage group —
+    /// the mirror never moves a ticket backward.
+    Backward,
 }
 
 /// contract `JiraWriteResult`.
@@ -432,6 +446,25 @@ pub enum JiraEvent {
         session_id: String,
         ticket_id: String,
         reason: ReportFailedReason,
+    },
+    /// jira-cohorte-bridge FR-14 (JI-10): the mirror acted on a stage-group change — each
+    /// write `done` / `skipped` / `failed`.
+    #[serde(rename = "mirror", rename_all = "camelCase")]
+    Mirror {
+        ticket_id: String,
+        group: bridge::StageGroup,
+        writes: Vec<JiraWriteResult>,
+    },
+    /// jira-cohorte-bridge FR-20 (JI-11): the CP4 watch read a change — once per change.
+    /// `proposal: null` withdraws one.
+    #[serde(rename = "cp4.proposal", rename_all = "camelCase")]
+    Cp4Proposal {
+        proposal: Option<cp4::Cp4Proposal>,
+        ticket_id: String,
+        /// Additive: the Jira key, so a withdrawal names it too.
+        key: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        other_move: Option<cp4::Cp4OtherMove>,
     },
 }
 
@@ -527,10 +560,11 @@ mod tests {
             // `settings.rs` writes `jira.json` and nothing else (FR-7), `work.rs` writes
             // `jira-work.json` and nothing else (FR-20, FR-39), `credentials.rs` writes
             // `jira/connection.json` (its token file goes through `write_user_only_file`,
-            // FR-3b); all three still never log.
+            // FR-3b), `mirror.rs` writes `jira-bridge.json` (jira-cohorte-bridge FR-16); all four
+            // still never log.
             let is_settings = matches!(
                 path.file_name().and_then(|n| n.to_str()),
-                Some("settings.rs" | "work.rs" | "credentials.rs")
+                Some("settings.rs" | "work.rs" | "credentials.rs" | "mirror.rs")
             );
             for banned in [
                 "println!",

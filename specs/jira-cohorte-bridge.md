@@ -520,3 +520,154 @@ Read by JI-12 (FRAN-39), JI-10 (FRAN-37) and JI-11 (FRAN-38), stacked on this la
     (and so `take`) waits for the typed `yes`. A cancelled strip leaves a `validate` ticket in cohorte
     (the modal says so). Making creation itself wait on `yes` would need cohorte's person-only
     *create to the backlog* through the confirmation PTY — a new `CohortePersonDecision`.
+
+## Build notes — JI-12 (FRAN-39), 2026-12-11
+
+1. **Model + accessors** live in `src-tauri/src/jira/bridge_settings.rs` (re-exported from `bridge`).
+   JI-10/JI-11 read a value fresh from disk (`commands::cohorte_settings(app)`) and ask it one
+   question each: `bridge_enabled()`, `status_for(group)`, `posts(group)`,
+   `todo_counts_as_validated()`, `offer_cohorte_first()`, `cp4_from_jira()`, `posts_cp1_plan()`.
+   Every read is `normalised()`: seven rows in FR-12 order, blank ⇒ not mirrored, `post` only on
+   working / review / acceptance / rejected.
+2. **`jira_save_cohorte_settings { settings }`** validates (exactly one row per group → else
+   `INVALID_INPUT { field: 'stages' }`; status trimmed, ≤ 255, no control chars; the same status on
+   several groups is fine) and writes **only** `jira.json` › `cohorte` — no Jira call, no event, no
+   `jira-bridge.json`. That is how a new table applies from the next stage change without rewriting
+   the past (unit-tested). Both `jira.json` writers now go through `settings.rs` under one lock, and
+   `jira_save_settings` keeps the `cohorte` key (JI-9 note 4 closed; tested both orders).
+3. **`tableSaved`** (additive on `JiraCohorteSettings`): the contract could not tell *never saved*
+   from *saved all not mirrored*. Settings preselects the table (FR-12: EN/FR name, case-insensitive,
+   the workflow's casing kept; else the only status of the category, for backlog / working / done
+   only) and **shows** it as a draft once the mapped workflows' names are known — opening the page
+   never saves it (ship review B1: a mount-time save armed the mirror with no user action). The
+   user saves it with **Save stage map**, or by editing a row on the draft; either sets
+   `tableSaved`, and the core never clears it. Status names are those `jira_project_statuses` has seen (jira-tickets build note
+   JI-3/1), so a project with no recent issue offers none until it has some.
+4. **Also posts.** Frame 70 draws the column as text; FR-21 asks for a switch where the group has
+   one. Built: review / acceptance / rejected carry a switch in the row; working's is the fourth
+   switch *Post the CP1 plan on the ticket* (`stages[working].post`, no separate field) and its
+   row reads *(on)/(off)*.
+5. **Visibility.** The section shows iff a **mapped** project's root is cohorte `detected` (the page
+   detects mapped roots itself via `cohorte_detect` + the cohorte store), whatever the bridge switch
+   says — the switch lives in the section header (FR-22). Off ⇒ the table and switches fold to one
+   line. Without cohorte the page is JI-3's, and the writes section's *Off for tickets cohorte
+   drives — see With cohorte.* appears only with the section.
+6. **Copy corrections**: the intro names the detected version and the mapped projects; a name absent
+   from a project's workflow reads *<name> — not in <KEY>*; the footer adds FR-11's *mirroring happens
+   while Francois runs with that project open*. Not checked in a running app — the frame is matched
+   with tokens only (both themes).
+
+## Build notes — JI-10 (FRAN-37), 2026-12-11
+
+1. **Where it lives.** `src-tauri/src/jira/mirror.rs` (pure engine + the app glue's listener/thread),
+   tests in `mirror_tests.rs`; the per-root pass is `commands::mirror_root`; the two writes are
+   `writes::mirror_transition` / `writes::mirror_comment` (the FR-30 grep test still passes).
+   `mirror::start` runs once from `.setup()`.
+2. **Input (FR-11).** An in-process Tauri listener on `francois://cohorte/event` (`snapshot`,
+   `ticket.changed`, `ticket.removed`, `feature.changed`) queues the event's root; a `jira-mirror`
+   thread reads the kept documents through `cohorte::view_for_dir` — no spawn, and `cohorte` still
+   names no `jira`. `RootView` gained `features` (ticket id → `Feature`) for FR-15's sources.
+3. **Trigger, stated exactly.** A pass acts on a linked ticket only when its stage group differs from
+   the memory's `lastGroup`, and **transitions only when the group's saved status differs from
+   `lastMirroredStatus`** — Settings' footer promise (*writes only when the mapped status actually
+   changes*). So two groups mapped to one status never re-assert it over a manual move (FR-17).
+4. **Never backward (additive reason).** `JiraWriteResult.reason` gains `'backward'`: when Jira's
+   current status is one the saved table maps to a **later** group than the target, the transition is
+   skipped. This is what keeps the start-up catch-up (FR-16) forward-only, and also a CP4 *not quite*
+   (acceptance → building) from pulling a ticket back to *In Progress*; a status the table does not
+   name (*Blocked*) is not ahead of anything, so the next change applies as usual. Group ranks:
+   intake < backlog < working < review < acceptance < done = rejected.
+5. **FR-15 sources, pinned against cohorte 4.2.0's own code** (`flow.onAcceptanceEnd`,
+   `flow.checkpoint`): the acceptance note is the **ticket** document's `acceptance.summary`
+   (`Ticket.acceptance`, `#[serde(skip)]` — not on the wire); the rejection reason is the words after
+   `": "` in the rationale of the feature's last `chosen: "abandon"` decision (`typed at a terminal:
+   <words>`). A CP0 reject records no reason, so nothing is posted. The CP1 plan is `plan.summary`
+   (≤ 4 KiB). Bodies: `cohorte · <stage>\n\n<text>` (`Pull request: <url>` for `pr`).
+6. **No double comment.** Before posting, `mirror_comment` reads the newest 100 comments and skips
+   (`already`) one whose text equals the body, whitespace ignored (ADF paragraphs / hard breaks read
+   back equal). A transition re-run reads `already`. Unreadable comments ⇒ `failed`, never a blind post.
+7. **Owed comment (decision against FR-13's letter).** cohorte 4.2 writes the CP1 plan *after* `take`
+   (`plan: null` in `take.json` / `status-framing.json`) and a PR link can land a poll after `pr`, so a
+   comment whose group is entered before its source exists is remembered (`commentOwed` in the memo)
+   and posted once the source appears **while the group holds** — still duplicate-checked; rounds
+   without a new source stay silent. No transition is ever made inside a group.
+8. **Failures (§7).** Only `JIRA_UNREACHABLE` / `JIRA_NOT_CONNECTED` are queued: the memory keeps the
+   change and the root is replayed every 60 s (on a deadline, so a busy root's events never starve
+   it) until Jira answers; a done transition with a failed comment replays as `already` + the comment.
+   Any other failure (ticket deleted, write refused) is recorded `failed` once and the mirror moves on.
+   The memo keeps the issue id once read (`issueId`), and the glue falls back to the `TicketWork` for
+   the key, so a failure before Jira answered still reaches `lastWrites` and the `mirror` event.
+   cohorte is never waited on.
+9. **Off means off.** Jira off or the bridge switch off ⇒ no call, no write, memory untouched (turning
+   it back on catches up once, forward-only). A group set to *not mirrored* advances the memory with no
+   call. An unlinked cohorte ticket (no mapped key, or a title without the key) is never resolved, so
+   it costs no Jira call; first sight records without any call.
+10. **Results.** `JiraWriteKind` gains `mirrorTransition` / `mirrorComment`; results land in the
+   ticket's `TicketWork.lastWrites` (record created without a session on first need,
+   `WorkStore::record_mirror_writes`) + `work.update`, and the spec's `{ type: 'mirror', ticketId,
+   group, writes }` event (the ticket text says `mirror.update`; the frozen contract name is kept).
+   `jiraStore.mirror` keeps the last one per issue id; no UI reads it yet (JI-11's Ticket tab will).
+11. **Not built here:** `jira_links` / `link.update` (the frontend still derives links, JI-9 note 5).
+    Memory is keyed by Jira key; a key moved to another project (§7) keeps mirroring under the old key
+    only while the old project stays mapped. The mirror does not consult FR-1's `connected` state — a
+    signed-out Jira simply fails as `JIRA_NOT_CONNECTED` and is replayed. Lost memory is first sight
+    (no write), per FR-16, rather than a Jira-read reconstruction. The in-process listener
+    (`listen_any` on the cohorte channel) is not exercised by a test (no tauri `test` feature) — not
+    checked in a running app.
+
+## Build notes — JI-11 (FRAN-38), 2026-12-11
+
+1. **Where it lives.** `src-tauri/src/jira/cp4.rs` (pure reading + the watch's cadence/memory, the
+   `jira-cp4` thread), tests in `cp4_tests.rs`; the app glue is `commands::cp4_tick` /
+   `jira_cp4_proposals`. `cp4::start` runs once from `.setup()`, beside `mirror::start`. The switch is
+   read through the JI-12 accessor (`cp4_from_jira()`), fresh each tick, with Jira's and the bridge's.
+2. **Watched = linked + `acceptance`, nothing else.** Each 5 s tick reads cohorte's kept documents
+   (`view_for_dir`, no spawn) and calls Jira only for a linked ticket whose stage group is
+   `acceptance` **and** whose reading is due (60 s, ×4 with every window hidden — the cohorte poller's
+   `window_hidden`, now shared). Unreachable / signed out ⇒ ×2 up to 10 min; any other read failure
+   (ticket deleted) ⇒ the watch stops for it and withdraws what it held.
+3. **Since when — pinned in cohorte 4.2.0** (`ui/dist-server/server/flow.js`, `onAcceptanceEnd`):
+   `setTicket(…, { status: 'acceptance', acceptance: { …note, at: now() } })`, so acceptance began at
+   `ticket.acceptance.at` (core-only `Ticket.acceptance_at`); without a note stamp, the ticket's
+   `updated`. Both come from cohorte's documents, so after a restart the same proposal is re-derived.
+4. **Reading.** `issue` + `changelog(issueId, since)` + the newest 20 comments. The **latest status
+   move since acceptance began** counts, and only while Jira still sits where it put it (its name =
+   the issue's current status; the category is the issue's). Author = the issue's **reporter** (by
+   account id) ⇒ `done` category → `ok`, `todo`/`inProgress` → `not-quite`; anyone else ⇒ no
+   proposal, a `Cp4OtherMove` note (*moved to Done by X — not the requester*). A move **into the
+   saved acceptance status** is never a signal — that is the mirror's own transition, authored by
+   the user (who may be the reporter). The reporter's latest comment since then rides along as text.
+   Client additions: `ChangelogEntry.author` (the history's author), `Comment.author_id`.
+5. **Once per change.** The watch keeps the last reading per key and emits `cp4.proposal` only when it
+   differs (a new move, or a new reporter comment on the same move — the frontend notifies once per
+   move, keyed on `at` + verdict). A first reading that says nothing emits nothing. Leaving
+   `acceptance`, the switch going off, or the ticket disappearing emits one withdrawal
+   (`proposal: null`). Contract, additive: `Cp4OtherMove`, `Cp4State`, `otherMove?` on the event;
+   `jira_cp4_proposals` answers `Cp4State[]` from a snapshot taken after each pass (never waits on
+   Jira).
+6. **Never a decision.** `cp4.rs` calls no Jira write (FR-30 grep holds) and no cohorte command, and
+   writes no file. CP4 is recorded only by `cohorte_confirm_start { kind: 'accept', ticket, verdict,
+   note? }` behind the typed `yes`. `accept` gained `note?` — pinned against cohorte 4.2.0's
+   `accept <ticket> ok|not-quite [--note TEXT]`: one `--note=<text>` argv element (FR-12 sanitising,
+   ≤ 8 KiB), **none when blank**, so the argv without a note is exactly the old one; the strip shows
+   `cohorte accept <id> <verdict> --note "<text>"`.
+7. **Event key (additive).** `cp4.proposal` also carries `key`, so a withdrawal names the ticket
+   without the store guessing it.
+8. **Frontend.** `jiraStore.cp4` (initial `jira_cp4_proposals` + the one jira event router);
+   `features/jira/cp4.ts` notifies **once per move** (ticket + `at` + verdict) through the existing
+   cohorte attention path — a later comment, a withdrawal or a proposal held at startup never
+   re-notifies. NEEDS YOU line *CP4 · <first name> accepted in Jira — confirm* / *… reopened it in
+   Jira*. CP4 card (`cp4-jira-card.ts`, `Cp4FromJira.tsx`): proposed verdict first, **note starts
+   empty**, **Quote** fills or appends (either verdict), `note` sent only when non-blank, strip *Record
+   CP4 as accepted / not quite? Type yes*. The card shows wherever a proposal is held (Cohorte panel,
+   feature view), not only on a `cp4` waiting entry — no 4.2 fixture shows `waiting` at acceptance.
+   Checkpoints tab (`ticket-checkpoints.ts`, `TicketCheckpoints.tsx`): five rows, Jira column per
+   frame 68 (CP0 → backlog status, CP1 → working, Autopilot `—`, CP3 → review, CP4 → **done**
+   status), criteria from `feature.plan.criteria` tagged `<KEY>`/`CP1` (fallback: the cohorte
+   ticket's criteria, labelled so). Roster second line, header second line and the SESSION pinned
+   line (JI-9 note 10) are built (`host-line.ts`, `HostPinnedLine.tsx`).
+9. **Open.** (a) The ticket says *Not quite* takes the reporter's comment as the note; frozen FR-20c /
+   §10.3 say the note starts empty and only **Quote** fills it — the spec is followed. (b) Stage /
+   drive wording on the roster and Autopilot row is the builder's reading, not pinned to a fixture.
+   (c) Frame 69's header pill *CP4 · waiting on you* is not built. (d) Matched against dark frames 68
+   / 69 with tokens only (light follows the tokens); not checked in a running app.

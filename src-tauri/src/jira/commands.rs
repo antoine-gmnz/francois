@@ -29,6 +29,13 @@ pub struct JiraState {
     creds: Arc<CredentialSlot>,
     /// FR-20: `jira-work.json`, loaded on first use.
     work: WorkStore,
+    /// jira-cohorte-bridge FR-16 (JI-10): `jira-bridge.json`, loaded on first use.
+    mirror: super::mirror::MemoryStore,
+    /// jira-cohorte-bridge FR-20 (JI-11): the CP4 watch, memory only.
+    cp4: std::sync::Mutex<super::cp4::Watch>,
+    /// The watch's readings as of its last pass — what `jira_cp4_proposals` answers, so the
+    /// command never waits on a pass's Jira reads.
+    cp4_states: std::sync::Mutex<Vec<super::cp4::Cp4State>>,
 }
 
 impl Default for JiraState {
@@ -42,6 +49,9 @@ impl Default for JiraState {
             connection: ConnectionCache::default(),
             creds,
             work: WorkStore::default(),
+            mirror: super::mirror::MemoryStore::default(),
+            cp4: std::sync::Mutex::default(),
+            cp4_states: std::sync::Mutex::default(),
         }
     }
 }
@@ -320,10 +330,24 @@ pub fn cohorte_settings(app: &AppHandle) -> super::bridge::JiraCohorteSettings {
 }
 
 /// francois:jira:cohorteSettings — `void` → `JiraCohorteSettings` (jira-cohorte-bridge FR-22/FR-23).
-/// JI-9 reads; JI-12 (FRAN-39) adds `jira_save_cohorte_settings`.
+/// Read from disk on every call — the next layers' accessors run on this value.
 #[tauri::command(async)]
 pub fn jira_cohorte_settings(app: AppHandle) -> IpcResult<super::bridge::JiraCohorteSettings> {
     Ok::<_, AppError>(cohorte_settings(&app)).into()
+}
+
+/// francois:jira:saveCohorteSettings — `invoke('jira_save_cohorte_settings', { settings })`
+/// (jira-cohorte-bridge FR-21–FR-23, JI-12). Validates and writes `jira.json` › `cohorte` only:
+/// no Jira call, no event, no mirror memory — a new table applies from the next stage change.
+/// Returns what was saved. Errors: `INVALID_INPUT { field: 'stages' }`, `INTERNAL`.
+#[tauri::command(async)]
+pub fn jira_save_cohorte_settings(
+    app: AppHandle,
+    settings: super::bridge::JiraCohorteSettings,
+) -> IpcResult<super::bridge::JiraCohorteSettings> {
+    data_dir(&app)
+        .and_then(|dir| super::bridge_settings::save_cohorte_settings(&dir, &settings))
+        .into()
 }
 
 /// francois:jira:cohorteDraft — `CohorteDraftInput { key, root, name? }` → `CohorteDraftData`
@@ -577,4 +601,186 @@ pub fn hand_back_writes(
         }
     }
     Ok(out)
+}
+
+// ---------- jira-cohorte-bridge JI-10 (FRAN-37): the mirror's pass over one root ----------
+
+/// The Jira project keys mapped to a Francois project whose detected cohorte root is `root`
+/// (FR-1 / FR-4: unmapped projects are never tested).
+fn mapped_keys_for_root(
+    app: &AppHandle,
+    settings: &JiraSettings,
+    root: &str,
+) -> (Vec<String>, Option<crate::cohorte::RootView>) {
+    let Some(state) = app.try_state::<crate::cohorte::CohorteState>() else {
+        return (Vec::new(), None);
+    };
+    let mut view = None;
+    let mut keys = Vec::new();
+    for m in &settings.mappings {
+        let Ok((_, dir)) = crate::project::name_and_root(app, &m.project_id) else {
+            continue;
+        };
+        let Some(v) = crate::cohorte::view_for_dir(&state, &dir) else {
+            continue;
+        };
+        if crate::cohorte::same_root(&v.root, root) {
+            keys.push(m.jira_project_key.clone());
+            view = Some(v);
+        }
+    }
+    (keys, view)
+}
+
+/// FR-11–FR-18 for one root, on the mirror's thread: links derived from the kept documents, one
+/// [`super::mirror::reconcile`] pass, results into each ticket's `lastWrites` + a `mirror` event.
+/// Returns whether a change is still queued (a write failed — replayed later).
+pub(super) fn mirror_root(app: &AppHandle, root: &str) -> bool {
+    use super::mirror;
+    let Ok(settings) = settings(app) else {
+        return false;
+    };
+    let bridge = cohorte_settings(app);
+    if !mirror::mirror_on(&settings, &bridge) {
+        return false;
+    }
+    let (keys, view) = mapped_keys_for_root(app, &settings, root);
+    let Some(view) = view else {
+        return false;
+    };
+    let links = mirror::linked_tickets(&view, &keys);
+    if links.is_empty() {
+        return false;
+    }
+    let Ok((state, dir)) = work_store(app) else {
+        return false;
+    };
+    let outcomes = state.mirror.with(&dir, |memory| {
+        mirror::reconcile(
+            state.service.client.as_ref(),
+            &settings,
+            &bridge,
+            &links,
+            memory,
+            now_ms(),
+        )
+    });
+    let mut pending = false;
+    for o in outcomes {
+        pending |= o.pending;
+        if let Some(e) = o.writes.iter().find_map(|r| r.error.as_ref()) {
+            after::<()>(app, &Err(e.clone()));
+        }
+        let Some(ticket_id) = o.ticket_id.or_else(|| state.work.id_for_key(&dir, &o.key)) else {
+            continue; // Jira never answered for it and no session carries it: nothing to show
+        };
+        if let Some(work) = state
+            .work
+            .record_mirror_writes(&dir, &ticket_id, &o.key, &o.writes)
+        {
+            emit_work(app, work);
+        }
+        let _ = app.emit(
+            EVENT_CHANNEL,
+            JiraEvent::Mirror {
+                ticket_id,
+                group: o.group,
+                writes: o.writes,
+            },
+        );
+    }
+    pending
+}
+
+// ---------- jira-cohorte-bridge JI-11 (FRAN-38): the CP4 watch ----------
+
+/// Every linked ticket in `acceptance` across the mapped projects whose cohorte root is detected
+/// and kept (FR-1 / FR-4: unmapped projects are never tested). Reads cohorte's kept documents only.
+fn cp4_watched(app: &AppHandle, settings: &JiraSettings) -> Vec<super::cp4::Watched> {
+    let Some(state) = app.try_state::<crate::cohorte::CohorteState>() else {
+        return Vec::new();
+    };
+    // root → (its view, the Jira project keys mapped to it)
+    let mut roots: Vec<(crate::cohorte::RootView, Vec<String>)> = Vec::new();
+    for m in &settings.mappings {
+        let Ok((_, dir)) = crate::project::name_and_root(app, &m.project_id) else {
+            continue;
+        };
+        let Some(view) = crate::cohorte::view_for_dir(&state, &dir) else {
+            continue;
+        };
+        match roots
+            .iter_mut()
+            .find(|(v, _)| crate::cohorte::same_root(&v.root, &view.root))
+        {
+            Some((_, keys)) => keys.push(m.jira_project_key.clone()),
+            None => roots.push((view, vec![m.jira_project_key.clone()])),
+        }
+    }
+    let mut out: Vec<super::cp4::Watched> = Vec::new();
+    for (view, keys) in &roots {
+        for w in super::cp4::watched_in(view, keys) {
+            if !out.iter().any(|o| o.key == w.key) {
+                out.push(w);
+            }
+        }
+    }
+    out
+}
+
+/// FR-20 / FR-20b: one pass of the CP4 watch on its own thread — reads only, then one
+/// `cp4.proposal` event per changed reading. Nothing here runs cohorte or writes Jira.
+pub(super) fn cp4_tick(app: &AppHandle, hidden: bool) {
+    let Ok(settings) = settings(app) else {
+        return;
+    };
+    let bridge = cohorte_settings(app);
+    let on = super::cp4::watch_on(settings.enabled, &bridge);
+    let watched = if on {
+        cp4_watched(app, &settings)
+    } else {
+        Vec::new()
+    };
+    let state = app.state::<Arc<JiraState>>();
+    let changed = {
+        let mut watch = state.cp4.lock().unwrap_or_else(|p| p.into_inner());
+        let changed = super::cp4::pass_gated(
+            &mut watch,
+            state.service.client.as_ref(),
+            &watched,
+            &bridge,
+            settings.enabled,
+            now_ms(),
+            hidden,
+        );
+        *state.cp4_states.lock().unwrap_or_else(|p| p.into_inner()) = watch.states();
+        changed
+    };
+    for s in changed {
+        let _ = app.emit(
+            EVENT_CHANNEL,
+            JiraEvent::Cp4Proposal {
+                proposal: s.proposal,
+                ticket_id: s.ticket_id,
+                key: s.key,
+                other_move: s.other_move,
+            },
+        );
+    }
+}
+
+/// `francois:jira:cp4Proposals` — the watch's current readings (memory only, FR-20): a held
+/// proposal or a *moved by someone else* note per linked ticket in `acceptance`.
+#[tauri::command]
+pub fn jira_cp4_proposals(
+    state: State<'_, Arc<JiraState>>,
+) -> IpcResult<Vec<super::cp4::Cp4State>> {
+    Ok::<_, AppError>(
+        state
+            .cp4_states
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone(),
+    )
+    .into()
 }

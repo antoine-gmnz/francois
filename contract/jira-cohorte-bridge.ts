@@ -25,6 +25,12 @@ export interface JiraCohorteSettings {
   todoCountsAsValidated: boolean; // default true
   offerCohorteFirst: boolean; // default true
   cp4FromJira: boolean; // default true
+  /**
+   * Additive (JI-12, FRAN-39): the table has been saved at least once. Until then Settings
+   * preselects it from the workflow's own names (FR-12); after, never again — so a table set to
+   * "not mirrored" everywhere on purpose stays that way. The core only ever turns it on.
+   */
+  tableSaved: boolean; // default false
 }
 
 export interface JiraCohorteLink {
@@ -48,6 +54,24 @@ export interface Cp4Proposal {
   by: { accountId: string; displayName: string };
   at: number;
   comment?: { body: string; at: number };
+}
+
+/**
+ * Additive (JI-11, FRAN-38): FR-20's "a change by anyone else ⇒ no proposal; the tab notes
+ * *moved to Done by X — not the requester*". Carried beside a `null` proposal on `cp4.proposal`.
+ */
+export interface Cp4OtherMove {
+  movedTo: string; // Jira status name
+  by: { accountId: string; displayName: string };
+  at: number;
+}
+
+/** `jira_cp4_proposals` row: the watch's current reading of one linked ticket in `acceptance`. */
+export interface Cp4State {
+  ticketId: JiraIssueId;
+  key: JiraKey;
+  proposal: Cp4Proposal | null;
+  otherMove?: Cp4OtherMove;
 }
 
 // ---- requests ----
@@ -85,10 +109,13 @@ export type JiraCohorteErrorCode =
 // | Channel                          | Tauri command               | Payload → data                              |
 // |----------------------------------|-----------------------------|---------------------------------------------|
 // | francois:jira:cohorteSettings    | jira_cohorte_settings       | void → JiraCohorteSettings                  |
+// | francois:jira:saveCohorteSettings| jira_save_cohorte_settings  | { settings: JiraCohorteSettings } → JiraCohorteSettings |
+// |   errors: INVALID_INPUT { field: 'stages' }, INTERNAL — writes jira.json › cohorte only       |
 // | francois:jira:cohorteDraft       | jira_cohorte_draft          | CohorteDraftInput → CohorteDraftData        |
 // |   errors: JIRA_TICKET_NOT_FOUND, JIRA_PROJECT_NOT_MAPPED, COHORTE_NOT_DETECTED,                 |
 // |           JIRA_COHORTE_ALREADY_FILED, JIRA_COHORTE_READING, INVALID_INPUT                       |
 // | francois:jira:cohorteHost        | jira_cohorte_host           | CohorteHostInput → SessionMeta              |
 // |   errors: INVALID_INPUT { field }, JIRA_PROJECT_NOT_MAPPED, JIRA_COHORTE_ID_MISMATCH,           |
 // |           every session_create error                                                           |
+// | francois:jira:cp4Proposals      | jira_cp4_proposals          | void → Cp4State[]  (memory only; FR-20)  |
 // Filing itself uses cohorte_act / cohorte_confirm_start / cohorte_confirm_input (FR-9).

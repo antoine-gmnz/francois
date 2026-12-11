@@ -1,9 +1,7 @@
 //! jira-cohorte-bridge JI-9 (FRAN-36): the bridge's model and its JI-9 behaviour.
 //!
-//!  * **Settings** (FR-22/FR-23, `contract/jira-cohorte-bridge.ts` `JiraCohorteSettings`): the
-//!    `cohorte` key of `jira.json`, read tolerantly with defaults. JI-9 only reads it
-//!    (`jira_cohorte_settings`); JI-12 (FRAN-39) adds the validated save — and must keep
-//!    `jira_save_settings` from dropping the key it does not model.
+//!  * **Settings** (FR-21–FR-23): the model and its save are `bridge_settings` (JI-12),
+//!    re-exported here.
 //!  * **FR-1's gate** + **the "driven by cohorte" query** (FR-10), [`driven_by_cohorte`]: the one
 //!    question JI-10 (mirror), JI-11 (checkpoints, CP4) and the write gates ask. It reads the
 //!    cohorte caches only ([`crate::cohorte::view_for_dir`]) — never spawns, never calls Jira.
@@ -13,97 +11,15 @@
 
 use super::client::Issue;
 use super::link::{self, Candidate, Found};
-use super::{project_of, CriteriaSource, JiraSettings, SETTINGS_FILE};
+use super::{project_of, CriteriaSource, JiraSettings};
 use crate::ipc::{AppError, ErrorCode};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
 
-// ---------- contract mirror (contract/jira-cohorte-bridge.ts) ----------
-
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum StageGroup {
-    Intake,
-    Backlog,
-    Working,
-    Review,
-    Acceptance,
-    Done,
-    Rejected,
-}
-
-impl StageGroup {
-    pub const ALL: [StageGroup; 7] = [
-        StageGroup::Intake,
-        StageGroup::Backlog,
-        StageGroup::Working,
-        StageGroup::Review,
-        StageGroup::Acceptance,
-        StageGroup::Done,
-        StageGroup::Rejected,
-    ];
-
-    /// FR-12 *also posts*: working (the CP1 plan, off), review (the PR link), acceptance (the
-    /// note), rejected (the reason). The others post nothing.
-    fn default_post(self) -> Option<bool> {
-        match self {
-            StageGroup::Working => Some(false),
-            StageGroup::Review | StageGroup::Acceptance | StageGroup::Rejected => Some(true),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct StageMapping {
-    pub group: StageGroup,
-    /// `None` = not mirrored. FR-12's names are *names to look for* at JI-12's first save, never
-    /// written blind (jira-tickets §10.10), so the default is not mirrored.
-    pub status: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub post: Option<bool>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct JiraCohorteSettings {
-    pub enabled: bool,
-    pub stages: Vec<StageMapping>,
-    pub todo_counts_as_validated: bool,
-    pub offer_cohorte_first: bool,
-    pub cp4_from_jira: bool,
-}
-
-impl Default for JiraCohorteSettings {
-    fn default() -> Self {
-        JiraCohorteSettings {
-            enabled: true,
-            stages: StageGroup::ALL
-                .iter()
-                .map(|g| StageMapping {
-                    group: *g,
-                    status: None,
-                    post: g.default_post(),
-                })
-                .collect(),
-            todo_counts_as_validated: true,
-            offer_cohorte_first: true,
-            cp4_from_jira: true,
-        }
-    }
-}
-
-/// `jira.json` › `cohorte` — missing file, missing key or a key that does not parse ⇒ defaults
-/// (the bridge is then on, per FR-22's default). Never fails: an unreadable bridge setting must
-/// not take `jira-tickets` down with it.
-pub fn load_cohorte_settings(dir: &Path) -> JiraCohorteSettings {
-    std::fs::read(dir.join(SETTINGS_FILE))
-        .ok()
-        .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
-        .and_then(|v| v.get("cohorte").cloned())
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default()
-}
+// The settings model, its validation, its save and the per-concern accessors live in
+// `bridge_settings` (JI-12); re-exported here so `bridge::StageGroup` etc. stay the stable paths.
+pub use super::bridge_settings::{
+    load_cohorte_settings, JiraCohorteSettings, StageGroup, StageMapping,
+};
 
 // ---------- FR-1 + FR-10: is this ticket driven by cohorte ----------
 
@@ -554,34 +470,6 @@ mod tests {
         assert_eq!(draft(&s, "x").unwrap_err().code, ErrorCode::InvalidInput);
     }
 
-    #[test]
-    fn settings_default_on_and_read_tolerantly() {
-        let d = JiraCohorteSettings::default();
-        assert!(
-            d.enabled && d.todo_counts_as_validated && d.offer_cohorte_first && d.cp4_from_jira
-        );
-        assert_eq!(d.stages.len(), 7);
-        assert!(d.stages.iter().all(|m| m.status.is_none()));
-        let v = serde_json::to_value(&d).unwrap();
-        assert_eq!(
-            v["stages"][2],
-            json!({"group": "working", "status": null, "post": false})
-        );
-        assert_eq!(v["stages"][0], json!({"group": "intake", "status": null}));
-        assert_eq!(v["todoCountsAsValidated"], json!(true));
-
-        let dir = std::env::temp_dir().join(format!("jira-bridge-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(load_cohorte_settings(&dir), d);
-        let p = dir.join(SETTINGS_FILE);
-        std::fs::write(&p, r#"{"jql":"x","cohorte":{"enabled":false}}"#).unwrap();
-        let off = load_cohorte_settings(&dir);
-        assert!(!off.enabled && off.offer_cohorte_first);
-        std::fs::write(&p, r#"{"cohorte":"garbage"}"#).unwrap();
-        assert_eq!(load_cohorte_settings(&dir), d);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     fn ticket(id: &str, title: &str, status: &str) -> crate::cohorte::Ticket {
         crate::cohorte::Ticket {
             id: id.into(),
@@ -596,6 +484,8 @@ mod tests {
             parent: None,
             pr: None,
             updated: "2026-12-10T00:00:00Z".into(),
+            acceptance: None,
+            acceptance_at: None,
         }
     }
 
@@ -609,6 +499,7 @@ mod tests {
                 .map(|(a, b)| (a.to_string(), b.to_string()))
                 .collect(),
             snapshotted: true,
+            features: Default::default(),
         }
     }
 

@@ -80,6 +80,20 @@ export function useCohorteDrives(session: Pick<SessionMeta, 'cwd' | 'ticket'>): 
   return root && linked?.active ? { root, linked } : null;
 }
 
+/**
+ * FR-19 for a session working a ticket: its cohorte link whether or not cohorte still drives it
+ * (a ticket accepted at CP4 keeps its checkpoints view), when Jira and the bridge are on and the
+ * session's folder has cohorte detected. Null otherwise — and for a ticket cohorte rejected or
+ * abandoned, whose checkpoints would never be passed: the Ticket tab is then jira-tickets' again.
+ */
+export function useCohorteLink(session: Pick<SessionMeta, 'cwd' | 'ticket'>): { root: string; linked: LinkedCohorte } | null {
+  const bridgeOn = useJiraStore((s) => (s.settings?.enabled ?? false) && (s.cohorte?.enabled ?? false));
+  const root = useCohorteStore((s) => sessionRoot(session, s.detections));
+  const linked = useLinkedCohorte(bridgeOn && session.ticket ? session.ticket.key : null, root);
+  if (!root || !linked || linked.ticket.status === 'rejected' || linked.state?.feature.phase === 'abandoned') return null;
+  return { root, linked };
+}
+
 /** The bridge offer for a project (FR-1), detecting its root on first need. */
 export function useBridgeOffer(segment: JiraSegmentState, project: ProjectMeta | null, key: string | null): BridgeOffer | null {
   const bridge = useJiraStore((s) => s.cohorte);

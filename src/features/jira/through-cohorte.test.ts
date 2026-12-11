@@ -5,7 +5,7 @@ import type { CohorteDraftData, JiraCohorteSettings } from '../../../contract/ji
 import { featureState, ticket } from '../cohorte/cohorte.testutil';
 import { bridgeOffer, cohorteLine, cohorteReading, cohorteRowLine, filingView, defaultWorkMode, drivesTicket, fileThroughCohorte, previewRows, type FilingDeps } from './through-cohorte';
 
-const bridge: JiraCohorteSettings = { enabled: true, stages: [], todoCountsAsValidated: true, offerCohorteFirst: true, cp4FromJira: true };
+const bridge: JiraCohorteSettings = { enabled: true, stages: [], todoCountsAsValidated: true, offerCohorteFirst: true, cp4FromJira: true, tableSaved: false };
 const detected: CohorteDetection = { state: 'detected', root: '/orbit', cli: { version: '4.2.0', path: '/bin/cohorte' }, supportedRange: '>=4.2.0 <5.0.0' };
 
 describe('bridgeOffer (FR-1)', () => {

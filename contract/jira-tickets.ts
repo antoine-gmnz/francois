@@ -3,6 +3,7 @@
 // `Result<T>` (from ./common) wraps every invoke(). The JiraErrorCode members below are also
 // declared in contract/error-code.ts, which is the union the core is compile-checked against.
 import type { AppError, JiraIssueId, JiraKey, ProjectId, SessionId, SessionMeta, TicketRef } from './common';
+import type { Cp4OtherMove, Cp4Proposal, StageGroup } from './jira-cohorte-bridge';
 
 // JiraIssueId, JiraKey and TicketRef live in common.ts (below), next to the SessionMeta that
 // carries TicketRef; this file imports them and never redefines them.
@@ -100,12 +101,18 @@ export interface TransitionPreview {
   reason?: 'notInWorkflow' | 'already';
 }
 
-export type JiraWriteKind = 'startTransition' | 'handBackTransition' | 'handBackComment' | 'worklog';
+// mirrorTransition / mirrorComment: jira-cohorte-bridge FR-14/FR-18 (JI-10) — the mirror's writes,
+// the only caller kinds besides the four user writes that writes.rs accepts.
+export type JiraWriteKind =
+  | 'startTransition' | 'handBackTransition' | 'handBackComment' | 'worklog'
+  | 'mirrorTransition' | 'mirrorComment';
 export interface JiraWriteResult {
   kind: JiraWriteKind;
   outcome: 'done' | 'skipped' | 'failed';
   // noStatus: none picked (FR-11). cohorte: the ticket is driven by cohorte (jira-cohorte-bridge FR-10).
-  reason?: 'notInWorkflow' | 'already' | 'disabled' | 'notMapped' | 'noStatus' | 'cohorte';
+  // backward (additive, JI-10): Jira's status already maps to a later stage group — the mirror never
+  // moves a ticket back. `already` on a mirrorComment: the same text is on the issue (no double post).
+  reason?: 'notInWorkflow' | 'already' | 'disabled' | 'notMapped' | 'noStatus' | 'cohorte' | 'backward';
   error?: AppError;                               // outcome === 'failed'
   at: number;
 }
@@ -167,7 +174,13 @@ export type JiraEvent =
   | { type: 'report'; sessionId: SessionId; ticketId: JiraIssueId;
       proposals: { index: number; met: boolean; evidence: string }[];
       handBackDraft?: string }
-  | { type: 'report.failed'; sessionId: SessionId; ticketId: JiraIssueId; reason: 'busy' | 'noBlock' | 'malformed' };
+  | { type: 'report.failed'; sessionId: SessionId; ticketId: JiraIssueId; reason: 'busy' | 'noBlock' | 'malformed' }
+  // jira-cohorte-bridge FR-14 (JI-10): the mirror acted on a stage-group change (each write done /
+  // skipped / failed). Same results land in the ticket's `TicketWork.lastWrites` (+ `work.update`).
+  | { type: 'mirror'; ticketId: JiraIssueId; group: StageGroup; writes: JiraWriteResult[] }
+  // jira-cohorte-bridge FR-20 (JI-11): the CP4 watch read a change — emitted once per change, never
+  // per poll. `proposal: null` withdraws one (stage left acceptance, switch off, move undone).
+  | { type: 'cp4.proposal'; proposal: Cp4Proposal | null; ticketId: JiraIssueId; key?: JiraKey; otherMove?: Cp4OtherMove };
 
 export type JiraErrorCode =
   | 'JIRA_NOT_CONNECTED'      // no API token saved, or Jira refused it (401)

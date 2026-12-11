@@ -170,6 +170,11 @@
   outline: none;
   border-color: var(--state-attention);
 }
+.cohorte-confirm__ask {
+  flex-shrink: 0;
+  font: var(--type-small);
+  color: var(--state-attention-text);
+}
 .cohorte-confirm__note {
   margin: 0;
   font: var(--type-small);
@@ -182,6 +187,66 @@
   margin: 0;
   font: var(--type-small);
   color: var(--text-faint);
+}
+
+/* ---------- CP4 from Jira (jira-cohorte-bridge FR-20c, Figma 69 / L69) ---------- */
+
+.cohorte-card--jira {
+  gap: var(--space-12);
+  padding: var(--space-16) var(--space-18);
+  border: 1px solid var(--tint-attention-line);
+  border-left: 2px solid var(--state-attention);
+  border-radius: var(--radius-8);
+  background: var(--tint-attention);
+}
+.cohorte-card--jira.cohorte-card--compact {
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-14);
+}
+.cohorte-card__label--jira {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.cohorte-card__moved {
+  margin: 0;
+  font: var(--type-title);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.cohorte-card__quote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-10) var(--space-12);
+  border-radius: var(--radius-6);
+  background: var(--bg-input);
+}
+.cohorte-card__quote-head {
+  font: var(--type-label);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.cohorte-card__quote-body {
+  margin: 0;
+  font: var(--type-ui);
+  line-height: 19px;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.cohorte-card__why {
+  margin: 0;
+  font: var(--type-small);
+  line-height: 17px;
+  color: var(--text-secondary);
+}
+.cohorte-card__note-row {
+  display: flex;
+  justify-content: flex-end;
+}
+.cohorte-card--jira .cohorte-confirm {
+  border: 1px solid var(--state-attention);
 }
 
 /* ---------- phase strip (session panel), drive tail ---------- */
@@ -540,4 +605,34 @@
 }
 .cohorte-drive-controls__armed {
   font-weight: 600;
+}
+
+/* ---------- host pinned line (jira-cohorte-bridge FR-9c) ---------- */
+
+.cohorte-host-line {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-6);
+  margin: var(--space-6) var(--space-8);
+  padding: var(--space-6) var(--space-11);
+  border-radius: var(--radius-6);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.cohorte-host-line__text {
+  min-width: 0;
+}
+.cohorte-host-line__open {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: var(--type-small-medium);
+  cursor: pointer;
+}
+.cohorte-host-line__open:hover {
+  text-decoration: underline;
 }

@@ -7,6 +7,7 @@ import type { SessionMeta } from '../../../contract/common';
 import { findCohorteTicket } from '../../lib/cohorte-jira-link';
 import { pathKey } from '../../lib/path';
 import type { CohorteRootState } from '../../lib/cohorteStore';
+import { hostActive, hostRosterLine } from './host-line';
 import { askLine } from './waiting-card';
 
 /** Blocked on the person: a failure counts (it needs a decision); `elsewhere` does not (someone else holds it). */
@@ -64,6 +65,8 @@ export interface CohorteRosterModel {
   orphans: Array<CohorteRosterAsk & { feature: CohorteFeatureState }>;
   /** jira-cohorte-bridge FR-9c: sessions whose linked feature is being driven (not waiting on you) — RUNNING. */
   driving: Set<string>;
+  /** jira-cohorte-bridge FR-9c (JI-11): a host's second line, `cohorte · <stage> · <drive state>`. */
+  hostLines: Map<string, string>;
 }
 
 export function rosterModel(
@@ -75,16 +78,18 @@ export function rosterModel(
 ): CohorteRosterModel {
   const bySession = new Map<string, CohorteRosterAsk>();
   const driving = new Set<string>();
+  const hostLines = new Map<string, string>();
   const claimed = new Set<string>();
   for (const s of sessions) {
     const root = sessionRoot(s, detections);
     if (!root) continue;
     const f = linkedFeature(s, roots[root], ticketLink);
     if (!f) continue;
+    // FR-9c is about hosts: only a session linked through its Jira ticket follows the feature.
+    const viaTicket = ticketLink && roots[root] ? ticketFeature(s, roots[root]) === f : false;
+    if (viaTicket && hostActive(f.feature)) hostLines.set(s.id, hostRosterLine(f));
     if (!isWaitingOnYou(f.waiting.code)) {
-      // FR-9c is about hosts: only a session linked through its Jira ticket follows the drive.
-      const viaTicket = ticketLink && roots[root] ? ticketFeature(s, roots[root]) : null;
-      if (viaTicket === f && f.drive?.running) driving.add(s.id);
+      if (viaTicket && f.drive?.running) driving.add(s.id);
       continue;
     }
     bySession.set(s.id, { root, ticket: f.feature.ticketId, line: askLine(f) });
@@ -97,5 +102,5 @@ export function rosterModel(
       orphans.push({ root, ticket: f.feature.ticketId, line: askLine(f), feature: f });
     }
   }
-  return { bySession, orphans, driving };
+  return { bySession, orphans, driving, hostLines };
 }

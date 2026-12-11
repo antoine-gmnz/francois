@@ -22,9 +22,13 @@ mod commands;
 mod confirm;
 mod detect;
 mod documents;
+/// Lets another domain's tests build a `Feature` from a cohorte document (jira-cohorte-bridge).
+#[cfg(test)]
+pub(crate) use documents::{parse_feature, parse_ticket};
 #[cfg(all(test, unix))] // the live checks build fake `cohorte` shell scripts
 mod live_tests;
 mod poller;
+pub(crate) use poller::window_hidden;
 mod run_log;
 mod schema;
 mod watch;
@@ -90,6 +94,15 @@ pub struct Ticket {
     pub parent: Option<String>,
     pub pr: Option<String>,
     pub updated: String,
+    /// The acceptance note's `summary` (`ticket.acceptance`, set by cohorte 4.2's
+    /// `onAcceptanceEnd`). Core only — not on the wire: jira-cohorte-bridge FR-15 posts it.
+    #[serde(skip)]
+    pub acceptance: Option<String>,
+    /// When the ticket entered acceptance: `ticket.acceptance.at` (cohorte 4.2's
+    /// `onAcceptanceEnd` stamps it with the note). Core only — jira-cohorte-bridge FR-20 watches
+    /// Jira's changelog from there.
+    #[serde(skip)]
+    pub acceptance_at: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -440,6 +453,9 @@ pub struct RootView {
     /// The poller has read this root's documents at least once. Until then `tickets` is empty
     /// for want of a read, not because nothing is filed (jira-cohorte-bridge FR-10).
     pub snapshotted: bool,
+    /// ticket id → its feature, for the features the poller has seen (jira-cohorte-bridge
+    /// FR-15 reads `pr`, `plan` and `decisions` from it).
+    pub features: HashMap<String, Feature>,
 }
 
 fn trim_sep(p: &str) -> &str {
@@ -481,6 +497,14 @@ pub(crate) fn detected_view(inner: &Inner, dir: &str) -> Option<RootView> {
             })
             .unwrap_or_default(),
         snapshotted: docs.is_some_and(|d| d.snapshotted),
+        features: docs
+            .map(|d| {
+                d.features
+                    .values()
+                    .map(|f| (f.feature.ticket_id.clone(), f.feature.clone()))
+                    .collect()
+            })
+            .unwrap_or_default(),
         root,
     })
 }

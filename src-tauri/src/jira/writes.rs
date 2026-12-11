@@ -59,6 +59,8 @@ fn kind_name(kind: JiraWriteKind) -> &'static str {
         JiraWriteKind::HandBackTransition => "handBackTransition",
         JiraWriteKind::HandBackComment => "handBackComment",
         JiraWriteKind::Worklog => "worklog",
+        JiraWriteKind::MirrorTransition => "mirrorTransition",
+        JiraWriteKind::MirrorComment => "mirrorComment",
     }
 }
 
@@ -363,6 +365,10 @@ pub fn hand_back(
     }
     out
 }
+
+// jira-cohorte-bridge JI-10 (FRAN-37): the mirror's writes live in `writes/mirror.rs`.
+mod mirror;
+pub use mirror::{mirror_comment, mirror_transition, MIRROR_COMMENT_LOOKBACK};
 
 #[cfg(test)]
 mod tests {
@@ -928,7 +934,11 @@ mod tests {
                 .to_string_lossy()
                 .replace('\\', "/");
             // `*_tests.rs` are `#[cfg(test)] #[path]` modules: test code only.
-            if rel == "jira/writes.rs" || rel.ends_with("_tests.rs") {
+            // `writes/` holds the module's children (the mirror's writes).
+            if rel == "jira/writes.rs"
+                || rel.starts_with("jira/writes/")
+                || rel.ends_with("_tests.rs")
+            {
                 continue;
             }
             let src = std::fs::read_to_string(&path)
