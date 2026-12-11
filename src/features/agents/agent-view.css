@@ -1,5 +1,5 @@
 /* The subagent drill-in — Figma "Graphite & Signal" 17 · Subagent drill-in
-   (138:6593, light 142:14663). Header, reading column and no-input strip; every
+   (138:6593, light 142:14663). Header, reading column (the transcript's own turns, FRAN-55) and no-input line; every
    colour is a theme token so the dark and light frames come from these rules. */
 
 .agent-view {
@@ -118,51 +118,8 @@
   min-width: 0;
 }
 
-/* The task card: what the parent asked for, first thing in the column. */
-.agent-task {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-  padding: var(--space-12) var(--space-14);
-  background: var(--bg-card);
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--radius-6);
-}
-.agent-task__meta {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-8);
-  color: var(--text-faint);
-}
-.agent-task__label {
-  flex: 1;
-  min-width: 0;
-  font: var(--type-label);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-}
-.agent-task__time {
-  font: var(--type-mono-small);
-  font-variant-numeric: tabular-nums;
-}
-.agent-task__text {
-  font: var(--type-body);
-  color: var(--text-primary);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* What it is doing right now (the newest step), while it runs. */
-.agent-view__live {
-  display: flex;
-  align-items: center;
-  gap: var(--space-10);
-  min-width: 0;
-  font: var(--type-mono);
-  color: var(--text-secondary);
-}
-
-/* ── footer: the dashed no-input strip where a composer would be ── */
+/* ── footer: where a composer would be — FRAN-55: a quiet line, not a
+   control (no fill, no dashed frame), so it never reads as an input ── */
 .agent-view__footer {
   flex-shrink: 0;
   display: flex;
@@ -172,20 +129,15 @@
 .agent-view__no-input {
   display: flex;
   align-items: center;
-  gap: var(--space-10);
+  gap: var(--space-8);
   width: 100%;
   max-width: 680px;
-  height: 44px;
-  padding: 0 var(--space-14);
-  background: var(--bg-rail);
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-7);
   color: var(--text-faint);
 }
 .agent-view__no-input-text {
   flex: 1;
   min-width: 0;
-  font: var(--type-ui);
+  font: var(--type-small);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

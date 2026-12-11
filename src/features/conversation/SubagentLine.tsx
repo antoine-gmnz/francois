@@ -5,8 +5,8 @@
 //
 // The runs come from the transcript through `SubagentRunsContext` (see
 // ./subagent-line): the run's first block draws the line, the others draw
-// nothing. Outside the session transcript (an agent tab's own trail) there is
-// no context, and each dispatch draws its own one-agent line.
+// nothing. The agent drill-in provides the same context (FRAN-55); with none,
+// each dispatch draws its own one-agent line.
 
 import { useContext, useState } from 'react';
 import type { SessionId } from '../../../contract/common';
