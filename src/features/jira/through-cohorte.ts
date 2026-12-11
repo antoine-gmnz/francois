@@ -101,6 +101,19 @@ export function drivesTicket(ticket: CohorteTicket | null | undefined, state: Co
   return !!ticket && isActiveLink(ticket.status, state?.feature.phase);
 }
 
+/**
+ * FR-10, the unknown case: the bridge could apply (Jira on, a ticket, a detected cohorte root) but either
+ * the bridge switch or that root's tickets have not been read yet. Until then the ticket's write
+ * surface waits — an empty ticket list means "not read", never "cohorte does not drive it" (the
+ * core refuses those writes with `JIRA_COHORTE_READING` too).
+ */
+export function cohorteReading(jiraOn: boolean, bridge: JiraCohorteSettings | null, key: string | null, root: string | null, loaded: boolean | undefined): boolean {
+  // Jira off: no bridge (FR-1), and its settings are never read — jira-tickets unchanged.
+  if (!jiraOn || !key || !root) return false;
+  if (bridge === null) return true;
+  return bridge.enabled && !loaded;
+}
+
 // ---------------------------------------------------------------- FR-8 preview
 
 export interface PreviewRow {

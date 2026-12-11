@@ -190,7 +190,11 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
 
         <Comments read={read} />
       </SidePanelBody>
-      {drives ? (
+      {drives === 'reading' ? (
+        <SidePanelFooter>
+          <span className="ticket-tab__foot">Reading cohorte's tickets for this project…</span>
+        </SidePanelFooter>
+      ) : drives ? (
         <SidePanelFooter>
           <Button onClick={() => openFeature(drives.root, drives.linked.ticket.id)}>Open in the cohorte view</Button>
           <span className="ticket-tab__foot">cohorte drives {ticket.key}: Francois's own Start and Hand back writes are off for it.</span>

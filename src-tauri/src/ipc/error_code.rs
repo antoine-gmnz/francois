@@ -322,6 +322,8 @@ pub enum ErrorCode {
     JiraCohorteIdMismatch,
     /// jira-cohorte-bridge FR-7: a linked cohorte ticket exists (detail: { cohorteId }).
     JiraCohorteAlreadyFiled,
+    /// jira-cohorte-bridge FR-10: the root's cohorte tickets are not read yet — retry.
+    JiraCohorteReading,
 }
 
 impl ErrorCode {
@@ -483,6 +485,7 @@ impl ErrorCode {
         ErrorCode::JiraOutputInvalid,
         ErrorCode::JiraCohorteIdMismatch,
         ErrorCode::JiraCohorteAlreadyFiled,
+        ErrorCode::JiraCohorteReading,
     ];
 
     /// The wire spelling — identical to what `Serialize` produces (pinned by
@@ -644,6 +647,7 @@ impl ErrorCode {
             ErrorCode::JiraOutputInvalid => "JIRA_OUTPUT_INVALID",
             ErrorCode::JiraCohorteIdMismatch => "JIRA_COHORTE_ID_MISMATCH",
             ErrorCode::JiraCohorteAlreadyFiled => "JIRA_COHORTE_ALREADY_FILED",
+            ErrorCode::JiraCohorteReading => "JIRA_COHORTE_READING",
         }
     }
 }

@@ -79,14 +79,15 @@ export interface CohorteHostInput {
 
 export type JiraCohorteErrorCode =
   | 'JIRA_COHORTE_ID_MISMATCH' // created id does not carry the key prefix (FR-9.1)
-  | 'JIRA_COHORTE_ALREADY_FILED'; // a linked cohorte ticket exists (FR-7), detail: { cohorteId }
+  | 'JIRA_COHORTE_ALREADY_FILED' // a linked cohorte ticket exists (FR-7), detail: { cohorteId }
+  | 'JIRA_COHORTE_READING'; // the root's cohorte tickets are not read yet, so "driven" is unknown (FR-10) — retryable
 
 // | Channel                          | Tauri command               | Payload → data                              |
 // |----------------------------------|-----------------------------|---------------------------------------------|
 // | francois:jira:cohorteSettings    | jira_cohorte_settings       | void → JiraCohorteSettings                  |
 // | francois:jira:cohorteDraft       | jira_cohorte_draft          | CohorteDraftInput → CohorteDraftData        |
 // |   errors: JIRA_TICKET_NOT_FOUND, JIRA_PROJECT_NOT_MAPPED, COHORTE_NOT_DETECTED,                 |
-// |           JIRA_COHORTE_ALREADY_FILED, INVALID_INPUT                                             |
+// |           JIRA_COHORTE_ALREADY_FILED, JIRA_COHORTE_READING, INVALID_INPUT                       |
 // | francois:jira:cohorteHost        | jira_cohorte_host           | CohorteHostInput → SessionMeta              |
 // |   errors: INVALID_INPUT { field }, JIRA_PROJECT_NOT_MAPPED, JIRA_COHORTE_ID_MISMATCH,           |
 // |           every session_create error                                                           |

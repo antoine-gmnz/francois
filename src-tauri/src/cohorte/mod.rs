@@ -437,6 +437,9 @@ pub struct RootView {
     pub tickets: Vec<Ticket>,
     /// ticket id → its feature's phase, for the features the poller has seen.
     pub phases: HashMap<String, String>,
+    /// The poller has read this root's documents at least once. Until then `tickets` is empty
+    /// for want of a read, not because nothing is filed (jira-cohorte-bridge FR-10).
+    pub snapshotted: bool,
 }
 
 fn trim_sep(p: &str) -> &str {
@@ -477,6 +480,7 @@ pub(crate) fn detected_view(inner: &Inner, dir: &str) -> Option<RootView> {
                     .collect()
             })
             .unwrap_or_default(),
+        snapshotted: docs.is_some_and(|d| d.snapshotted),
         root,
     })
 }
@@ -529,6 +533,21 @@ mod tests {
         // By its root too, and never for an incompatible CLI.
         assert_eq!(detected_view(&inner, "/p").unwrap().root, "/p");
         assert_eq!(detected_view(&inner, "/old"), None);
+    }
+
+    /// jira-cohorte-bridge FR-10: a detected root whose ticket list has not been read yet says
+    /// so — an empty list there means "unknown", never "no ticket is linked".
+    #[test]
+    fn a_view_says_whether_the_roots_tickets_have_been_read() {
+        let mut inner = Inner::default();
+        inner
+            .detections
+            .insert("/p".into(), detection(DetectState::Detected, "/p"));
+        assert!(!detected_view(&inner, "/p").unwrap().snapshotted);
+        inner.docs.insert("/p".into(), RootDocs::default());
+        assert!(!detected_view(&inner, "/p").unwrap().snapshotted);
+        inner.docs.get_mut("/p").unwrap().snapshotted = true;
+        assert!(detected_view(&inner, "/p").unwrap().snapshotted);
     }
 
     /// The `CohorteEvent` union: dotted `type` tags and camelCase fields,

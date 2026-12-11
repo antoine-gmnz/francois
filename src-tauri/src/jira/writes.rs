@@ -68,7 +68,8 @@ fn failed(kind: JiraWriteKind, e: AppError, at: i64) -> JiraWriteResult {
     let error = match e.code {
         ErrorCode::JiraUnreachable
         | ErrorCode::JiraNotConnected
-        | ErrorCode::JiraTicketNotFound => e,
+        | ErrorCode::JiraTicketNotFound
+        | ErrorCode::JiraCohorteReading => e,
         // The client only knows "a write"; this line knows which one.
         ErrorCode::JiraWriteFailed => {
             let message = e
@@ -327,6 +328,12 @@ pub fn hand_back_skipped_for_cohorte(lines: &HandBackLines, now: i64) -> Vec<Jir
         out.push(skipped(JiraWriteKind::Worklog, WriteReason::Cohorte, now));
     }
     out
+}
+
+/// jira-cohorte-bridge FR-10: the start write when whether cohorte drives the ticket is not
+/// known yet — failed (retryable), never written.
+pub fn start_failed(e: AppError, now: i64) -> JiraWriteResult {
+    failed(JiraWriteKind::StartTransition, e, now)
 }
 
 /// jira-cohorte-bridge FR-10 for the start write.

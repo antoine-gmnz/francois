@@ -374,7 +374,7 @@ pub fn jira_cohorte_draft(
                 serde_json::json!({ "field": "root" }),
             ));
         }
-        if let Some(link) = bridge::link_in(key, &view).filter(bridge::KeyLink::is_active) {
+        if let Some(link) = bridge::drive_in(key, &view)? {
             return Err(bridge::already_filed(&link));
         }
         let issue = state.service.client.issue(key)?;
@@ -407,8 +407,12 @@ pub fn start_write(
     issue_key: &str,
     ticked: bool,
 ) -> super::JiraWriteResult {
-    if ticked && super::bridge::driven_by_cohorte(app, settings, issue_key).is_some() {
-        return super::writes::start_skipped_for_cohorte(now_ms());
+    if ticked {
+        match super::bridge::driven_by_cohorte(app, settings, issue_key) {
+            Ok(Some(_)) => return super::writes::start_skipped_for_cohorte(now_ms()),
+            Ok(None) => {}
+            Err(e) => return super::writes::start_failed(e, now_ms()),
+        }
     }
     let state = app.state::<Arc<JiraState>>();
     let r = super::writes::start_transition(
@@ -544,7 +548,7 @@ pub fn hand_back_writes(
     let settings = settings(app)?;
     // jira-cohorte-bridge FR-10: while cohorte drives the ticket, Francois's own hand-back writes
     // are off (the mirror, JI-10, is its only Jira writer).
-    if super::bridge::driven_by_cohorte(app, &settings, issue_key).is_some() {
+    if super::bridge::driven_by_cohorte(app, &settings, issue_key)?.is_some() {
         return Ok(super::writes::hand_back_skipped_for_cohorte(
             lines,
             now_ms(),

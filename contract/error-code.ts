@@ -158,4 +158,5 @@ export type ErrorCode =
   | 'JIRA_WRITE_FAILED' // jira-tickets: detail: { kind, message }
   | 'JIRA_OUTPUT_INVALID' // jira-tickets: a response over 4 MiB, or missing a required field
   | 'JIRA_COHORTE_ID_MISMATCH' // jira-cohorte-bridge FR-9.1: the created cohorte id does not carry the key prefix
-  | 'JIRA_COHORTE_ALREADY_FILED'; // jira-cohorte-bridge FR-7: a linked cohorte ticket exists (detail: { cohorteId })
+  | 'JIRA_COHORTE_ALREADY_FILED' // jira-cohorte-bridge FR-7: a linked cohorte ticket exists (detail: { cohorteId })
+  | 'JIRA_COHORTE_READING'; // jira-cohorte-bridge FR-10: cohorte's ticket list for the root is not read yet — retry

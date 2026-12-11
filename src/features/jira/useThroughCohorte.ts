@@ -16,7 +16,7 @@ import { useJiraStore } from '../../lib/jiraStore';
 import { startConfirm } from '../cohorte/actions';
 import { detectDir } from '../cohorte/cohorteFeed';
 import { sessionRoot } from '../cohorte/linkage';
-import { bridgeOffer, defaultWorkMode, drivesTicket, fileThroughCohorte, filingView, type BridgeOffer, type FilingResult, type FilingStep, type WorkMode } from './through-cohorte';
+import { bridgeOffer, cohorteReading, defaultWorkMode, drivesTicket, fileThroughCohorte, filingView, type BridgeOffer, type FilingResult, type FilingStep, type WorkMode } from './through-cohorte';
 import { ticketRef, type JiraSegmentState } from './ticket-picker';
 
 /**
@@ -69,10 +69,14 @@ export function useLinkedCohorte(key: string | null, root: string | null): Linke
  * on and the session's folder has cohorte detected — then Hand back is replaced by
  * **Open in the cohorte view**. Null otherwise (jira-tickets unchanged).
  */
-export function useCohorteDrives(session: Pick<SessionMeta, 'cwd' | 'ticket'>): { root: string; linked: LinkedCohorte } | null {
-  const bridgeOn = useJiraStore((s) => s.cohorte?.enabled ?? false);
+export function useCohorteDrives(session: Pick<SessionMeta, 'cwd' | 'ticket'>): { root: string; linked: LinkedCohorte } | 'reading' | null {
+  const jiraOn = useJiraStore((s) => s.settings?.enabled ?? false);
+  const bridge = useJiraStore((s) => s.cohorte);
+  const bridgeOn = jiraOn && (bridge?.enabled ?? false);
   const root = useCohorteStore((s) => sessionRoot(session, s.detections));
+  const loaded = useCohorteStore((s) => (root ? s.roots[root]?.loaded : undefined));
   const linked = useLinkedCohorte(bridgeOn && session.ticket ? session.ticket.key : null, root);
+  if (cohorteReading(jiraOn, bridge, session.ticket?.key ?? null, root, loaded)) return 'reading';
   return root && linked?.active ? { root, linked } : null;
 }
 

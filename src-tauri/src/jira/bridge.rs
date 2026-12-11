@@ -148,6 +148,24 @@ pub fn link_in(key: &str, view: &crate::cohorte::RootView) -> Option<KeyLink> {
     })
 }
 
+/// FR-10 over one root's view: the key's **active** link, `None` when cohorte does not drive it,
+/// and `JIRA_COHORTE_READING` while the root's tickets have not been read yet — "unknown" must
+/// never pass as "not driven", or Francois becomes a second Jira writer beside the mirror.
+pub fn drive_in(key: &str, view: &crate::cohorte::RootView) -> Result<Option<KeyLink>, AppError> {
+    if !view.snapshotted {
+        return Err(reading());
+    }
+    Ok(link_in(key, view).filter(KeyLink::is_active))
+}
+
+/// FR-10: the root's cohorte tickets are not read yet.
+pub fn reading() -> AppError {
+    AppError::new(
+        ErrorCode::JiraCohorteReading,
+        "Reading cohorte's tickets for this project — try again in a moment.",
+    )
+}
+
 /// FR-1 without the connection (a disconnected Jira takes no write anyway): the bridge is on,
 /// the key's project is mapped, and the mapped project's root has cohorte `detected`.
 pub fn bridge_root(
@@ -165,28 +183,28 @@ pub fn bridge_root(
 }
 
 /// **The "driven by cohorte" query** (FR-10) — stable seam for JI-10/JI-11: the key's active
-/// cohorte link when FR-1 holds, else `None` (and `jira-tickets` behaves unchanged).
+/// cohorte link when FR-1 holds, `Ok(None)` when it does not (and `jira-tickets` behaves
+/// unchanged), `JIRA_COHORTE_READING` while FR-1 holds but the root is not read yet.
 pub fn driven_by_cohorte(
     app: &tauri::AppHandle,
     settings: &JiraSettings,
     key: &str,
-) -> Option<KeyLink> {
-    link_for(app, settings, key).filter(KeyLink::is_active)
-}
-
-/// The key's link (active or not) when FR-1 holds.
-pub fn link_for(app: &tauri::AppHandle, settings: &JiraSettings, key: &str) -> Option<KeyLink> {
+) -> Result<Option<KeyLink>, AppError> {
     use tauri::Manager;
     let bridge = super::commands::cohorte_settings(app);
-    let state = app.try_state::<crate::cohorte::CohorteState>()?;
-    let view = bridge_root(
+    let Some(state) = app.try_state::<crate::cohorte::CohorteState>() else {
+        return Ok(None);
+    };
+    match bridge_root(
         settings,
         &bridge,
         key,
         |id| crate::project::name_and_root(app, id).ok().map(|(_, r)| r),
         |dir| crate::cohorte::view_for_dir(&state, dir),
-    )?;
-    link_in(key, &view)
+    ) {
+        Some(view) => drive_in(key, &view),
+        None => Ok(None),
+    }
 }
 
 // ---------- FR-8: the draft ----------
@@ -418,17 +436,19 @@ pub fn validate_host_in_app(
     settings: &JiraSettings,
 ) -> Result<HostPlan, AppError> {
     use tauri::Manager;
-    let project_root = settings
-        .project_for(project_of(input.ticket.key.trim()))
-        .and_then(|m| crate::project::name_and_root(app, &m.project_id).ok())
-        .map(|(_, r)| r);
-    let view = match (
-        project_root,
-        app.try_state::<crate::cohorte::CohorteState>(),
-    ) {
-        (Some(r), Some(state)) => crate::cohorte::view_for_dir(&state, &r),
-        _ => None,
-    };
+    // FR-1: through `bridge_root`, so a host is never created while Jira or the bridge is off —
+    // its band and Cohorte tab would not link (review N5).
+    let view = app
+        .try_state::<crate::cohorte::CohorteState>()
+        .and_then(|state| {
+            bridge_root(
+                settings,
+                &super::commands::cohorte_settings(app),
+                input.ticket.key.trim(),
+                |id| crate::project::name_and_root(app, id).ok().map(|(_, r)| r),
+                |dir| crate::cohorte::view_for_dir(&state, dir),
+            )
+        });
     validate_host(input, settings, view.as_ref())
 }
 
@@ -588,6 +608,7 @@ mod tests {
                 .iter()
                 .map(|(a, b)| (a.to_string(), b.to_string()))
                 .collect(),
+            snapshotted: true,
         }
     }
 
@@ -646,6 +667,27 @@ mod tests {
         let done = view(vec![ticket("orb-412-oauth", "ORB-412 OAuth", "done")], &[]);
         assert!(!link_in("ORB-412", &done).unwrap().is_active());
         assert_eq!(already_filed(&l).code, ErrorCode::JiraCohorteAlreadyFiled);
+    }
+
+    /// FR-10: until cohorte's ticket list for the root has been read (after a restart, or while
+    /// `cohorte ticket list` keeps failing), whether cohorte drives the key is unknown — refused
+    /// with a retryable error, never read as "not driven" (which would let a second writer in).
+    #[test]
+    fn a_root_whose_tickets_are_not_read_yet_is_unknown_never_undriven() {
+        let mut unread = view(vec![], &[]);
+        unread.snapshotted = false;
+        assert_eq!(
+            drive_in("ORB-412", &unread).unwrap_err().code,
+            ErrorCode::JiraCohorteReading
+        );
+        let read = view(
+            vec![ticket("orb-412-oauth", "ORB-412 OAuth", "building")],
+            &[],
+        );
+        assert!(drive_in("ORB-412", &read).unwrap().is_some());
+        assert!(drive_in("ORB-413", &read).unwrap().is_none());
+        let done = view(vec![ticket("orb-412-oauth", "ORB-412 OAuth", "done")], &[]);
+        assert!(drive_in("ORB-412", &done).unwrap().is_none());
     }
 
     fn host_input() -> CohorteHostInput {

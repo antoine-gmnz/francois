@@ -3,7 +3,7 @@ import type { CohorteActData, CohorteDetection } from '../../../contract/cohorte
 import type { Result, SessionMeta } from '../../../contract/common';
 import type { CohorteDraftData, JiraCohorteSettings } from '../../../contract/jira-cohorte-bridge';
 import { featureState, ticket } from '../cohorte/cohorte.testutil';
-import { bridgeOffer, cohorteLine, cohorteRowLine, filingView, defaultWorkMode, drivesTicket, fileThroughCohorte, previewRows, type FilingDeps } from './through-cohorte';
+import { bridgeOffer, cohorteLine, cohorteReading, cohorteRowLine, filingView, defaultWorkMode, drivesTicket, fileThroughCohorte, previewRows, type FilingDeps } from './through-cohorte';
 
 const bridge: JiraCohorteSettings = { enabled: true, stages: [], todoCountsAsValidated: true, offerCohorteFirst: true, cp4FromJira: true };
 const detected: CohorteDetection = { state: 'detected', root: '/orbit', cli: { version: '4.2.0', path: '/bin/cohorte' }, supportedRange: '>=4.2.0 <5.0.0' };
@@ -57,6 +57,23 @@ describe('cohorteLine (FR-7, Figma 67)', () => {
     expect(drivesTicket(ticket({ status: 'done' }), undefined)).toBe(false);
     expect(drivesTicket(ticket({ status: 'building' }), featureState({}, { phase: 'abandoned' }))).toBe(false);
     expect(drivesTicket(null, undefined)).toBe(false);
+  });
+
+  it('is unknown — never "not driven" — until the root\'s tickets and the bridge switch are read (FR-10)', () => {
+    // Detected root, bridge on, tickets not read yet: the write surface waits.
+    expect(cohorteReading(true, bridge, 'ORB-412', '/orbit', false)).toBe(true);
+    expect(cohorteReading(true, bridge, 'ORB-412', '/orbit', undefined)).toBe(true);
+    // The bridge switch not read yet: the core defaults it on, so wait for it too.
+    expect(cohorteReading(true, null, 'ORB-412', '/orbit', true)).toBe(true);
+    // Read: the link decides.
+    expect(cohorteReading(true, bridge, 'ORB-412', '/orbit', true)).toBe(false);
+    // Bridge off, no cohorte root, or no ticket: jira-tickets unchanged.
+    expect(cohorteReading(true, { ...bridge, enabled: false }, 'ORB-412', '/orbit', false)).toBe(false);
+    expect(cohorteReading(true, bridge, 'ORB-412', null, false)).toBe(false);
+    expect(cohorteReading(true, bridge, null, '/orbit', false)).toBe(false);
+    // Jira off: the bridge settings are never read (hydrateJira skips them) — never "reading".
+    expect(cohorteReading(false, null, 'ORB-412', '/orbit', false)).toBe(false);
+    expect(cohorteReading(false, bridge, 'ORB-412', '/orbit', false)).toBe(false);
   });
 });
 
