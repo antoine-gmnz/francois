@@ -93,6 +93,11 @@ export interface ConversationViewProps {
   aboveComposer?: ReactNode;
   composerPlaceholder?: string;
   onRenderedBlocks?: (blocks: readonly ConversationBlock[]) => void;
+  /**
+   * jira-cohorte-bridge FR-9c — a line pinned above the transcript (a cohorte host's *cohorte
+   * drives <KEY> in its own worktree*). Filled by the app shell, so this feature names no other.
+   */
+  pinned?: ReactNode;
 }
 
 export interface ToolRowOverride {
@@ -111,6 +116,7 @@ export default function ConversationView({
   aboveComposer,
   composerPlaceholder,
   onRenderedBlocks,
+  pinned,
 }: ConversationViewProps) {
   const meta = useSessionMeta(sessionId);
   // FRAN-43: resolved once here so every Turn receives a string, never the Account.
@@ -236,6 +242,8 @@ export default function ConversationView({
         {/* claude-project-health: untrusted folder ignoring its allow rules, and
             Cohorte's guard missing its interpreter. Probed on open/switch. */}
         <ProjectHealthBanners sessionId={sessionId} visible={visible} />
+
+        {pinned}
 
 
         {/* pi-session-durability §8: missing/corrupt/incompatible/account-missing

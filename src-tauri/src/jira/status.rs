@@ -2,9 +2,8 @@
 //! status. The target is matched by **name**, case-insensitively, against the transitions the
 //! workflow offers; nothing is ever mapped to a "closest" status.
 //!
-//! When the transport cannot list transitions (`acli` has no such command — research §2), the
-//! preview is `available: false` **without** a reason: claiming `notInWorkflow` would itself be a
-//! guess.
+//! When the transitions list cannot be read (Jira unreachable, a refused read), the preview is
+//! `available: false` **without** a reason: claiming `notInWorkflow` would itself be a guess.
 
 use super::client::Transition;
 use super::{PreviewReason, TransitionPreview};

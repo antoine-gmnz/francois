@@ -11,10 +11,9 @@
 //! FR-33, never guessed: the target is the status name saved in Settings, matched by name
 //! (case-insensitively) against the transitions the workflow offers from the issue's current
 //! status. No match ⇒ `skipped / notInWorkflow`; already there ⇒ `skipped / already` (which is
-//! also what makes a retried transition idempotent). When the transport cannot list transitions
-//! (`acli`, JI-2 build note 3) the saved name is passed as is — `acli` itself transitions by exact
-//! status name, so nothing is mapped to a "closest" status — and Jira's refusal comes back as
-//! `failed`.
+//! also what makes a retried transition idempotent). The matched transition's **id** is what is
+//! posted (REST v3, FRAN-29 L8), so the preview (`status.rs`) and the write resolve the same way;
+//! a transitions list that cannot be read fails the write rather than guessing.
 
 use super::client::{Issue, JiraClient};
 use super::{project_of, JiraSettings, JiraWriteKind, JiraWriteResult, WriteOutcome, WriteReason};
@@ -60,6 +59,8 @@ fn kind_name(kind: JiraWriteKind) -> &'static str {
         JiraWriteKind::HandBackTransition => "handBackTransition",
         JiraWriteKind::HandBackComment => "handBackComment",
         JiraWriteKind::Worklog => "worklog",
+        JiraWriteKind::MirrorTransition => "mirrorTransition",
+        JiraWriteKind::MirrorComment => "mirrorComment",
     }
 }
 
@@ -69,9 +70,22 @@ fn failed(kind: JiraWriteKind, e: AppError, at: i64) -> JiraWriteResult {
     let error = match e.code {
         ErrorCode::JiraUnreachable
         | ErrorCode::JiraNotConnected
-        | ErrorCode::JiraCliMissing
         | ErrorCode::JiraTicketNotFound
-        | ErrorCode::JiraWriteFailed => e,
+        | ErrorCode::JiraCohorteReading => e,
+        // The client only knows "a write"; this line knows which one.
+        ErrorCode::JiraWriteFailed => {
+            let message = e
+                .detail
+                .as_ref()
+                .and_then(|d| d.get("message"))
+                .cloned()
+                .unwrap_or_else(|| json!(e.message));
+            AppError::with_detail(
+                ErrorCode::JiraWriteFailed,
+                e.message,
+                json!({ "kind": kind_name(kind), "message": message }),
+            )
+        }
         _ => AppError::with_detail(
             ErrorCode::JiraWriteFailed,
             "Jira refused the write.",
@@ -136,15 +150,14 @@ fn transition_to(
     if same(&current, target) {
         return skipped(kind, WriteReason::Already, at);
     }
-    let to = match client.transitions(issue_id) {
+    let transition_id = match client.transitions(issue_id) {
         Ok(offered) => match offered.iter().find(|t| same(&t.to.name, target)) {
-            Some(t) => t.to.name.clone(),
+            Some(t) => t.id.clone(),
             None => return skipped(kind, WriteReason::NotInWorkflow, at),
         },
-        Err(e) if e.code == ErrorCode::RuntimeUnsupported => target.to_string(),
         Err(e) => return failed(kind, e, at),
     };
-    match client.transition(issue_id, &to) {
+    match client.transition(issue_id, &transition_id) {
         Ok(()) => done(kind, at),
         Err(e) => failed(kind, e, at),
     }
@@ -295,6 +308,41 @@ pub fn validate(lines: &HandBackLines) -> Result<(), AppError> {
     Ok(())
 }
 
+/// jira-cohorte-bridge FR-10: cohorte drives the ticket, so each requested hand-back line is
+/// `skipped / cohorte` — decided before any client call, in the same fixed order.
+pub fn hand_back_skipped_for_cohorte(lines: &HandBackLines, now: i64) -> Vec<JiraWriteResult> {
+    let mut out = Vec::new();
+    if lines.transition {
+        out.push(skipped(
+            JiraWriteKind::HandBackTransition,
+            WriteReason::Cohorte,
+            now,
+        ));
+    }
+    if lines.comment.is_some() {
+        out.push(skipped(
+            JiraWriteKind::HandBackComment,
+            WriteReason::Cohorte,
+            now,
+        ));
+    }
+    if lines.worklog_seconds.is_some() {
+        out.push(skipped(JiraWriteKind::Worklog, WriteReason::Cohorte, now));
+    }
+    out
+}
+
+/// jira-cohorte-bridge FR-10: the start write when whether cohorte drives the ticket is not
+/// known yet — failed (retryable), never written.
+pub fn start_failed(e: AppError, now: i64) -> JiraWriteResult {
+    failed(JiraWriteKind::StartTransition, e, now)
+}
+
+/// jira-cohorte-bridge FR-10 for the start write.
+pub fn start_skipped_for_cohorte(now: i64) -> JiraWriteResult {
+    skipped(JiraWriteKind::StartTransition, WriteReason::Cohorte, now)
+}
+
 /// FR-36 lines 2–4, in this fixed order: transition, comment, worklog. A line not present is not
 /// run and has no result; a failed line never stops the next, and nothing is rolled back. Retry
 /// is this same call with the one line (a done transition then reads `already`).
@@ -317,6 +365,10 @@ pub fn hand_back(
     }
     out
 }
+
+// jira-cohorte-bridge JI-10 (FRAN-37): the mirror's writes live in `writes/mirror.rs`.
+mod mirror;
+pub use mirror::{mirror_comment, mirror_transition, MIRROR_COMMENT_LOOKBACK};
 
 #[cfg(test)]
 mod tests {
@@ -362,7 +414,7 @@ mod tests {
                     names
                         .iter()
                         .map(|n| Transition {
-                            id: "t".into(),
+                            id: format!("to-{n}"),
                             name: (*n).into(),
                             to: status(n),
                         })
@@ -460,7 +512,7 @@ mod tests {
         assert_eq!(r.kind, JiraWriteKind::StartTransition);
         assert_eq!(
             f.calls().last().map(String::as_str),
-            Some("transition 10042 in progress")
+            Some("transition 10042 to-in progress")
         );
     }
 
@@ -481,13 +533,98 @@ mod tests {
     }
 
     #[test]
-    fn a_transport_without_a_transitions_list_passes_the_saved_name_as_is() {
+    fn an_unreadable_transitions_list_fails_the_write_and_never_guesses() {
         let f = fake("To Do", None);
         let r = start_transition(&f, &settings(Some("En cours")), "10042", true, 1);
-        assert_eq!(r.outcome, WriteOutcome::Done);
+        assert_eq!(r.outcome, WriteOutcome::Failed);
+        assert!(writes(&f).is_empty());
+    }
+
+    #[test]
+    fn a_refused_transition_names_its_write_kind() {
+        let f = FakeClient {
+            transition_error: Some(AppError::with_detail(
+                ErrorCode::JiraWriteFailed,
+                "Jira refused the write. Field required.",
+                json!({ "kind": "write", "message": "Field required." }),
+            )),
+            ..fake("To Do", Some(&["En cours"]))
+        };
+        let r = start_transition(&f, &settings(Some("En cours")), "10042", true, 1);
+        let e = r.error.unwrap();
+        assert_eq!(e.code, ErrorCode::JiraWriteFailed);
         assert_eq!(
-            f.calls().last().map(String::as_str),
-            Some("transition 10042 En cours")
+            e.detail.unwrap(),
+            json!({ "kind": "startTransition", "message": "Field required." })
+        );
+    }
+
+    /// The goal of FRAN-29 L8: through the real `RestClient`, the start transition POSTs the
+    /// transition id the workflow offers for the saved status name (research fixtures).
+    #[test]
+    fn over_rest_the_start_transition_posts_the_offered_transition_id() {
+        use crate::jira::credentials::{CredentialSlot, Credentials};
+        use crate::jira::rest::{Http, HttpRequest, HttpResponse, RestClient, TransportFailure};
+        use std::sync::{Arc, Mutex};
+        let fixture = |p: &str| {
+            std::fs::read(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/jira/rest")
+                    .join(p),
+            )
+            .unwrap()
+        };
+        struct Replay(
+            Mutex<Vec<HttpResponse>>,
+            Arc<Mutex<Vec<(String, Option<serde_json::Value>)>>>,
+        );
+        impl Http for Replay {
+            fn send(&self, req: &HttpRequest) -> Result<HttpResponse, TransportFailure> {
+                self.1
+                    .lock()
+                    .unwrap()
+                    .push((format!("{} {}", req.method, req.url), req.body.clone()));
+                Ok(self.0.lock().unwrap().remove(0))
+            }
+        }
+        let resp = |status, body: Vec<u8>| HttpResponse {
+            status,
+            body,
+            ..Default::default()
+        };
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let http = Replay(
+            Mutex::new(vec![
+                resp(200, fixture("issue_FRAN-27.json")),
+                resp(200, fixture("transitions_FRAN-27.json")),
+                resp(204, Vec::new()),
+            ]),
+            seen.clone(),
+        );
+        let slot = Arc::new(CredentialSlot::default());
+        slot.set(
+            Some(Credentials {
+                site: "thebidouilleagency.atlassian.net".into(),
+                email: "me@example.com".into(),
+                token: "t".into(),
+            }),
+            None,
+        );
+        let client = RestClient::new(Box::new(http), slot);
+        // The fixture issue lives in FRAN: the write is gated on the live issue's project.
+        let mut s = settings(Some("en cours"));
+        s.mappings[0].jira_project_key = "FRAN".into();
+        let r = start_transition(&client, &s, "10087", true, 1);
+        assert_eq!(r.outcome, WriteOutcome::Done, "{r:?}");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 3);
+        assert_eq!(
+            seen[2],
+            (
+                "POST https://thebidouilleagency.atlassian.net/rest/api/3/issue/10087/transitions"
+                    .to_string(),
+                Some(json!({ "transition": { "id": "21" } }))
+            )
         );
     }
 
@@ -612,7 +749,7 @@ mod tests {
         let f = fake("In Progress", Some(&["In Review"]));
         let r = hand_back_transition(&f, &hb_settings(Some("In Review")), &T, 1);
         assert_eq!(r.outcome, WriteOutcome::Done);
-        assert_eq!(writes(&f), vec!["transition 10042 In Review"]);
+        assert_eq!(writes(&f), vec!["transition 10042 to-In Review"]);
         // Retry once Jira reads In Review: skipped/already, nothing written again.
         let again = fake("in review", Some(&["Done"]));
         let r = hand_back_transition(&again, &hb_settings(Some("In Review")), &T, 2);
@@ -640,7 +777,7 @@ mod tests {
         assert_eq!(
             writes(&f),
             vec![
-                "transition 10042 In Review",
+                "transition 10042 to-In Review",
                 "add_comment 10042",
                 "add_worklog 10042 3900"
             ]
@@ -772,7 +909,7 @@ mod tests {
 
     /// FR-30: no core path besides this file calls a `JiraClient` write method. Scans every
     /// production slice of `src/` for `.transition(`, `.add_comment(`, `.add_worklog(` callers;
-    /// the trait (`client.rs`) and its one implementation (`acli.rs`) only define them.
+    /// the trait (`client.rs`) and its one implementation (`rest.rs`) only define them.
     #[test]
     fn no_other_core_path_calls_a_write_method() {
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -796,7 +933,12 @@ mod tests {
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/");
-            if rel == "jira/writes.rs" {
+            // `*_tests.rs` are `#[cfg(test)] #[path]` modules: test code only.
+            // `writes/` holds the module's children (the mirror's writes).
+            if rel == "jira/writes.rs"
+                || rel.starts_with("jira/writes/")
+                || rel.ends_with("_tests.rs")
+            {
                 continue;
             }
             let src = std::fs::read_to_string(&path)
@@ -814,5 +956,27 @@ mod tests {
             }
         }
         assert!(offenders.is_empty(), "{offenders:?}");
+    }
+
+    /// jira-cohorte-bridge FR-10: a cohorte-driven ticket's writes are refused as
+    /// `skipped / cohorte`, one result per requested line, and the wire says `cohorte`.
+    #[test]
+    fn a_cohorte_driven_ticket_skips_every_write_with_reason_cohorte() {
+        let lines = HandBackLines {
+            transition: true,
+            comment: Some("done".into()),
+            worklog_seconds: None,
+        };
+        let out = hand_back_skipped_for_cohorte(&lines, 9);
+        assert_eq!(out.len(), 2);
+        assert!(out
+            .iter()
+            .all(|r| r.outcome == WriteOutcome::Skipped && r.reason == Some(WriteReason::Cohorte)));
+        assert_eq!(out[1].kind, JiraWriteKind::HandBackComment);
+        let start = start_skipped_for_cohorte(3);
+        assert_eq!(
+            serde_json::to_value(&start).unwrap(),
+            serde_json::json!({"kind": "startTransition", "outcome": "skipped", "reason": "cohorte", "at": 3})
+        );
     }
 }

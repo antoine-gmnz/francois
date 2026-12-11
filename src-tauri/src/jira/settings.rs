@@ -178,12 +178,69 @@ pub fn drop_orphans(mut settings: JiraSettings, project_ids: &[String]) -> JiraS
     settings
 }
 
-/// FR-7: writes `jira.json` atomically. No credential is ever part of `JiraSettings`.
+/// `jira.json` has two writers — this save and `bridge_settings::save_cohorte_settings` — each
+/// a read-modify-write of one file; they take this lock so neither loses the other's keys.
+static FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// FR-7: writes `jira.json` atomically. No credential is ever part of `JiraSettings`. The
+/// `cohorte` key (jira-cohorte-bridge, JI-12), which this struct does not model, is kept as is.
 pub fn save_settings(dir: &Path, settings: &JiraSettings) -> Result<(), AppError> {
-    let bytes = serde_json::to_vec_pretty(settings)
+    let _guard = FILE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let encode = || AppError::new(ErrorCode::Internal, "Could not encode the Jira settings.");
+    let path = dir.join(SETTINGS_FILE);
+    let serde_json::Value::Object(mut doc) =
+        serde_json::to_value(settings).map_err(|_| encode())?
+    else {
+        return Err(encode());
+    };
+    if let Some(serde_json::Value::Object(mut old)) = std::fs::read(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_slice(&raw).ok())
+    {
+        if let Some(cohorte) = old.remove("cohorte") {
+            doc.insert("cohorte".into(), cohorte);
+        }
+    }
+    let bytes = serde_json::to_vec_pretty(&serde_json::Value::Object(doc)).map_err(|_| encode())?;
+    std::fs::create_dir_all(dir)
+        .and_then(|()| crate::fs_util::write_atomic(&path, &bytes))
+        .map_err(|_| AppError::new(ErrorCode::Internal, "Could not save the Jira settings."))
+}
+
+/// The second `jira.json` write (jira-cohorte-bridge JI-12): replaces one top-level `key` with
+/// what `f` returns from its current value, keeping every other key, under [`FILE_LOCK`]. A
+/// missing file starts empty; a file that is not a JSON object is refused, never overwritten.
+pub(super) fn update_key(
+    dir: &Path,
+    key: &str,
+    f: impl FnOnce(Option<serde_json::Value>) -> Result<serde_json::Value, AppError>,
+) -> Result<(), AppError> {
+    let _guard = FILE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let path = dir.join(SETTINGS_FILE);
+    let mut doc = match std::fs::read(&path) {
+        Ok(raw) => match serde_json::from_slice(&raw) {
+            Ok(serde_json::Value::Object(m)) => m,
+            _ => {
+                return Err(AppError::new(
+                    ErrorCode::Internal,
+                    "The Jira settings file is not valid.",
+                ))
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
+        Err(_) => {
+            return Err(AppError::new(
+                ErrorCode::Internal,
+                "Could not read the Jira settings.",
+            ))
+        }
+    };
+    let value = f(doc.remove(key))?;
+    doc.insert(key.to_string(), value);
+    let bytes = serde_json::to_vec_pretty(&serde_json::Value::Object(doc))
         .map_err(|_| AppError::new(ErrorCode::Internal, "Could not encode the Jira settings."))?;
     std::fs::create_dir_all(dir)
-        .and_then(|()| crate::fs_util::write_atomic(&dir.join(SETTINGS_FILE), &bytes))
+        .and_then(|()| crate::fs_util::write_atomic(&path, &bytes))
         .map_err(|_| AppError::new(ErrorCode::Internal, "Could not save the Jira settings."))
 }
 
@@ -193,7 +250,7 @@ pub fn statuses_query(keys: &[String]) -> String {
     format!("project in ({}) ORDER BY updated DESC", quoted.join(", "))
 }
 
-/// FR-11 under `acli` (build note JI-3/1): the transport has no workflow endpoint, so the
+/// FR-11 (build note JI-3/1): the `JiraClient` trait has no workflow read, so the
 /// pickers offer the statuses **seen** on each mapped project's recent issues — real names from
 /// that project, never an English default. Sorted by category (to do → in progress → done),
 /// then name; every mapped key is present, possibly empty.

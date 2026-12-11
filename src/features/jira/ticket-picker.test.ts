@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SessionMeta } from '../../../contract/common';
 import type { JiraConnection, JiraSettings, JiraTicketDetail, JiraTicketSummary } from '../../../contract/jira-tickets';
 import {
+  truncatedLine,
   BRIEF_MAX_BYTES,
   briefProblem,
   defaultSegment,
@@ -73,7 +74,7 @@ const detail = (over: Partial<JiraTicketDetail> = {}): JiraTicketDetail => ({
   ...over,
 });
 
-const conn = (state: JiraConnection['state']): JiraConnection => ({ state, transport: 'acli', checkedAt: 0 });
+const conn = (state: JiraConnection['state']): JiraConnection => ({ state, transport: 'rest', checkedAt: 0 });
 
 describe('filterTickets (FR-23: client-side, key + summary words)', () => {
   it('returns every row for an empty or blank query', () => {
@@ -139,7 +140,6 @@ describe('jiraSegmentState (FR-22)', () => {
     expect(jiraSegmentState(settings(), null)).toBe('probing');
   });
   it('reports the connection, then the mapping', () => {
-    expect(jiraSegmentState(settings(), conn('cli-missing'))).toBe('cli-missing');
     expect(jiraSegmentState(settings(), conn('signed-out'))).toBe('signed-out');
     expect(jiraSegmentState(settings(), conn('error'))).toBe('error');
     expect(jiraSegmentState({ ...settings(), mappings: [] }, conn('connected'))).toBe('no-mapping');
@@ -172,7 +172,7 @@ describe('startWritePlan (FR-24 / FR-31: the one start write)', () => {
   it('defaults on, from → to', () => {
     expect(startWritePlan(settings(), detail())).toEqual({ shown: true, disabled: false, defaultOn: true, from: 'To Do', to: 'In Progress', note: null });
   });
-  it('under acli (available false, no reason) stays enabled — the core passes the saved name', () => {
+  it('with no reason (available false, no reason) stays enabled — the core passes the saved name', () => {
     const p = startWritePlan(settings(), detail({ transitions: { ...detail().transitions, start: { from: 'To Do', to: 'In Progress', available: false } } }));
     expect(p.disabled).toBe(false);
     expect(p.defaultOn).toBe(true);
@@ -335,5 +335,12 @@ describe('last-used segment', () => {
     expect(readLastSegment(st)).toBe('orchestrator');
     m.set('francois.newTask.segment', 'nope');
     expect(readLastSegment(st)).toBeNull();
+  });
+});
+
+describe('truncatedLine (§7 more than 50, FRAN-29 L8)', () => {
+  it('says "of N" only when Jira reported a total beyond the rows shown', () => {
+    expect(truncatedLine(50, 132)).toBe('Showing 50 of 132 — narrow the query in Settings');
+    expect(truncatedLine(50, 50)).toBe('Showing the first 50 — narrow the query in Settings');
   });
 });

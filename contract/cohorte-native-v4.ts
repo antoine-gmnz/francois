@@ -215,7 +215,17 @@ export type CohorteAction =
   | { verb: 'checkpoint'; ticket: string; cp: 'cp2'; action: 'continue' | 'correct'; note?: string }   // reframe is person-only: CohortePersonDecision 'cp2-reframe'
   | { verb: 'autopilot'; ticket: string }                                       // autopilot <t> --detach
   | { verb: 'control'; ticket: string; op: CohorteControlOp }                   // autopilot <t> --pause|--cancel|--resume (cohorte-drive-control)
-  | { verb: 'ticket-create'; title: string; need?: string; type?: 'feature' | 'bug' | 'tech'; criteria?: string[] };
+  | {
+      verb: 'ticket-create';
+      title: string;
+      need?: string;
+      type?: 'feature' | 'bug' | 'tech';
+      criteria?: string[];
+      // jira-cohorte-bridge FR-8: cohorte 4.2.0 takes both as flags (pinned by
+      // src-tauri/src/cohorte/fixtures/v4.2.0/ticket-create-jira.json).
+      requester?: string;
+      priority?: 'high' | 'medium' | 'low';
+    };
 export interface CohorteActPayload { root: string; sessionId?: SessionId; action: CohorteAction }
 /** cohorte-drive-control — the drive controls of cohorte ≥ 4.3 and their reply (`cohorte.autopilot-control/1`). */
 export type CohorteControlOp = 'pause' | 'cancel' | 'resume';
@@ -238,7 +248,7 @@ export type CohortePersonDecision =
   | { kind: 'cp3-approve'; ticket: string }                                      // checkpoint <t> approve
   | { kind: 'cp2-reframe'; ticket: string; note: string }                        // checkpoint <t> reframe --note=<text> (note required, non-blank)
   | { kind: 'merge'; ticket: string }
-  | { kind: 'accept'; ticket: string; verdict: 'ok' | 'not-quite' }
+  | { kind: 'accept'; ticket: string; verdict: 'ok' | 'not-quite'; note?: string } // accept <t> <verdict> [--note=<text>] (jira-cohorte-bridge FR-20c; ≤ 8 KiB, the user's own words)
   | { kind: 'take-over'; ticket: string };
 export interface CohorteConfirmStartPayload { root: string; sessionId?: SessionId; decision: CohortePersonDecision }
 export interface CohorteConfirmStartData { confirmId: string; command: string }   // command = what Cohorte will show as typed

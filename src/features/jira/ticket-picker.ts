@@ -18,7 +18,13 @@ export type NewTaskSegment = 'ticket' | 'blank' | 'orchestrator';
  * What the *From a ticket* segment can show. `hidden`: Jira is off (FR-11b) or the settings are
  * not read yet — the segment is not rendered at all. `probing`: on, no connection known yet.
  */
-export type JiraSegmentState = 'hidden' | 'probing' | 'cli-missing' | 'signed-out' | 'error' | 'no-mapping' | 'ready';
+/** §7 *More than 50 results*: `of N` only when Jira gave a total beyond the rows shown. */
+export function truncatedLine(shown: number, total: number): string {
+  const head = total > shown ? `Showing ${shown} of ${total}` : `Showing the first ${shown}`;
+  return `${head} — narrow the query in Settings`;
+}
+
+export type JiraSegmentState = 'hidden' | 'probing' | 'signed-out' | 'error' | 'no-mapping' | 'ready';
 
 export function jiraSegmentState(settings: JiraSettings | null, connection: JiraConnection | null): JiraSegmentState {
   if (!settings?.enabled) return 'hidden';
@@ -67,8 +73,6 @@ export function listErrorLine(code: string, site: string | undefined): string {
       return 'No Jira project is mapped to a Francois project yet';
     case 'JIRA_NOT_CONNECTED':
       return 'Jira is not connected';
-    case 'JIRA_CLI_MISSING':
-      return 'The Atlassian CLI (acli) is not installed';
     default:
       return site ? `Couldn't reach ${site}` : "Couldn't reach Jira";
   }
@@ -77,10 +81,8 @@ export function listErrorLine(code: string, site: string | undefined): string {
 /** The words the segment shows instead of a list when it cannot list (FR-22, §7). */
 export function segmentStateLine(state: JiraSegmentState, site: string | undefined): string {
   switch (state) {
-    case 'cli-missing':
-      return 'Jira needs the Atlassian CLI (acli), which is not installed.';
     case 'signed-out':
-      return 'The Atlassian CLI is not signed in to Jira.';
+      return 'Jira is not connected. Connect it in Settings › Jira.';
     case 'error':
       return site ? `Couldn't reach ${site}.` : "Couldn't reach Jira.";
     case 'no-mapping':
@@ -186,7 +188,7 @@ export interface StartWritePlan {
 }
 
 /**
- * FR-24 / FR-31: the one start write. Under `acli` the preview is `available: false` with no
+ * FR-24 / FR-31: the one start write. A preview that is `available: false` with no
  * reason (JI-2 note 3) while the core still runs the write by the saved name (JI-4 note 8), so
  * only `notInWorkflow` disables it; `already` defaults it off (FR-21).
  */

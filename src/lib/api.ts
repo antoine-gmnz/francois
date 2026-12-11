@@ -19,6 +19,7 @@ import type {
 } from '../../contract/cohorte-native-v4';
 import type {
   JiraConnection,
+  JiraConnectInput,
   JiraEvent,
   JiraHandBackData,
   JiraHandBackInput,
@@ -34,6 +35,7 @@ import type {
   SetCriterionInput,
   TicketWork,
 } from '../../contract/jira-tickets';
+import type { CohorteDraftData, CohorteDraftInput, CohorteHostInput, Cp4State, JiraCohorteSettings } from '../../contract/jira-cohorte-bridge';
 import type { OpenTargetRequest, OpenTargetResponse } from '../../contract/open-target';
 import type { SessionProjectHealthResponse, SessionTrustFolderResponse } from '../../contract/claude-project-health';
 import type { ContextBreakdownResponse } from '../../contract/token-viewer';
@@ -830,6 +832,10 @@ export function onCohorteEvent(cb: (e: CohorteEvent) => void): Promise<UnlistenF
 export const jiraStatus = () => ipc<Result<JiraConnection>>('jira_status');
 /** Re-probe (the connection card's Test). */
 export const jiraTest = () => ipc<Result<JiraConnection>>('jira_test');
+/** FR-6b: the one call that carries the API token (frontend → core, once; never echoed). */
+export const jiraConnect = (input: JiraConnectInput) => ipc<Result<JiraConnection>>('jira_connect', { input });
+/** FR-6b: forgets the saved token; mappings and options are kept. */
+export const jiraDisconnect = () => ipc<Result<JiraConnection>>('jira_disconnect');
 export const jiraSettings = () => ipc<Result<JiraSettings>>('jira_settings');
 /** Validates, writes jira.json, returns what was saved (FR-7). */
 export const jiraSaveSettings = (settings: JiraSettings) => ipc<Result<JiraSettings>>('jira_save_settings', { settings });
@@ -857,6 +863,17 @@ export const jiraRequestReport = (input: RequestReportInput) => ipc<Result<null>
  */
 export const jiraHandBack = (input: JiraHandBackInput) => ipc<Result<JiraHandBackData>>('jira_hand_back', input);
 
+// ---------- jira-cohorte-bridge (francois:jira:cohorte*) — JI-9 ----------
+/** FR-22/FR-23: `jira.json` › `cohorte`, defaults when absent (read only until JI-12). */
+export const jiraCohorteSettings = () => ipc<Result<JiraCohorteSettings>>('jira_cohorte_settings');
+export const jiraSaveCohorteSettings = (settings: JiraCohorteSettings) => ipc<Result<JiraCohorteSettings>>('jira_save_cohorte_settings', { settings });
+/** FR-8: the `ticket create` a Jira ticket becomes; reads the issue, writes nothing. */
+export const jiraCohorteDraft = (input: CohorteDraftInput) => ipc<Result<CohorteDraftData>>('jira_cohorte_draft', input);
+/** FR-9b: the host session of a cohorte-driven ticket — no first turn, no Jira write. */
+export const jiraCohorteHost = (input: CohorteHostInput) => ipc<Result<SessionMeta>>('jira_cohorte_host', input);
+
+/** FR-20 (JI-11): the CP4 watch's current reading per linked ticket in `acceptance` — memory only in the core. */
+export const jiraCp4Proposals = () => ipc<Result<Cp4State[]>>('jira_cp4_proposals');
 /** Subscribe to francois://jira/event. */
 export function onJiraEvent(cb: (e: JiraEvent) => void): Promise<UnlistenFn> {
   return stream<JiraEvent>('francois://jira/event', cb);
