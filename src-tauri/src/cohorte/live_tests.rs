@@ -320,6 +320,8 @@ fn live_flow_relays_confirmations_and_waiting_states() {
             criteria: Some(vec![
                 "Given the list, when I export, then I get a CSV".into()
             ]),
+            requester: None,
+            priority: None,
         },
     );
     assert!(ok.is_ok());
@@ -490,6 +492,8 @@ fn live_driven_elsewhere() {
             need: None,
             kind: None,
             criteria: None,
+            requester: None,
+            priority: None,
         },
     );
     let t = documents::parse_action(&out.stdout, None, 0)
@@ -646,6 +650,8 @@ fn cohorte_4_3_drive_controls_and_answer_at() {
             need: None,
             kind: Some("feature".into()),
             criteria: None,
+            requester: None,
+            priority: None,
         },
     );
     assert!(ok.is_ok());

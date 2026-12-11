@@ -21,6 +21,7 @@ import { isWaitingOnYou } from './linkage';
 import { costLabel } from './settings';
 import DriveControls from './DriveControls';
 import AgentOutput from './AgentOutput';
+import { useHeldCp4 } from './useHeldCp4';
 import WaitingCard from './WaitingCard';
 import './cohorte.css';
 import './feature-view.css';
@@ -35,6 +36,8 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
   const ticket = useCohorteStore((s) => s.roots[root]?.tickets.find((t) => t.id === ticketId));
   const loaded = useCohorteStore((s) => s.roots[root]?.loaded === true);
   const now = useElapsedClock(state != null, state?.drive?.running ? 1000 : 30_000);
+  // jira-cohorte-bridge FR-20c: a CP4 proposal held from Jira shows its card.
+  const held = useHeldCp4(root, ticketId);
 
   const back = (
     <Button size="sm" variant="ghost" onClick={() => openTickets(root)}>
@@ -73,7 +76,7 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
         {f.warning && <p className="cohorte-view__warn">{f.warning}</p>}
         <div className="cohorte-detail">
           <div className="cohorte-detail__main">
-            {isWaitingOnYou(state.waiting.code) || state.waiting.code === 'elsewhere' ? (
+            {isWaitingOnYou(state.waiting.code) || state.waiting.code === 'elsewhere' || held ? (
               <WaitingCard root={root} state={state} />
             ) : (
               <section className={`cohorte-now cohorte-now--${head.tone}`} aria-label="Now">

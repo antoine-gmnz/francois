@@ -4,7 +4,9 @@ import type { JiraConnection, JiraProjectMapping, JiraStatus } from '../../../co
 import {
   addMapping,
   branchType,
+  connectErrorField,
   connectionView,
+  countFigure,
   isProjectKey,
   mappingProblem,
   nextTicketBranch,
@@ -163,25 +165,29 @@ describe('status pickers (FR-11)', () => {
 });
 
 describe('connectionView (FR-4, FR-11b — readable, never a raw error)', () => {
-  const base = { transport: 'acli' as const, checkedAt: 0 };
+  const base = { transport: 'rest' as const, checkedAt: 0 };
   const view = (c: Partial<JiraConnection>, enabled = true) => connectionView({ ...base, state: 'connected', ...c }, enabled, 120_000);
+  const saved = new Date(2026, 11, 10, 12).getTime();
 
-  it('connected: the user, the site and the transport line', () => {
-    const v = view({ site: 'acme.atlassian.net', user: { accountId: 'a', displayName: 'Antoine G.' } });
+  it('connected: the user, site, email, token date and check age', () => {
+    const v = view({ site: 'acme.atlassian.net', email: 'a@acme.io', tokenSavedAt: saved, user: { accountId: 'a', displayName: 'Antoine G.' } });
     expect(v.tone).toBe('ok');
     expect(v.title).toBe('Connected as Antoine G.');
-    expect(v.detail).toBe('acme.atlassian.net · signed in through the Atlassian CLI (acli) · checked 2 min ago');
+    expect(v.detail).toBe('acme.atlassian.net · a@acme.io · token saved 2026-12-10 · checked 2 min ago');
     expect(v.hint).toBeNull();
   });
 
-  it('cli-missing and signed-out say what to do, in words', () => {
-    const missing = view({ state: 'cli-missing' });
-    expect(missing.tone).toBe('off');
-    expect(missing.title).toBe('The Atlassian CLI is not installed');
-    expect(missing.hint).toContain('acli jira auth login');
-    const out = view({ state: 'signed-out' });
-    expect(out.title).toBe('Not signed in to Jira');
-    expect(out.hint).toContain('acli jira auth login');
+  it('signed out with no token: not connected, paste a token', () => {
+    const v = view({ state: 'signed-out' });
+    expect(v.title).toBe('Jira is not connected');
+    expect(v.hint).toContain('API token');
+  });
+
+  it('signed out with a saved token: refused, may have expired', () => {
+    const v = view({ state: 'signed-out', tokenSavedAt: saved });
+    expect(v.tone).toBe('bad');
+    expect(v.title).toBe('Jira refused the saved token');
+    expect(v.hint).toBe('It may have expired. Paste a new one.');
   });
 
   it('error shows the message, never the raw detail', () => {
@@ -192,11 +198,20 @@ describe('connectionView (FR-4, FR-11b — readable, never a raw error)', () => 
     expect(v.detail).not.toContain('stderr');
   });
 
-  it('turned off: says so and how to sign out of the transport itself', () => {
+  it('turned off: says the token is kept', () => {
     const v = view({ site: 'acme.atlassian.net' }, false);
     expect(v.tone).toBe('off');
     expect(v.title).toBe('Jira is turned off in Francois');
-    expect(v.hint).toContain('acli jira auth logout');
+    expect(v.detail).toContain('saved token are kept');
+  });
+});
+
+describe('connectErrorField', () => {
+  it('names the form field a refused connect points at', () => {
+    expect(connectErrorField({ detail: { field: 'site' } })).toBe('site');
+    expect(connectErrorField({ detail: { field: 'token' } })).toBe('token');
+    expect(connectErrorField({ detail: { field: 'jql' } })).toBeNull();
+    expect(connectErrorField({})).toBeNull();
   });
 });
 
@@ -249,5 +264,14 @@ describe('serialSaves (edits save when a field is left — never over each other
     const run = (next: number) => Promise.resolve(next);
     const save = serialSaves<number>(run, () => null);
     expect(await save((n) => n + 1)).toBeNull();
+  });
+});
+
+describe('countFigure (FR-9 dry run, FRAN-29 L8)', () => {
+  it('never reads "50 of 50" when REST gave no total', () => {
+    expect(countFigure(50, true)).toBe('50+ results');
+    expect(countFigure(132, true)).toBe('50 of 132 results');
+    expect(countFigure(1, false)).toBe('1 result');
+    expect(countFigure(0, false)).toBe('0 results');
   });
 });

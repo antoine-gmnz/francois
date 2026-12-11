@@ -214,6 +214,8 @@ pub(crate) fn kick(app: &AppHandle, orchestrator_id: &str) {
 
 /// A child's turn progressed (settled, or its counters moved).
 pub(crate) fn on_child_progress(app: &AppHandle, child_id: &str) {
+    // jira-tickets FR-27: every turn end passes here — a parked report request reads its reply.
+    super::ticket_report::on_progress(app, child_id);
     let engine = app.state::<Engine>();
     let Some(Some(parent)) = engine.with_session(child_id, |s| s.parent_id.clone()) else {
         return;

@@ -28,6 +28,11 @@ import ExtensionsBarMenu from '../features/extensions/ExtensionsBarMenu';
 import { RemoteControlBadge } from '../features/remote/RemoteControlBadge';
 import { activeRetry, retryLabel } from '../features/sessions/retry-status';
 import { worktreeChipLabel } from '../features/sessions/worktree';
+import { TicketKey } from '../features/jira/TicketKey';
+import { hostHeaderLine } from '../features/cohorte/host-line';
+import { useHostFeature } from '../features/cohorte/useHostFeature';
+import { formatActiveMs, ticketActiveMs } from '../features/jira/ticket-roster';
+import { useJiraStore } from '../lib/jiraStore';
 import { agentTabLabel, tabIdFor, type AgentTabRef } from '../lib/agent-tab';
 import { orchestratorSetPaused, orchestratorStopAll, sessionInterrupt } from '../lib/api';
 import { useElapsedClock } from '../lib/hooks/useElapsedClock';
@@ -83,7 +88,13 @@ export default function SessionHeader({
   const setFocusedPane = useStore((s) => s.setFocusedPane);
   const setSessionSettingsId = useStore((s) => s.setSessionSettingsId);
   const showSessionPanel = useSessionPanelOpen();
+  const setSessionPanelTab = useStore((s) => s.setSessionPanelTab);
+  // jira-tickets FR-25b: a ticket session's settled pill reads the ticket's active time (JI-8 fills it).
+  const ticketId = active?.ticket?.id;
+  const activeMs = ticketActiveMs(useJiraStore((s) => (ticketId ? s.work[ticketId] : undefined)));
   const toggleSessionPanel = useStore((s) => s.toggleSessionPanel);
+  // jira-cohorte-bridge FR-9c: a host's second line follows its cohorte feature.
+  const host = useHostFeature(active);
   // Split panes carry their own tab strips; a view control here would be a third,
   // ambiguous one, so it steps aside while split.
   const split = useStore((s) => s.extraPanes.length > 0);
@@ -119,13 +130,24 @@ export default function SessionHeader({
         const crumb = orchestratorCrumb(active, projects);
         return { branch: crumb, text: crumb, title: crumb };
       })()
-    : sessionMetaLine(active, home, active.worktree ? worktreeChipLabel(active.worktree) : null);
+    : sessionMetaLine(active, home, active.worktree ? worktreeChipLabel(active.worktree) : null, host ? hostHeaderLine(host.state.feature) : null);
 
   return (
     <div className="session-header-box">
     <div className="session-header">
       <div className="session-header__title">
         <div className="session-header__name-row">
+          {active.ticket && (
+            // FR-25b: the key before the name; it opens the Ticket tab.
+            <button
+              type="button"
+              className="session-header__ticket"
+              title={`${active.ticket.key} · ${active.ticket.summary} — open the Ticket tab`}
+              onClick={() => setSessionPanelTab('ticket')}
+            >
+              <TicketKey value={active.ticket.key} />
+            </button>
+          )}
           <button
             type="button"
             className="session-header__name truncate"
@@ -159,6 +181,7 @@ export default function SessionHeader({
               <StateIcon kind={kind} size={11} />
               {sessionStateLabel(active.status)}
               {busy && ` · ${formatElapsed(elapsedMs)}`}
+              {!busy && activeMs !== null && ` · ${formatActiveMs(activeMs)} active`}
             </span>
           )}
         </div>

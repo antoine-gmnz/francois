@@ -19,6 +19,7 @@ import { accountSessionCounts } from '../../features/accounts/accounts';
 import { providerGroups, splitRail } from '../../features/accounts/providers';
 import CohorteSettingsPage from '../../features/cohorte/CohorteSettingsPage';
 import { onCohorteSettingsRequest, takeCohorteSettingsRequest } from '../../features/cohorte/settings-request';
+import { onJiraSettingsRequest, takeJiraSettingsRequest } from '../../features/jira/settings-request';
 import McpServersPage from '../../features/mcp/McpServersPage';
 import { mcpReferenceSessionId } from '../../features/mcp/mcp-settings';
 import JiraSettingsPage from '../../features/jira/JiraSettingsPage';
@@ -65,6 +66,11 @@ export default function SettingsView({ home, paneSessionId }: SettingsViewProps)
   }, [projectsOpen]);
   // A request while Settings is already open navigates in place.
   useEffect(() => onCohorteSettingsRequest(() => go('cohorte')));
+  // jira-tickets FR-22/FR-23: "Set up Jira" / "Edit in Settings" (New task) land on Jira.
+  useEffect(() => {
+    if (accountsOpen && takeJiraSettingsRequest()) go('jira');
+  }, [accountsOpen]);
+  useEffect(() => onJiraSettingsRequest(() => go('jira')));
 
   const go = (next: SettingsPage) => {
     const st = useStore.getState();
