@@ -19,6 +19,7 @@ import { clock, decisionRows, headline, stageRows, track, type RunState, type To
 import { driveTail } from './feature-view';
 import { isWaitingOnYou } from './linkage';
 import { costLabel } from './settings';
+import AbandonControl from './AbandonControl';
 import DriveControls from './DriveControls';
 import AgentOutput from './AgentOutput';
 import { useHeldCp4 } from './useHeldCp4';
@@ -55,6 +56,7 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
 
   const f = state.feature;
   const head = headline(state, now);
+  const cardShown = isWaitingOnYou(state.waiting.code) || state.waiting.code === 'elsewhere' || held != null;
   return (
     <div className="cohorte-view">
       <header className="cohorte-view__head">
@@ -76,7 +78,7 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
         {f.warning && <p className="cohorte-view__warn">{f.warning}</p>}
         <div className="cohorte-detail">
           <div className="cohorte-detail__main">
-            {isWaitingOnYou(state.waiting.code) || state.waiting.code === 'elsewhere' || held ? (
+            {cardShown ? (
               <WaitingCard root={root} state={state} />
             ) : (
               <section className={`cohorte-now cohorte-now--${head.tone}`} aria-label="Now">
@@ -94,6 +96,7 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
           <aside className="cohorte-detail__aside">
             <DriveSection state={state} now={now} />
             <DriveControls root={root} state={state} />
+            <AbandonControl root={root} state={state} cardShown={cardShown} ownsStrip={!cardShown} />
             <FactsSection root={root} state={state} now={now} />
           </aside>
         </div>

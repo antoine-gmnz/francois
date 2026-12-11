@@ -75,6 +75,11 @@ pub enum Decision {
     Cp3Abandon {
         ticket: String,
     },
+    /// cohorte-abandon — the same `checkpoint <t> abandon`, from a feature with no open checkpoint:
+    /// cohorte 4.2.0 applies it in any phase (the frontend offers it before a merge only).
+    Abandon {
+        ticket: String,
+    },
     Cp3Approve {
         ticket: String,
     },
@@ -294,7 +299,8 @@ pub fn decision_argv(d: &Decision, root: &str) -> Result<(Vec<String>, String), 
         }
         Decision::Cp1Abandon { ticket }
         | Decision::Cp2Abandon { ticket }
-        | Decision::Cp3Abandon { ticket } => {
+        | Decision::Cp3Abandon { ticket }
+        | Decision::Abandon { ticket } => {
             vec![s("checkpoint"), s(check_ticket(ticket)?), s("abandon")]
         }
         Decision::Cp3Approve { ticket } => {
@@ -659,6 +665,7 @@ mod tests {
             json!({"kind":"cp1-abandon","ticket":"T-1"}),
             json!({"kind":"cp2-abandon","ticket":"T-1"}),
             json!({"kind":"cp3-abandon","ticket":"T-1"}),
+            json!({"kind":"abandon","ticket":"T-1"}),
             json!({"kind":"merge","ticket":"T-1"}),
             json!({"kind":"accept","ticket":"T-1","verdict":"not-quite"}),
             json!({"kind":"take-over","ticket":"T-1"}),
@@ -675,6 +682,27 @@ mod tests {
         }
         assert!(decision_argv(&d(json!({"kind":"cp0","ticket":"T-1","to":"done"})), "/r").is_err());
         assert!(decision_argv(&d(json!({"kind":"merge","ticket":"-x"})), "/r").is_err());
+    }
+
+    // ---------- cohorte-abandon ----------
+
+    #[test]
+    fn abandon_outside_a_checkpoint_is_the_same_person_only_checkpoint_abandon() {
+        let d: Decision =
+            serde_json::from_value(serde_json::json!({"kind":"abandon","ticket":"T-1"})).unwrap();
+        assert_eq!(
+            d,
+            Decision::Abandon {
+                ticket: "T-1".into()
+            }
+        );
+        let (argv, shown) = decision_argv(&d, "/r").unwrap();
+        assert_eq!(argv, ["checkpoint", "T-1", "abandon", "--project", "/r"]);
+        assert_eq!(shown, "cohorte checkpoint T-1 abandon");
+        let bad: Decision =
+            serde_json::from_value(serde_json::json!({"kind":"abandon","ticket":"--detach"}))
+                .unwrap();
+        assert!(decision_argv(&bad, "/r").is_err());
     }
 
     // ---------- cohorte-drive-control ----------

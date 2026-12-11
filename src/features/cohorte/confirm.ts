@@ -55,6 +55,7 @@ export function decisionLabel(d: CohortePersonDecision): string {
   switch (d.kind) {
     case 'cp0':
       return d.to === 'backlog' ? `Move ${d.ticket} to backlog` : `Reject ${d.ticket}`;
+    case 'abandon':
     case 'cp1-abandon':
     case 'cp2-abandon':
     case 'cp3-abandon':

@@ -245,6 +245,7 @@ export interface CohorteActData {
 export type CohortePersonDecision =
   | { kind: 'cp0'; ticket: string; to: 'backlog' | 'rejected' }                 // ticket move
   | { kind: 'cp1-abandon' | 'cp2-abandon' | 'cp3-abandon'; ticket: string }     // checkpoint <t> abandon
+  | { kind: 'abandon'; ticket: string }                                          // checkpoint <t> abandon, outside a checkpoint (cohorte-abandon)
   | { kind: 'cp3-approve'; ticket: string }                                      // checkpoint <t> approve
   | { kind: 'cp2-reframe'; ticket: string; note: string }                        // checkpoint <t> reframe --note=<text> (note required, non-blank)
   | { kind: 'merge'; ticket: string }
