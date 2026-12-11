@@ -1,0 +1,11 @@
+{
+  "results": [
+    {
+      "status": "FAILURE",
+      "message": "unauthorized: use 'acli [product] auth login' to authenticate",
+      "id": "FRAN-27"
+    }
+  ],
+  "totalCount": 1,
+  "successCount": 0
+}

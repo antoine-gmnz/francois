@@ -1,0 +1,210 @@
+{
+  "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+  "id": "10087",
+  "self": "https://thebidouilleagency.atlassian.net/rest/api/3/issue/10087",
+  "key": "FRAN-27",
+  "fields": {
+    "summary": "JI-0 · Spike `acli` : lire et écrire Jira depuis le core (transport, auth, formes JSON)",
+    "issuetype": {
+      "self": "https://thebidouilleagency.atlassian.net/rest/api/3/issuetype/10015",
+      "id": "10015",
+      "description": "Une tâche distincte.",
+      "iconUrl": "https://thebidouilleagency.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/10318?size=medium",
+      "name": "Tâche",
+      "subtask": false,
+      "avatarId": 10318,
+      "entityId": "08030907-9ceb-46ef-8355-5b5f78c7b1f0",
+      "hierarchyLevel": 0
+    },
+    "parent": {
+      "id": "10086",
+      "key": "FRAN-26",
+      "self": "https://thebidouilleagency.atlassian.net/rest/api/3/issue/10086",
+      "fields": {
+        "summary": "Intégration Jira : travailler des tickets plutôt que des sessions (pont cohorte optionnel)",
+        "status": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/status/10007",
+          "description": "",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/statuses/generic.png",
+          "name": "À faire",
+          "id": "10007",
+          "statusCategory": { "self": "https://thebidouilleagency.atlassian.net/rest/api/3/statuscategory/2", "id": 2, "key": "new", "colorName": "blue-gray", "name": "A faire" }
+        },
+        "priority": { "self": "https://thebidouilleagency.atlassian.net/rest/api/3/priority/3", "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/priorities/medium_new.svg", "name": "Medium", "id": "3" },
+        "issuetype": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/issuetype/10012",
+          "id": "10012",
+          "description": "Une collection de bugs, stories et tâches connexes.",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/10307?size=medium",
+          "name": "Epic",
+          "subtask": false,
+          "avatarId": 10307,
+          "entityId": "349d9c7e-b6c3-411e-a407-d1113600dff8",
+          "hierarchyLevel": 1
+        }
+      }
+    },
+    "project": {
+      "self": "https://thebidouilleagency.atlassian.net/rest/api/3/project/10002",
+      "id": "10002",
+      "key": "FRAN",
+      "name": "Francois",
+      "projectTypeKey": "software",
+      "simplified": true
+    },
+    "status": {
+      "self": "https://thebidouilleagency.atlassian.net/rest/api/3/status/10007",
+      "description": "",
+      "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/statuses/generic.png",
+      "name": "À faire",
+      "id": "10007",
+      "statusCategory": { "self": "https://thebidouilleagency.atlassian.net/rest/api/3/statuscategory/2", "id": 2, "key": "new", "colorName": "blue-gray", "name": "A faire" }
+    },
+    "priority": { "self": "https://thebidouilleagency.atlassian.net/rest/api/3/priority/3", "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/priorities/medium_new.svg", "name": "Medium", "id": "3" },
+    "labels": ["core", "jira", "spike"],
+    "assignee": null,
+    "reporter": {
+      "self": "https://thebidouilleagency.atlassian.net/rest/api/3/user?accountId=557058:00000000-0000-0000-0000-000000000001",
+      "accountId": "557058:00000000-0000-0000-0000-000000000001",
+      "emailAddress": "reporter@example.com",
+      "avatarUrls": {
+        "48x48": "https://avatar.example.invalid/reporter/48",
+        "24x24": "https://avatar.example.invalid/reporter/24",
+        "16x16": "https://avatar.example.invalid/reporter/16",
+        "32x32": "https://avatar.example.invalid/reporter/32"
+      },
+      "displayName": "Reporter One",
+      "active": true,
+      "timeZone": "Europe/Paris",
+      "accountType": "atlassian"
+    },
+    "created": "2026-12-10T02:58:58.567+0100",
+    "updated": "2026-12-10T02:58:58.697+0100",
+    "statuscategorychangedate": "2026-12-10T02:58:59.099+0100",
+    "customfield_10019": "0|i000j8:",
+    "comment": { "comments": [], "self": "https://thebidouilleagency.atlassian.net/rest/api/3/issue/10087/comment", "maxResults": 0, "total": 0, "startAt": 0 },
+    "worklog": { "startAt": 0, "maxResults": 20, "total": 0, "worklogs": [] },
+    "description": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            { "type": "text", "text": "Epic", "marks": [{ "type": "strong" }] },
+            { "type": "text", "text": " : FRAN-26 · " },
+            { "type": "text", "text": "Bloque", "marks": [{ "type": "strong" }] },
+            { "type": "text", "text": " : JI-2 · " },
+            { "type": "text", "text": "Parallélisable avec", "marks": [{ "type": "strong" }] },
+            { "type": "text", "text": " JI-1 · " },
+            { "type": "text", "text": "Taille", "marks": [{ "type": "strong" }] },
+            { "type": "text", "text": " : S" }
+          ]
+        },
+        { "type": "heading", "attrs": { "level": 2 }, "content": [{ "type": "text", "text": "À faire" }] },
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    { "type": "text", "text": "Installer " },
+                    { "type": "text", "text": "acli", "marks": [{ "type": "code" }] },
+                    { "type": "text", "text": " et vérifier, sur " },
+                    { "type": "text", "text": "thebidouilleagency.atlassian.net", "marks": [{ "type": "code" }] },
+                    { "type": "text", "text": ", les cinq opérations dont l'epic a besoin, avec leur sortie JSON : recherche JQL, lecture d'un ticket (description, commentaires, rapporteur, statut), liste des transitions possibles, transition, ajout d'un commentaire. Worklog en option." }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    { "type": "text", "text": "Vérifier l'auth (" },
+                    { "type": "text", "text": "acli jira auth login", "marks": [{ "type": "code" }] },
+                    { "type": "text", "text": ", état connecté / déconnecté détectable sans prompt), le comportement hors ligne, et la résolution par le PATH du login shell (" },
+                    { "type": "text", "text": "process_util", "marks": [{ "type": "code" }] },
+                    { "type": "text", "text": "), y compris sous WSL." }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [{ "type": "text", "text": "Noter comment les critères d'acceptation arrivent : section de la description ou champ personnalisé." }]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    { "type": "text", "text": "Trancher la décision ouverte n°1 de l'epic : " },
+                    { "type": "text", "text": "acli", "marks": [{ "type": "code" }] },
+                    { "type": "text", "text": ", ou REST + jeton d'API via " },
+                    { "type": "text", "text": "ureq", "marks": [{ "type": "code" }] },
+                    { "type": "text", "text": " (déjà dans " },
+                    { "type": "text", "text": "Cargo.toml", "marks": [{ "type": "code" }] },
+                    { "type": "text", "text": ") avec stockage du jeton à définir." }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        { "type": "heading", "attrs": { "level": 2 }, "content": [{ "type": "text", "text": "Critères d'acceptation" }] },
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    { "type": "text", "text": "[ ] " },
+                    { "type": "text", "text": "specs/research/jira-transport.md", "marks": [{ "type": "code" }] },
+                    { "type": "text", "text": " : commandes exactes, sorties JSON réelles (anonymisées), codes de sortie, limites constatées." }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [{ "type": "text", "text": "[ ] Recommandation écrite, et la décision n°1 de FRAN-26 mise à jour." }]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    { "type": "text", "text": "[ ] Fixtures JSON prêtes à servir de fixtures " },
+                    { "type": "text", "text": "cargo test", "marks": [{ "type": "code" }] },
+                    { "type": "text", "text": " pour JI-2." }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

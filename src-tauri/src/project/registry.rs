@@ -753,6 +753,7 @@ pub fn reconcile_defaults(app: &AppHandle) {
 /// pre-filled. cloud-sessions FR-5/FR-10 is the only such path — an adoption has
 /// no modal to read them from, so the core applies the project's own snapshot
 /// rather than inventing a configuration the user never chose.
+#[derive(Default)]
 pub struct SessionSeed {
     pub root: String,
     pub model_id: Option<String>,

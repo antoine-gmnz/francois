@@ -18,6 +18,10 @@ import { getEditorList } from './editors';
 import { FilterInput } from './FilterInput';
 import { loadCollapsedTiers, persistCollapsedTiers, withGroupTiers } from './group-tier';
 import { placeOrchestratorChildren } from './orchestrator-placement';
+import { placeTicketSessions } from './ticket-placement';
+import { hydrateTicketWork, useJiraStore } from '../../lib/jiraStore';
+import { pickUpCountLabel, rosterTicketMode } from '../jira/ticket-roster';
+import { requestTicketTask } from '../jira/ticket-task-request';
 import { groupKeyFor, sortSessionsByProject } from './roster-groups';
 import { paneBadgeLabel } from './roster-row';
 import { RosterGate } from './RosterGate';
@@ -133,8 +137,8 @@ export default function Sidebar({ home }: { home: string }) {
     [cohorte, inScope, fleets],
   );
   const stateNodes = useMemo(
-    () => groupSessionsByState(inScope, unseenTurns, forceAttention),
-    [inScope, unseenTurns, forceAttention],
+    () => groupSessionsByState(inScope, unseenTurns, forceAttention, cohorte.driving),
+    [inScope, unseenTurns, forceAttention, cohorte.driving],
   );
   const [collapsedStates, setCollapsedStates] = useState<ReadonlySet<string>>(loadCollapsedStates);
 
@@ -143,10 +147,17 @@ export default function Sidebar({ home }: { home: string }) {
   // orchestrator FR-20: children nest under their orchestrator when they share its painted list,
   // otherwise carry a `via` line; queued steps ride along as placeholders. Reorders the lists
   // in place, so the cursor flatten below still matches the painted order.
-  const { nodes: groupedStateNodes, placement } = useMemo(
-    () => placeOrchestratorChildren(withGroupTiers(stateNodes, projects, groupRegistry), sessions, fleets),
-    [stateNodes, projects, groupRegistry, sessions, fleets],
-  );
+  // jira-tickets FR-25: then a ticket's sessions nest under its lead within the lead's list.
+  const { groupedStateNodes, placement, ticketNested } = useMemo(() => {
+    const orch = placeOrchestratorChildren(withGroupTiers(stateNodes, projects, groupRegistry), sessions, fleets);
+    const tickets = placeTicketSessions(orch.nodes, sessions, orch.placement.nested);
+    return { groupedStateNodes: tickets.nodes, placement: orch.placement, ticketNested: tickets.placement.nested };
+  }, [stateNodes, projects, groupRegistry, sessions, fleets]);
+  const ticketMode = useJiraStore(rosterTicketMode);
+  // §6: the ticket rows' derived lines and the header read the work records — read each once.
+  useEffect(() => {
+    hydrateTicketWork(sessions);
+  }, [sessions]);
   const [collapsedTiers, setCollapsedTiers] = useState<ReadonlySet<string>>(loadCollapsedTiers);
 
   // The FLAT painted order — what the keyboard cursor indexes, so ↑/↓ always
@@ -416,6 +427,8 @@ export default function Sidebar({ home }: { home: string }) {
           now={now}
           cohorte={cohorte}
           placement={placement}
+          ticketNested={ticketNested}
+          ticketMode={ticketMode}
           cursorIndex={focused ? rowCursor : -1}
           activeSessionId={activeSessionId}
           derived={derived}
@@ -446,6 +459,8 @@ export default function Sidebar({ home }: { home: string }) {
       {/* footer — the dissolved right column (design 7a), folded onto ONE line
           at 12b: four stacked rows spent ~130px of the pane on two counters that
           usually read '—'. Same four destinations, same keys, one strip. */}
+      {/* jira-tickets FR-25: Pick up a ticket — above the strip, which stays (only once Jira is set up). */}
+      {ticketMode && <PickUpTicket />}
       <div className="sidebar__footer">
         <PaneRows />
         <span className="app-flex-spacer" />
@@ -509,6 +524,28 @@ export default function Sidebar({ home }: { home: string }) {
         />
       )}
     </section>
+  );
+}
+
+/** jira-tickets FR-25 (Figma 64): opens New task on *From a ticket*; the last list's count at the right. */
+function PickUpTicket() {
+  const count = pickUpCountLabel(useJiraStore((s) => s.lastListCount));
+  return (
+    <div className="sidebar__pickup">
+      <button
+        type="button"
+        className="sidebar__pickup-btn"
+        title="Pick up a Jira ticket"
+        onClick={(event) => {
+          event.stopPropagation();
+          requestTicketTask();
+        }}
+      >
+        <Icon name="plus" size={13} />
+        <span className="sidebar__pickup-label">Pick up a ticket</span>
+        {count && <span className="sidebar__pickup-count">{count}</span>}
+      </button>
+    </div>
   );
 }
 
