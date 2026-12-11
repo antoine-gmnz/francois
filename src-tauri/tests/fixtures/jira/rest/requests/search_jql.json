@@ -1,0 +1,12 @@
+{
+  "jql": "assignee = currentUser() AND sprint in openSprints() AND statusCategory != Done ORDER BY updated DESC",
+  "maxResults": 50,
+  "fields": [
+    "summary",
+    "status",
+    "issuetype",
+    "priority",
+    "assignee",
+    "updated"
+  ]
+}

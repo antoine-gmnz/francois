@@ -1,0 +1,77 @@
+{
+  "expand": "transitions",
+  "transitions": [
+    {
+      "id": "11",
+      "name": "À faire",
+      "to": {
+        "self": "https://thebidouilleagency.atlassian.net/rest/api/3/status/10007",
+        "description": "",
+        "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/statuses/generic.png",
+        "name": "À faire",
+        "id": "10007",
+        "statusCategory": { "self": "https://thebidouilleagency.atlassian.net/rest/api/3/statuscategory/2", "id": 2, "key": "new", "colorName": "blue-gray", "name": "A faire" }
+      },
+      "hasScreen": false,
+      "isGlobal": true,
+      "isInitial": false,
+      "isAvailable": true,
+      "isConditional": false,
+      "isLooped": false
+    },
+    {
+      "id": "21",
+      "name": "En cours",
+      "to": {
+        "self": "https://thebidouilleagency.atlassian.net/rest/api/3/status/10008",
+        "description": "",
+        "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/statuses/generic.png",
+        "name": "En cours",
+        "id": "10008",
+        "statusCategory": { "self": "https://thebidouilleagency.atlassian.net/rest/api/3/statuscategory/4", "id": 4, "key": "indeterminate", "colorName": "yellow", "name": "En cours" }
+      },
+      "hasScreen": false,
+      "isGlobal": true,
+      "isInitial": false,
+      "isAvailable": true,
+      "isConditional": false,
+      "isLooped": false
+    },
+    {
+      "id": "31",
+      "name": "Terminé",
+      "to": {
+        "self": "https://thebidouilleagency.atlassian.net/rest/api/3/status/10009",
+        "description": "",
+        "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/statuses/generic.png",
+        "name": "Terminé",
+        "id": "10009",
+        "statusCategory": { "self": "https://thebidouilleagency.atlassian.net/rest/api/3/statuscategory/3", "id": 3, "key": "done", "colorName": "green", "name": "Terminé" }
+      },
+      "hasScreen": false,
+      "isGlobal": true,
+      "isInitial": false,
+      "isAvailable": true,
+      "isConditional": false,
+      "isLooped": false
+    },
+    {
+      "id": "2",
+      "name": "Standby",
+      "to": {
+        "self": "https://thebidouilleagency.atlassian.net/rest/api/3/status/10010",
+        "description": "",
+        "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/statuses/generic.png",
+        "name": "Standby",
+        "id": "10010",
+        "statusCategory": { "self": "https://thebidouilleagency.atlassian.net/rest/api/3/statuscategory/4", "id": 4, "key": "indeterminate", "colorName": "yellow", "name": "En cours" }
+      },
+      "hasScreen": false,
+      "isGlobal": true,
+      "isInitial": false,
+      "isAvailable": true,
+      "isConditional": false,
+      "isLooped": false
+    }
+  ]
+}

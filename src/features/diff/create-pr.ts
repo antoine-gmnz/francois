@@ -38,17 +38,27 @@ export function createPrAvailability(meta: Pick<SessionMeta, 'status' | 'agentRu
 }
 
 /** Ask the session's agent to commit, push and open the PR. Resolves `true` once the turn is sent. */
-export function createRequestPrompt(provider: RepositoryProvider = 'github'): string | null {
-  if (provider === 'unknown') return null;
-  if (provider === 'github') return CREATE_PR_PROMPT;
-  return CREATE_PR_PROMPT.replace(/pull request/g, 'merge request').replace(/PR URL/g, 'MR URL').replace('gh pr create', 'glab mr create');
+export interface CreatePrOptions {
+  /** jira-tickets FR-36.1 (Hand back): the title starts with this, e.g. `ORB-412: `. */
+  titlePrefix?: string;
 }
 
-export async function requestCreatePr(sessionId: SessionId): Promise<boolean> {
+export function createRequestPrompt(provider: RepositoryProvider = 'github', opts: CreatePrOptions = {}): string | null {
+  if (provider === 'unknown') return null;
+  const base =
+    provider === 'github'
+      ? CREATE_PR_PROMPT
+      : CREATE_PR_PROMPT.replace(/pull request/g, 'merge request').replace(/PR URL/g, 'MR URL').replace('gh pr create', 'glab mr create');
+  if (!opts.titlePrefix) return base;
+  const what = provider === 'github' ? 'pull request' : 'merge request';
+  return `${base}\n\nStart the ${what} title with \`${opts.titlePrefix}\`.`;
+}
+
+export async function requestCreatePr(sessionId: SessionId, opts: CreatePrOptions = {}): Promise<boolean> {
   const session = useStore.getState().sessions.find(meta => meta.id === sessionId);
   if (!session) return false;
   const repo = await githubRepoInfo(session.cwd).catch(() => null);
   if (!repo?.ok) return false;
-  const prompt = createRequestPrompt(repo.data.provider);
+  const prompt = createRequestPrompt(repo.data.provider, opts);
   return prompt ? sendPrompt(sessionId, prompt) : false;
 }

@@ -22,8 +22,15 @@ export interface SessionMetaLine {
  * checkout has no branch the frontend knows — the roster runs no branch probe —
  * so it names where it runs instead: the cwd, `~`-abbreviated (Linux form for WSL).
  */
-export function sessionMetaLine(session: Pick<SessionMeta, 'cwd'>, home: string, branchLabel: string | null): SessionMetaLine {
+export function sessionMetaLine(
+  session: Pick<SessionMeta, 'cwd'>,
+  home: string,
+  branchLabel: string | null,
+  /** jira-cohorte-bridge FR-9c: a cohorte host's `<feature.branch> / cohorte · <stage>` — cohorte's worktree, not the host's. */
+  hostLine: string | null = null,
+): SessionMetaLine {
   const path = displayWslCwd(session.cwd) ?? abbreviate(session.cwd, home);
+  if (hostLine) return { branch: hostLine, text: hostLine, title: path };
   if (branchLabel) return { branch: branchLabel, text: `${branchLabel}  /  worktree`, title: path };
   return { branch: null, text: path, title: path };
 }
