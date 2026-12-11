@@ -565,6 +565,7 @@ impl JiraClient for RestClient {
                 if at < since {
                     continue;
                 }
+                let author = json::user(h.get("author")).filter(|u| !u.account_id.is_empty());
                 for item in h
                     .get("items")
                     .and_then(Value::as_array)
@@ -578,6 +579,7 @@ impl JiraClient for RestClient {
                             field,
                             from: s("fromString"),
                             to: s("toString"),
+                            author: author.clone(),
                         });
                     }
                 }

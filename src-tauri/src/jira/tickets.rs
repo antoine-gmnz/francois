@@ -481,6 +481,7 @@ mod tests {
                 .map(|i| Comment {
                     id: i.to_string(),
                     author: format!("C{i}"),
+                    author_id: None,
                     created_at: 1_765_324_800_000 + i,
                     body: json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": format!("body {i}") }] }] }),
                 })

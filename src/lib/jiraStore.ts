@@ -6,8 +6,8 @@
 import { create } from 'zustand';
 import type { SessionId } from '../../contract/common';
 import type { JiraConnection, JiraEvent, JiraSettings, JiraWriteResult, TicketWork } from '../../contract/jira-tickets';
-import type { JiraCohorteSettings, StageGroup } from '../../contract/jira-cohorte-bridge';
-import { jiraCohorteSettings, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
+import type { Cp4State, JiraCohorteSettings, StageGroup } from '../../contract/jira-cohorte-bridge';
+import { jiraCohorteSettings, jiraCp4Proposals, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
 
 /** FR-27: where a session's last report request stands. */
 export type ReportState =
@@ -41,6 +41,14 @@ export interface JiraStoreState {
    * the stage group it acted on and each write done / skipped / failed. Memory only.
    */
   mirror: Readonly<Record<string, MirrorState>>;
+  /**
+   * jira-cohorte-bridge FR-20 (JI-11): the CP4 watch's reading per Jira issue id — a held proposal,
+   * or a move by someone else (`otherMove`). Filled by `jira_cp4_proposals` once, then kept by the
+   * `cp4.proposal` event. Memory only (the core re-derives it after a restart).
+   */
+  cp4: Readonly<Record<string, Cp4State>>;
+  /** The initial fetch: fills what no event has set yet (an event is always the fresher reading). */
+  hydrateCp4: (list: readonly Cp4State[]) => void;
   clearHandBackDraft: (sessionId: SessionId) => void;
   setConnection: (c: JiraConnection) => void;
   setWork: (w: TicketWork) => void;
@@ -69,6 +77,13 @@ export const useJiraStore = create<JiraStoreState>((set) => ({
   markReportPending: (sessionId) => set((s) => ({ reports: { ...s.reports, [sessionId]: { state: 'pending' } } })),
   handBackDrafts: {},
   mirror: {},
+  cp4: {},
+  hydrateCp4: (list) =>
+    set((s) => {
+      const fetched: Record<string, Cp4State> = {};
+      for (const c of Array.isArray(list) ? list : []) if (c.proposal || c.otherMove) fetched[c.ticketId] = c;
+      return { cp4: { ...fetched, ...s.cp4 } };
+    }),
   clearHandBackDraft: (sessionId) =>
     set((s) => {
       const { [sessionId]: _gone, ...rest } = s.handBackDrafts;
@@ -89,6 +104,15 @@ export const useJiraStore = create<JiraStoreState>((set) => ({
     } else if (e.type === 'mirror') {
       const m: MirrorState = { group: e.group, writes: e.writes };
       set((s) => ({ mirror: { ...s.mirror, [e.ticketId]: m } }));
+    } else if (e.type === 'cp4.proposal') {
+      set((s) => {
+        const { [e.ticketId]: prev, ...rest } = s.cp4;
+        if (!e.proposal && !e.otherMove) return { cp4: rest };
+        // `key` is additive on the event (JI-11): fall back to the one already known for the ticket.
+        const key = e.proposal?.key ?? e.key ?? prev?.key ?? s.work[e.ticketId]?.key ?? '';
+        const next: Cp4State = { ticketId: e.ticketId, key, proposal: e.proposal, ...(e.otherMove ? { otherMove: e.otherMove } : {}) };
+        return { cp4: { ...rest, [e.ticketId]: next } };
+      });
     } else if (e.type === 'report.failed') {
       const draft: HandBackDraft = { failed: e.reason, at: Date.now() };
       set((s) => ({
@@ -173,13 +197,29 @@ let started = false;
  * count and FR-11b's gating need. The connection probe (a network call) waits for a surface
  * that shows it.
  */
-export function initJiraFeed(): void {
+export function initJiraFeed(onEvent?: (e: JiraEvent, before: JiraStoreState) => void): void {
   if (started) return;
   started = true;
-  void onJiraEvent((e) => useJiraStore.getState().applyEvent(e)).catch(() => {});
+  // `onEvent` (JI-11): what a feature does with an event once the store has it — the CP4
+  // notice — through this same subscription, never a second listener. `before` is the store as
+  // it was, so a feature can tell a new reading from one it already held.
+  void onJiraEvent((e) => {
+    const before = useJiraStore.getState();
+    before.applyEvent(e);
+    onEvent?.(e, before);
+  }).catch(() => {});
   void jiraSettings()
     .then((r) => {
-      if (r.ok) useJiraStore.getState().setSettings(r.data);
+      if (!r.ok) return;
+      useJiraStore.getState().setSettings(r.data);
+      // FR-20: the watch's current reading — FR-11b, never asked with Jira off.
+      if (r.data.enabled) return hydrateCp4();
     })
     .catch(() => {});
+}
+
+/** `jira_cp4_proposals` once: the proposals held before this window subscribed (a reload). */
+export async function hydrateCp4(): Promise<void> {
+  const r = await jiraCp4Proposals().catch(() => null);
+  if (r?.ok && Array.isArray(r.data)) useJiraStore.getState().hydrateCp4(r.data);
 }

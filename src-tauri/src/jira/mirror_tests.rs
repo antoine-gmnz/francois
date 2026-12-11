@@ -440,6 +440,7 @@ fn review_posts_the_pr_link_once_even_from_two_machines() {
         vec![Comment {
             id: "1".into(),
             author: "a".into(),
+            author_id: None,
             created_at: 1,
             body: crate::jira::rest::text_to_adf(&body),
         }],
@@ -689,6 +690,7 @@ fn a_mirror_comment_already_on_the_issue_is_not_posted_twice() {
         vec![Comment {
             id: "1".into(),
             author: "me".into(),
+            author_id: None,
             created_at: 1,
             // what the REST client posted for the same text, read back as ADF
             body: crate::jira::rest::text_to_adf(body),

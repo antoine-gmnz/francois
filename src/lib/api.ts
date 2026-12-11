@@ -35,7 +35,7 @@ import type {
   SetCriterionInput,
   TicketWork,
 } from '../../contract/jira-tickets';
-import type { CohorteDraftData, CohorteDraftInput, CohorteHostInput, JiraCohorteSettings } from '../../contract/jira-cohorte-bridge';
+import type { CohorteDraftData, CohorteDraftInput, CohorteHostInput, Cp4State, JiraCohorteSettings } from '../../contract/jira-cohorte-bridge';
 import type { OpenTargetRequest, OpenTargetResponse } from '../../contract/open-target';
 import type { SessionProjectHealthResponse, SessionTrustFolderResponse } from '../../contract/claude-project-health';
 import type { ContextBreakdownResponse } from '../../contract/token-viewer';
@@ -872,6 +872,8 @@ export const jiraCohorteDraft = (input: CohorteDraftInput) => ipc<Result<Cohorte
 /** FR-9b: the host session of a cohorte-driven ticket — no first turn, no Jira write. */
 export const jiraCohorteHost = (input: CohorteHostInput) => ipc<Result<SessionMeta>>('jira_cohorte_host', input);
 
+/** FR-20 (JI-11): the CP4 watch's current reading per linked ticket in `acceptance` — memory only in the core. */
+export const jiraCp4Proposals = () => ipc<Result<Cp4State[]>>('jira_cp4_proposals');
 /** Subscribe to francois://jira/event. */
 export function onJiraEvent(cb: (e: JiraEvent) => void): Promise<UnlistenFn> {
   return stream<JiraEvent>('francois://jira/event', cb);

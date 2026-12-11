@@ -88,9 +88,13 @@ pub enum Decision {
     Merge {
         ticket: String,
     },
+    /// CP4. `note` (jira-cohorte-bridge FR-20c): the user's own words, optional — a blank note
+    /// sends no `--note`, so the argv is unchanged from before.
     Accept {
         ticket: String,
         verdict: String,
+        #[serde(default)]
+        note: Option<String>,
     },
     TakeOver {
         ticket: String,
@@ -279,6 +283,8 @@ pub fn argv(action: &Action) -> Result<Vec<String>, AppError> {
 /// re-framing turn in the PTY, so passing it would only mislead `shown`.
 pub fn decision_argv(d: &Decision, root: &str) -> Result<(Vec<String>, String), AppError> {
     let s = |v: &str| v.to_string();
+    // What the strip shows for a bound note, when it differs from the argv (`--note "<text>"`).
+    let mut shown_note: Option<String> = None;
     let args = match d {
         Decision::Cp0 { ticket, to } => {
             if !["backlog", "rejected"].contains(&to.as_str()) {
@@ -306,15 +312,32 @@ pub fn decision_argv(d: &Decision, root: &str) -> Result<(Vec<String>, String), 
             bound("--note", nonblank_note(note)?),
         ],
         Decision::Merge { ticket } => vec![s("merge"), s(check_ticket(ticket)?), s("--detach")],
-        Decision::Accept { ticket, verdict } => {
+        Decision::Accept {
+            ticket,
+            verdict,
+            note,
+        } => {
             if !["ok", "not-quite"].contains(&verdict.as_str()) {
                 return Err(invalid("The verdict must be ok or not-quite."));
             }
-            vec![s("accept"), s(check_ticket(ticket)?), verdict.clone()]
+            let mut v = vec![s("accept"), s(check_ticket(ticket)?), verdict.clone()];
+            let note = sanitize_note(note.as_deref().unwrap_or(""))?;
+            if !note.trim().is_empty() {
+                shown_note = Some(format!(
+                    "--note \"{}\"",
+                    note.replace('\\', "\\\\").replace('"', "\\\"")
+                ));
+                v.push(bound("--note", note));
+            }
+            v
         }
         Decision::TakeOver { ticket } => vec![s("take-over"), s(check_ticket(ticket)?)],
     };
-    let shown = format!("cohorte {}", args.join(" "));
+    let shown = match shown_note {
+        // the bound note is always the last element
+        Some(n) => format!("cohorte {} {n}", args[..args.len() - 1].join(" ")),
+        None => format!("cohorte {}", args.join(" ")),
+    };
     let mut argv = args;
     argv.extend([s("--project"), root.to_string()]);
     Ok((argv, shown))
@@ -556,6 +579,61 @@ mod tests {
         assert_eq!(sanitize_note("a\nb\r\u{1b}[0m\u{0}c").unwrap(), "a\nb[0mc");
         assert!(sanitize_note(&"x".repeat(NOTE_MAX_BYTES)).is_ok());
         assert!(sanitize_note(&"x".repeat(NOTE_MAX_BYTES + 1)).is_err());
+    }
+
+    /// jira-cohorte-bridge FR-20c (JI-11): CP4 carries the user's own note as ONE `--note=<text>`
+    /// argv element (cohorte 4.2.0: `accept <ticket> ok|not-quite [--note TEXT]`); without a note
+    /// the argv is exactly what it was before; the shown command quotes it.
+    #[test]
+    fn an_accept_decision_carries_an_optional_note() {
+        use serde_json::json;
+        let d = |v: serde_json::Value| serde_json::from_value::<Decision>(v).unwrap();
+        let (argv, shown) = decision_argv(
+            &d(json!({"kind":"accept","ticket":"T-1","verdict":"ok"})),
+            "/r",
+        )
+        .unwrap();
+        assert_eq!(argv, ["accept", "T-1", "ok", "--project", "/r"]);
+        assert_eq!(shown, "cohorte accept T-1 ok");
+        for blank in ["", "  \n "] {
+            let (argv, _) = decision_argv(
+                &d(json!({"kind":"accept","ticket":"T-1","verdict":"ok","note":blank})),
+                "/r",
+            )
+            .unwrap();
+            assert_eq!(
+                argv,
+                ["accept", "T-1", "ok", "--project", "/r"],
+                "{blank:?}"
+            );
+        }
+        let (argv, shown) = decision_argv(
+            &d(json!({"kind":"accept","ticket":"T-1","verdict":"not-quite",
+                "note":"\"Not the login\" — L\u{e9}a\r\u{1b} in Jira"})),
+            "/r",
+        )
+        .unwrap();
+        assert_eq!(
+            argv,
+            [
+                "accept",
+                "T-1",
+                "not-quite",
+                "--note=\"Not the login\" — Léa in Jira",
+                "--project",
+                "/r"
+            ]
+        );
+        assert_eq!(
+            shown,
+            "cohorte accept T-1 not-quite --note \"\\\"Not the login\\\" — Léa in Jira\""
+        );
+        let long = "x".repeat(NOTE_MAX_BYTES + 1);
+        assert!(decision_argv(
+            &d(json!({"kind":"accept","ticket":"T-1","verdict":"ok","note":long})),
+            "/r"
+        )
+        .is_err());
     }
 
     #[test]
