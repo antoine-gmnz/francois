@@ -2109,3 +2109,39 @@
   max-height: calc(100vh - 160px);
   object-fit: contain;
 }
+
+/* jira-tickets FR-25c (Figma 64): the BRIEF block — a ticket session's first message, collapsed
+   to three lines. Neutral: the brief is ticket text, not state. */
+.block-brief {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.block-brief__body {
+  font: var(--type-body);
+  color: var(--text-primary);
+  white-space: pre-wrap;
+}
+.block-brief__body--collapsed {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.block-brief__toggle {
+  align-self: flex-start;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font: var(--type-small);
+  cursor: pointer;
+}
+.block-brief__toggle:hover {
+  color: var(--text-secondary);
+}
+.block-brief__toggle:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}

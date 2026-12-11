@@ -99,10 +99,13 @@ export function groupSessionsByState(
   unseen?: UnseenTurns,
   /** cohorte-native-v4 FR-35: sessions linked to a waiting Cohorte feature join WAITING ON YOU whatever their own status. */
   forceAttention?: ReadonlySet<string>,
+  /** jira-cohorte-bridge FR-9c: a host whose cohorte feature is being driven reads RUNNING — unless its own state is waiting on you or archived. */
+  forceRunning?: ReadonlySet<string>,
 ): RosterStateNode[] {
   const byState = new Map<SessionState, SessionMeta[]>();
   for (const session of sessions) {
-    const state = forceAttention?.has(session.id) ? 'attention' : stateOf(session.status);
+    const own = stateOf(session.status);
+    const state = forceAttention?.has(session.id) ? 'attention' : forceRunning?.has(session.id) && own === 'idle' ? 'running' : own;
     const bucket = byState.get(state);
     if (bucket) bucket.push(session);
     else byState.set(state, [session]);

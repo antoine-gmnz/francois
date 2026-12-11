@@ -16,7 +16,7 @@ export interface JiraMappingsProps {
   settings: JiraSettings;
   projects: ProjectMeta[];
   home: string;
-  /** The projects acli can see; null when not read (signed out, off, failed) — the key is typed then. */
+  /** The projects the token can see; null when not read (signed out, off, failed) — the key is typed then. */
   jiraProjects: JiraProjectRef[] | null;
   canBrowse: boolean;
   error: string | null;

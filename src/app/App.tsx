@@ -8,6 +8,8 @@ import CodeView from '../features/code/CodeView';
 import CohorteActionsMenu from '../features/cohorte/CohorteActionsMenu';
 import { initCohorteFeed } from '../features/cohorte/cohorteFeed';
 import { initJiraFeed } from '../lib/jiraStore';
+import { consumeJiraEvent } from '../features/jira/cp4-feed';
+import HandBackHost from '../features/jira/HandBackDialog';
 import { registerCohortePaletteCommands } from '../features/cohorte/cohortePaletteCommands';
 import { useCohorteActionsShortcut } from '../features/cohorte/useCohorteActionsShortcut';
 import { useCohorteWatch } from '../features/cohorte/useCohorteWatch';
@@ -205,7 +207,8 @@ function AppShell() {
     initAudioCues();
     // cohorte-native-v4 FR-20: ONE app-wide subscription to francois://cohorte/event.
     initCohorteFeed();
-    initJiraFeed();
+    // jira-cohorte-bridge FR-20b: the CP4 notice rides the one Jira subscription.
+    initJiraFeed(consumeJiraEvent);
     // orchestrator FR-21: ONE app-wide subscription to francois://orchestrator/event — feeds the
     // orchestratorStore and the trigger source above (after the sinks, so none misses a plan).
     initOrchestratorFeed();
@@ -522,6 +525,9 @@ function AppShell() {
           roster button) — nothing is pending then. `onCreated` runs BEFORE the
           modal's own `onClose`, so clearing there is what makes the rollback
           below stand down once a session actually exists. */}
+      {/* jira-tickets FR-36 (JI-8): the one Hand back modal, opened by requestHandBack() — the Ticket tab's footer. */}
+      <HandBackHost />
+
       {newSessionOpen && (
         <SessionSettingsSheet
           mode="create"
