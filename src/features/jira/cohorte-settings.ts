@@ -74,14 +74,20 @@ export function preselectStages(byProject: Record<string, JiraStatus[]>): Record
 }
 
 /**
- * The settings to save when the table is shown for the first time (`tableSaved` false) and the
- * workflow's names are known; null when there is nothing to do. The result is saved, so the user
- * sees what the mirror will use — never a runtime guess.
+ * The table to SHOW while it was never saved (`tableSaved` false) and the workflow's names are
+ * known; null when there is nothing to show. It is a draft: `tableSaved` stays false and nothing
+ * persists it but the user — **Save** ([`saveTable`]) or an edit of a row on it
+ * ([`setStageStatus`]). The mirror uses only saved names (FR-12, jira-tickets §10.10).
  */
 export function preselectedSettings(s: JiraCohorteSettings, byProject: Record<string, JiraStatus[]>): JiraCohorteSettings | null {
   if (s.tableSaved || Object.values(byProject).every((l) => l.length === 0)) return null;
   const pre = preselectStages(byProject);
-  return { ...s, tableSaved: true, stages: s.stages.map((m) => ({ ...m, status: pre[m.group] })) };
+  return { ...s, stages: s.stages.map((m) => ({ ...m, status: pre[m.group] })) };
+}
+
+/** FR-12: the user saves the table as shown. */
+export function saveTable(s: JiraCohorteSettings): JiraCohorteSettings {
+  return { ...s, tableSaved: true };
 }
 
 export function stageStatus(s: JiraCohorteSettings, group: StageGroup): string | null {

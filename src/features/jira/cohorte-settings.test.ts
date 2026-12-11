@@ -9,6 +9,7 @@ import {
   mappedRoots,
   preselectStages,
   preselectedSettings,
+  saveTable,
   setCp1Plan,
   setStagePost,
   setStageStatus,
@@ -110,19 +111,29 @@ describe('preselectStages — defaults by name, then by category (FR-12)', () =>
   });
 });
 
-describe('preselectedSettings — first use only', () => {
-  it('fills the table once and marks it saved', () => {
+describe('preselectedSettings — first use only, a draft the user saves (FR-12)', () => {
+  it('fills the table once as a draft — never marked saved, so the mirror cannot use it yet', () => {
     const next = preselectedSettings(defaults(), FRAN);
-    expect(next?.tableSaved).toBe(true);
+    expect(next?.tableSaved).toBe(false);
     expect(next && stageStatus(next, 'working')).toBe('En cours');
     expect(next && stageStatus(next, 'review')).toBeNull();
+  });
+
+  it('is saved only by the user: Save, or an edit of a row on the shown draft', () => {
+    const draft = preselectedSettings(defaults(), FRAN)!;
+    const saved = saveTable(draft);
+    expect(saved.tableSaved).toBe(true);
+    expect(stageStatus(saved, 'working')).toBe('En cours');
+    const edited = setStageStatus(draft, 'review', 'En cours');
+    expect(edited.tableSaved).toBe(true);
+    expect(stageStatus(edited, 'working')).toBe('En cours');
   });
 
   it('never runs again once the table was saved — not even over an all-not-mirrored table', () => {
     expect(preselectedSettings({ ...defaults(), tableSaved: true }, FRAN)).toBeNull();
   });
 
-  it('waits while no status is known (nothing to save yet)', () => {
+  it('waits while no status is known (nothing to show yet)', () => {
     expect(preselectedSettings(defaults(), {})).toBeNull();
     expect(preselectedSettings(defaults(), { X: [] })).toBeNull();
   });

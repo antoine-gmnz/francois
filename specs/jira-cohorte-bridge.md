@@ -538,8 +538,10 @@ Read by JI-12 (FRAN-39), JI-10 (FRAN-37) and JI-11 (FRAN-38), stacked on this la
 3. **`tableSaved`** (additive on `JiraCohorteSettings`): the contract could not tell *never saved*
    from *saved all not mirrored*. Settings preselects the table (FR-12: EN/FR name, case-insensitive,
    the workflow's casing kept; else the only status of the category, for backlog / working / done
-   only) and saves it once the mapped workflows' names are known; any table edit sets it; the core
-   never clears it. Status names are those `jira_project_statuses` has seen (jira-tickets build note
+   only) and **shows** it as a draft once the mapped workflows' names are known — opening the page
+   never saves it (ship review B1: a mount-time save armed the mirror with no user action). The
+   user saves it with **Save stage map**, or by editing a row on the draft; either sets
+   `tableSaved`, and the core never clears it. Status names are those `jira_project_statuses` has seen (jira-tickets build note
    JI-3/1), so a project with no recent issue offers none until it has some.
 4. **Also posts.** Frame 70 draws the column as text; FR-21 asks for a switch where the group has
    one. Built: review / acceptance / rejected carry a switch in the row; working's is the fourth

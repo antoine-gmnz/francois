@@ -2,21 +2,25 @@
 // `349:34913`, light L70 `349:35867`): the bridge switch in the header, the intro, the stage →
 // status table (cohorte stages mono · a status dropdown fed by the mapped workflows' own names ·
 // also posts), the footer line and the four switches. Rendered only when a mapped project has
-// cohorte detected (the page decides). Every edit saves at once (`jira_saveCohorteSettings`);
+// cohorte detected (the page decides). Every edit saves at once (`jira_saveCohorteSettings`); a
+// never-saved table shows its preselection as a draft that only Save or a row edit persists (FR-12);
 // the mirror (JI-10) reads the saved table at the next stage change, so nothing past is rewritten.
 
 import type { JiraCohorteSettings, StageGroup } from '../../../contract/jira-cohorte-bridge';
 import type { JiraStatusesData } from '../../../contract/jira-tickets';
+import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { SettingsSelect } from '../../ui/Settings';
 import { Switch } from '../../ui/Switch';
-import { type CohorteSectionInfo, setCp1Plan, setStagePost, setStageStatus, STAGE_ROWS, stageOptions, stagePost, stageStatus } from './cohorte-settings';
+import { type CohorteSectionInfo, saveTable, setCp1Plan, setStagePost, setStageStatus, STAGE_ROWS, stageOptions, stagePost, stageStatus } from './cohorte-settings';
 import './jira.css';
 
 export type CohorteUpdate = (s: JiraCohorteSettings) => JiraCohorteSettings;
 
 export interface JiraCohorteProps {
   settings: JiraCohorteSettings;
+  /** FR-12: the table as shown — the first-use preselection while it was never saved. */
+  draftOf: CohorteUpdate;
   info: CohorteSectionInfo;
   /** Null when not read (signed out, failed): each dropdown then offers its saved name only. */
   statuses: JiraStatusesData | null;
@@ -37,8 +41,12 @@ function intro(info: CohorteSectionInfo): string {
   );
 }
 
-export default function JiraCohorte({ settings, info, statuses, error, onSave }: JiraCohorteProps): JSX.Element {
+export default function JiraCohorte({ settings, draftOf, info, statuses, error, onSave }: JiraCohorteProps): JSX.Element {
   const on = settings.enabled;
+  const shown = draftOf(settings);
+  const pending = !settings.tableSaved && shown !== settings;
+  // A row edit saves the table as shown (the user saw the draft and changed it).
+  const onTable = (update: CohorteUpdate) => onSave((s) => update(draftOf(s)));
   const byProject = statuses?.byProject ?? null;
   return (
     <section className="jira-settings__section" aria-label="With cohorte">
@@ -60,9 +68,17 @@ export default function JiraCohorte({ settings, info, statuses, error, onSave }:
               <span role="columnheader">Also posts</span>
             </div>
             {STAGE_ROWS.map((row) => (
-              <StageRowView key={row.group} settings={settings} group={row.group} byProject={byProject} onSave={onSave} />
+              <StageRowView key={row.group} settings={shown} group={row.group} byProject={byProject} onSave={onSave} onTable={onTable} />
             ))}
           </div>
+          {pending && (
+            <div className="jira-stages__draft">
+              <span className="jira-settings__hint">Preselected from your workflows’ names. Nothing is mirrored until you save this map.</span>
+              <Button variant="primary" onClick={() => onTable(saveTable)}>
+                Save stage map
+              </Button>
+            </div>
+          )}
           <p className="jira-settings__hint">
             Many stages, one status: Francois writes Jira only when the mapped status actually changes — the autopilot’s rounds never touch it. A
             status your workflow does not have is skipped, never guessed. Mirroring happens while Francois runs with that project open.
@@ -105,11 +121,13 @@ function StageRowView({
   group,
   byProject,
   onSave,
+  onTable,
 }: {
   settings: JiraCohorteSettings;
   group: StageGroup;
   byProject: JiraStatusesData['byProject'] | null;
   onSave: (update: CohorteUpdate) => void;
+  onTable: (update: CohorteUpdate) => void;
 }): JSX.Element {
   const row = STAGE_ROWS.find((r) => r.group === group)!;
   const status = stageStatus(settings, group);
@@ -133,7 +151,7 @@ function StageRowView({
           value={status ?? ''}
           onChange={(e) => {
             const next = e.target.value || null;
-            onSave((s) => setStageStatus(s, group, next));
+            onTable((s) => setStageStatus(s, group, next));
           }}
         >
           <option value="">not mirrored</option>

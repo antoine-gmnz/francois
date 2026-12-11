@@ -288,6 +288,15 @@
   align-items: center;
   gap: var(--space-8);
 }
+/* FR-12: the first-use preselection is a draft until the user saves it. */
+.jira-stages__draft {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+}
+
 .jira-stages {
   display: flex;
   flex-direction: column;
