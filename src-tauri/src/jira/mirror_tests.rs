@@ -238,6 +238,30 @@ fn a_manual_move_is_left_alone_until_the_next_group_change() {
     assert_eq!(writes_called(&j), vec!["transition 10042 to-In Review"]);
 }
 
+/// jira-tickets §7 *moved* (L8's gate on the live issue's project): a ticket moved since to
+/// another project — unmapped, or not the project its cohorte key names — gets no mirror write.
+#[test]
+fn a_ticket_moved_to_another_project_is_never_written() {
+    for moved_to in ["DOC", "FRAN"] {
+        let mut j = jira("In Progress", &[]);
+        j.issues.get_mut(KEY).unwrap().project_key = moved_to.into();
+        let mut s = settings();
+        s.mappings.push(JiraProjectMapping {
+            jira_project_key: "FRAN".into(),
+            project_id: "p2".into(),
+            base_branch: None,
+        });
+        let mut l = linked("pr");
+        l.pr = Some("https://x/pr/1".into());
+        let mut m = memo(StageGroup::Working, Some("In Progress"));
+        let out = reconcile(&j, &s, &table(), std::slice::from_ref(&l), &mut m, 1).0;
+        assert!(writes_called(&j).is_empty(), "{moved_to}");
+        assert_eq!(out[0].writes[0].reason, Some(WriteReason::NotMapped));
+        assert!(!out[0].pending);
+        assert_eq!(m[KEY].last_group, StageGroup::Review, "the group moves on");
+    }
+}
+
 #[test]
 fn a_ticket_moved_ahead_by_hand_is_never_moved_back() {
     // Someone moved it to Done in Jira while cohorte is still at review.

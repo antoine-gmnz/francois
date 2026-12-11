@@ -362,6 +362,24 @@ pub fn reconcile(
                 error: Some(e.clone()),
                 at: now,
             }),
+            // jira-tickets §7 *moved*: gate on the LIVE issue's project, never the key cohorte
+            // carries — a ticket moved to another project (mapped or not) is not mirrored.
+            Ok(issue)
+                if !same(&issue.project_key, super::project_of(&l.key))
+                    || settings.project_for(&issue.project_key).is_none() =>
+            {
+                writes_out.push(JiraWriteResult {
+                    kind: if status_changes {
+                        super::JiraWriteKind::MirrorTransition
+                    } else {
+                        super::JiraWriteKind::MirrorComment
+                    },
+                    outcome: WriteOutcome::Skipped,
+                    reason: Some(super::WriteReason::NotMapped),
+                    error: None,
+                    at: now,
+                });
+            }
             Ok(issue) => {
                 next.issue_id = Some(issue.id.clone());
                 if let (true, Some(t)) = (status_changes, &target) {
