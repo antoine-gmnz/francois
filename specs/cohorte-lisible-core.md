@@ -2,7 +2,7 @@
 id: cohorte-lisible-core
 feature_id: cohorte-lisible-core
 title: Cohorte lisible — contract + core for stages/decisions (CL-7) and Open log / Open the spec (CL-8)
-status: in-progress
+status: in-review
 branch: feat/fran-75-contract-core
 created: 2026-12-11
 depends_on: [cohorte-native-v4, cohorte-drive-control, wsl-filesystem, ctrl-click-links]

@@ -5,7 +5,7 @@ title: Cohorte lisible — readable agent output (CL-3) and a three-compartment 
 status: in-review
 branch: feat/fran-75-feature-view
 created: 2026-12-11
-depends_on: [cohorte-native-v4, cohorte-drive-control, jira-cohorte-bridge]
+depends_on: [cohorte-native-v4, cohorte-drive-control, cohorte-abandon, jira-cohorte-bridge]
 reviewed_base:
 reviewed_digest:
 design_files:
@@ -31,7 +31,8 @@ on the left; the ticket card and the Run box on a 300px right column.
 - **Goals**: lines a person can read at a glance with no line lost; the ticket's need and criteria
   visible beside the run; a ticket that has not been taken yet opens on its card, not on an empty pane.
 - **Non-goals**: no contract change (the tail stays `CohorteDrive.tail: string[]`); no redesign of the
-  waiting card; no "Open log" action (the mock shows one, no ticket asks for it, and no API opens a file);
+  waiting card; no "Open log" action (the mock shows one; `cohorte_open` of cohorte-lisible-core
+  can open it, and the button is CL-8's front story);
   the session panel's compact use is CL-6.
 
 ## 3. Flows
@@ -73,7 +74,8 @@ on the left; the ticket card and the Run box on a 300px right column.
 ### CL-4 — three compartments
 
 - **FR-6** Two columns: left = waiting card (unchanged component) or the "Now" block, then the agent
-  output; right (300px) = ticket card, then Run box, then drive controls. The plan, runs, decisions and
+  output; right (300px) = ticket card, then Run box, then drive controls, then
+  the Abandon… / Take over… offer (cohorte-abandon FR-3). The plan, runs, decisions and
   the run transcript stay below the agent output in the left column (not in the mock; not removed).
 - **FR-7** Ticket card: tags type / priority / size (size `?` hidden); **Need** (`ticket.need`, clamped to
   3 lines); **Acceptance criteria · N** (`ticket.criteria`, numbered, first 3, then

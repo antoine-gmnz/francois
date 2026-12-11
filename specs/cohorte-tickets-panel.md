@@ -5,7 +5,7 @@ title: Cohorte Tickets — summary panel on the right, CP0 inside it (FRAN-80 ·
 status: in-review
 branch: feat/fran-75-tickets
 created: 2026-12-11
-depends_on: [cohorte-native-v4]
+depends_on: [cohorte-native-v4, cohorte-abandon]
 design_files: ["https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV/?node-id=421-45514"]
 ---
 
@@ -61,14 +61,14 @@ Rows read on two levels and a "Waiting on you" group opens the list. The CP0 dec
   window-wide, so the roster, another pane or a modal keep their arrows and Enter. Keys typed into
   a typing target (`isTypingTarget`) are ignored; Enter on a focused button/link belongs to it (so
   Enter in the `yes` field confirms, and Enter on *Take* takes).
-- **FR-7** Panel: id, tags (type · priority · size), title, *Take* (backlog only) / *Open ⏎* (with a
-  feature), the CP0 card for `validate`, **Need**, **Acceptance criteria · n** (numbered), and
+- **FR-7** Panel: id, tags (type · priority · size), title, *Take* (backlog only) / *Abandon…* or *Take over…* (cohorte-abandon's
+  offer, its confirm strip under the buttons; not in the mock) / *Open ⏎* (with a feature), the CP0 card for `validate`, **Need**, **Acceptance criteria · n** (numbered), and
   Requester / Parent / Updated (Parent omitted when null; Need/criteria omitted when empty).
 - **FR-8** CP0 card: « Validate this ticket », one line of context, *Move to backlog…*
-  (attention — the only filled button), *Reject…* (ghost), hint `confirm by typing yes`. Both start
+  (attention — the only filled button of the card), *Reject…* (ghost), hint `confirm by typing yes`. Both start
   the existing person-only confirmation (`startConfirm` → `cp0`); the `ConfirmStrip` mounts in the
   card only when the open confirmation is a `cp0` for that ticket. No confirm button.
-- **FR-9** Changing the selection while a CP0 strip is open unmounts the strip, which cancels the
+- **FR-9** Changing the selection while a confirm strip (CP0 or Abandon…) is open unmounts the strip, which cancels the
   confirmation (ConfirmStrip's existing rule: nothing runs unseen). Nothing was applied.
 
 ## 5. API contract

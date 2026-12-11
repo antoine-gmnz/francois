@@ -224,7 +224,7 @@ action, `Esc` = blur (gate-keys reuse); `n` in the Tickets list = New ticket.
 - **FR-33 [front] Tickets list** (main-pane tab `cohorte:<root>`, palette "Cohorte: Tickets"): rows
   grouped by Cohorte status (`validate · backlog · framing · building · checkpoint · pr · acceptance ·
   done`, `discussion`/`rejected` collapsed), each with id, title, type, priority, feature phase and
-  a waiting badge. Row actions: **Take** (backlog), **Open** (feature view). **New ticket** opens a
+  a waiting badge. *(Layout, rows and CP0 amended by `cohorte-tickets-panel`.)* Row actions: **Take** (backlog), **Open** (feature view). **New ticket** opens a
   sheet (title, need, type, criteria) → `ticket create --status validate`.
 - **FR-34 [front] Feature view** (`cohorte:<root>/<ticket>`), layout from Figma `26 · Cohorte / Run
   view` (156:15293): header (title, ticket, a **status pill** — Waiting on you · Lead is working ·
@@ -237,7 +237,7 @@ action, `Esc` = blur (gate-keys reuse); `n` in the Tickets list = New ticket.
   state — a run still marked running on a finished feature reads *stopped*), the **decisions**
   (who chose what, when), and an aside with the drive's log and the facts (phase, branch, worktree,
   PR, cost, started, updated). Sections without data are not drawn. Amended 2026-12-07
-  (`feat/cohorte-ticket-screen`).
+  (`feat/cohorte-ticket-screen`); layout amended 2026-12-11 by `cohorte-readable`.
 - **FR-35 [front] Roster**: a session linked to a waiting feature goes under WAITING ON YOU with the
   ask ("T-42 · CP2 question"); waiting features with no linked session appear as a project-level row
   in the same group. No inline Allow/Deny for Cohorte rows (answers need text or a typed confirmation).
