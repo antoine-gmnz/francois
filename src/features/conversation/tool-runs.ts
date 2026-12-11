@@ -75,3 +75,31 @@ function mergeToolRun(acc: ToolConversationBlock, b: ToolConversationBlock): Too
       : (b.meta ?? acc.meta);
   return meta !== undefined ? { ...b, meta } : { ...b };
 }
+
+// ---------- FRAN-45 (TC-4): the step thread's words ----------
+
+/** Tools whose in-flight step is a command being run rather than a file being touched. */
+const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
+
+/**
+ * The verb a step row leads with. A settled step is named by its tool
+ * (`Read`, `Edit`); a shell command still in flight says `Running`, which is
+ * what the reader actually wants to know about it (Figma "Step / Running").
+ */
+export function stepVerb(tool: string, live: boolean): string {
+  return live && SHELL_TOOLS.has(tool) ? 'Running' : tool;
+}
+
+/**
+ * The clock a running step shows at its right edge: `0:12`, `12:04`,
+ * `1:02:03`. Minutes unpadded — the figure sits in a column of `176 lines` and
+ * `+11 −6`, where a leading zero is noise.
+ */
+export function formatStepElapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const s = total % 60;
+  const m = Math.floor(total / 60) % 60;
+  const h = Math.floor(total / 3600);
+  const pad = (x: number) => String(x).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${Math.floor(total / 60)}:${pad(s)}`;
+}

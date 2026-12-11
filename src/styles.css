@@ -11,6 +11,8 @@
    ever matched INLINE animations. */
 html[data-hidden='1'] [style*='animation'],
 html[data-hidden='1'] .live-dot::before,
+html[data-hidden='1'] .toolrow--live .toolrow__dot::before,
+html[data-hidden='1'] .toolrow--live .toolrow__name::after,
 html[data-hidden='1'] .status-dot--pulsing::before,
 html[data-hidden='1'] .status-dot--pulsing,
 html[data-hidden='1'] .provider-mark--live *,

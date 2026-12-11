@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { StepDetail, StepOutput } from '../../../contract/command-inspect';
 import {
+  editDiffBody,
   formatStepClock,
   formatStepDuration,
+  numberDiffLines,
   splitOutputLines,
   stepHeaderGroups,
   stepOutcome,
   stepOutputFooter,
   stepOutputTotals,
+  stepRowTitle,
   stepRuntimeLabel,
+  stepTiming,
   visibleStepOutputLines,
 } from './step-detail';
 
@@ -242,5 +246,75 @@ describe('stepOutputFooter', () => {
       count: 27,
       showAllLink: true,
     });
+  });
+});
+
+// FRAN-46 (TC-5): the detail lost its header — the clock and duration it
+// carried move to the step row's tooltip.
+describe('stepTiming', () => {
+  it('is the wall clock alone while no duration is known', () => {
+    expect(stepTiming(STARTED_AT)).toBe('12:06:41');
+  });
+
+  it('adds the duration once it is known', () => {
+    expect(stepTiming(STARTED_AT, 4_200)).toBe('12:06:41 · 4.2s');
+  });
+
+  it('is null when the block carries no stamp', () => {
+    expect(stepTiming(undefined, 4_200)).toBeNull();
+  });
+});
+
+describe('stepRowTitle', () => {
+  it('puts the timing under the full call', () => {
+    expect(stepRowTitle('Edit src/a.ts', '12:06:41 · 4.2s')).toBe('Edit src/a.ts\n12:06:41 · 4.2s');
+  });
+
+  it('is the full call alone without timing', () => {
+    expect(stepRowTitle('Edit src/a.ts', null)).toBe('Edit src/a.ts');
+  });
+});
+
+// FRAN-46: a unified diff gains a line-number gutter read off its hunk
+// headers; the file headers drop (the step row already names the file).
+describe('numberDiffLines', () => {
+  it('numbers context and additions on the new side, removals on the old', () => {
+    const lines = numberDiffLines([
+      { kind: 'header', text: '--- a/x.ts' },
+      { kind: 'header', text: '+++ b/x.ts' },
+      { kind: 'hunk', text: '@@ -41,3 +41,4 @@' },
+      { kind: 'context', text: ' const a = 1' },
+      { kind: 'remove', text: '-  const p = b()' },
+      { kind: 'add', text: '+  const c = d()' },
+      { kind: 'add', text: '+  const p = c ?? b()' },
+      { kind: 'context', text: ' return p' },
+    ]);
+    expect(lines).toEqual([
+      { kind: 'hunk', text: '@@ -41,3 +41,4 @@' },
+      { kind: 'context', text: 'const a = 1', no: 41 },
+      { kind: 'remove', text: '  const p = b()', no: 42 },
+      { kind: 'add', text: '  const c = d()', no: 42 },
+      { kind: 'add', text: '  const p = c ?? b()', no: 43 },
+      { kind: 'context', text: 'return p', no: 44 },
+    ]);
+  });
+
+  it('leaves lines before any hunk header unnumbered', () => {
+    expect(numberDiffLines([{ kind: 'context', text: ' x' }])).toEqual([{ kind: 'context', text: 'x' }]);
+  });
+});
+
+describe('editDiffBody', () => {
+  it('drops the path header a Claude edit diff leads with', () => {
+    expect(
+      editDiffBody([
+        { kind: 'header', text: 'src/a.ts' },
+        { kind: 'remove', text: 'a' },
+        { kind: 'add', text: 'b' },
+      ]),
+    ).toEqual([
+      { kind: 'remove', text: 'a' },
+      { kind: 'add', text: 'b' },
+    ]);
   });
 });
