@@ -19,9 +19,9 @@ export interface AbandonControlProps {
   state: CohorteFeatureState;
   /** a WaitingCard for this feature is on screen (it mounts the strip, and may carry the move itself) */
   cardShown: boolean;
-  /** mount the confirmation strip here — false where the host already mounts it (ticket row, waiting card) */
+  /** mount the confirmation strip here — false where the host already mounts it (ticket summary, waiting card) */
   ownsStrip: boolean;
-  /** the tickets list: no hint line, just the button */
+  /** the tickets' summary panel: no hint line, just the button */
   compact?: boolean;
 }
 

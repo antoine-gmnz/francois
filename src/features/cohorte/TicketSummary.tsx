@@ -1,5 +1,5 @@
 // cohorte-tickets-panel (FRAN-80, CL-5) — the ticket summary the Tickets list shows on its right:
-// id + tags, title, Take / Open, the CP0 decision card of a `validate` ticket (with its confirm
+// id + tags, title, Take / Abandon… / Open, the CP0 decision card of a `validate` ticket (with its confirm
 // strip), Need, acceptance criteria and Requester / Parent / Updated. Reusable for any ticket.
 
 import { ShieldCheck } from 'lucide-react';
@@ -8,6 +8,7 @@ import type { CohorteTicket } from '../../../contract/cohorte-native-v4';
 import { useCohorteStore } from '../../lib/cohorteStore';
 import { Button } from '../../ui/Button';
 import { Tag } from '../../ui/Tag';
+import AbandonControl from './AbandonControl';
 import { openFeature, startConfirm } from './actions';
 import ConfirmStrip from './ConfirmStrip';
 import { clock } from './feature-detail';
@@ -18,6 +19,12 @@ import './tickets-panel.css';
 export default function TicketSummary({ root, row, onTake }: { root: string; row: TicketRow; onTake: (t: CohorteTicket) => void }): JSX.Element {
   const { ticket, feature } = row;
   const busy = useCohorteStore((s) => s.busy[`${root}\u0000${ticket.id}`] === true);
+  // cohorte-abandon: the strip is mounted here, not in AbandonControl, so Cohorte's result stays
+  // readable after the poll that moved the feature. A CP0 confirmation has its own in Cp0Card.
+  const stripOpen = useCohorteStore((s) => {
+    const c = s.confirms[root];
+    return c?.ticket === ticket.id && c.decision.kind !== 'cp0';
+  });
   return (
     <article className="ticket-summary" aria-label={`Ticket ${ticket.id}`}>
       <div className="ticket-summary__head">
@@ -36,6 +43,7 @@ export default function TicketSummary({ root, row, onTake }: { root: string; row
               Take
             </Button>
           )}
+          {feature && <AbandonControl root={root} state={feature} cardShown={false} ownsStrip={false} compact />}
           {feature && (
             <Button size="sm" variant="secondary" shortcut="⏎" onClick={() => openFeature(root, ticket.id)}>
               Open
@@ -43,6 +51,7 @@ export default function TicketSummary({ root, row, onTake }: { root: string; row
           )}
         </div>
       )}
+      {stripOpen && <ConfirmStrip root={root} />}
       <Cp0Card root={root} ticket={ticket.id} validate={ticket.status === 'validate'} />
       {ticket.need.trim() && (
         <section className="ticket-summary__section">

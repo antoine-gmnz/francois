@@ -124,7 +124,7 @@ export default function TicketsView({ root }: { root: string }): JSX.Element {
           })}
         </div>
         <aside className="tickets-split__panel scz" aria-label="Ticket summary">
-          {selected ? <TicketSummary root={root} row={selected} onTake={take} /> : <EmptyPane>Select a ticket to read it here.</EmptyPane>}
+          {selected ? <TicketSummary key={selected.ticket.id} root={root} row={selected} onTake={take} /> : <EmptyPane>Select a ticket to read it here.</EmptyPane>}
         </aside>
       </div>
     </div>
