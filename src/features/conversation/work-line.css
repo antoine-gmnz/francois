@@ -1,0 +1,136 @@
+/* FRAN-60 (TC-12, Figma T2 · "Work summary (folded)" 391:41186) — Focus's one
+   line of finished work: ▸ · step dots · "Worked 1m 12s" · what it did · the
+   delta at the right edge. One --bg-card surface, 8px radius, no border — the
+   same surface an open step uses, so the line reads as "the steps, closed". */
+.workline {
+  display: flex;
+  flex-direction: column;
+}
+.workline__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-width: 0;
+  width: 100%;
+  padding: var(--space-8) var(--space-12) var(--space-8) var(--space-10);
+  border: 0;
+  border-radius: var(--radius-8);
+  background: var(--bg-card);
+  font: var(--type-ui);
+  text-align: left;
+  white-space: nowrap;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.workline__row:hover .workline__worked,
+.workline--open .workline__worked {
+  color: var(--text-primary);
+}
+.workline__row:focus-visible {
+  outline: 1px solid var(--border-focus);
+  outline-offset: 2px;
+}
+.workline__caret {
+  flex-shrink: 0;
+  font-size: var(--font-size-11);
+  color: var(--text-muted);
+  transition: transform 240ms var(--ease-calm);
+}
+.workline--open .workline__caret {
+  transform: rotate(90deg);
+}
+/* The step dots preview how many steps folded: 5px, 3px apart, faint — the
+   thread's own dot, laid flat. Capped in transcript-fold.ts (MAX_WORK_DOTS). */
+.workline__dots {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 3px;
+}
+.workline__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+.workline__worked {
+  flex-shrink: 0;
+  font: var(--type-ui-medium);
+  color: var(--text-secondary);
+}
+/* The one part that gives way on a narrow column: the summary ellipses, the
+   count and the delta never do. */
+.workline__parts {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workline__delta {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: var(--space-10);
+  margin-left: auto;
+  font: var(--type-mono);
+}
+.workline__add {
+  color: var(--state-success-text);
+}
+.workline__del {
+  color: var(--state-danger-text);
+}
+
+/* Unfolded: the folded steps, back on their thread, opening on the same 240ms
+   grid-row unfold an open step uses (FRAN-46). */
+.workline__steps {
+  display: grid;
+  grid-template-rows: 1fr;
+  padding-top: var(--space-8);
+  animation: workline-unfold 240ms var(--ease-calm) both;
+}
+.workline__steps-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-height: 0;
+  overflow: hidden;
+}
+@keyframes workline-unfold {
+  from {
+    grid-template-rows: 0fr;
+    padding-top: 0;
+    opacity: 0;
+  }
+}
+
+/* "When a step ends it slides into the work line" (Folding rules): the row it
+   was is kept for WORK_FOLD_MS (useFoldingOut.ts) while its height collapses
+   and it fades — 240ms, --ease-calm. CSS only, one animation per fold; under
+   reduced motion the global rule cuts it to one ~0ms pass and `forwards`
+   leaves it collapsed, so the row simply goes. */
+.work-fold-out {
+  display: grid;
+  grid-template-rows: 1fr;
+  pointer-events: none;
+  animation: work-fold-out 240ms var(--ease-calm) forwards;
+}
+.work-fold-out__inner {
+  min-height: 0;
+  overflow: hidden;
+}
+@keyframes work-fold-out {
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+/* Folding rules · Errors: a failed step stays out of the line, red, with its
+   first error line under its label (19px = dot slot 9 + gap 10). */
+.failed-step__line {
+  padding: 0 0 var(--space-4) 19px;
+  overflow: hidden;
+  font: var(--type-mono);
+  color: var(--state-danger-text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

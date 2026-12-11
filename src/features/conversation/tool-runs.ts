@@ -36,13 +36,44 @@ export function compactBlocks(blocks: ConversationBlock[]): ConversationBlock[] 
       !breaksToolRun(prev) &&
       !breaksToolRun(b)
     ) {
-      out[out.length - 1] = mergeToolRun(prev, b);
+      const merged = mergeToolRun(prev, b);
+      RUN_LENGTH.set(merged, toolRunLength(prev) + 1);
+      out[out.length - 1] = merged;
       continue;
     }
     out.push(b);
   }
   return out;
 }
+
+/**
+ * FRAN-60: how many calls a compacted row stands for. Render-time side table,
+ * keyed by the merged object compactBlocks just built — the contract's block
+ * shape is never widened, and an uncompacted block simply reads 1. Without it
+ * Focus's work line would say "ran 1 command" for three identical `npm test`s.
+ */
+const RUN_LENGTH = new WeakMap<ToolConversationBlock, number>();
+
+export function toolRunLength(b: ToolConversationBlock): number {
+  return RUN_LENGTH.get(b) ?? 1;
+}
+
+/**
+ * FRAN-60: a step that FAILED — never folded, never merged. A Pi block answers
+ * by its status; a Claude block by its explicit tone or, on older blocks, the
+ * exact `error` meta. Codex and Grok carry no tone, so their own WHOLE metas
+ * count too: `failed` (an MCP call, a patch, a Grok card) and `exit N` with
+ * N ≠ 0 (a Codex command) — matched whole, never as words inside a free-form
+ * meta. `cancelled` and `unknown` are not failures: they are amber, and fold.
+ */
+export function isFailedStep(b: ToolConversationBlock): boolean {
+  if (b.execution !== undefined) return b.execution.status === 'failed';
+  if (b.tone !== undefined) return true;
+  return b.meta === 'error' || b.meta === 'failed' || (b.meta !== undefined && FAILED_EXIT_META.test(b.meta));
+}
+
+/** Codex's non-zero exit meta (`exit 1`, `exit -9`); a clean command never says `exit 0`. */
+const FAILED_EXIT_META = /^exit -?(?!0$)\d+$/;
 
 /**
  * Whether this row must stay visible on its own. The two runtimes are read
@@ -59,11 +90,9 @@ function breaksToolRun(b: ToolConversationBlock): boolean {
   // step to in-progress keeps the same `N steps · M done` summary, and merging
   // would drop the newer checklist (and the latest-plan card with it). Same for a row's images (tool-images).
   if (b.plan !== undefined || (b.images?.length ?? 0) > 0) return true;
-  if (b.execution !== undefined) {
-    const { status } = b.execution;
-    return status === 'failed' || status === 'cancelled' || status === 'unknown';
-  }
-  return b.tone !== undefined || b.meta === 'error';
+  if (isFailedStep(b)) return true;
+  const status = b.execution?.status;
+  return status === 'cancelled' || status === 'unknown';
 }
 
 function mergeToolRun(acc: ToolConversationBlock, b: ToolConversationBlock): ToolConversationBlock {

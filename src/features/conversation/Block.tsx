@@ -44,6 +44,7 @@ import { stepRowTitle, stepTiming } from './step-detail';
 import { ToolTarget } from './CodeLinks';
 import { ThinkingBody } from './ThinkingBlock';
 import { arriveClass, arriveStyle, useArrive } from './useArrive';
+import { useFoldPin } from './fold-pin';
 import './conversation.css';
 
 // transcript-perf FR-2: every prop these receive is referentially stable
@@ -248,9 +249,12 @@ function ToolRowImpl({
   // each phase — loader, error, record — is keyed so it grows in on its own.
   const showLoader = useDelayedFlag(loading, LOADER_DELAY_MS);
   const phase = detail ? 'detail' : fetchError ? 'error' : showLoader ? 'loading' : null;
+  // FRAN-60: opening a visible step pins it, so Focus never folds it away under the reader.
+  const pin = useFoldPin();
 
   function handleClick() {
     if (!expandable) return;
+    if (!open) pin?.(b.blockId);
     if (b.execution !== undefined && !b.hasDetail) {
       // Sanitized input/output already rode the block — toggle in place, no fetch.
       setOpen((o) => !o);

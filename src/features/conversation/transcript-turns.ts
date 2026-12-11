@@ -144,6 +144,19 @@ export function turnStartedAt(turn: TranscriptTurn): number | null {
   return null;
 }
 
+/**
+ * FRAN-60: the stamp of the prompt an assistant turn answers — the user turn
+ * right before it — so a live reply (whose blocks carry no stamp yet) times
+ * its work from when it was asked, and keeps that figure across a remount.
+ * Undefined for a prompt, a reply with no prompt before it, or an unstamped one.
+ */
+export function promptStampFor(items: readonly TranscriptItem[], index: number): number | undefined {
+  const item = items[index];
+  const prev = items[index - 1];
+  if (item?.kind !== 'turn' || item.role !== 'assistant' || prev?.kind !== 'turn' || prev.role !== 'user') return undefined;
+  return turnStartedAt(prev) ?? undefined;
+}
+
 /** How recent a prompt's stamp must be for it to count as "just sent". */
 export const FRESH_PROMPT_MS = 2000;
 
