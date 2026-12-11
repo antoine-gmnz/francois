@@ -150,6 +150,8 @@ html[data-hidden='1'] .fr-orbit i {
   --type-body: 400 14px/22.4px var(--font-ui);
   /* FRAN-41: transcript prose (Figma T1 · 360:36195) — a prompt and a reply's text. */
   --type-prose: 400 15px/24px var(--font-ui);
+  /* FRAN-76: a cohorte waiting card's title — the question or the first sentence (Figma C1 · 421:44610). */
+  --type-card-title: 500 16px/22px var(--font-ui);
   --type-ui: 400 13px/18px var(--font-ui);
   --type-ui-medium: 500 13px/18px var(--font-ui);
   --type-ui-strong: 600 13px/18px var(--font-ui);

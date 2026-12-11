@@ -17,6 +17,8 @@ import type {
   CohorteWaiting,
 } from '../../../contract/cohorte-native-v4';
 import type { AppError } from '../../../contract/common';
+import type { ButtonKind } from '../../ui/Button';
+import type { StateKind } from '../../ui/state-kind';
 
 export type CardKind = CohorteCheckpointKind | 'lead' | 'merge' | 'elsewhere' | 'failed' | 'other' | 'none';
 export type ActionTier = 'primary' | 'secondary' | 'danger';
@@ -70,22 +72,132 @@ export function cardKind(state: CohorteFeatureState): CardKind {
   }
 }
 
-export function cardLabel(kind: CardKind): string {
+/** FRAN-76 (CL-1 FR-1) — the card's heading in plain words, and the state glyph before it. */
+export interface CardHeading {
+  label: string;
+  icon: Extract<StateKind, 'question' | 'approval' | 'failed' | 'idle'>;
+}
+
+export function cardHeading(kind: CardKind): CardHeading {
   switch (kind) {
-    case 'elsewhere':
-      return 'DRIVEN ELSEWHERE';
-    case 'failed':
-      return 'FAILED';
     case 'lead':
-      return 'WAITING ON YOU · LEAD';
+      return { label: 'The lead asks', icon: 'question' };
+    case 'cp0':
+      return { label: 'Checkpoint 0 · the ticket', icon: 'approval' };
+    case 'cp1':
+      return { label: 'Checkpoint 1 · the plan', icon: 'approval' };
+    case 'cp2':
+      return { label: 'Checkpoint 2 · a question', icon: 'question' };
+    case 'cp3':
+      return { label: 'Checkpoint 3 · the review', icon: 'approval' };
+    case 'cp4':
+      return { label: 'Checkpoint 4 · acceptance', icon: 'approval' };
     case 'merge':
-      return 'WAITING ON YOU · MERGE';
-    case 'other':
+      return { label: 'Ready to merge', icon: 'approval' };
+    case 'elsewhere':
+      return { label: 'Driven elsewhere', icon: 'idle' };
+    case 'failed':
+      return { label: 'Failed', icon: 'failed' };
     case 'none':
-      return 'WAITING ON YOU';
-    default:
-      return `WAITING ON YOU · ${kind.toUpperCase()}`;
+      return { label: 'Waiting on you', icon: 'idle' };
+    case 'other':
+      return { label: 'Waiting on you', icon: 'approval' };
   }
+}
+
+/** The phase written in grey after the label — not when it only repeats the checkpoint (`checkpoint`, `cp2`). */
+export function phaseNote(phase: string | null | undefined): string | null {
+  const p = (phase ?? '').trim();
+  return p === '' || p === 'checkpoint' || /^cp[0-4]$/i.test(p) ? null : p;
+}
+
+// A sentence ends at . ? ! (closing quotes/brackets allowed after) followed by whitespace or the end,
+// so `4.3.0` or `src/a.ts` inside a sentence never cuts it.
+function sentences(text: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (!'.?!'.includes(text[i])) continue;
+    let j = i + 1;
+    while (j < text.length && '.?!"\'”’)]'.includes(text[j])) j++;
+    if (j === text.length || /\s/.test(text[j])) {
+      out.push(text.slice(start, j).trim());
+      start = j;
+      i = j - 1;
+    }
+  }
+  const rest = text.slice(start).trim();
+  if (rest) out.push(rest);
+  return out.filter(Boolean);
+}
+
+const ASKS_PREFIX = /^[\w-]+ asks:\s*/i;
+const LEADING_DASH = /^[—–-]+\s*/;
+
+/**
+ * FRAN-76 (CL-1 FR-2) — Cohorte's reason cut into a title (the first question, else the
+ * first sentence) and the rest as context. One sentence = no context.
+ */
+export function splitReason(text: string | null | undefined): { title: string; context: string | null } {
+  const t = (text ?? '').trim().replace(ASKS_PREFIX, '');
+  if (!t) return { title: '', context: null };
+  const parts = sentences(t);
+  const asked = parts.findIndex((p) => /\?["'”’)\]]*$/.test(p));
+  const at = asked >= 0 ? asked : 0;
+  const context = parts
+    .filter((_, i) => i !== at)
+    .join(' ')
+    .replace(LEADING_DASH, '')
+    .trim();
+  return { title: parts[at], context: context || null };
+}
+
+/** The reason the card shows: the waiting reason, else the open checkpoint's. */
+export function cardReason(state: CohorteFeatureState): string | null {
+  return state.waiting.reason || state.feature.checkpoint?.reason || null;
+}
+
+/** FRAN-76 (CL-1 FR-4) — the rule written left of the buttons in the answer zone. */
+export function noteRule(kind: CardKind): string | null {
+  switch (kind) {
+    case 'lead':
+      return 'Required — the lead reads it as-is';
+    case 'cp1':
+      return 'Required for Approve and for Correct — Cohorte keeps them as your validation';
+    case 'cp2':
+      return 'Required — the chosen option is sent first, your words after it';
+    default:
+      return null;
+  }
+}
+
+/** FRAN-76 (CL-1 FR-5) — the answer to a card that waits on you is the violet `attention` button. */
+export function buttonKind(kind: CardKind, action: CardAction): ButtonKind {
+  if (action.tier !== 'primary') return action.tier;
+  return kind === 'failed' || kind === 'elsewhere' || kind === 'none' ? 'primary' : 'attention';
+}
+
+/** FRAN-76 (CL-1 FR-4) — display order, the answer rightmost: "…" confirms, then relays, then the primary. */
+export function orderActions(actions: readonly CardAction[]): CardAction[] {
+  const rank = (a: CardAction) => (a.tier === 'primary' ? 2 : a.run.mode === 'confirm' ? 0 : 1);
+  return [...actions].sort((a, b) => rank(a) - rank(b));
+}
+
+/** FRAN-76 (CL-1 FR-7) — the action the `yes` hint sits beside: the first "…" one, if any. */
+export function confirmHintBefore(actions: readonly CardAction[]): string | null {
+  return actions.find((a) => a.run.mode === 'confirm')?.id ?? null;
+}
+
+/** FRAN-76 (CL-1 FR-6) — `waiting 6m` since the checkpoint opened; `null` without a date. */
+export function waitingAge(state: CohorteFeatureState, now: number): string | null {
+  const opened = state.feature.checkpoint?.openedAt;
+  const t = opened ? Date.parse(opened) : NaN;
+  if (Number.isNaN(t)) return null;
+  const s = Math.max(0, Math.floor((now - t) / 1000));
+  if (s < 60) return `waiting ${s}s`;
+  if (s < 3600) return `waiting ${Math.floor(s / 60)}m`;
+  if (s < 86_400) return `waiting ${Math.floor(s / 3600)}h`;
+  return `waiting ${Math.floor(s / 86_400)}d`;
 }
 
 /** The short ask a roster row carries ("T-42 · CP2 question"). */

@@ -119,6 +119,165 @@
   color: var(--state-danger-text);
 }
 
+/* ---------- FRAN-76 (CL-1): heading, title + context, the answer zone ---------- */
+
+.cohorte-card__heading {
+  font: var(--type-ui-medium);
+  color: var(--state-attention-text);
+}
+.cohorte-card--elsewhere .cohorte-card__heading,
+.cohorte-card--none .cohorte-card__heading {
+  color: var(--text-muted);
+}
+.cohorte-card--failed .cohorte-card__heading {
+  color: var(--state-danger-text);
+}
+.cohorte-card__phase {
+  font: var(--type-small);
+  color: var(--text-muted);
+}
+.cohorte-card__head-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-left: auto;
+}
+.cohorte-card__age {
+  font: var(--type-mono-small);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.cohorte-card__title {
+  margin: 0;
+  font: var(--type-card-title);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.cohorte-card--compact .cohorte-card__title {
+  font: var(--type-ui-strong);
+}
+.cohorte-card__context {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+}
+.cohorte-card__answer {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+}
+.cohorte-card__answer:focus-within {
+  border-color: var(--line-default);
+}
+.cohorte-card__answer .cohorte-card__reply {
+  border: none;
+  background: transparent;
+}
+.cohorte-card__answer-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-8);
+  padding: var(--space-6) var(--space-8) var(--space-8) var(--space-10);
+}
+.cohorte-card__rule {
+  flex: 1 1 12em;
+  min-width: 0;
+  font: var(--type-small);
+  color: var(--text-faint);
+}
+.cohorte-card__actions--end {
+  justify-content: flex-end;
+}
+.cohorte-card__yes-hint {
+  font: var(--type-small);
+  color: var(--text-faint);
+}
+
+/* ---------- FRAN-77 (CL-2): a CP2 question's options as choices ---------- */
+
+.cohorte-choices,
+.cohorte-choices__question,
+.cohorte-choices__options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.cohorte-choices__options {
+  gap: var(--space-4);
+}
+.cohorte-choices__title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+}
+.cohorte-choices__tag {
+  flex-shrink: 0;
+}
+.cohorte-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-10);
+  width: 100%;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font: var(--type-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.cohorte-choice:hover:not(:disabled) {
+  border-color: var(--line-default);
+  color: var(--text-primary);
+}
+.cohorte-choice:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--line-default);
+}
+.cohorte-choice:disabled {
+  cursor: default;
+}
+.cohorte-choice--on {
+  border-color: var(--state-attention);
+  background: var(--bg-selected);
+  color: var(--text-primary);
+}
+.cohorte-choice__radio,
+.cohorte-choice__box {
+  margin-top: 1px;
+}
+.cohorte-choice--on .cohorte-choice__radio,
+.cohorte-choice--on .cohorte-choice__box {
+  color: var(--state-attention);
+}
+.cohorte-choice__box {
+  width: 16px;
+  line-height: 16px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.cohorte-choice__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.cohorte-choice__label {
+  font: var(--type-ui-medium);
+  overflow-wrap: anywhere;
+}
+.cohorte-choice__desc {
+  font: var(--type-small);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
 /* ---------- in-card confirmation strip (FR-32) ---------- */
 
 .cohorte-confirm {
