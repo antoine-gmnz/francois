@@ -20,7 +20,7 @@
 
 /* ---------- rows ---------- */
 
-.ticket-row {
+.cohorte-ticket-row {
   display: flex;
   align-items: center;
   gap: var(--space-8);
@@ -28,47 +28,47 @@
   border-radius: var(--radius-md);
   cursor: pointer;
 }
-.ticket-row:hover {
+.cohorte-ticket-row:hover {
   background: var(--bg-raised);
 }
-.ticket-row--selected,
-.ticket-row--selected:hover {
+.cohorte-ticket-row--selected,
+.cohorte-ticket-row--selected:hover {
   background: var(--bg-selected);
 }
-.ticket-row__dot {
+.cohorte-ticket-row__dot {
   width: 6px;
   height: 6px;
   flex-shrink: 0;
   border-radius: 50%;
   background: var(--state-attention);
 }
-.ticket-row__dot--off {
+.cohorte-ticket-row__dot--off {
   background: transparent;
 }
-.ticket-row__text {
+.cohorte-ticket-row__text {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   flex: 1;
   min-width: 0;
 }
-.ticket-row__title {
+.cohorte-ticket-row__title {
   color: var(--text-primary);
 }
-.ticket-row__sub {
+.cohorte-ticket-row__sub {
   font: var(--type-small);
   color: var(--text-faint);
 }
-.ticket-row__id {
+.cohorte-ticket-row__id {
   font: var(--type-mono-small);
 }
-.ticket-row__line--attention {
+.cohorte-ticket-row__line--attention {
   color: var(--state-attention-text);
 }
-.ticket-row__line--running {
+.cohorte-ticket-row__line--running {
   color: var(--state-running);
 }
-.ticket-row__tags {
+.cohorte-ticket-row__tags {
   display: flex;
   flex-shrink: 0;
   gap: var(--space-4);

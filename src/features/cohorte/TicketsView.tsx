@@ -136,21 +136,21 @@ function Row({ row, selected, onSelect }: { row: TicketRow; selected: boolean; o
   const { ticket } = row;
   return (
     <div
-      className={`ticket-row${selected ? ' ticket-row--selected' : ''}`}
+      className={`cohorte-ticket-row${selected ? ' cohorte-ticket-row--selected' : ''}`}
       role="option"
       aria-selected={selected}
       data-ticket={ticket.id}
       onClick={onSelect}
     >
-      <span className={`ticket-row__dot${row.waiting ? '' : ' ticket-row__dot--off'}`} aria-hidden />
-      <span className="ticket-row__text">
-        <span className="ticket-row__title truncate">{ticket.title}</span>
-        <span className="ticket-row__sub truncate">
-          <code className="ticket-row__id">{ticket.id}</code>
-          <span className={`ticket-row__line ticket-row__line--${row.tone}`}> · {row.line}</span>
+      <span className={`cohorte-ticket-row__dot${row.waiting ? '' : ' cohorte-ticket-row__dot--off'}`} aria-hidden />
+      <span className="cohorte-ticket-row__text">
+        <span className="cohorte-ticket-row__title truncate">{ticket.title}</span>
+        <span className="cohorte-ticket-row__sub truncate">
+          <code className="cohorte-ticket-row__id">{ticket.id}</code>
+          <span className={`cohorte-ticket-row__line cohorte-ticket-row__line--${row.tone}`}> · {row.line}</span>
         </span>
       </span>
-      <span className="ticket-row__tags">
+      <span className="cohorte-ticket-row__tags">
         <Tag>{ticket.type}</Tag>
         {ticket.priority === 'high' && <Tag>high</Tag>}
       </span>
