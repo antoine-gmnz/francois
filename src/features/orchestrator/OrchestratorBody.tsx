@@ -11,6 +11,7 @@ import { TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ClaudeRuntime, SessionMeta } from '../../../contract/common';
 import { DEFAULT_ACCOUNT_ID, type AccountId } from '../../../contract/multi-account';
+import { plannedStepProvider } from '../../lib/account-provider';
 import { orchestratorCreate } from '../../lib/api';
 import { useDismiss } from '../../lib/hooks/useDismiss';
 import { useModelCatalog } from '../../lib/hooks/useModelCatalog';
@@ -18,6 +19,7 @@ import { useMounted } from '../../lib/hooks/useMounted';
 import { useStore } from '../../lib/store';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
+import { ProviderMark } from '../../ui/ProviderMark';
 import { Switch } from '../../ui/Switch';
 import { DefaultChip, MenuOption } from './DefaultChip';
 import { LimitSteppers } from './LimitSteppers';
@@ -206,6 +208,8 @@ export function OrchestratorBody({
             <div ref={scopeRef} className={errors.scope ? 'orch-form__scope orch-form__scope--invalid' : 'orch-form__scope'} aria-labelledby="orch-form-scope-label">
               {form.scope.map((id) => (
                 <span key={id} className="orch-form__scope-chip">
+                  {/* FRAN-56: the runtime this project's spawned sessions will run on — its default account. */}
+                  <ProviderMark provider={plannedStepProvider(projects, accounts, id)} size={12} />
                   <span className="orch-form__scope-name">{projectName(id)}</span>
                   <button
                     type="button"
