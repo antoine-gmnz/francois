@@ -1,5 +1,5 @@
 import { briefBlockId } from './brief-block';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ConversationBlock } from '../../../contract/conversation-view';
 import { isBusyStatus } from '../../../contract/fleet-board';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
@@ -34,6 +34,8 @@ import { useStore } from '../../lib/store';
 import { assistantSpeaker, userTurnInitials } from './turn-speaker';
 import { subagentRuns } from './subagent-line';
 import { SubagentRunsContext } from './subagent-runs-context';
+import { foldTranscript } from './transcript-fold';
+import { EarlierTurnsLabel, TurnDigestRow } from './TurnDigest';
 
 // transcript-perf: this component now owns ONLY the transcript's own state
 // (the reducer, hydration, the worktree/resume/limit banners) plus the
@@ -146,6 +148,7 @@ export default function ConversationView({
     setPinned,
     scrollRef,
     onScroll,
+    recheckPin,
     jumpToLatest,
     newSinceUnpin,
     earlierRow,
@@ -199,6 +202,44 @@ export default function ConversationView({
     onRenderedBlocks?.(rendered);
   }, [rendered, onRenderedBlocks]);
   const overrideId = toolRowOverride?.blockId ?? null;
+
+  // FRAN-61 (TC-13): Focus folds each finished exchange into a one-line digest
+  // once a later prompt exists. Derived from `items`, so a page paged in from
+  // history arrives folded. `openedTurns` is the user's sticky choice, keyed by
+  // the prompt's block id; this mount is keyed by session, so it never leaks.
+  const [openedTurns, setOpenedTurns] = useState<ReadonlySet<string>>(NO_OPENED);
+  const entries = useMemo(
+    () => foldTranscript(items, { opened: openedTurns, hold: overrideId !== null ? new Set([overrideId]) : undefined }),
+    [items, openedTurns, overrideId],
+  );
+  // The toggled row stays where the reader clicked it: its viewport offset is
+  // taken before the toggle and restored after the commit, whatever grew or
+  // shrank below it (and whatever the webview's own scroll anchoring did).
+  const digestAnchorRef = useRef<{ id: string; top: number } | null>(null);
+  const toggleTurn = useCallback(
+    (promptId: string, row: HTMLElement) => {
+      digestAnchorRef.current = { id: promptId, top: row.getBoundingClientRect().top };
+      setOpenedTurns((prev) => {
+        const next = new Set(prev);
+        if (next.has(promptId)) next.delete(promptId);
+        else next.add(promptId);
+        return next;
+      });
+    },
+    [],
+  );
+  useLayoutEffect(() => {
+    const anchor = digestAnchorRef.current;
+    const scroller = scrollRef.current;
+    digestAnchorRef.current = null;
+    if (anchor === null || scroller === null) return;
+    const row = scroller.querySelector<HTMLElement>(`[data-digest-id="${CSS.escape(anchor.id)}"]`);
+    if (row !== null) scroller.scrollTop += row.getBoundingClientRect().top - anchor.top;
+    // No scroll event reports this reflow: a reopened turn that pushed the tail
+    // off screen stops the follow, a fold back to the bottom resumes it.
+    recheckPin();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- recheckPin is rebuilt every render; only a toggle should run this
+  }, [openedTurns, scrollRef]);
 
   // session-questions FR-20 / permission-guardrails FR-23: whether the
   // composer's placeholder should swap. Derived here (not passed as raw
@@ -305,53 +346,71 @@ export default function ConversationView({
                   <EarlierBlocksRow count={earlierRow.count} onActivate={activateEarlier} inert={inert} />
                 )}
                 <SubagentRunsContext.Provider value={subagentLines}>
-                {items.map((item, i) => (
-                  // FRAN-42: a standalone card (approval, question, command
-                  // output) arrives as a whole; a turn arrives piece by piece
-                  // inside Turn, so its item opts out (`off`).
-                  <Arrive
-                    key={item.kind === 'turn' ? item.turnId : item.block.blockId}
-                    id={item.kind === 'turn' ? item.turnId : item.block.blockId}
-                    off={item.kind === 'turn'}
-                    className="conv-item"
-                  >
-                    {item.kind === 'turn' ? (
-                      // transcript-perf FR-4: the ticking clock reaches only the
-                      // turn actually streaming; every settled turn gets a frozen
-                      // value `turnSpanMs` never reads, so Turn's memo bails and a
-                      // 1s tick re-renders exactly one Turn.
-                      <Turn
-                        turn={item}
-                        model={meta?.model.label}
-                        userInitials={userInitials}
-                        speaker={speaker}
-                        now={turnIsStreaming(item) ? transcriptClock : 0}
-                        promptAt={promptStampFor(items, i)}
-                        sessionId={sessionId}
-                        onOpenShell={onOpenShell}
-                        planBlockId={
-                          planBlockId !== null && item.blocks.some((b) => b.blockId === planBlockId)
-                            ? planBlockId
-                            : undefined
-                        }
-                        // Two primitives, not an object, so Turn's memo still bails on a token.
-                        briefBlockId={briefId !== null && item.blocks.some((b) => b.blockId === briefId) ? briefId : undefined}
-                        briefKey={ticketKey}
-                        // Like planBlockId: only the turn holding the row gets it,
-                        // so every other Turn's memo still bails.
-                        rowOverride={
-                          overrideId !== null && item.blocks.some((b) => b.blockId === overrideId)
-                            ? toolRowOverride
-                            : undefined
-                        }
+                {entries.map((entry) => {
+                  if (entry.kind === 'earlier') {
+                    return <EarlierTurnsLabel key={entry.key} count={entry.count} from={entry.from} to={entry.to} />;
+                  }
+                  if (entry.kind === 'digest') {
+                    return (
+                      <TurnDigestRow
+                        key={`digest:${entry.digest.promptId}`}
+                        digest={entry.digest}
+                        open={entry.open}
+                        provider={speaker?.provider ?? null}
+                        inert={inert}
+                        onToggle={toggleTurn}
                       />
-                    ) : overrideId !== null && item.block.blockId === overrideId ? (
-                      toolRowOverride!.node
-                    ) : (
-                      <Block b={item.block} sessionId={sessionId} onOpenShell={onOpenShell} />
-                    )}
-                  </Arrive>
-                ))}
+                    );
+                  }
+                  const { item, index: i } = entry;
+                  return (
+                    // FRAN-42: a standalone card (approval, question, command
+                    // output) arrives as a whole; a turn arrives piece by piece
+                    // inside Turn, so its item opts out (`off`).
+                    <Arrive
+                      key={item.kind === 'turn' ? item.turnId : item.block.blockId}
+                      id={item.kind === 'turn' ? item.turnId : item.block.blockId}
+                      off={item.kind === 'turn'}
+                      className="conv-item"
+                    >
+                      {item.kind === 'turn' ? (
+                        // transcript-perf FR-4: the ticking clock reaches only the
+                        // turn actually streaming; every settled turn gets a frozen
+                        // value `turnSpanMs` never reads, so Turn's memo bails and a
+                        // 1s tick re-renders exactly one Turn.
+                        <Turn
+                          turn={item}
+                          model={meta?.model.label}
+                          userInitials={userInitials}
+                          speaker={speaker}
+                          now={turnIsStreaming(item) ? transcriptClock : 0}
+                          promptAt={promptStampFor(items, i)}
+                          sessionId={sessionId}
+                          onOpenShell={onOpenShell}
+                          planBlockId={
+                            planBlockId !== null && item.blocks.some((b) => b.blockId === planBlockId)
+                              ? planBlockId
+                              : undefined
+                          }
+                          // Two primitives, not an object, so Turn's memo still bails on a token.
+                          briefBlockId={briefId !== null && item.blocks.some((b) => b.blockId === briefId) ? briefId : undefined}
+                          briefKey={ticketKey}
+                          // Like planBlockId: only the turn holding the row gets it,
+                          // so every other Turn's memo still bails.
+                          rowOverride={
+                            overrideId !== null && item.blocks.some((b) => b.blockId === overrideId)
+                              ? toolRowOverride
+                              : undefined
+                          }
+                        />
+                      ) : overrideId !== null && item.block.blockId === overrideId ? (
+                        toolRowOverride!.node
+                      ) : (
+                        <Block b={item.block} sessionId={sessionId} onOpenShell={onOpenShell} />
+                      )}
+                    </Arrive>
+                  );
+                })}
                 </SubagentRunsContext.Provider>
               </>
             )}
@@ -389,6 +448,8 @@ export default function ConversationView({
     </TranscriptSession.Provider>
   );
 }
+
+const NO_OPENED: ReadonlySet<string> = new Set();
 
 /** The hydration-failure notice — the only thing left that stands alone. */
 function Centered({ children }: { children: React.ReactNode }) {

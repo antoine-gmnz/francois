@@ -40,7 +40,7 @@ import {
   type TranscriptAction,
   type TranscriptState,
 } from './conversation-blocks';
-import { countBlocksAfter, FOLLOW_SMOOTH_MS, followDecision, type ScrollSample } from './follow-tail';
+import { countBlocksAfter, FOLLOW_SMOOTH_MS, followDecision, pinAfterReflow, type ScrollSample } from './follow-tail';
 
 /** session-switch-loader FR-2: the skeleton/hairline never fire for a load
  *  short enough to be imperceptible. */
@@ -64,6 +64,8 @@ export interface ConversationTranscript {
   setPinned: (value: boolean) => void;
   scrollRef: RefObject<HTMLDivElement>;
   onScroll: () => void;
+  /** FRAN-61: re-judge the pin after a reflow with no scroll (a digest opened or folded back). */
+  recheckPin: () => void;
   jumpToLatest: () => void;
   /** FRAN-50: blocks landed since the user scrolled away; 0 while pinned. */
   newSinceUnpin: number;
@@ -379,6 +381,22 @@ export function useConversationTranscript(sessionId: string, visible = true): Co
     }
   };
 
+  const recheckPin = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const now = { top: el.scrollTop, height: el.scrollHeight, client: el.clientHeight };
+    const decision = pinAfterReflow(now, pinnedRef.current);
+    lastScrollRef.current = { top: now.top, height: now.height };
+    if (decision === 'unpin') {
+      pinnedRef.current = false;
+      setUnpinAnchor(state.blocks[state.blocks.length - 1]?.blockId ?? null);
+      setPinned(false);
+    } else if (decision === 'repin') {
+      pinnedRef.current = true;
+      setPinned(true);
+    }
+  };
+
   const jumpToLatest = () => {
     pinnedRef.current = true;
     setPinned(true);
@@ -414,6 +432,7 @@ export function useConversationTranscript(sessionId: string, visible = true): Co
     setPinned,
     scrollRef,
     onScroll,
+    recheckPin,
     jumpToLatest,
     newSinceUnpin: isPinned ? 0 : countBlocksAfter(state.blocks, unpinAnchor),
     earlierRow: earlierRowState(state, hasMore),
