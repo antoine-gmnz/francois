@@ -461,6 +461,8 @@ pub enum JiraEvent {
     Cp4Proposal {
         proposal: Option<cp4::Cp4Proposal>,
         ticket_id: String,
+        /// Additive: the Jira key, so a withdrawal names it too.
+        key: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         other_move: Option<cp4::Cp4OtherMove>,
     },

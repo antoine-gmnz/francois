@@ -425,12 +425,13 @@ fn the_event_and_the_state_match_the_contract() {
     let v = serde_json::to_value(crate::jira::JiraEvent::Cp4Proposal {
         proposal: s.proposal.clone(),
         ticket_id: ID.into(),
+        key: KEY.into(),
         other_move: None,
     })
     .unwrap();
     assert_eq!(
         v,
-        json!({"type":"cp4.proposal","ticketId":ID,"proposal":{
+        json!({"type":"cp4.proposal","ticketId":ID,"key":KEY,"proposal":{
             "ticketId":ID,"key":KEY,"cohorteId":"orb-412-oauth-state-retry","root":"/w/orbit",
             "verdict":"ok","movedTo":"Done","by":{"accountId":"acc-lea","displayName":"Léa M."},
             "at":SINCE + 50,"comment":{"body":"Works","at":SINCE + 49}}})
@@ -438,6 +439,7 @@ fn the_event_and_the_state_match_the_contract() {
     let withdrawn = serde_json::to_value(crate::jira::JiraEvent::Cp4Proposal {
         proposal: None,
         ticket_id: ID.into(),
+        key: KEY.into(),
         other_move: Some(Cp4OtherMove {
             moved_to: "Done".into(),
             by: me(),

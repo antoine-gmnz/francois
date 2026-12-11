@@ -180,7 +180,7 @@ export type JiraEvent =
   | { type: 'mirror'; ticketId: JiraIssueId; group: StageGroup; writes: JiraWriteResult[] }
   // jira-cohorte-bridge FR-20 (JI-11): the CP4 watch read a change — emitted once per change, never
   // per poll. `proposal: null` withdraws one (stage left acceptance, switch off, move undone).
-  | { type: 'cp4.proposal'; proposal: Cp4Proposal | null; ticketId: JiraIssueId; otherMove?: Cp4OtherMove };
+  | { type: 'cp4.proposal'; proposal: Cp4Proposal | null; ticketId: JiraIssueId; key?: JiraKey; otherMove?: Cp4OtherMove };
 
 export type JiraErrorCode =
   | 'JIRA_NOT_CONNECTED'      // no API token saved, or Jira refused it (401)

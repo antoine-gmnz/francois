@@ -614,3 +614,60 @@ Read by JI-12 (FRAN-39), JI-10 (FRAN-37) and JI-11 (FRAN-38), stacked on this la
     (no write), per FR-16, rather than a Jira-read reconstruction. The in-process listener
     (`listen_any` on the cohorte channel) is not exercised by a test (no tauri `test` feature) — not
     checked in a running app.
+
+## Build notes — JI-11 (FRAN-38), 2026-12-11
+
+1. **Where it lives.** `src-tauri/src/jira/cp4.rs` (pure reading + the watch's cadence/memory, the
+   `jira-cp4` thread), tests in `cp4_tests.rs`; the app glue is `commands::cp4_tick` /
+   `jira_cp4_proposals`. `cp4::start` runs once from `.setup()`, beside `mirror::start`. The switch is
+   read through the JI-12 accessor (`cp4_from_jira()`), fresh each tick, with Jira's and the bridge's.
+2. **Watched = linked + `acceptance`, nothing else.** Each 5 s tick reads cohorte's kept documents
+   (`view_for_dir`, no spawn) and calls Jira only for a linked ticket whose stage group is
+   `acceptance` **and** whose reading is due (60 s, ×4 with every window hidden — the cohorte poller's
+   `window_hidden`, now shared). Unreachable / signed out ⇒ ×2 up to 10 min; any other read failure
+   (ticket deleted) ⇒ the watch stops for it and withdraws what it held.
+3. **Since when — pinned in cohorte 4.2.0** (`ui/dist-server/server/flow.js`, `onAcceptanceEnd`):
+   `setTicket(…, { status: 'acceptance', acceptance: { …note, at: now() } })`, so acceptance began at
+   `ticket.acceptance.at` (core-only `Ticket.acceptance_at`); without a note stamp, the ticket's
+   `updated`. Both come from cohorte's documents, so after a restart the same proposal is re-derived.
+4. **Reading.** `issue` + `changelog(issueId, since)` + the newest 20 comments. The **latest status
+   move since acceptance began** counts, and only while Jira still sits where it put it (its name =
+   the issue's current status; the category is the issue's). Author = the issue's **reporter** (by
+   account id) ⇒ `done` category → `ok`, `todo`/`inProgress` → `not-quite`; anyone else ⇒ no
+   proposal, a `Cp4OtherMove` note (*moved to Done by X — not the requester*). A move **into the
+   saved acceptance status** is never a signal — that is the mirror's own transition, authored by
+   the user (who may be the reporter). The reporter's latest comment since then rides along as text.
+   Client additions: `ChangelogEntry.author` (the history's author), `Comment.author_id`.
+5. **Once per change.** The watch keeps the last reading per key and emits `cp4.proposal` only when it
+   differs (a new move, or a new reporter comment on the same move — the frontend notifies once per
+   move, keyed on `at` + verdict). A first reading that says nothing emits nothing. Leaving
+   `acceptance`, the switch going off, or the ticket disappearing emits one withdrawal
+   (`proposal: null`). Contract, additive: `Cp4OtherMove`, `Cp4State`, `otherMove?` on the event;
+   `jira_cp4_proposals` answers `Cp4State[]` from a snapshot taken after each pass (never waits on
+   Jira).
+6. **Never a decision.** `cp4.rs` calls no Jira write (FR-30 grep holds) and no cohorte command, and
+   writes no file. CP4 is recorded only by `cohorte_confirm_start { kind: 'accept', ticket, verdict,
+   note? }` behind the typed `yes`. `accept` gained `note?` — pinned against cohorte 4.2.0's
+   `accept <ticket> ok|not-quite [--note TEXT]`: one `--note=<text>` argv element (FR-12 sanitising,
+   ≤ 8 KiB), **none when blank**, so the argv without a note is exactly the old one; the strip shows
+   `cohorte accept <id> <verdict> --note "<text>"`.
+7. **Event key (additive).** `cp4.proposal` also carries `key`, so a withdrawal names the ticket
+   without the store guessing it.
+8. **Frontend.** `jiraStore.cp4` (initial `jira_cp4_proposals` + the one jira event router);
+   `features/jira/cp4.ts` notifies **once per move** (ticket + `at` + verdict) through the existing
+   cohorte attention path — a later comment, a withdrawal or a proposal held at startup never
+   re-notifies. NEEDS YOU line *CP4 · <first name> accepted in Jira — confirm* / *… reopened it in
+   Jira*. CP4 card (`cp4-jira-card.ts`, `Cp4FromJira.tsx`): proposed verdict first, **note starts
+   empty**, **Quote** fills or appends (either verdict), `note` sent only when non-blank, strip *Record
+   CP4 as accepted / not quite? Type yes*. The card shows wherever a proposal is held (Cohorte panel,
+   feature view), not only on a `cp4` waiting entry — no 4.2 fixture shows `waiting` at acceptance.
+   Checkpoints tab (`ticket-checkpoints.ts`, `TicketCheckpoints.tsx`): five rows, Jira column per
+   frame 68 (CP0 → backlog status, CP1 → working, Autopilot `—`, CP3 → review, CP4 → **done**
+   status), criteria from `feature.plan.criteria` tagged `<KEY>`/`CP1` (fallback: the cohorte
+   ticket's criteria, labelled so). Roster second line, header second line and the SESSION pinned
+   line (JI-9 note 10) are built (`host-line.ts`, `HostPinnedLine.tsx`).
+9. **Open.** (a) The ticket says *Not quite* takes the reporter's comment as the note; frozen FR-20c /
+   §10.3 say the note starts empty and only **Quote** fills it — the spec is followed. (b) Stage /
+   drive wording on the roster and Autopilot row is the builder's reading, not pinned to a fixture.
+   (c) Frame 69's header pill *CP4 · waiting on you* is not built. (d) Matched against dark frames 68
+   / 69 with tokens only (light follows the tokens); not checked in a running app.

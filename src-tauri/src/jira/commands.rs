@@ -762,6 +762,7 @@ pub(super) fn cp4_tick(app: &AppHandle, hidden: bool) {
             JiraEvent::Cp4Proposal {
                 proposal: s.proposal,
                 ticket_id: s.ticket_id,
+                key: s.key,
                 other_move: s.other_move,
             },
         );
