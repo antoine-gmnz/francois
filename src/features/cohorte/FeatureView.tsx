@@ -1,12 +1,11 @@
 // cohorte-native-v4 FR-34 — one feature's view (main-pane tab `cohorte:<root>/<ticket>`).
-// Layout adapted from Figma "26 · Cohorte / Run view" (156:15293): a status pill
-// in the header, a five-step track with each label under its own segment, then
-// the main column (what happens now, the ticket, the plan, the runs, the
-// decisions) beside an aside (the drive's log, the facts).
+// FRAN-79 (CL-4, Figma C1 421:44610): the phase bar with one line under it, then
+// two columns — the waiting card and the agent output on the left (the plan,
+// runs, decisions and run transcript follow), the ticket card and the Run box
+// on a 300px right column that drops under the left one below 1080px.
 
-import { ArrowLeft } from 'lucide-react';
-import type { CohorteFeatureState, CohorteTicket } from '../../../contract/cohorte-native-v4';
-import { githubOpenUrl } from '../../lib/api';
+import { ArrowLeft, GitBranch } from 'lucide-react';
+import type { CohorteFeatureState } from '../../../contract/cohorte-native-v4';
 import { useCohorteStore } from '../../lib/cohorteStore';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { Button } from '../../ui/Button';
@@ -15,20 +14,22 @@ import { StateIcon } from '../../ui/StateIcon';
 import type { StateKind } from '../../ui/state-kind';
 import { Tag } from '../../ui/Tag';
 import { openTickets } from './actions';
-import { clock, decisionRows, headline, stageRows, track, type RunState, type Tone, type TrackState } from './feature-detail';
-import { driveTail } from './feature-view';
+import { clock, decisionRows, headline, stageRows, type RunState, type Tone } from './feature-detail';
+import { phaseLine } from './feature-layout';
+import { DRIVE_TAIL_MAX, driveTail, phaseStrip } from './feature-view';
 import { isWaitingOnYou } from './linkage';
 import { costLabel } from './settings';
 import DriveControls from './DriveControls';
 import DriveOutput, { TailModeSwitch } from './DriveOutput';
 import AgentOutput from './AgentOutput';
+import { RunBox, TicketCard } from './FeatureAside';
 import { useHeldCp4 } from './useHeldCp4';
 import WaitingCard from './WaitingCard';
 import './cohorte.css';
 import './feature-view.css';
+import './feature-compartments.css';
 
 const TONE_KIND: Record<Tone, StateKind> = { running: 'running', attention: 'question', success: 'done', danger: 'failed', idle: 'idle' };
-const TRACK_KIND: Record<TrackState, StateKind> = { done: 'done', live: 'running', todo: 'pending', failed: 'failed', abandoned: 'idle' };
 const RUN_KIND: Record<RunState, StateKind> = { done: 'done', live: 'running', failed: 'failed', stopped: 'idle' };
 const RUN_LABEL: Record<RunState, string> = { done: 'Done', live: 'Running', failed: 'Failed', stopped: 'Stopped' };
 
@@ -46,10 +47,32 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
     </Button>
   );
   if (!state) {
+    // A ticket nobody has taken yet opens on its card rather than on an empty pane.
+    if (ticket) {
+      return (
+        <div className="cohorte-view">
+          <header className="cohorte-view__head">
+            {back}
+            <h2 className="cohorte-view__title">{ticket.title}</h2>
+            <Tag>{ticket.id}</Tag>
+          </header>
+          <div className="cohorte-view__body scz">
+            <div className="cohorte-cols">
+              <div className="cohorte-cols__main">
+                <p className="cohorte-block__empty">No feature has started for this ticket yet.</p>
+              </div>
+              <aside className="cohorte-cols__aside">
+                <TicketCard ticket={ticket} now={now} />
+              </aside>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="cohorte-view">
         <header className="cohorte-view__head">{back}</header>
-        <EmptyPane>{loaded && !ticket ? 'Ticket no longer exists.' : 'No feature has started for this ticket yet.'}</EmptyPane>
+        <EmptyPane>{loaded ? 'Ticket no longer exists.' : 'No feature has started for this ticket yet.'}</EmptyPane>
       </div>
     );
   }
@@ -73,29 +96,28 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
         </span>
       </header>
       <div className="cohorte-view__body scz">
-        <Track state={state} tone={head.tone} />
+        <PhaseBar state={state} tone={head.tone} now={now} />
         {f.warning && <p className="cohorte-view__warn">{f.warning}</p>}
-        <div className="cohorte-detail">
-          <div className="cohorte-detail__main">
+        <div className="cohorte-cols">
+          <div className="cohorte-cols__main">
             {isWaitingOnYou(state.waiting.code) || state.waiting.code === 'elsewhere' || held ? (
               <WaitingCard root={root} state={state} />
             ) : (
               <section className={`cohorte-now cohorte-now--${head.tone}`} aria-label="Now">
                 <h3 className="cohorte-view__sub">Now</h3>
                 <p className="cohorte-now__text">{head.detail}</p>
-                {state.drive?.running && state.drive.tail.length > 0 && <p className="cohorte-now__last">{state.drive.tail[state.drive.tail.length - 1]}</p>}
               </section>
             )}
+            <DriveBlock state={state} now={now} />
             <AgentOutput root={root} state={state} now={now} />
-            <TicketSection ticket={ticket} />
             <PlanSection state={state} />
             <RunsSection state={state} now={now} />
             <DecisionsSection state={state} now={now} />
           </div>
-          <aside className="cohorte-detail__aside">
-            <DriveSection state={state} now={now} />
+          <aside className="cohorte-cols__aside">
+            {ticket && <TicketCard ticket={ticket} now={now} />}
+            <RunBox root={root} feature={f} />
             <DriveControls root={root} state={state} />
-            <FactsSection root={root} state={state} now={now} />
           </aside>
         </div>
       </div>
@@ -103,40 +125,60 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
   );
 }
 
-/** The current step wears the headline's tone: violet when it waits on you, cyan only while something runs. */
-function Track({ state, tone }: { state: CohorteFeatureState; tone: Tone }) {
-  const steps = track(state.feature);
-  const liveKind: StateKind = tone === 'running' ? 'running' : tone === 'attention' ? 'question' : 'pending';
+/** Ten segments, one per Cohorte phase (named on hover), and one line saying where it stands. */
+function PhaseBar({ state, tone, now }: { state: CohorteFeatureState; tone: Tone; now: number }) {
+  const f = state.feature;
+  const strip = phaseStrip(f.phase);
+  const line = phaseLine(state, now);
   return (
-    <ol className={`cohorte-track cohorte-track--${tone}`} aria-label={`Phase ${state.feature.phase}`}>
-      {steps.map((s) => (
-        <li key={s.id} className={`cohorte-track__step cohorte-track__step--${s.state}`} aria-current={s.state === 'live' ? 'step' : undefined}>
-          <span className="cohorte-track__bar" aria-hidden />
-          <span className="cohorte-track__row">
-            <StateIcon kind={s.state === 'live' ? liveKind : TRACK_KIND[s.state]} size={12} />
-            <span className="cohorte-track__label">{s.label}</span>
-            <span className="cohorte-track__detail">{s.state === 'live' ? (tone === 'attention' ? 'waiting' : s.detail) : s.state === 'todo' ? '' : s.state}</span>
+    <div className={`cohorte-phases cohorte-phases--${strip.terminal ?? tone}`}>
+      <ol className="cohorte-phases__bar" aria-label={`Phase ${f.phase}`}>
+        {strip.steps.map((s) => (
+          <li key={s.id} className={`cohorte-phases__seg cohorte-phases__seg--${s.state}`} title={s.id} aria-current={s.state === 'live' ? 'step' : undefined} />
+        ))}
+      </ol>
+      <p className="cohorte-phases__line">
+        <span className="cohorte-phases__phase">{line.phase}</span>
+        <span className="cohorte-phases__what">
+          {line.step != null && ` · step ${line.step} of ${line.total}`} · {line.doing}
+        </span>
+        <span className="cohorte-view__spacer" />
+        {f.branch && (
+          <span className="cohorte-phases__branch" title={f.branch}>
+            <GitBranch size={12} aria-hidden />
+            {f.branch}
           </span>
-        </li>
-      ))}
-    </ol>
+        )}
+        {f.rounds > 0 && <span className="cohorte-phases__round">· round {f.rounds}</span>}
+      </p>
+    </div>
   );
 }
 
-function TicketSection({ ticket }: { ticket: CohorteTicket | undefined }) {
-  if (!ticket || (!ticket.need && ticket.criteria.length === 0)) return null;
+/** The drive's last lines (CL-3), with the Readable | Raw switch in the block's header. */
+function DriveBlock({ state, now }: { state: CohorteFeatureState; now: number }) {
+  const drive = state.drive;
+  const tail = driveTail(drive);
+  const started = drive?.startedAt ? clock(drive.startedAt, now) : '';
   return (
-    <section className="cohorte-block">
-      <h3 className="cohorte-block__title">
-        Ticket <span className="cohorte-block__meta">{[ticket.type, ticket.priority, ticket.size !== '?' ? ticket.size : null].filter(Boolean).join(' · ')}</span>
+    <section className="cohorte-block" aria-label="Agent output">
+      <h3 className="cohorte-block__title cohorte-block__title--drive">
+        Agent output
+        <span className="cohorte-block__meta">{tail.length > 0 ? `last ${DRIVE_TAIL_MAX} lines` : ''}</span>
+        <span className="cohorte-view__spacer" />
+        <span className={`cohorte-side__state${drive?.running ? ' cohorte-side__state--live' : ''}`}>{drive ? (drive.running ? 'running' : 'stopped') : 'none'}</span>
+        {tail.length > 0 && <TailModeSwitch />}
       </h3>
-      {ticket.need && <p className="cohorte-block__text">{ticket.need}</p>}
-      {ticket.criteria.length > 0 && (
-        <ul className="cohorte-list">
-          {ticket.criteria.map((c, i) => (
-            <li key={i}>{c}</li>
-          ))}
-        </ul>
+      {drive ? (
+        <>
+          {tail.length > 0 ? <DriveOutput tail={tail} now={now} /> : <p className="cohorte-block__empty">No output yet.</p>}
+          <p className="cohorte-side__foot" title={drive.log}>
+            pid {drive.pid}
+            {started && ` · started ${started}`}
+          </p>
+        </>
+      ) : (
+        <p className="cohorte-block__empty">Nothing has driven this feature from Francois.</p>
       )}
     </section>
   );
@@ -255,87 +297,6 @@ function DecisionsSection({ state, now }: { state: CohorteFeatureState; now: num
           </li>
         ))}
       </ul>
-    </section>
-  );
-}
-
-function DriveSection({ state, now }: { state: CohorteFeatureState; now: number }) {
-  const drive = state.drive;
-  const tail = driveTail(drive);
-  const started = drive?.startedAt ? clock(drive.startedAt, now) : '';
-  return (
-    <section className="cohorte-side">
-      <h3 className="cohorte-side__title">
-        Drive
-        <span className={`cohorte-side__state${drive?.running ? ' cohorte-side__state--live' : ''}`}>{drive ? (drive.running ? 'running' : 'stopped') : 'none'}</span>
-        {tail.length > 0 && <TailModeSwitch />}
-      </h3>
-      {drive ? (
-        <>
-          {tail.length > 0 ? <DriveOutput tail={tail} now={now} /> : <p className="cohorte-block__empty">No output yet.</p>}
-          <p className="cohorte-side__foot" title={drive.log}>
-            pid {drive.pid}
-            {started && ` · started ${started}`}
-          </p>
-        </>
-      ) : (
-        <p className="cohorte-block__empty">Nothing has driven this feature from Francois.</p>
-      )}
-    </section>
-  );
-}
-
-function FactsSection({ root, state, now }: { root: string; state: CohorteFeatureState; now: number }) {
-  const f = state.feature;
-  return (
-    <section className="cohorte-side">
-      <h3 className="cohorte-side__title">Details</h3>
-      <dl className="cohorte-facts">
-        <dt>Phase</dt>
-        <dd>
-          <code>{f.phase}</code>
-        </dd>
-        {f.branch && (
-          <>
-            <dt>Branch</dt>
-            <dd>
-              <code>{f.branch}</code>
-            </dd>
-          </>
-        )}
-        {f.worktree && (
-          <>
-            <dt>Worktree</dt>
-            <dd>
-              <code>{f.worktree}</code>
-            </dd>
-          </>
-        )}
-        {f.pr && (
-          <>
-            <dt>PR</dt>
-            <dd>
-              <button type="button" className="cohorte-facts__link" onClick={() => void githubOpenUrl({ cwd: root, url: f.pr as string })}>
-                {f.pr}
-              </button>
-            </dd>
-          </>
-        )}
-        <dt>Cost</dt>
-        <dd>{costLabel(f.costUsd)}</dd>
-        {f.createdAt && (
-          <>
-            <dt>Started</dt>
-            <dd>{clock(f.createdAt, now)}</dd>
-          </>
-        )}
-        {f.updatedAt && (
-          <>
-            <dt>Updated</dt>
-            <dd>{clock(f.updatedAt, now)}</dd>
-          </>
-        )}
-      </dl>
     </section>
   );
 }
