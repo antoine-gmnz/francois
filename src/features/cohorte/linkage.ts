@@ -21,7 +21,11 @@ export function sessionRoot(session: Pick<SessionMeta, 'cwd'>, detections: Reado
 }
 
 /** FR-21: linked when the session's cwd is the feature's worktree or its branch equals the feature's branch. */
-export function linkedFeature(session: SessionMeta, root: CohorteRootState | undefined): CohorteFeatureState | null {
+/**
+ * `ticketLink` (jira-cohorte-bridge FR-1/FR-9b): also link a Jira-ticket session through its key —
+ * only while the bridge is on (`jiraStore.cohorte.enabled`); off, linkage is cohorte-native-v4's alone.
+ */
+export function linkedFeature(session: SessionMeta, root: CohorteRootState | undefined, ticketLink = false): CohorteFeatureState | null {
   if (!root) return null;
   const features = Object.values(root.features);
   const cwd = pathKey(session.cwd);
@@ -30,7 +34,7 @@ export function linkedFeature(session: SessionMeta, root: CohorteRootState | und
   return (
     features.find((f) => f.feature.worktree !== null && (pathKey(f.feature.worktree) === cwd || pathKey(f.feature.worktree) === wt)) ??
     features.find((f) => branch !== null && f.feature.branch !== null && f.feature.branch === branch) ??
-    ticketFeature(session, root)
+    (ticketLink ? ticketFeature(session, root) : null)
   );
 }
 
@@ -66,6 +70,8 @@ export function rosterModel(
   sessions: readonly SessionMeta[],
   detections: Readonly<Record<string, CohorteDetection>>,
   roots: Readonly<Record<string, CohorteRootState>>,
+  /** jira-cohorte-bridge FR-1: the bridge is on — Jira-ticket sessions link through their key. */
+  ticketLink = false,
 ): CohorteRosterModel {
   const bySession = new Map<string, CohorteRosterAsk>();
   const driving = new Set<string>();
@@ -73,10 +79,12 @@ export function rosterModel(
   for (const s of sessions) {
     const root = sessionRoot(s, detections);
     if (!root) continue;
-    const f = linkedFeature(s, roots[root]);
+    const f = linkedFeature(s, roots[root], ticketLink);
     if (!f) continue;
     if (!isWaitingOnYou(f.waiting.code)) {
-      if (f.drive?.running) driving.add(s.id);
+      // FR-9c is about hosts: only a session linked through its Jira ticket follows the drive.
+      const viaTicket = ticketLink && roots[root] ? ticketFeature(s, roots[root]) : null;
+      if (viaTicket === f && f.drive?.running) driving.add(s.id);
       continue;
     }
     bySession.set(s.id, { root, ticket: f.feature.ticketId, line: askLine(f) });

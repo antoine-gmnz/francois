@@ -5,6 +5,7 @@
 import type { SessionMeta } from '../../../contract/common';
 import type { SessionPanelSectionProps } from '../../app/session-panel/sections';
 import { useCohorteStore, featureStates } from '../../lib/cohorteStore';
+import { useJiraStore } from '../../lib/jiraStore';
 import { Button } from '../../ui/Button';
 import { SidePanelBody, SidePanelEmpty, SidePanelLabel } from '../../ui/SidePanel';
 import { Tag } from '../../ui/Tag';
@@ -29,9 +30,11 @@ export default function CohortePanelSection({ session }: SessionPanelSectionProp
   const detections = useCohorteStore((s) => s.detections);
   const root = sessionRoot(session, detections);
   const rootState = useCohorteStore((s) => (root ? s.roots[root] : undefined));
+  // jira-cohorte-bridge FR-9b: a host's Cohorte tab shows its ticket's feature (bridge on only).
+  const ticketLink = useJiraStore((s) => (s.settings?.enabled ?? false) && (s.cohorte?.enabled ?? false));
   if (!root) return <SidePanelEmpty>This session is not in a Cohorte project.</SidePanelEmpty>;
 
-  const linked = linkedFeature(session, rootState);
+  const linked = linkedFeature(session, rootState, ticketLink);
   if (linked) {
     const id = linked.feature.ticketId;
     const strip = phaseStrip(linked.feature.phase);

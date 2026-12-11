@@ -43,6 +43,17 @@ export function defaultWorkMode(offer: BridgeOffer | null, bridge: JiraCohorteSe
   return offer && (bridge?.offerCohorteFirst ?? true) ? 'cohorte' : 'session';
 }
 
+/**
+ * What the detail pane shows. A filing in progress is latched: step 1 files the ticket, its
+ * `ticket.changed` lands in the cohorte store and the ticket becomes *linked* mid-run — the pane
+ * must keep the filing layout (and its footer) until the run ends instead of flipping to the
+ * linked view under the user's strip.
+ */
+export function filingView<L>(offer: BridgeOffer | null, linked: L | null, mode: WorkMode, running: boolean): { filing: boolean; linked: L | null } {
+  if (running) return { filing: true, linked: null };
+  return { filing: !!offer && !linked && mode === 'cohorte', linked };
+}
+
 // ---------------------------------------------------------------- the linked ticket's line
 
 export type LineTone = 'attention' | 'running' | 'neutral';

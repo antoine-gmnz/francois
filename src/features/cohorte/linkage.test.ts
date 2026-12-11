@@ -68,23 +68,31 @@ describe('linkedFeature through the Jira link (jira-cohorte-bridge FR-9b)', () =
   const filed = featureState({ code: 'lead', word: 'lead' }, { id: 'orb-412-oauth-retry', ticketId: 'orb-412-oauth-retry', title: 'ORB-412 OAuth retry' });
   it('links a ticket session to the feature of its cohorte ticket', () => {
     const host = session({ id: 'h', cwd: '/repo', ticket: ref });
-    expect(linkedFeature(host, root(filed))).toBe(filed);
+    expect(linkedFeature(host, root(filed), true)).toBe(filed);
+    // Bridge off: cohorte-native-v4's linkage alone.
+    expect(linkedFeature(host, root(filed))).toBeNull();
   });
   it('does not link on the prefix alone — the title must carry the key', () => {
     const renamed = featureState({}, { id: 'orb-412-x', ticketId: 'orb-412-x', title: 'Renamed' });
-    expect(linkedFeature(session({ id: 'h', cwd: '/repo', ticket: ref }), root(renamed))).toBeNull();
-    expect(linkedFeature(session({ id: 'h', cwd: '/repo', ticket: { ...ref, key: 'ORB-41' } }), root(filed))).toBeNull();
+    expect(linkedFeature(session({ id: 'h', cwd: '/repo', ticket: ref }), root(renamed), true)).toBeNull();
+    expect(linkedFeature(session({ id: 'h', cwd: '/repo', ticket: { ...ref, key: 'ORB-41' } }), root(filed), true)).toBeNull();
   });
   it('puts a waiting host under its ask, and marks a host whose feature is being driven', () => {
     const det2 = { '/repo': det };
     const host = session({ id: 'h', cwd: '/repo', ticket: ref });
-    expect(rosterModel([host], det2, { '/repo': root(filed) }).bySession.get('h')?.ticket).toBe('orb-412-oauth-retry');
+    expect(rosterModel([host], det2, { '/repo': root(filed) }, true).bySession.get('h')?.ticket).toBe('orb-412-oauth-retry');
     const driving = featureState({ code: 'none' }, { id: 'orb-412-oauth-retry', ticketId: 'orb-412-oauth-retry', title: 'ORB-412 OAuth retry' }, {
       drive: { pid: 1, log: '/l', running: true, tail: [] },
     });
-    const m = rosterModel([host], det2, { '/repo': root(driving) });
+    const m = rosterModel([host], det2, { '/repo': root(driving) }, true);
     expect(m.bySession.has('h')).toBe(false);
     expect(m.driving.has('h')).toBe(true);
     expect(m.orphans).toEqual([]);
+    expect(rosterModel([host], det2, { '/repo': root(driving) }).driving.size).toBe(0);
+  });
+  it('a worktree-linked session is never moved to RUNNING by the drive (not a host)', () => {
+    const wt = featureState({ code: 'none' }, { worktree: '/wt/t42' }, { drive: { pid: 1, log: '/l', running: true, tail: [] } });
+    const m = rosterModel([session({ id: 's', cwd: '/wt/t42' })], { '/wt/t42': det }, { '/repo': root(wt) }, true);
+    expect(m.driving.size).toBe(0);
   });
 });

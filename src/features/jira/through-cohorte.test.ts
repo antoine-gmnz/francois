@@ -3,7 +3,7 @@ import type { CohorteActData, CohorteDetection } from '../../../contract/cohorte
 import type { Result, SessionMeta } from '../../../contract/common';
 import type { CohorteDraftData, JiraCohorteSettings } from '../../../contract/jira-cohorte-bridge';
 import { featureState, ticket } from '../cohorte/cohorte.testutil';
-import { bridgeOffer, cohorteLine, cohorteRowLine, defaultWorkMode, drivesTicket, fileThroughCohorte, previewRows, type FilingDeps } from './through-cohorte';
+import { bridgeOffer, cohorteLine, cohorteRowLine, filingView, defaultWorkMode, drivesTicket, fileThroughCohorte, previewRows, type FilingDeps } from './through-cohorte';
 
 const bridge: JiraCohorteSettings = { enabled: true, stages: [], todoCountsAsValidated: true, offerCohorteFirst: true, cp4FromJira: true };
 const detected: CohorteDetection = { state: 'detected', root: '/orbit', cli: { version: '4.2.0', path: '/bin/cohorte' }, supportedRange: '>=4.2.0 <5.0.0' };
@@ -26,6 +26,19 @@ describe('bridgeOffer (FR-1)', () => {
     expect(defaultWorkMode(offer, bridge)).toBe('cohorte');
     expect(defaultWorkMode(offer, { ...bridge, offerCohorteFirst: false })).toBe('session');
     expect(defaultWorkMode(null, bridge)).toBe('session');
+  });
+});
+
+describe('filingView', () => {
+  const offer = { root: '/orbit', version: '4.2.0' };
+  it('files when offered, unlinked and chosen', () => {
+    expect(filingView(offer, null, 'cohorte', false)).toEqual({ filing: true, linked: null });
+    expect(filingView(offer, null, 'session', false).filing).toBe(false);
+    expect(filingView(null, null, 'cohorte', false).filing).toBe(false);
+    expect(filingView(offer, 'L', 'cohorte', false)).toEqual({ filing: false, linked: 'L' });
+  });
+  it('stays latched while a run is in progress even when the new ticket appears as linked mid-run', () => {
+    expect(filingView(offer, 'L', 'cohorte', true)).toEqual({ filing: true, linked: null });
   });
 });
 

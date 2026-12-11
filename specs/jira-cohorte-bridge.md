@@ -469,3 +469,54 @@ empty note with **Quote her comment**.
 ## Remediation
 
 (Empty until a review returns findings.)
+
+## Build notes — JI-9 (FRAN-36), 2026-12-11
+
+Read by JI-12 (FRAN-39), JI-10 (FRAN-37) and JI-11 (FRAN-38), stacked on this layer.
+
+1. **Pinned against cohorte 4.2.0** (`src-tauri/src/cohorte/fixtures/v4.2.0/ticket-create-jira*.json`,
+   captured in a throwaway repo): `ticket create --title "ORB-412 OAuth state retry" … --status validate`
+   gives id `orb-412-oauth-state-retry`, keeps the title verbatim, and a second filing of the same
+   title gives `…-2`; `A_1-7 Under score key` → `a-1-7-under-score-key`. 4.2.0 **accepts
+   `--requester` and `--priority`**, so `ticket-create` carries both as flags and
+   `CohorteDraftData.folded` is always empty on 4.2.0. `need` stays `--need` (one argv element, ≤ 8 KiB);
+   `--body-file` is not used — it would put ticket text on disk (jira-tickets FR-39).
+2. **Seams.** `jira/link.rs` is pure and takes plain `Candidate { id, title, status, updated, jira_ref }`.
+   The "driven by cohorte" query is `jira::bridge::driven_by_cohorte(app, settings, key)` (and
+   `link_for` for an inactive link too); it reads the cohorte caches only through
+   `cohorte::view_for_dir` (`RootView`: root, CLI version, tickets, ticket id → feature phase) —
+   never spawns, never calls Jira. `cohorte` names no `jira`; `session` names no `cohorte`
+   (`validate_host_in_app` lives in `jira::bridge`).
+3. **FR-5 hook.** `Candidate::jira_ref` / `refOf` (TS) are always `None` / `null`: cohorte 4.2.0 has no
+   `ref`. When JI-13 lands, read it in `cohorte::documents::parse_ticket` behind a schema check and
+   fill it in `bridge::candidates`; `link.rs` already gives it priority both ways.
+4. **Settings (for JI-12).** `JiraCohorteSettings` is read from `jira.json` › `cohorte` with defaults
+   (`bridge::load_cohorte_settings`, never fails); stage statuses default to **not mirrored** (FR-12's
+   names are only looked for at the first save). Only `jira_cohorte_settings` (read) exists.
+   **JI-12 must keep `jira_save_settings` from dropping the `cohorte` key** — `JiraSettings` does
+   not model it, and `settings::save_settings` rewrites the whole file.
+5. **`jira_links` and the `link.update` event are not built.** The frontend derives links live from
+   the cohorte store with `src/lib/cohorte-jira-link.ts`, a mirror of `link.rs` tested on the same
+   vectors. JI-10's in-process subscription is the natural place for `link.update`.
+6. **`CohorteDraftInput.name?`** (additive): the modal's short name. The modal itself fetches the
+   draft once per ticket and overrides `action.title` with `cohorteTitle(key, name)` as edited.
+7. **Filing (FR-9)** is `through-cohorte.ts::fileThroughCohorte` over injected steps; the CP0 strip is
+   the existing `ConfirmStrip` (rendered above the modal footer) and the run waits on its PTY exit
+   by `confirmId` (`awaitConfirmExit`). While a run is in progress the pane is latched in the filing
+   layout (`filingView`) and the picker's keys go to the strip. A run whose modal was closed stops
+   before `take` / host. With *To Do counts as validated* off, the host is still opened.
+8. **Linkage (FR-9b/9c).** `linkedFeature(session, root, ticketLink)` links a Jira-ticket session
+   through its key **only when the bridge is on** (`settings.enabled && cohorte.enabled`); the roster's
+   RUNNING override (`rosterModel().driving` → `groupSessionsByState(…, forceRunning)`) applies only
+   to sessions linked that way, and only over an idle own state.
+9. **FR-10.** Start / hand-back writes return `skipped / cohorte` in the core
+   (`writes::start_skipped_for_cohorte`, `hand_back_skipped_for_cohorte`) while the link is active;
+   the start write row is hidden and the Ticket tab footer reads **Open in the cohorte view**.
+10. **Not built in JI-9:** the roster's second line `cohorte · <stage> · <drive>`, the header's
+    second line and the SESSION tab's pinned line (FR-9c), and **Add a session to <KEY>** for a
+    ticket filed by hand in `cohorte ui` (FR-9b). The rest of FR-9c (band) and FR-9b (host) is built.
+11. **Open question — the ticket's "nothing is created without the typed yes".** Per FR-9/§10.2 the
+    relayed `ticket create --status validate` runs on ⌘⏎ (no `yes`); only the move to the backlog
+    (and so `take`) waits for the typed `yes`. A cancelled strip leaves a `validate` ticket in cohorte
+    (the modal says so). Making creation itself wait on `yes` would need cohorte's person-only
+    *create to the backlog* through the confirmation PTY — a new `CohortePersonDecision`.

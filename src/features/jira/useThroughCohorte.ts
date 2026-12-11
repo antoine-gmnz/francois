@@ -3,7 +3,7 @@
 // the filing run. The rules are in through-cohorte.ts; this hook only reads the stores, calls the
 // core, and waits on the confirmation strip.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppError, SessionMeta } from '../../../contract/common';
 import type { CohorteFeatureState, CohorteTicket } from '../../../contract/cohorte-native-v4';
 import type { CohorteDraftData } from '../../../contract/jira-cohorte-bridge';
@@ -16,7 +16,7 @@ import { useJiraStore } from '../../lib/jiraStore';
 import { startConfirm } from '../cohorte/actions';
 import { detectDir } from '../cohorte/cohorteFeed';
 import { sessionRoot } from '../cohorte/linkage';
-import { bridgeOffer, defaultWorkMode, drivesTicket, fileThroughCohorte, type BridgeOffer, type FilingResult, type FilingStep, type WorkMode } from './through-cohorte';
+import { bridgeOffer, defaultWorkMode, drivesTicket, fileThroughCohorte, filingView, type BridgeOffer, type FilingResult, type FilingStep, type WorkMode } from './through-cohorte';
 import { ticketRef, type JiraSegmentState } from './ticket-picker';
 
 /**
@@ -108,13 +108,24 @@ export interface ThroughCohorte {
 export function useThroughCohorte(segment: JiraSegmentState, ticket: JiraTicketDetail | null, project: ProjectMeta | null, sessionName: string): ThroughCohorte {
   const key = ticket?.key ?? null;
   const offer = useBridgeOffer(segment, project, key);
-  const linked = useLinkedCohorte(offer ? key : null, offer?.root ?? null);
+  const linkedNow = useLinkedCohorte(offer ? key : null, offer?.root ?? null);
   const bridge = useJiraStore((s) => s.cohorte);
   const [mode, setMode] = useState<WorkMode>('session');
   const [draft, setDraft] = useState<DraftState>({ phase: 'idle' });
   const [step, setStep] = useState<FilingStep | null>(null);
   const [result, setResult] = useState<Extract<FilingResult, { ok: false }> | null>(null);
   const offered = offer !== null;
+  // The run is latched (filingView): `running` re-renders, the ref closes the double-⌘⏎ window.
+  const [running, setRunning] = useState(false);
+  const runningRef = useRef(false);
+  // The modal can go away mid-run (backdrop click): then nothing is taken or hosted.
+  const alive = useRef(true);
+  useEffect(
+    () => () => {
+      alive.current = false;
+    },
+    [],
+  );
 
   // A new ticket (or an offer appearing) resets the choice to Settings' default (FR-23).
   useEffect(() => {
@@ -123,7 +134,7 @@ export function useThroughCohorte(segment: JiraSegmentState, ticket: JiraTicketD
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, offered]);
 
-  const filing = !!offer && !linked && mode === 'cohorte';
+  const { filing, linked } = filingView(offer, linkedNow, mode, running);
   useEffect(() => {
     if (!filing || !key || !offer) {
       setDraft({ phase: 'idle' });
@@ -143,24 +154,31 @@ export function useThroughCohorte(segment: JiraSegmentState, ticket: JiraTicketD
 
   const title = key ? cohorteTitle(key, sessionName) : '';
   const run = async (): Promise<SessionMeta | null> => {
-    if (!filing || !ticket || !offer || draft.phase !== 'ok' || step) return null;
+    if (!filing || !ticket || !offer || draft.phase !== 'ok' || runningRef.current) return null;
+    runningRef.current = true;
+    setRunning(true);
     const root = offer.root;
     const action = { ...draft.data.action, title };
+    const gone = { ok: false as const, error: { code: 'INTERNAL', message: 'The New task window was closed.' } as AppError };
     setResult(null);
     const r = await fileThroughCohorte(ticket.key, bridge?.todoCountsAsValidated ?? true, {
       onStep: setStep,
       create: () => cohorteAct({ root, action }),
       confirmBacklog: async (id) => {
+        if (!alive.current) return { ok: false };
         const e = await startConfirm(root, { kind: 'cp0', ticket: id, to: 'backlog' });
         if (e) return { ok: false, message: e.message };
         const open = useCohorteStore.getState().confirms[root];
         if (!open || open.ticket !== id) return { ok: false };
         return awaitConfirmExit(root, open.confirmId);
       },
-      take: (id) => cohorteAct({ root, action: { verb: 'take', ticket: id } }),
-      host: (id) => jiraCohorteHost({ ticket: ticketRef(ticket), root, cohorteId: id, sessionName: sessionName.trim() }),
+      take: async (id) => (alive.current ? cohorteAct({ root, action: { verb: 'take', ticket: id } }) : gone),
+      host: async (id) => (alive.current ? jiraCohorteHost({ ticket: ticketRef(ticket), root, cohorteId: id, sessionName: sessionName.trim() }) : gone),
     }).catch((e: unknown): FilingResult => ({ ok: false, step: 'create', message: e instanceof Error ? e.message : String(e) }));
+    runningRef.current = false;
+    if (!alive.current) return null;
     setStep(null);
+    setRunning(false);
     if (r.ok) return r.session;
     setResult(r);
     return null;

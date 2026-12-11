@@ -572,7 +572,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
         </div>
       )}
       <div className="new-task__footer">
-        {tc.result && tc.filing ? (
+        {tc.result ? (
           <span className="new-task__footer-note new-task__footer-note--error">
             {tc.result.message}
             {tc.result.cohorteId && tc.offer && (
