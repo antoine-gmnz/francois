@@ -1,0 +1,216 @@
+{
+  "issues": [
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "10087",
+      "self": "https://thebidouilleagency.atlassian.net/rest/api/3/issue/10087",
+      "key": "FRAN-27",
+      "fields": {
+        "summary": "JI-0 · Spike `acli` : lire et écrire Jira depuis le core (transport, auth, formes JSON)",
+        "issuetype": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/issuetype/10015",
+          "id": "10015",
+          "description": "Une tâche distincte.",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/10318?size=medium",
+          "name": "Tâche",
+          "subtask": false,
+          "avatarId": 10318,
+          "entityId": "08030907-9ceb-46ef-8355-5b5f78c7b1f0",
+          "hierarchyLevel": 0
+        },
+        "assignee": null,
+        "priority": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/priority/3",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/priorities/medium_new.svg",
+          "name": "Medium",
+          "id": "3"
+        },
+        "updated": "2026-12-10T02:58:58.697+0100",
+        "status": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/status/10007",
+          "description": "",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/statuses/generic.png",
+          "name": "À faire",
+          "id": "10007",
+          "statusCategory": {
+            "self": "https://thebidouilleagency.atlassian.net/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "A faire"
+          }
+        }
+      }
+    },
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "10088",
+      "self": "https://thebidouilleagency.atlassian.net/rest/api/3/issue/10088",
+      "key": "FRAN-28",
+      "fields": {
+        "summary": "JI-1 · Écrire `specs/jira-tickets.md` et `specs/jira-cohorte-bridge.md` à partir de l'epic et des maquettes Figma 63–70",
+        "issuetype": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/issuetype/10015",
+          "id": "10015",
+          "description": "Une tâche distincte.",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/10318?size=medium",
+          "name": "Tâche",
+          "subtask": false,
+          "avatarId": 10318,
+          "entityId": "08030907-9ceb-46ef-8355-5b5f78c7b1f0",
+          "hierarchyLevel": 0
+        },
+        "assignee": null,
+        "priority": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/priority/3",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/priorities/medium_new.svg",
+          "name": "Medium",
+          "id": "3"
+        },
+        "updated": "2026-12-10T02:59:06.917+0100",
+        "status": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/status/10007",
+          "description": "",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/statuses/generic.png",
+          "name": "À faire",
+          "id": "10007",
+          "statusCategory": {
+            "self": "https://thebidouilleagency.atlassian.net/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "A faire"
+          }
+        }
+      }
+    },
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "10089",
+      "self": "https://thebidouilleagency.atlassian.net/rest/api/3/issue/10089",
+      "key": "FRAN-29",
+      "fields": {
+        "summary": "JI-2 · Contrat `jira-tickets` + module core `jira/` : client, détection, liste JQL, détail d'un ticket",
+        "issuetype": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/issuetype/10013",
+          "id": "10013",
+          "description": "Une fonctionnalité exprimée sous la forme d'un objectif utilisateur.",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/10315?size=medium",
+          "name": "Story",
+          "subtask": false,
+          "avatarId": 10315,
+          "entityId": "5aef62b5-2795-4f79-b79e-71df3472eebd",
+          "hierarchyLevel": 0
+        },
+        "assignee": null,
+        "priority": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/priority/3",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/priorities/medium_new.svg",
+          "name": "Medium",
+          "id": "3"
+        },
+        "updated": "2026-12-10T02:59:14.619+0100",
+        "status": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/status/10007",
+          "description": "",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/statuses/generic.png",
+          "name": "À faire",
+          "id": "10007",
+          "statusCategory": {
+            "self": "https://thebidouilleagency.atlassian.net/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "A faire"
+          }
+        }
+      }
+    },
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "10090",
+      "self": "https://thebidouilleagency.atlassian.net/rest/api/3/issue/10090",
+      "key": "FRAN-30",
+      "fields": {
+        "summary": "JI-3 · Réglages › Jira : connexion, projets ↔ dépôts, JQL, noms de branche, écritures autorisées (Figma 66)",
+        "issuetype": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/issuetype/10013",
+          "id": "10013",
+          "description": "Une fonctionnalité exprimée sous la forme d'un objectif utilisateur.",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/10315?size=medium",
+          "name": "Story",
+          "subtask": false,
+          "avatarId": 10315,
+          "entityId": "5aef62b5-2795-4f79-b79e-71df3472eebd",
+          "hierarchyLevel": 0
+        },
+        "assignee": null,
+        "priority": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/priority/3",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/priorities/medium_new.svg",
+          "name": "Medium",
+          "id": "3"
+        },
+        "updated": "2026-12-10T02:59:21.856+0100",
+        "status": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/status/10007",
+          "description": "",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/statuses/generic.png",
+          "name": "À faire",
+          "id": "10007",
+          "statusCategory": {
+            "self": "https://thebidouilleagency.atlassian.net/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "A faire"
+          }
+        }
+      }
+    },
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "10091",
+      "self": "https://thebidouilleagency.atlassian.net/rest/api/3/issue/10091",
+      "key": "FRAN-31",
+      "fields": {
+        "summary": "JI-4 · Le ticket comme identité de session : `SessionMeta.ticket`, brief en premier message, branche et worktree nommées par la clé",
+        "issuetype": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/issuetype/10013",
+          "id": "10013",
+          "description": "Une fonctionnalité exprimée sous la forme d'un objectif utilisateur.",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/10315?size=medium",
+          "name": "Story",
+          "subtask": false,
+          "avatarId": 10315,
+          "entityId": "5aef62b5-2795-4f79-b79e-71df3472eebd",
+          "hierarchyLevel": 0
+        },
+        "assignee": null,
+        "priority": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/priority/3",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/priorities/medium_new.svg",
+          "name": "Medium",
+          "id": "3"
+        },
+        "updated": "2026-12-10T02:59:28.852+0100",
+        "status": {
+          "self": "https://thebidouilleagency.atlassian.net/rest/api/3/status/10007",
+          "description": "",
+          "iconUrl": "https://thebidouilleagency.atlassian.net/images/icons/statuses/generic.png",
+          "name": "À faire",
+          "id": "10007",
+          "statusCategory": {
+            "self": "https://thebidouilleagency.atlassian.net/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "A faire"
+          }
+        }
+      }
+    }
+  ],
+  "nextPageToken": "Q0FOTkVEX1BBR0VfVE9LRU4tZml4dHVyZQ==",
+  "isLast": false
+}

@@ -381,7 +381,9 @@ pub fn poll_ticket_now(
 
 // ---------- the thread ----------
 
-fn window_hidden(app: &AppHandle) -> bool {
+/// Every window hidden (minimised to the tray): pollers slow down. Shared with
+/// jira-cohorte-bridge's CP4 watch (FR-20 ×4).
+pub(crate) fn window_hidden(app: &AppHandle) -> bool {
     let wins = app.webview_windows();
     !wins.is_empty() && !wins.values().any(|w| w.is_visible().unwrap_or(true))
 }

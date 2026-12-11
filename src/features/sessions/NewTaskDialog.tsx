@@ -42,6 +42,10 @@ import { recordSent } from '../../lib/message-history';
 import { parkPrompt, resolvePrompt } from '../../lib/pending-queue';
 import { setDraft } from '../../lib/composer-draft';
 import { OrchestratorBody, type OrchestratorForm } from '../orchestrator/OrchestratorBody';
+import { TicketTaskBody } from '../jira/TicketTaskBody';
+import { defaultSegment, jiraSegmentState, readLastSegment, writeLastSegment, type NewTaskSegment } from '../jira/ticket-picker';
+import { hydrateJira, useJiraStore } from '../../lib/jiraStore';
+import { takeTicketTaskRequest } from '../jira/ticket-task-request';
 import { PROJECT_ROOT_MISSING_LINE, abbreviateRoot, newSessionProjectOptions } from '../projects/projects';
 import { AccountField, AccountProviderMark } from './AccountField';
 import { DirectoryField } from './DirectoryField';
@@ -107,13 +111,38 @@ export function NewTaskDialog({
   onClose: () => void;
   onCreated: (meta: SessionMeta) => void;
 }) {
-  // orchestrator §8 (62): the header segment picks the kind; the title stays *New task* (decision 5).
-  const [kind, setKind] = useState<'session' | 'orchestrator'>('session');
+  // orchestrator §8 (62) + jira-tickets FR-22: the header segment picks the kind —
+  // From a ticket · Blank task · Orchestrator; the title stays *New task* (decision 5).
+  // *Blank task* is the former *Session* body, unchanged.
+  const jiraState = useJiraStore((s) => jiraSegmentState(s.settings, s.connection));
+  // A parked "open on a ticket" request (roster footer, Ticket tab, settings sheet) wins.
+  const [ticketRequest] = useState(() => takeTicketTaskRequest());
+  const [kindChoice, setKindChoice] = useState<NewTaskSegment | null>(() => (ticketRequest ? 'ticket' : seed ? 'blank' : null));
+  const kind: NewTaskSegment = kindChoice ?? defaultSegment(readLastSegment(), jiraState);
+  const setKind = (k: NewTaskSegment) => {
+    setKindChoice(k);
+    writeLastSegment(k);
+  };
+  // FR-22: the segment needs the connection, which nothing probes at app start.
+  useEffect(() => {
+    void hydrateJira().then((probed) => {
+      // A failed probe must not leave the segment on "Checking…" forever.
+      const st = useJiraStore.getState();
+      if (!probed && st.settings?.enabled && !st.connection) {
+        st.setConnection({ state: 'error', transport: 'rest', checkedAt: Date.now(), error: { code: 'JIRA_UNREACHABLE', message: 'The Jira connection could not be checked.' } });
+      }
+    });
+  }, []);
+  // The default is settled once the probe answers, so the body never flips under the user later.
+  useEffect(() => {
+    if (kindChoice === null && jiraState !== 'probing') setKindChoice(kind);
+  }, [kindChoice, jiraState, kind]);
   // The Orchestrator body remounts on every flip; its draft survives here (e.g. a trip to
   // Session → Advanced → Runtime to leave WSL).
   const orchestratorDraft = useRef<OrchestratorForm | null>(null);
   // A create in flight locks the segment: flipping would unmount the body that owns the request.
   const [orchestratorSubmitting, setOrchestratorSubmitting] = useState(false);
+  const [ticketSubmitting, setTicketSubmitting] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [cwd, setCwd] = useState(seed?.projectId ? '' : (seed?.cwd ?? ''));
@@ -319,8 +348,8 @@ export function NewTaskDialog({
   };
 
   useEffect(() => {
-    // The Orchestrator body owns the keys while it is shown (its menus close before the modal).
-    if (kind !== 'session') return;
+    // The Orchestrator and ticket bodies own the keys while shown (their menus close before the modal).
+    if (kind !== 'blank') return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
@@ -336,20 +365,26 @@ export function NewTaskDialog({
     return () => window.removeEventListener('keydown', onKey, true);
   });
 
-  const kindLocked = submitting || orchestratorSubmitting;
+  const kindLocked = submitting || orchestratorSubmitting || ticketSubmitting;
   const probe = worktree.probe;
   const card = whereCard(worktree.mode);
   const checkoutBranch = probe?.currentBranch ?? probe?.defaultBranch ?? null;
   const home = useHomeDir();
+  const jiraSite = useJiraStore((s) => s.connection?.site);
 
   return (
-    <Modal ariaLabel="New task" onClose={onClose} width={640} closeOnEscape={false} closeOnBackdropClick={true} className="new-task-backdrop">
+    <Modal ariaLabel="New task" onClose={onClose} width={kind === 'ticket' ? 1040 : 640} closeOnEscape={false} closeOnBackdropClick={true} className="new-task-backdrop">
       <div className="new-task">
         <div className="new-task__head">
           <h2 className="new-task__title">New task</h2>
           <TabGroup className="new-task__kind" label="Kind">
-            <Tab size="sm" className="new-task__kind-tab" selected={kind === 'session'} disabled={kindLocked} onSelect={() => setKind('session')}>
-              Session
+            {jiraState !== 'hidden' && (
+              <Tab size="sm" className="new-task__kind-tab" selected={kind === 'ticket'} disabled={kindLocked} onSelect={() => setKind('ticket')}>
+                From a ticket
+              </Tab>
+            )}
+            <Tab size="sm" className="new-task__kind-tab" selected={kind === 'blank'} disabled={kindLocked} onSelect={() => setKind('blank')}>
+              Blank task
             </Tab>
             <Tab
               size="sm"
@@ -363,12 +398,19 @@ export function NewTaskDialog({
             </Tab>
           </TabGroup>
           <span className="new-task__head-spacer" />
+          {kind === 'ticket' && jiraSite && (
+            <span className="new-task__jira-site">
+              <Icon name="plug" size={12} /> Jira · {jiraSite}
+            </span>
+          )}
           <IconButton title="Close" onClick={onClose}>
             <Icon name="x" size={14} />
           </IconButton>
         </div>
 
-        {kind === 'orchestrator' ? (
+        {kind === 'ticket' ? (
+          <TicketTaskBody state={jiraState} onClose={onClose} onCreated={onCreated} onSubmittingChange={setTicketSubmitting} initialKey={ticketRequest?.key} />
+        ) : kind === 'orchestrator' ? (
           <OrchestratorBody
             preferredAccountId={accountId}
             runtime={runtime}

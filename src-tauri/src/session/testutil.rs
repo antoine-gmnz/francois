@@ -211,6 +211,7 @@ pub fn test_session() -> Session {
         parent_id: None,
         orchestrator: None,
         fleet: None,
+        ticket: None,
     }
 }
 

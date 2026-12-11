@@ -520,6 +520,9 @@ pub struct PersistedMeta {
     parent_id: Option<String>,
     orchestrator: Option<crate::orchestrator::OrchestratorMarker>,
     fleet: Option<crate::orchestrator::persist::PersistedFleet>,
+    /// jira-tickets FR-19: None on every pre-feature record; a malformed value
+    /// loads as "no ticket" rather than costing the session its whole record.
+    ticket: Option<crate::jira::TicketRef>,
     /// pi-models-metrics: None on every pre-feature record, and on every
     /// session that has never reported usage. A malformed value loads as
     /// "never measured" rather than costing the session its whole record.
@@ -743,6 +746,10 @@ pub fn parse_session_record(rec: &Value, now: u64) -> Option<PersistedMeta> {
         parent_id: orch.0,
         orchestrator: orch.1,
         fleet: orch.2,
+        ticket: rec
+            .get("ticket")
+            .filter(|v| !v.is_null())
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
         metrics: rec
             .get("metrics")
             .filter(|v| !v.is_null())
@@ -2801,6 +2808,11 @@ fn persisted_session_records(engine: &Engine) -> Vec<Value> {
                 s.orchestrator.as_ref(),
                 s.fleet.as_ref(),
             );
+            // jira-tickets FR-19: omit-not-null — a session without a ticket
+            // writes exactly the record it wrote before the field existed.
+            if let Some(ticket) = &s.ticket {
+                rec["ticket"] = serde_json::to_value(ticket).unwrap_or(Value::Null);
+            }
             rec
         })
         .collect()
@@ -3031,6 +3043,7 @@ fn load_session_records(
                 parent_id: m.parent_id,
                 orchestrator: m.orchestrator,
                 fleet: m.fleet,
+                ticket: m.ticket,
             },
         );
     }
@@ -3058,3 +3071,6 @@ mod continuity_tests;
 #[cfg(test)]
 #[path = "persistence/orchestrator_tests.rs"]
 mod orchestrator_tests;
+#[cfg(test)]
+#[path = "persistence/ticket_tests.rs"]
+mod ticket_tests;
