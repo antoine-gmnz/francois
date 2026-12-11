@@ -20,6 +20,7 @@ import { driveTail } from './feature-view';
 import { isWaitingOnYou } from './linkage';
 import { costLabel } from './settings';
 import DriveControls from './DriveControls';
+import DriveOutput, { TailModeSwitch } from './DriveOutput';
 import AgentOutput from './AgentOutput';
 import { useHeldCp4 } from './useHeldCp4';
 import WaitingCard from './WaitingCard';
@@ -267,10 +268,11 @@ function DriveSection({ state, now }: { state: CohorteFeatureState; now: number 
       <h3 className="cohorte-side__title">
         Drive
         <span className={`cohorte-side__state${drive?.running ? ' cohorte-side__state--live' : ''}`}>{drive ? (drive.running ? 'running' : 'stopped') : 'none'}</span>
+        {tail.length > 0 && <TailModeSwitch />}
       </h3>
       {drive ? (
         <>
-          {tail.length > 0 ? <pre className="cohorte-tail">{tail.join('\n')}</pre> : <p className="cohorte-block__empty">No output yet.</p>}
+          {tail.length > 0 ? <DriveOutput tail={tail} now={now} /> : <p className="cohorte-block__empty">No output yet.</p>}
           <p className="cohorte-side__foot" title={drive.log}>
             pid {drive.pid}
             {started && ` · started ${started}`}
