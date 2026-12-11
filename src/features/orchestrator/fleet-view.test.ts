@@ -15,20 +15,17 @@ import {
   fleetRowTime,
   fleetContext,
   fleetDiffLine,
-  fleetCardKind,
-  fleetCards,
   fleetCountItems,
   fleetMarkLive,
   fleetCounts,
-  formatTokenCount,
   needsYouNotices,
   parallelMeter,
   queuedLine,
   startNowRefusal,
   stepWhere,
-  tokenMeter,
   watchingLine,
 } from './fleet-view';
+import { fleetCardKind, fleetCards, formatTokenCount, tokenMeter } from '../../lib/fleet-cards';
 
 function plan(name: string, over: Partial<PlanStep> = {}): PlanStep {
   return {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RuntimeMetrics, SessionMeta } from '../../../contract/common';
 import type { SessionDerived } from '../../../contract/fleet-board';
-import { attentionNote, contextFraction, formatLineCount, paneBadgeLabel, rosterContextReadout, rowTitle, runningContextFigure, workLine } from './roster-row';
+import { askPill, attentionNote, contextFraction, diffBlocks, formatLineCount, paneBadgeLabel, rosterContextReadout, rowTitle, runningContextFigure, workLine } from './roster-row';
 import { UNKNOWN_METRIC } from './runtime-metrics';
 
 function derived(over: Partial<SessionDerived> = {}): SessionDerived {
@@ -76,12 +76,12 @@ describe('workLine', () => {
     expect(workLine(derived({ fileCount: 6, addedLines: 184, deletedLines: 52 }))).toEqual({
       added: 184,
       deleted: 52,
-      note: '6 files, uncommitted',
+      note: '6 files',
     });
   });
 
   it('says "file" for one', () => {
-    expect(workLine(derived({ fileCount: 1, addedLines: 3, deletedLines: 0 }))?.note).toBe('1 file, uncommitted');
+    expect(workLine(derived({ fileCount: 1, addedLines: 3, deletedLines: 0 }))?.note).toBe('1 file');
   });
 
   it('is absent for a clean tree — a row that says "0 files" every time is the repetition 12b removes', () => {
@@ -176,9 +176,8 @@ describe('runningContextFigure', () => {
 
 describe('paneBadgeLabel', () => {
   it('names the two-pane positions, and numbers the rest', () => {
-    expect(paneBadgeLabel(0, 2)).toBe('left');
-    expect(paneBadgeLabel(1, 2)).toBe('right');
-    expect(paneBadgeLabel(2, 4)).toBe('3');
+    expect(paneBadgeLabel(0)).toBe('P1');
+    expect(paneBadgeLabel(3)).toBe('P4');
   });
 });
 
@@ -188,5 +187,55 @@ describe('attentionNote', () => {
     expect(attentionNote(session({ status: 'error' }))).toBe('The turn failed.');
     expect(attentionNote(session({ status: 'awaiting_input' }))).toBe('Asked you a question.');
     expect(attentionNote(session({ status: 'awaiting_approval' }))).toBe('Waiting on an approval.');
+  });
+});
+
+describe('attentionNote — what is asked, not that something is', () => {
+  it('quotes the pending question, and falls back without one', () => {
+    expect(attentionNote(session({ status: 'awaiting_input' }), 'Which base branch?')).toBe('Which base branch?');
+    expect(attentionNote(session({ status: 'awaiting_input' }))).toBe('Asked you a question.');
+  });
+
+  it('gives the first non-empty line of a failure', () => {
+    expect(attentionNote(session({ status: 'error', errorMessage: '\n  boom\nat x.ts:3' }))).toBe('boom');
+    expect(attentionNote(session({ status: 'error', errorMessage: '  ' }))).toBe('The turn failed.');
+  });
+});
+
+describe('diffBlocks', () => {
+  const shape = (a: number, d: number) => diffBlocks(a, d).map((k) => k[0]).join('');
+
+  it('splits five blocks in proportion', () => {
+    expect(shape(184, 52)).toBe('aaaad');
+    expect(shape(10, 10)).toBe('aaadd');
+    expect(shape(8, 0)).toBe('aaaaa');
+    expect(shape(0, 8)).toBe('ddddd');
+  });
+
+  it('never loses a side that changed', () => {
+    expect(shape(5000, 1)).toBe('aaaad');
+    expect(shape(1, 5000)).toBe('adddd');
+  });
+
+  it('is neutral when no line was counted', () => {
+    expect(shape(0, 0)).toBe('nnnnn');
+  });
+});
+
+describe('askPill', () => {
+  const ask = (toolName: string, summary: string) => ({ toolName, summary, inputJson: '{}', cwd: '/r', pattern: '', patternLabel: '' });
+
+  it('prompts a shell command', () => {
+    expect(askPill(ask('Bash', 'git push origin main'))).toEqual({ prefix: '$', text: 'git push origin main' });
+  });
+
+  it('names any other tool before what it acts on', () => {
+    expect(askPill(ask('Edit', 'src/a/b.ts'))).toEqual({ prefix: 'Edit', text: 'b.ts' });
+  });
+
+  it('shows the tool where there is no command', () => {
+    expect(askPill(ask('mcp__linear__create_issue', ''))).toEqual({ prefix: 'mcp', text: 'linear · create_issue' });
+    expect(askPill(ask('Playwright', ' '))).toEqual({ prefix: null, text: 'Playwright' });
+    expect(askPill(ask('', ''))).toEqual({ prefix: null, text: 'a tool' });
   });
 });

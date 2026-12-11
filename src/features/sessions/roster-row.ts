@@ -8,10 +8,11 @@
 //
 // Pure; the components below assemble DOM around them.
 
-import type { SessionMeta } from '../../../contract/common';
+import type { PermissionAsk, SessionMeta } from '../../../contract/common';
 import { formatContextTokens } from '../../../contract/conversation-view';
 import type { SessionDerived } from '../../../contract/fleet-board';
 import { displayWslCwd } from '../../../contract/wsl-filesystem';
+import { askLine } from '../../lib/ask-line';
 import { abbreviate } from '../../lib/path';
 import { UNKNOWN_METRIC } from './runtime-metrics';
 import { worktreeChipLabel } from './worktree';
@@ -34,15 +35,9 @@ export function rowTitle(session: SessionMeta, home: string): string {
   return parts.join(' · ');
 }
 
-/**
- * split-by-4 FR-22: what a paned row's badge reads. At two panes the positions
- * are the names the user already has for them (turn 5b's `left` / `right`);
- * above that the badge is the pane NUMBER, which is also what `⌘<n>` and the
- * pane header say.
- */
-export function paneBadgeLabel(paneIndex: number, paneCount: number): string {
-  if (paneCount === 2) return paneIndex === 0 ? 'left' : 'right';
-  return String(paneIndex + 1);
+/** split-by-4 FR-22, FRAN-74: a paned row's badge — `P1`…`P4`, the number `⌘<n>` uses. */
+export function paneBadgeLabel(paneIndex: number): string {
+  return `P${paneIndex + 1}`;
 }
 
 /**
@@ -70,7 +65,7 @@ export function workLine(derived: SessionDerived | undefined): WorkLine | null {
   return {
     added: addedLines,
     deleted: deletedLines,
-    note: `${fileCount} ${fileCount === 1 ? 'file' : 'files'}, uncommitted`,
+    note: `${fileCount} ${fileCount === 1 ? 'file' : 'files'}`,
   };
 }
 
@@ -142,9 +137,49 @@ export function runningContextFigure(session: SessionMeta): string {
     : formatContextTokens(session.contextUsedTokens);
 }
 
-/** What a NEEDS YOU row says when there is no ask to answer inline. */
-export function attentionNote(session: SessionMeta): string {
-  if (session.status === 'error') return session.errorMessage || 'The turn failed.';
-  if (session.status === 'awaiting_input') return 'Asked you a question.';
+/**
+ * What a NEEDS YOU row says when there is no ask to answer inline: the first line of the failure, or
+ * the pending question itself (FRAN-73) — `question` is null until the roster has read it.
+ */
+export function attentionNote(session: SessionMeta, question: string | null = null): string {
+  if (session.status === 'error') return firstLine(session.errorMessage) ?? 'The turn failed.';
+  if (session.status === 'awaiting_input') return question ?? 'Asked you a question.';
   return 'Waiting on an approval.';
+}
+
+function firstLine(text: string | undefined): string | null {
+  return text?.split('\n').map((l) => l.trim()).find((l) => l !== '') ?? null;
+}
+
+/** FRAN-69: how many blocks the diffstat draws. */
+export const DIFF_BLOCKS = 5;
+
+export type DiffBlock = 'add' | 'del' | 'none';
+
+/**
+ * The 5-block diffstat: additions first, in proportion. A side that changed at all keeps at least
+ * one block, so a one-line deletion in a large diff still shows red. No counted line (a rename, a
+ * binary file) draws five neutral blocks.
+ */
+export function diffBlocks(added: number, deleted: number): DiffBlock[] {
+  const total = added + deleted;
+  if (total <= 0) return Array<DiffBlock>(DIFF_BLOCKS).fill('none');
+  const share = Math.round((added / total) * DIFF_BLOCKS);
+  const adds = Math.min(deleted > 0 ? DIFF_BLOCKS - 1 : DIFF_BLOCKS, Math.max(added > 0 ? 1 : 0, share));
+  return Array.from({ length: DIFF_BLOCKS }, (_, i) => (i < adds ? 'add' : 'del'));
+}
+
+/**
+ * FRAN-67: what the approval card's pill reads. A shell command takes a `$` prompt; any other tool
+ * names itself before what it acts on; an ask with nothing to show is the tool alone, an MCP tool
+ * as `mcp  server · tool`.
+ */
+export function askPill(ask: PermissionAsk): { prefix: string | null; text: string } {
+  const tool = ask.toolName.trim();
+  const { code } = askLine(ask);
+  if (tool === 'Bash' && code !== '') return { prefix: '$', text: code };
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(tool);
+  const name = mcp ? `${mcp[1]} · ${mcp[2]}` : tool || 'a tool';
+  if (code !== '') return { prefix: name, text: code };
+  return { prefix: mcp ? 'mcp' : null, text: name };
 }

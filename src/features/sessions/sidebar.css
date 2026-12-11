@@ -1,7 +1,6 @@
-/* pane [1] — the session roster (Sidebar.tsx + StateRosterBody / ScopeChips /
-   SessionContextMenu / FilterInput, which share this stylesheet's class names).
-   Redesign "Graphite & Signal", Figma "Sidebar / Sessions" 127:28: --bg-rail with
-   a --line-subtle right edge; rows sit 8px in from the edges on 6px radii. */
+/* pane [1] — the roster's frame (Sidebar.tsx, RosterGate, SessionContextMenu,
+   FilterInput): header, list, footer, context menu. Figma S2 417:42896: --bg-rail
+   with a --line-subtle right edge. The rows are in roster.css. */
 .sidebar {
   display: flex;
   flex-direction: column;
@@ -16,7 +15,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-10);
-  padding: var(--space-12) var(--space-10) var(--space-10) var(--space-16);
+  padding: var(--space-14) var(--space-12) var(--space-8) var(--space-16);
   flex-shrink: 0;
 }
 .sidebar__title-row {
@@ -45,60 +44,6 @@
 .sidebar__header .cloud-adopt-button:hover {
   background: var(--bg-raised);
   color: var(--text-primary);
-}
-
-/* ── project scope chips (ScopeChips.tsx) ── */
-.scope-chips {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
-  overflow: hidden;
-}
-.scope-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  max-width: 120px;
-  min-width: 32px;
-  padding: 0 var(--space-8);
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--radius-4);
-  background: transparent;
-  color: var(--text-muted);
-  font: var(--type-small);
-  white-space: nowrap;
-  overflow: hidden;
-  flex-shrink: 1;
-  cursor: pointer;
-}
-.scope-chip:hover {
-  background: var(--bg-raised);
-}
-.scope-chip--on,
-.scope-chip--on:hover {
-  border-color: transparent;
-  background: var(--bg-selected);
-  color: var(--text-primary);
-  font: var(--type-small-medium);
-}
-.scope-chip--open {
-  background: var(--bg-raised);
-}
-.scope-chip__name {
-  min-width: 0;
-}
-.scope-chip__count {
-  color: var(--text-faint);
-  font: var(--type-mono-small);
-}
-.scope-chip--on .scope-chip__count {
-  color: var(--text-muted);
-}
-.scope-chips__more {
-  position: relative;
-  flex-shrink: 0;
 }
 
 /* ── jira-tickets FR-25 (Figma 64): Pick up a ticket, above the strip ── */
@@ -147,6 +92,15 @@
   border-top: 1px solid var(--line-subtle);
   flex-shrink: 0;
   min-width: 0;
+}
+/* FRAN-74: at 180px the destinations are clipped, never the collapse button. */
+.sidebar__panes {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-14);
+  min-width: 0;
+  overflow: hidden;
 }
 .roster-pane {
   display: inline-flex;
@@ -200,7 +154,9 @@
 .sidebar-list {
   flex: 1;
   overflow: auto;
-  padding: var(--space-6) 0 var(--space-14);
+  padding: 0 0 var(--space-14);
+  /* The rows tighten with the roster's own width, not the window's (roster.css). */
+  container: roster / inline-size;
 }
 .sidebar-error {
   padding: var(--space-16);
@@ -404,322 +360,4 @@
 .context-menu__action--danger:hover {
   color: var(--error-bright);
   border-color: var(--error-dim);
-}
-
-/* ── the state-grouped roster (StateRosterBody.tsx) ── */
-.roster-state {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-.roster-state + .roster-state {
-  margin-top: 18px;
-}
-.roster-state--attention {
-  gap: var(--space-6);
-}
-.roster-state--idle,
-.roster-state--archived {
-  gap: var(--space-2);
-}
-/* Graphite/Label: 11px/600, 0.08em, uppercase. NEEDS YOU is the one heading that
-   takes a colour — the attention text step. */
-.roster-state__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  padding: 0 var(--space-16);
-  color: var(--text-faint);
-  font: var(--type-label);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  cursor: pointer;
-  user-select: none;
-}
-.roster-state__head--attention {
-  color: var(--state-attention-text);
-}
-.roster-state__caret {
-  font-size: 9px;
-  width: 8px;
-  letter-spacing: 0;
-}
-.roster-state__label {
-  flex: 1;
-  min-width: 0;
-}
-.roster-state__count {
-  font: var(--type-mono-small);
-  letter-spacing: 0;
-}
-
-/* roster-group-tier: the innermost tier — a thin neutral row at the rows' indent. */
-.roster-group__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  padding: var(--space-2) var(--space-18);
-  color: var(--text-faint);
-  font: var(--type-small);
-  cursor: pointer;
-}
-.roster-group__label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* The row: 8px in from each edge, a 6px-radius tile whose fill IS the row's
-   state (hover card, selected raised). */
-.roster-row-wrap {
-  padding: 0 var(--space-8);
-}
-.roster-row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  padding: 9px var(--space-10);
-  border: 1px solid transparent;
-  border-radius: var(--radius-6);
-  cursor: pointer;
-  min-width: 0;
-}
-.roster-row:hover {
-  background: var(--bg-card);
-}
-.roster-row--selected,
-.roster-row--selected:hover {
-  background: var(--bg-raised);
-}
-.roster-row--cursor {
-  border-color: var(--line-default);
-}
-/* A focusable row (the Cohorte orphan rows, FR-35) takes the kit's focus ring. */
-.roster-row:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: -2px;
-}
-/* split-by-4 FR-22: only the FOCUSED pane's row gets the edge. */
-.roster-row--pane-focus {
-}
-/* A settled row is one line — tighter, 5px radius. */
-.roster-row--quiet {
-  padding: var(--space-7) var(--space-10);
-  border-radius: var(--radius-5);
-}
-/* The approval card: the attention wash with its edge, 8px between blocks. */
-.roster-row--card,
-.roster-row--card:hover,
-.roster-row--card.roster-row--selected {
-  gap: var(--space-8);
-  padding: var(--space-10);
-  background: var(--tint-attention);
-  border-color: var(--tint-attention-line);
-}
-.roster-row__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-width: 0;
-}
-.roster-row__name {
-  min-width: 0;
-  color: var(--text-primary);
-  font: var(--type-ui-strong);
-  flex-shrink: 1;
-}
-.roster-row__name--quiet {
-  color: var(--text-secondary);
-  font: var(--type-ui);
-}
-/* A turn finished while another session was active — cleared on select.
-   Figma 127:28 "Finished tag": the success tint with its edge. */
-.roster-row__finished {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  padding: 0 5px;
-  border: 1px solid var(--tint-success-line);
-  border-radius: var(--radius-4);
-  background: var(--tint-success);
-  color: var(--state-success-text);
-  font: var(--type-mono-small);
-  font-weight: 500;
-  white-space: nowrap;
-}
-.roster-row__lead {
-  flex: 1;
-  min-width: 0;
-  color: var(--text-muted);
-  font: var(--type-small);
-}
-.roster-row__age {
-  color: var(--text-faint);
-  font: var(--type-mono-small);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.roster-row__age--live {
-  color: var(--state-running);
-}
-/* The second line: indented under the name (14px glyph + 8px gap). */
-.roster-row__sub {
-  padding-left: 22px;
-  color: var(--text-muted);
-  font: var(--type-small);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.roster-row__sub--danger {
-  color: var(--state-danger);
-}
-/* audit C4: waiting out a provider retry — degraded, not failed. */
-.roster-row__sub--retry {
-  color: var(--warn);
-}
-.roster-row__command {
-  display: flex;
-  min-width: 0;
-  padding: var(--space-6) var(--space-8);
-  border-radius: var(--radius-4);
-  background: var(--bg-canvas);
-  color: var(--text-primary);
-  font: var(--type-mono);
-}
-.roster-row__command code {
-  font: inherit;
-  min-width: 0;
-}
-.roster-row__reason {
-  color: var(--text-muted);
-  font: var(--type-small);
-}
-.roster-row__failed {
-  color: var(--state-danger-text);
-  font: var(--type-small);
-}
-.roster-row__actions {
-  display: flex;
-  gap: var(--space-6);
-}
-/* Allow / Deny share the width; Open keeps its own. */
-.roster-row__decide {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-/* The settled row's uncommitted-work line. */
-.roster-row__work {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-4);
-  padding-left: 22px;
-  min-width: 0;
-  color: var(--text-muted);
-  font: var(--type-mono-small);
-  white-space: nowrap;
-}
-.roster-row__add {
-  color: var(--state-success);
-}
-.roster-row__del {
-  color: var(--state-danger);
-}
-.roster-row__sep {
-  color: var(--text-faint);
-}
-
-/* Badges — the project tag (a Tag) and the pane index. */
-.roster-row__project {
-  max-width: 90px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.roster-row__pane {
-  padding: 0 5px;
-  border-radius: var(--radius-3);
-  background: var(--bg-raised);
-  color: var(--text-faint);
-  font: var(--type-mono-small);
-  flex-shrink: 0;
-}
-.roster-row__pane--accent {
-  background: var(--bg-strong);
-  color: var(--text-primary);
-}
-
-/* The roster narrows in split, so the rows tighten by a notch. */
-.sidebar--dense .roster-row {
-  padding-top: var(--space-6);
-  padding-bottom: var(--space-6);
-}
-.sidebar--dense .roster-state + .roster-state {
-  margin-top: var(--space-12);
-}
-
-/* An open PR on the session's branch — a quiet marker, not a state, so no state colour. */
-.roster-row__pr {
-  display: inline-flex;
-  align-items: center;
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
-/* ---------- orchestrator FR-20/FR-21 (Figma 60, Sidebar / Sessions — orchestrator 331:31089) ---------- */
-
-/* A child sharing its orchestrator's band: indented under it on a 1px rail. */
-.roster-row-wrap--nested {
-  padding: 0 var(--space-8) 0 26px;
-}
-.roster-row-wrap--nested > .roster-row:not(.roster-row--card) {
-  border-left-color: var(--line-default);
-  border-radius: 0 var(--radius-6) var(--radius-6) 0;
-}
-/* A queued step is not a session yet: dashed neutral rail, muted, no hover fill, not clickable. */
-.roster-row--queued,
-.roster-row--queued:hover {
-  background: transparent;
-  cursor: default;
-}
-.roster-row-wrap--nested > .roster-row--queued {
-  border-left-style: dashed;
-}
-.roster-row__name--queued {
-  color: var(--text-secondary);
-}
-/* `via <orchestrator> · step n` — the child sits in another band (Figma 331:31269). */
-.roster-row__via {
-  color: var(--text-muted);
-  font: var(--type-mono-small);
-}
-/* The orchestrator glyph stands where a state glyph would; colour stays for state. */
-.roster-row__flow {
-  display: inline-flex;
-  flex-shrink: 0;
-  color: var(--text-secondary);
-}
-/* *Conducting N sessions · k needs you* / *Wants to spawn N sessions*, under the name (13px glyph + 8px gap). */
-.roster-row__orch {
-  display: flex;
-  gap: 6px;
-  min-width: 0;
-  padding-left: 21px;
-  color: var(--text-secondary);
-  font: var(--type-small);
-  white-space: nowrap;
-}
-.roster-row__orch--pending,
-.roster-row__orch-needs {
-  color: var(--state-attention-text);
-}
-.roster-row__orch-needs {
-  flex-shrink: 0;
-}
-
-/* jira-tickets FR-25: a ticket row leads with its key chip (neutral, never state-coloured). */
-.roster-row__key {
-  margin-right: var(--space-2);
 }

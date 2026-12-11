@@ -106,15 +106,15 @@ describe('placeTicketSessions', () => {
     expect(placeTicketSessions(n2, single).nodes).toBe(n2);
   });
 
-  it('leaves a session nested under an orchestrator where it is', () => {
+  it('never pulls a child out of its conductor’s tree', () => {
     const sessions = [
       on('lead', ORB, 'running', 1),
       session('orch', { status: 'running', startedAt: 2, orchestrator: { scope: ['p1'] } }),
       session('child', { status: 'running', startedAt: 3, parentId: 'orch', ticket: ORB }),
     ];
     const orch = placeOrchestratorChildren(groupSessionsByState(sessions), sessions, {});
-    const { nodes, placement } = placeTicketSessions(orch.nodes, sessions, orch.placement.nested);
-    expect(flattenStateGroups(nodes).map((s) => s.id)).toEqual(['lead', 'orch', 'child']);
+    const { nodes, placement } = placeTicketSessions(orch.nodes, sessions);
+    expect(flattenStateGroups(nodes).map((s) => s.id)).toEqual(['lead', 'orch']);
     expect(placement.nested.has('child')).toBe(false);
   });
 

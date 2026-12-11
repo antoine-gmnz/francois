@@ -1,0 +1,110 @@
+/* The fleet pulse (FleetPulse.tsx) — Figma S2 417:42395: a 5px bar split by state, three counters. */
+.fleet-pulse {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  padding-right: var(--space-4);
+}
+.fleet-pulse__bar {
+  display: flex;
+  width: 100%;
+}
+.fleet-pulse__segment {
+  flex: 0 1 0;
+  min-width: 5px;
+  height: 5px;
+  margin-right: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 2.5px;
+  cursor: pointer;
+  transition:
+    flex-grow 240ms var(--ease-calm),
+    min-width 240ms var(--ease-calm);
+}
+.fleet-pulse__segment:last-child {
+  margin-right: 0;
+}
+.fleet-pulse__segment--empty {
+  min-width: 0;
+  margin-right: 0;
+  cursor: default;
+}
+.fleet-pulse__segment--attention {
+  background: var(--state-attention);
+}
+.fleet-pulse__segment--running {
+  background: var(--state-running);
+}
+.fleet-pulse__segment--fresh {
+  background: var(--state-success);
+}
+.fleet-pulse__segment--idle {
+  background: var(--state-idle);
+}
+.fleet-pulse__segment:focus-visible,
+.fleet-pulse__count:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+.fleet-pulse__legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-width: 0;
+}
+.fleet-pulse__count {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-3);
+  background: transparent;
+  color: var(--text-muted);
+  font: var(--type-small);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fleet-pulse__count:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+.fleet-pulse__count:disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+.fleet-pulse__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.fleet-pulse__figure {
+  font: var(--type-mono-small);
+}
+.fleet-pulse__count--attention:not(:disabled) .fleet-pulse__dot {
+  background: var(--state-attention);
+}
+.fleet-pulse__count--attention:not(:disabled) .fleet-pulse__figure {
+  color: var(--state-attention-text);
+}
+.fleet-pulse__count--running:not(:disabled) .fleet-pulse__dot {
+  background: var(--state-running);
+}
+.fleet-pulse__count--running:not(:disabled) .fleet-pulse__figure {
+  color: var(--state-running);
+}
+.fleet-pulse__count--fresh:not(:disabled) .fleet-pulse__dot {
+  background: var(--state-success);
+}
+.fleet-pulse__count--fresh:not(:disabled) .fleet-pulse__figure {
+  color: var(--state-success-text);
+}
+/* Too narrow for the words: the dot and the figure carry it, the title says the rest. */
+@container (max-width: 228px) {
+  .fleet-pulse__word {
+    display: none;
+  }
+}

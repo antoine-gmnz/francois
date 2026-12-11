@@ -226,11 +226,15 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
 
 - **FR-19 `parentId`.** `SessionMeta.parentId` is set at creation by FR-12 only and persisted. It
   makes `francois sessions --parent` work (cli-companion FR-16).
-- **FR-20 Roster placement.** A child stays in **its own state band** (decision 2026-08-20). It
-  renders nested under its orchestrator's row, indented with a 1px rail, when both share a band.
-  Otherwise it renders in its own band with a second line `via <orchestrator> · step <n>`.
-  Queued steps render as dashed placeholder rows nested under the orchestrator (`queued`, `Waits
-  on <names>`). A child whose orchestrator was removed renders as an ordinary top-level row.
+- **FR-20 Roster placement** *(amended 2026-12-11, FRAN-70 — supersedes "a child stays in its own
+  state band", 2026-08-20).* An orchestrator is a card, and its fleet is a **tree** under it: one
+  line per non-dropped step in plan order, with its state, its name and its clock, `needs you`,
+  `done 6m`, `after 1, 2`, `blocked` or `failed`. Its children leave their own state bands for that
+  tree. Exception: a child in NEEDS YOU (an approval, a question, a failure) **also** keeps its full
+  card there, with the line `via <orchestrator> · step <n>`. A conducting orchestrator (an active
+  step, or a child whose turn is live) reads RUNNING between its own turns. When the orchestrator is
+  not painted (filtered out, or ARCHIVED), its children stay in their own bands with the `via` line.
+  A child whose orchestrator was removed renders as an ordinary top-level row.
 - **FR-21 Orchestrator attention.** An orchestrator with a pending plan counts as **needs you**.
   It sits in NEEDS YOU with *Wants to spawn N sessions*, and notifications and audio cues fire
   through the one trigger source (decision 2026-08-17). That source also consumes
@@ -238,6 +242,9 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   its own. Its status pill reads
   *Waiting on you · plan of N*. While steps are active the pill reads *Conducting · N sessions ·
   elapsed*. A child's own approval never changes the orchestrator's band.
+  *(Amended 2026-12-11, FRAN-71.)* In the roster only, a spent token budget also puts the
+  orchestrator in NEEDS YOU while a step is active or queued (*Budget reached — new spawns paused*).
+  The app-wide badge, the notification and its cue still follow the pending plan alone.
 - **FR-22 Approvals come to you.** A child's approvals and questions use permission-guardrails and
   session-questions unchanged. The Fleet card and the roster row offer the same inline
   **Allow / Deny** as any NEEDS YOU row. The modal shows this toggle **on and locked**, and no
@@ -535,8 +542,8 @@ The full brief will be authored to `specs/design/orchestrator.md` on freeze.
 - [ ] Reaching the token budget refuses new plans and holds the queue without stopping running
   children; `null` usage shows as partial. (FR-17)
 - [ ] Pause holds the queue; Stop all brakes every busy turn in the tree and pauses. (FR-18)
-- [ ] A child sharing its orchestrator's band nests under it; a child needing you shows in NEEDS
-  YOU with `via <name> · step n`; queued steps render dashed under the orchestrator. (FR-20)
+- [ ] Every step is a line of the orchestrator's tree; a child needing you also shows in NEEDS
+  YOU with `via <name> · step n`. (FR-20)
 - [ ] A child's approval is answered inline from its Fleet card; no orchestrator-side path exists. (FR-22)
 - [ ] After a restart: a pending plan is gone (no card, old token → `CLI_CALLER_INVALID`), the fleet loads paused,
   children keep `parentId`. (FR-23, FR-24) · runtime

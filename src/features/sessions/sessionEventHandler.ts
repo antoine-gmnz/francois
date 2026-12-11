@@ -9,7 +9,7 @@
 // switch only decides WHICH callback fires for which event, never how the
 // store is touched.
 
-import type { AgentInfo, BlockId, PermissionAsk, RuntimeEventEnvelope, SessionEvent, SessionId, SessionStatus } from '../../../contract/common';
+import type { AgentInfo, BlockId, PermissionAsk, RuntimeEventEnvelope, SessionEvent, SessionId, SessionQuestion, SessionStatus } from '../../../contract/common';
 
 export interface SessionEventContext {
   onMeta: (meta: Extract<SessionEvent, { type: 'session.meta' }>['meta']) => void;
@@ -34,6 +34,9 @@ export interface SessionEventContext {
   onPermissionAsked: (sessionId: SessionId, blockId: BlockId, ask: PermissionAsk) => void;
   /** …and its single resolution, whoever made it (the roster or the transcript). */
   onPermissionResolved: (sessionId: SessionId, blockId: BlockId) => void;
+  /** FRAN-73: AskUserQuestion — the roster shows the question itself. */
+  onQuestionAsked: (sessionId: SessionId, blockId: BlockId, questions: SessionQuestion[]) => void;
+  onQuestionResolved: (sessionId: SessionId, blockId: BlockId) => void;
   /** /clear wiped the transcript: every signal above refers to a turn that is gone. */
   onCleared: (sessionId: SessionId) => void;
 }
@@ -75,6 +78,12 @@ export function handleSessionEvent(e: SessionEvent, ctx: SessionEventContext): v
     case 'permission.resolved':
       ctx.onPermissionResolved(e.sessionId, e.blockId);
       break;
+    case 'question.asked':
+      ctx.onQuestionAsked(e.sessionId, e.blockId, e.questions);
+      break;
+    case 'question.resolved':
+      ctx.onQuestionResolved(e.sessionId, e.blockId);
+      break;
     case 'session.cleared':
       ctx.onCleared(e.sessionId);
       break;
@@ -89,8 +98,6 @@ export function handleSessionEvent(e: SessionEvent, ctx: SessionEventContext): v
     case 'tool.done':
     case 'command.started':
     case 'command.output':
-    case 'question.asked':
-    case 'question.resolved':
     case 'session.commands':
     case 'agent.step':
     case 'mcp.update':

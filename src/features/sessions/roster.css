@@ -1,0 +1,440 @@
+/* The live roster (StateRosterBody / RosterRow / RowHead / AttentionNote) — FRAN-63, Figma S2
+   417:42893, rows 415:42574, row states 407:42019. Rows sit on the rail with no fill: a fill is
+   either interaction (hover --bg-card, the open session --bg-selected) or an ask (the attention and
+   danger tints). The conductor card and its tree are in conductor-card.css. */
+
+.roster-state,
+.roster-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.roster-state + .roster-state {
+  margin-top: var(--space-4);
+}
+/* Graphite/Label: 11px/600, 0.08em, uppercase. The two bands that ask for an eye take their state's
+   colour; the settled ones stay faint. */
+.roster-state__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-10) var(--space-16) var(--space-4);
+  color: var(--text-faint);
+  font: var(--type-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  cursor: pointer;
+  user-select: none;
+}
+.roster-state__head--attention {
+  color: var(--state-attention-text);
+}
+.roster-state__head--running {
+  color: var(--state-running);
+}
+.roster-state__caret {
+  width: 8px;
+  font-size: 9px;
+  letter-spacing: 0;
+}
+.roster-state__label {
+  flex: 1;
+  min-width: 0;
+}
+.roster-state__count {
+  font: var(--type-mono-small);
+  letter-spacing: 0;
+}
+
+/* roster-group-tier: the innermost tier — a thin neutral row at the rows' indent. */
+.roster-group__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-2) var(--space-18);
+  color: var(--text-faint);
+  font: var(--type-small);
+  cursor: pointer;
+}
+.roster-group__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── the row ── */
+.roster-row-wrap {
+  padding: 0 var(--space-8);
+}
+.roster-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-10);
+  min-width: 0;
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-8);
+  cursor: pointer;
+}
+/* A row with nothing but its head line — a calm settled session — sits tighter. */
+.roster-row:has(> .roster-row__body > :only-child) {
+  padding-top: var(--space-5);
+  padding-bottom: var(--space-5);
+}
+.roster-row:hover {
+  background: var(--bg-card);
+}
+.roster-row--selected,
+.roster-row--selected:hover {
+  background: var(--bg-selected);
+}
+/* An ask keeps its tint whatever the pointer does; opened, the tint lies over the selection. */
+.roster-row--attention,
+.roster-row--attention:hover {
+  background: var(--tint-attention);
+}
+.roster-row--danger,
+.roster-row--danger:hover {
+  background: var(--tint-danger);
+}
+.roster-row--attention.roster-row--selected {
+  background: linear-gradient(var(--tint-attention), var(--tint-attention)), var(--bg-selected);
+}
+.roster-row--danger.roster-row--selected {
+  background: linear-gradient(var(--tint-danger), var(--tint-danger)), var(--bg-selected);
+}
+/* The keyboard cursor is a ring, so it survives on a filled row. */
+.roster-row--cursor,
+.roster-fold--cursor {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+/* A focusable row (the Cohorte orphan rows, FR-35) takes the kit's focus ring. */
+.roster-row:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+/* A ticket's other sessions, on a 1px rail under its lead (jira-tickets FR-25). */
+.roster-row-wrap--nested {
+  padding-left: 26px;
+}
+.roster-row-wrap--nested > .roster-row {
+  border-left: 1px solid var(--line-default);
+  border-radius: 0 var(--radius-8) var(--radius-8) 0;
+}
+.roster-row__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+/* ── the head line ── */
+.roster-row__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+}
+/* Name then badges. The huge shrink factor makes the name give way alone until its 56px floor;
+   past it the badges shrink too, and this box clips them from the right. */
+.roster-row__title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  overflow: hidden;
+}
+.roster-row__name {
+  flex: 1 1000 auto;
+  min-width: 56px;
+}
+.roster-row__name--strong {
+  color: var(--text-primary);
+  font: var(--type-ui-medium);
+}
+.roster-row__name--normal {
+  color: var(--text-secondary);
+  font: var(--type-ui);
+}
+.roster-row__name--quiet {
+  color: var(--text-muted);
+  font: var(--type-ui);
+}
+.roster-row__key {
+  flex-shrink: 0;
+}
+.roster-row__age {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.roster-row__age--live {
+  color: var(--state-running);
+}
+
+/* Badges — PR · account · project · pane. */
+.roster-row__badges {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  overflow: hidden;
+}
+.roster-row__pr {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.roster-row__account {
+  flex-shrink: 0;
+  max-width: 72px;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+}
+.roster-row__project {
+  display: inline-block;
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.roster-row__pane {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+}
+.roster-row__pane--focused {
+  color: var(--state-running);
+}
+
+/* Subagents: a dot each (three at most), then the count. An absent dot has no width. */
+.roster-row__agents {
+  display: none;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+}
+.roster-row__agents--on {
+  display: inline-flex;
+}
+.roster-row__agent {
+  width: 0;
+  height: 6px;
+  margin-right: 0;
+  border-radius: 50%;
+  background: var(--state-running);
+  opacity: 0;
+  transition:
+    opacity 180ms var(--ease-calm),
+    width 180ms var(--ease-calm),
+    margin-right 180ms var(--ease-calm);
+}
+.roster-row__agent--on {
+  width: 6px;
+  margin-right: var(--space-4);
+  opacity: 1;
+}
+
+/* ── the lines under it ── */
+.roster-row__via {
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+}
+.roster-row__sub {
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.roster-row__note {
+  color: var(--text-secondary);
+  font: var(--type-small);
+}
+.roster-row__note--danger {
+  color: var(--state-danger-text);
+}
+.roster-row__quote {
+  padding-left: var(--space-8);
+  border-left: 2px solid var(--tint-attention-line);
+  color: var(--text-secondary);
+  font: var(--type-small);
+}
+.roster-row__quote span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* The approval: the command on one line, then Allow / Deny. */
+.roster-row__command {
+  display: flex;
+  min-width: 0;
+  padding: var(--space-5) var(--space-8);
+  border-radius: var(--radius-5);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: var(--type-mono);
+}
+.roster-row__command code {
+  min-width: 0;
+  font: inherit;
+}
+.roster-row__command-prefix {
+  color: var(--text-muted);
+}
+.roster-row__actions {
+  display: flex;
+  gap: var(--space-6);
+  padding-top: var(--space-2);
+}
+
+/* The step in flight. The row's one blinking thing, sized to the mono line (Figma 415:42413). */
+.roster-row__step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+  min-height: 14px;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.roster-row__step--retry {
+  color: var(--warn);
+}
+.roster-row__target {
+  color: var(--text-secondary);
+}
+.roster-row__caret {
+  flex-shrink: 0;
+}
+.roster-row__caret.fr-caret::before {
+  width: 5px;
+  height: 11px;
+}
+
+/* Uncommitted work: five blocks in proportion, then the figures. */
+.roster-row__work {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.roster-row__diffstat {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+.roster-row__block {
+  width: 6px;
+  height: 6px;
+  border-radius: 1.5px;
+}
+.roster-row__block--add {
+  background: var(--state-success);
+}
+.roster-row__block--del {
+  background: var(--state-danger);
+}
+.roster-row__block--none {
+  background: var(--line-strong);
+}
+.roster-row__add {
+  color: var(--state-success);
+}
+.roster-row__del {
+  color: var(--state-danger);
+}
+
+/* ── `N older` (FRAN-69) ── */
+.roster-fold {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  padding: var(--space-5) var(--space-10);
+  border-radius: var(--radius-8);
+  color: var(--text-faint);
+  cursor: pointer;
+  user-select: none;
+}
+.roster-fold:hover {
+  background: var(--bg-card);
+  color: var(--text-muted);
+}
+/* Three tiles, 6px apart: a hint of what is under, not a list of it. */
+.roster-fold__stack {
+  display: flex;
+  flex-shrink: 0;
+  width: 36px;
+}
+.roster-fold__stack > * {
+  opacity: 0.6;
+}
+.roster-fold__stack > * + * {
+  margin-left: -18px;
+}
+.roster-fold__label {
+  flex: 1;
+  min-width: 0;
+  font: var(--type-ui);
+}
+.roster-fold__range {
+  flex-shrink: 0;
+  font: var(--type-mono-small);
+}
+
+/* ── motion (FRAN-72) — transform and opacity only, so nothing here moves the scroll ── */
+
+/* A row that just entered NEEDS YOU slides up into place under one violet pulse. */
+.roster-row--entering {
+  animation: roster-enter var(--dur-base) var(--ease-calm);
+}
+.roster-row--entering::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--tint-attention-strong);
+  opacity: 0;
+  pointer-events: none;
+  animation: roster-pulse 600ms var(--ease-calm);
+}
+@keyframes roster-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes roster-pulse {
+  35% {
+    opacity: 1;
+  }
+}
+/* The shared caret breathes under reduced motion (loaders.css); here it must hold still. */
+@media (prefers-reduced-motion: reduce) {
+  .roster-row__caret.fr-caret::before {
+    animation: none !important;
+  }
+}
+
+/* ── narrow (180px is the roster's floor) — Allow and Deny keep their line ── */
+@container roster (max-width: 220px) {
+  .roster-row__decide {
+    padding: 0 var(--space-7);
+  }
+  .roster-row,
+  .roster-fold {
+    gap: var(--space-8);
+    padding-right: var(--space-8);
+    padding-left: var(--space-8);
+  }
+}

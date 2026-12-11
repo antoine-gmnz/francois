@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isBusyStatus } from '../../../contract/fleet-board';
 import type { EditorId } from '../../../contract/open-in-vscode';
 import { filterSessionsInProject } from '../../lib/session-scope';
 import { sessionOpenInEditor, sessionRemove, sessionWorktreeRemove, sessionWorktreeStatus } from '../../lib/api';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
-import { pendingOrchestratorIds } from '../../lib/orchestrator-attention';
+import { conductingOrchestratorIds, rosterAttentionIds } from '../../lib/orchestrator-attention';
 import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { focusedSessionId, MAX_PANES, paneCount, paneIndicesOf } from '../../lib/layoutStore';
 import { EMPTY_PANEL_COUNTS, type CountedPane } from '../../lib/panelCountsStore';
-import { abbreviate } from '../../lib/path';
+import { abbreviate, pathKey } from '../../lib/path';
+import { projectHue, projectMonogram } from '../../lib/project-tile';
 import { useStore } from '../../lib/store';
 import { AdoptCloudButton } from '../cloud-sessions/AdoptCloudButton';
 import { showToast } from '../palette/palette';
@@ -19,10 +20,14 @@ import { FilterInput } from './FilterInput';
 import { loadCollapsedTiers, persistCollapsedTiers, withGroupTiers } from './group-tier';
 import { placeOrchestratorChildren } from './orchestrator-placement';
 import { placeTicketSessions } from './ticket-placement';
+import { fleetPulse, type PulseSegment } from './fleet-pulse';
+import { FleetPulse } from './FleetPulse';
+import { foldIdle, loadOpenedFolds, persistOpenedFolds } from './idle-fold';
 import { hydrateTicketWork, useJiraStore } from '../../lib/jiraStore';
 import { pickUpCountLabel, rosterTicketMode } from '../jira/ticket-roster';
 import { requestTicketTask } from '../jira/ticket-task-request';
-import { groupKeyFor, sortSessionsByProject } from './roster-groups';
+import type { RosterRowContext } from './roster-context';
+import { groupKeyFor, pathLeaf, sortSessionsByProject } from './roster-groups';
 import { paneBadgeLabel } from './roster-row';
 import { RosterGate } from './RosterGate';
 import { SessionContextMenu, type MenuState } from './SessionContextMenu';
@@ -38,13 +43,14 @@ import { isCohorteTab } from '../cohorte/tab';
 import { useCohorteRoster } from '../cohorte/useCohorteRoster';
 import { StateRosterBody } from './StateRosterBody';
 import { useRosterPulls } from './useRosterPulls';
-import { useRowCursorClamp } from './useRowCursorClamp';
+import { useRosterMotion } from './useRosterMotion';
+import { useRowCursorAnchor, useRowCursorClamp } from './useRowCursorClamp';
 import { useSessionFleetSync } from './useSessionFleetSync';
 import { useSidebarKeyboard } from './useSidebarKeyboard';
 import { sessionIsRetired } from '../../lib/runtimeCapability';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
-import { ScopeChips } from './ScopeChips';
+import { ScopeControl } from './ScopeControl';
 
 /**
  * design 7a: the right column is dissolved into four destinations under the
@@ -129,55 +135,81 @@ export default function Sidebar({ home }: { home: string }) {
   const unseenTurns = useStore((s) => s.unseenTurns);
   // cohorte-native-v4 FR-35: a session linked to a waiting Cohorte feature joins WAITING ON YOU.
   const cohorte = useCohorteRoster(inScope, projects.find((p) => p.id === activeProjectId)?.root ?? null);
-  // orchestrator FR-21: an orchestrator with a pending plan joins it too (fleets are hydrated
-  // app-wide by src/app/orchestrator-feed.ts, so this holds without opening the session).
+  // orchestrator FR-21 / FRAN-71: an orchestrator with a pending plan or a spent budget joins it too
+  // (fleets are hydrated app-wide by src/app/orchestrator-feed.ts, so this holds without opening the
+  // session). FRAN-70: one that is conducting reads RUNNING between its own turns.
   const fleets = useOrchestratorStore((s) => s.fleets);
-  const forceAttention = useMemo(
-    () => new Set([...cohorte.bySession.keys(), ...pendingOrchestratorIds(inScope, fleets)]),
-    [cohorte, inScope, fleets],
-  );
-  const stateNodes = useMemo(
-    () => groupSessionsByState(inScope, unseenTurns, forceAttention, cohorte.driving),
-    [inScope, unseenTurns, forceAttention, cohorte.driving],
-  );
+  const stateNodes = useMemo(() => {
+    const attention = new Set([...cohorte.bySession.keys(), ...rosterAttentionIds(inScope, fleets)]);
+    const running = new Set([...cohorte.driving, ...conductingOrchestratorIds(sessions, fleets)]);
+    return groupSessionsByState(inScope, unseenTurns, attention, running);
+  }, [inScope, sessions, unseenTurns, cohorte, fleets]);
   const [collapsedStates, setCollapsedStates] = useState<ReadonlySet<string>>(loadCollapsedStates);
+  const [collapsedTiers, setCollapsedTiers] = useState<ReadonlySet<string>>(loadCollapsedTiers);
+  const [openedFolds, setOpenedFolds] = useState<ReadonlySet<string>>(loadOpenedFolds);
 
-  // roster-group-tier: the innermost tier, nested inside every state band —
-  // paint only, derived per render from the already-registered projects/groups.
-  // orchestrator FR-20: children nest under their orchestrator when they share its painted list,
-  // otherwise carry a `via` line; queued steps ride along as placeholders. Reorders the lists
-  // in place, so the cursor flatten below still matches the painted order.
-  // jira-tickets FR-25: then a ticket's sessions nest under its lead within the lead's list.
-  const { groupedStateNodes, placement, ticketNested } = useMemo(() => {
-    const orch = placeOrchestratorChildren(withGroupTiers(stateNodes, projects, groupRegistry), sessions, fleets);
-    const tickets = placeTicketSessions(orch.nodes, sessions, orch.placement.nested);
-    return { groupedStateNodes: tickets.nodes, placement: orch.placement, ticketNested: tickets.placement.nested };
+  // The painted model, in order: an orchestrator's children leave the bands for its tree (FRAN-70),
+  // the bands split into group tiers (roster-group-tier), a ticket's sessions nest under its lead
+  // (jira-tickets FR-25). Derived per render — paint only, nothing is stored.
+  const { placedNodes, placement, ticketNested } = useMemo(() => {
+    const orch = placeOrchestratorChildren(stateNodes, sessions, fleets);
+    const tickets = placeTicketSessions(withGroupTiers(orch.nodes, projects, groupRegistry), sessions);
+    return { placedNodes: tickets.nodes, placement: orch.placement, ticketNested: tickets.placement.nested };
   }, [stateNodes, projects, groupRegistry, sessions, fleets]);
   const ticketMode = useJiraStore(rosterTicketMode);
   // §6: the ticket rows' derived lines and the header read the work records — read each once.
   useEffect(() => {
     hydrateTicketWork(sessions);
   }, [sessions]);
-  const [collapsedTiers, setCollapsedTiers] = useState<ReadonlySet<string>>(loadCollapsedTiers);
 
-  // The FLAT painted order — what the keyboard cursor indexes, so ↑/↓ always
-  // walks what is actually on screen (a collapsed group's rows are not). The
+  const focused = focusedPane === 'sidebar';
+  const cursorAnchor = useRowCursorAnchor();
+  const anchoredId = focused ? cursorAnchor[0].cursoredId : null;
+
+  // FRAN-69: IDLE past its five most recent folds into `N older` — never the open session, one a
+  // pane holds, or the row the keyboard is on.
+  const groupedStateNodes = useMemo(() => {
+    const keep = new Set<string>();
+    if (activeSessionId !== null) keep.add(activeSessionId);
+    if (anchoredId !== null) keep.add(anchoredId);
+    for (const pane of extraPanes) if (pane.kind === 'session' && pane.sessionId !== null) keep.add(pane.sessionId);
+    return foldIdle(placedNodes, { keep, unseen: unseenTurns, nested: ticketNested, trees: placement.trees, opened: openedFolds });
+  }, [placedNodes, activeSessionId, anchoredId, extraPanes, unseenTurns, ticketNested, placement, openedFolds]);
+
+  // The FLAT painted order — what the keyboard cursor walks, so ↑/↓ always
+  // follows what is actually on screen (a collapsed group's rows are not). The
   // Cohorte orphan rows (FR-35) lead it, as they lead the painted roster.
   const visible = useMemo(
-    () => rosterCursorRows(groupedStateNodes, collapsedStates, collapsedTiers, cohorte.orphans),
-    [groupedStateNodes, collapsedStates, collapsedTiers, cohorte.orphans],
+    () => rosterCursorRows(groupedStateNodes, collapsedStates, collapsedTiers, cohorte.orphans, placement.trees),
+    [groupedStateNodes, collapsedStates, collapsedTiers, cohorte.orphans, placement],
+  );
+
+  // FRAN-65: counted before children move into their trees, so every session in view counts once.
+  const pulse = useMemo(() => fleetPulse(stateNodes, unseenTurns, cohorte.orphans.length), [stateNodes, unseenTurns, cohorte.orphans]);
+
+  // FRAN-72: what changed since the last paint — see roster-motion.ts.
+  const motionOf = useRosterMotion(
+    useMemo(
+      () => ({
+        attention: new Set(stateNodes.find((n) => n.state === 'attention')?.sessions.map((s) => s.id)),
+        unseen: new Set(Object.keys(unseenTurns)),
+        sessions: new Set(inScope.map((s) => s.id)),
+        trees: new Map([...placement.trees].filter(([id]) => fleets[id]).map(([id, lines]) => [id, lines.map((l) => l.id)])),
+      }),
+      [stateNodes, unseenTurns, inScope, placement, fleets],
+    ),
   );
 
   // 12b: "project becomes a tag, only shown when more than one project is open"
   // — the repo is no longer a heading, so a row only needs to name it when there
   // is more than one to tell apart.
-  const projectLabels = useMemo(() => {
-    const byId = new Map<string, string>();
+  const projectsById = useMemo(() => {
+    const byId = new Map<string, ReturnType<typeof groupKeyFor>>();
     // An orchestrator's scratch cwd is no project (FR-28) — it must not make the roster look multi-project.
-    for (const session of inScope) if (!session.orchestrator) byId.set(session.id, groupKeyFor(session, projects).label);
+    for (const session of inScope) if (!session.orchestrator) byId.set(session.id, groupKeyFor(session, projects));
     return byId;
   }, [inScope, projects]);
-  const manyProjects = useMemo(() => new Set(projectLabels.values()).size > 1, [projectLabels]);
+  const manyProjects = useMemo(() => new Set([...projectsById.values()].map((p) => p.label)).size > 1, [projectsById]);
 
   // A live row's elapsed has to move on its own — nothing else re-renders the
   // roster while a turn is quietly streaming. Ticks only while something is
@@ -209,6 +241,24 @@ export default function Sidebar({ home }: { home: string }) {
     });
   };
 
+  const toggleFold = (id: string) => {
+    setOpenedFolds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      persistOpenedFolds(next);
+      return next;
+    });
+  };
+
+  // FRAN-65: a click on the pulse brings its group to the top. A band can have no heading — its only
+  // sessions may be a conductor's children — so the conductor's card stands in for it.
+  const listRef = useRef<HTMLElement>(null);
+  const jumpTo = useCallback((segment: PulseSegment) => {
+    const root = listRef.current;
+    (root?.querySelector(`[data-band="${segment.band}"]`) ?? root?.querySelector('.conductor'))?.scrollIntoView({ block: 'start' });
+  }, []);
+
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
 
   // Hydration + live session/diff event subscription (FR-2/3/5/6/7, overview feed).
@@ -216,7 +266,7 @@ export default function Sidebar({ home }: { home: string }) {
 
   // Clamp keyboard cursor into range on list / selection changes (FR-18), reset
   // to 0 on project-scope change (projects FR-28).
-  const [rowCursor, setRowCursor] = useRowCursorClamp(visible, activeSessionId, activeProjectId);
+  const [rowCursor, setRowCursor] = useRowCursorClamp(cursorAnchor, visible, activeSessionId, activeProjectId);
 
   // overview: picking a session while the dashboard — or GitHub, the app bar's
   // other app-scoped destination (app-bar.ts) — is up means "drill into this
@@ -232,11 +282,23 @@ export default function Sidebar({ home }: { home: string }) {
     if (t === 'overview' || t === 'github' || isCohorteTab(t)) setMainTab('session');
   };
 
-  // Enter on the cursored row: a Cohorte orphan opens its feature, a session is selected.
-  const activateRow = (id: string) => {
-    const orphan = visible.find((r) => r.id === id)?.orphan;
-    if (orphan) openFeature(orphan.root, orphan.ticket);
-    else selectSession(id);
+  // FRAN-71: Review plan lands on the Conductor, so unlike a plain pick it leaves DIFF or SHELL too.
+  const reviewPlan = (id: string) => {
+    selectSession(id);
+    setMainTab('session');
+  };
+
+  // Enter on the cursored row: a fold opens in place (and keeps the keyboard), a Cohorte orphan opens
+  // its feature, anything else is a session — a tree line selects the child it stands for.
+  const activateRow = (id: string): boolean => {
+    const row = visible.find((r) => r.id === id);
+    if (row?.fold) {
+      toggleFold(row.fold.id);
+      return false;
+    }
+    if (row?.orphan) openFeature(row.orphan.root, row.orphan.ticket);
+    else if (row?.session) selectSession(row.session.id);
+    return true;
   };
 
   // Keyboard handling for pane [1] and the filter input (FR-16/17/20).
@@ -253,7 +315,7 @@ export default function Sidebar({ home }: { home: string }) {
     projectsOpen,
     menuOpen: !!menu,
     sessionSettingsOpen,
-    selectSession: activateRow,
+    activateRow,
     setFocusedPane,
   });
 
@@ -348,8 +410,6 @@ export default function Sidebar({ home }: { home: string }) {
       .catch(() => showToast('Could not copy the path to the clipboard.', 'error'));
   };
 
-  const focused = focusedPane === 'sidebar';
-
   // Both bodies open the same row menu; open-in-vscode FR-10 fetches the editor
   // list on open (memoized in editors.ts — while unresolved the group stays
   // absent, no spinner, no skeleton).
@@ -360,20 +420,52 @@ export default function Sidebar({ home }: { home: string }) {
     });
   };
 
+  const ctx: RosterRowContext = {
+    home,
+    now,
+    derived,
+    cursorId: focused ? (visible[rowCursor]?.id ?? null) : null,
+    activeSessionId,
+    // FRAN-64: hued by the project's id; a session with no project takes its folder's name.
+    tileOf: (session) => {
+      const { projectId, key, label } = projectsById.get(session.id) ?? groupKeyFor(session, projects);
+      return { monogram: projectMonogram(label), hue: projectHue(projectId ?? key) };
+    },
+    tileOfRoot: (root) => {
+      const project = projects.find((p) => pathKey(p.root) === pathKey(root));
+      const name = project?.name ?? pathLeaf(root);
+      return { monogram: projectMonogram(name), hue: projectHue(project?.id ?? `path:${name}`) };
+    },
+    projectLabelOf: (session) => (manyProjects ? (projectsById.get(session.id)?.label ?? null) : null),
+    projectAccountIdOf: (session) => projects.find((p) => p.id === session.projectId)?.defaults.accountId,
+    paneOf: (session) => {
+      if (panes <= 1) return null;
+      const indices = paneIndicesOf({ activeSessionId, mainTab: 'session', extraPanes }, session.id);
+      if (indices.length === 0) return null;
+      return { label: indices.map(paneBadgeLabel).join('·'), focused: indices.includes(focusedPaneIndex) };
+    },
+    pulls,
+    onSelect: (id) => {
+      selectSession(id);
+      setFocusedPane('sidebar');
+    },
+    onReviewPlan: reviewPlan,
+    onContext: openRowMenu,
+    cohorte,
+    placement,
+    ticketNested,
+    ticketMode,
+    motionOf,
+  };
+
   return (
-    // split-session §8: the roster narrows 276 → 238px in split, so its cards go
-    // one notch denser to keep the same information on a shorter line.
     <section
+      ref={listRef}
       onClick={() => setFocusedPane('sidebar')}
-      className={
-        [focused ? 'sidebar sidebar--focused' : 'sidebar', panes > 1 ? 'sidebar--dense' : null]
-          .filter(Boolean)
-          .join(' ')
-      }
+      className={focused ? 'sidebar sidebar--focused' : 'sidebar'}
     >
-      {/* header — redesign "Graphite & Signal" (Sidebar / Sessions 127:28): the
-          title, then search · adopt · new on the right, and under them the
-          project scope chips (which replace the title-bar project switcher). */}
+      {/* header — Figma S2 417:42385: the title with search · adopt · new, the
+          fleet pulse, then the project scope control. */}
       <div className="sidebar__header">
         <div className="sidebar__title-row">
           <span
@@ -400,13 +492,13 @@ export default function Sidebar({ home }: { home: string }) {
             <Icon name="plus" size={15} />
           </IconButton>
         </div>
-        <ScopeChips home={home} />
+        <FleetPulse segments={pulse} onJump={jumpTo} />
+        <ScopeControl />
       </div>
 
       {/* filter */}
       {sidebarFilter !== null && <FilterInput value={sidebarFilter} onChange={setSidebarFilter} inputRef={filterRef} />}
 
-      {/* list — one gate, two bodies (design 12b's grouping toggle). */}
       <RosterGate
         hydrationError={fleet.hydrationError}
         hydrated={sessionsHydrated}
@@ -423,36 +515,8 @@ export default function Sidebar({ home }: { home: string }) {
           onToggle={toggleState}
           collapsedTiers={collapsedTiers}
           onToggleTier={toggleTier}
-          home={home}
-          now={now}
-          cohorte={cohorte}
-          placement={placement}
-          ticketNested={ticketNested}
-          ticketMode={ticketMode}
-          cursorIndex={focused ? rowCursor : -1}
-          activeSessionId={activeSessionId}
-          derived={derived}
-          pulls={pulls}
-          projectLabelOf={(session) => (manyProjects ? (projectLabels.get(session.id) ?? null) : null)}
-          projectDefaultModelId={(session) =>
-            projects.find((p) => p.id === session.projectId)?.defaults.modelId ?? null
-          }
-          projectAccountIdOf={(session) => projects.find((p) => p.id === session.projectId)?.defaults.accountId}
-          paneLabelOf={(session) => {
-            if (panes <= 1) return null;
-            const indices = paneIndicesOf({ activeSessionId, mainTab: 'session', extraPanes }, session.id);
-            if (indices.length === 0) return null;
-            return {
-              label: indices.map((p) => paneBadgeLabel(p, panes)).join('·'),
-              accent: indices.some((p) => p > 0),
-              focused: indices.includes(focusedPaneIndex),
-            };
-          }}
-          onSelect={(id) => {
-            selectSession(id);
-            setFocusedPane('sidebar');
-          }}
-          onContext={openRowMenu}
+          onToggleFold={toggleFold}
+          ctx={ctx}
         />
       </RosterGate>
 
@@ -462,8 +526,9 @@ export default function Sidebar({ home }: { home: string }) {
       {/* jira-tickets FR-25: Pick up a ticket — above the strip, which stays (only once Jira is set up). */}
       {ticketMode && <PickUpTicket />}
       <div className="sidebar__footer">
-        <PaneRows />
-        <span className="app-flex-spacer" />
+        <div className="sidebar__panes">
+          <PaneRows />
+        </div>
         <IconButton size={24} title="Collapse the sidebar · [" onClick={(event) => {
           // The roster's click handler focuses it, which would reopen it.
           event.stopPropagation();

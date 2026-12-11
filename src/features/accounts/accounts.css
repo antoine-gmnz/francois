@@ -207,17 +207,6 @@
 }
 
 /* ── sidebar badge (FR-32) ──────────────────────────────────────────────── */
-.acc-badge {
-  flex-shrink: 0;
-  font-size: var(--font-size-9);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  padding: var(--space-1) var(--space-5);
-  border-radius: var(--radius-xl);
-  background: var(--bg-elevated);
-  color: var(--hue-blue);
-}
-
 /* ── endpoint form (design brief §2) ────────────────────────────────────── */
 /* Opens INLINE above the list, inside the same scrolling body — the modal's
    header/footer stay put (§Resize). Same panel surface + rule the remove

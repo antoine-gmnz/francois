@@ -1,105 +1,113 @@
-// orchestrator FR-20 — where an orchestrator's children paint in the state-grouped roster.
+// orchestrator FR-20 as amended by FRAN-70 — where an orchestrator's children paint in the
+// state-grouped roster (Figma S3, 417:44026).
 //
-// A child stays in ITS OWN state band (decision 2026-08-20). It nests under its orchestrator's
-// row — indented, with a 1px rail — only when both are in the same painted list, i.e. the same
-// band AND, when the band is split into group tiers, the same tier: an orchestrator has no
-// projectId, so it always sits in the ungrouped tier while its children may sit in a group's.
-// Anywhere else the child paints in place with a second line `via <orchestrator> · step <n>`.
-// The band is read from node membership, never recomputed from status, so a row moved by
-// another rule (cohorte's forceAttention, FR-21's pending plan) is judged where it is painted.
+// An orchestrator is a card and its fleet is a TREE under it: one line per step, in plan order. Its
+// children leave their own state bands for that tree, with one exception — a child in NEEDS YOU
+// keeps its full card there, marked `via <orchestrator> · step <n>`, because what waits on you is
+// never reduced to a line. The band is read from node membership, never recomputed from status, so
+// a row moved by another rule (cohorte's forceAttention) is judged where it is painted.
 //
-// "Live orchestrator" is judged against the UNFILTERED session list: an orchestrator filtered
-// out of view still names itself on its children; one that was removed leaves them as ordinary
-// top-level rows (FR-25).
+// The tree follows the orchestrator's row, so it only takes children whose orchestrator is itself
+// painted outside ARCHIVED: one filtered out of view, or finished and folded away, would hide
+// running sessions with it. Those children paint in their own band with the `via` line.
 //
-// Queued fleet steps are not sessions: they come back as placeholders keyed by the row they
-// follow — the orchestrator's LAST nested child, or the orchestrator itself when none nests — so
-// they never sit between it and its children. No cursor stop, no band count.
+// Runs on the flat bands, BEFORE the group tiers: an orchestrator has no project, so it sits in the
+// ungrouped tier whatever its children's projects are.
 //
-// `step n` and the nesting order use the fleet's one numbering rule (src/lib/fleet-steps), the
-// same the Fleet pane's cards are numbered by.
+// "Live orchestrator" is judged against the UNFILTERED session list; one that was removed leaves its
+// children as ordinary rows (FR-25).
 
 import type { SessionId, SessionMeta } from '../../../contract/common';
 import type { FleetState } from '../../../contract/orchestrator';
-import { fleetStepNumberOf, fleetStepNumbers } from '../../lib/fleet-steps';
-import type { RosterGroupTier } from './group-tier';
+import { fleetCards, stepDeadDeps, type FleetAsk } from '../../lib/fleet-cards';
+import { fleetStepNumberOf } from '../../lib/fleet-steps';
 import type { RosterStateNode } from './state-groups';
 
-export interface QueuedPlaceholder {
-  /** The FleetStep key — stable React key. */
-  key: string;
+export type TreeLineKind = 'done' | 'needsYou' | 'active' | 'queued' | 'blocked' | 'failed';
+
+/** One step of the fleet, as the tree and the step strip both read it. */
+export interface TreeLine {
+  /** Cursor / React id — a prefix no session id can carry, since a waiting child is painted twice. */
+  id: string;
   name: string;
-  projectName: string;
-  /** Names of the steps it waits on (`afterKeys`), for *Waits on …*. */
-  waitsOn: string[];
+  /** The step's painted number; null for a child the fleet does not (yet) know. */
+  number: number | null;
+  kind: TreeLineKind;
+  ask: FleetAsk | null;
+  child: SessionMeta | null;
+  /** Painted numbers of the steps a queued one waits on. */
+  after: number[];
 }
 
 export interface RosterPlacement {
-  /** Child ids painted nested right under their orchestrator's row. */
-  nested: ReadonlySet<SessionId>;
-  /** Child id → its `via <name> · step n` line, for a child painted away from its orchestrator. */
+  /** Child id → its `via <name> · step n` line, for a child painted outside its orchestrator's tree. */
   via: ReadonlyMap<SessionId, string>;
-  /** Row id → the queued steps painted right after it: its orchestrator's last nested child, or the orchestrator. */
-  queued: ReadonlyMap<SessionId, QueuedPlaceholder[]>;
+  /** Orchestrator id → its tree. An entry (possibly empty) exists for every painted orchestrator. */
+  trees: ReadonlyMap<SessionId, readonly TreeLine[]>;
 }
 
-type Fleets = Readonly<Record<SessionId, FleetState | undefined>>;
+export type Fleets = Readonly<Record<SessionId, FleetState | undefined>>;
 
 export function viaLine(orchestratorName: string, step?: number): string {
   return step === undefined ? `via ${orchestratorName}` : `via ${orchestratorName} · step ${step}`;
 }
 
-function queuedOf(fleet: FleetState | undefined): QueuedPlaceholder[] {
-  if (!fleet) return [];
-  const nameByKey = new Map(fleet.steps.map((s) => [s.key, s.step.name]));
-  return fleet.steps
-    .filter((s) => s.state === 'queued')
-    .map((s) => ({
-      key: s.key,
-      name: s.step.name,
-      projectName: s.step.projectName,
-      waitsOn: s.afterKeys.map((k) => nameByKey.get(k)).filter((n): n is string => n !== undefined),
-    }));
+export function treeLineId(orchestratorId: SessionId, key: string): string {
+  return `step:${orchestratorId}:${key}`;
+}
+
+const isLive = (s: SessionMeta | null) => s?.status === 'running' || s?.status === 'starting';
+
+function sessionKind(s: SessionMeta): { kind: TreeLineKind; ask: FleetAsk | null } {
+  if (s.status === 'awaiting_approval') return { kind: 'needsYou', ask: 'approval' };
+  if (s.status === 'awaiting_input') return { kind: 'needsYou', ask: 'question' };
+  if (s.status === 'error') return { kind: 'failed', ask: null };
+  return { kind: isLive(s) ? 'active' : 'done', ask: null };
 }
 
 /**
- * Reorders one painted list so each orchestrator's in-list children follow it (plan order,
- * unknown steps last, otherwise incoming order), recording what nested. Returns the SAME array
- * when nothing moved.
+ * The fleet's steps in plan order, then any child it does not name (its fleet is still loading). A
+ * child talked to again after its step settled reads as live — the line says what the session does.
  */
-function nestList(
-  list: SessionMeta[],
-  orchestrators: ReadonlyMap<SessionId, SessionMeta>,
-  fleets: Fleets,
-  nested: Set<SessionId>,
-  lastNested: Map<SessionId, SessionId>,
-): SessionMeta[] {
-  const inList = new Set(list.map((s) => s.id));
-  const childrenOf = new Map<SessionId, SessionMeta[]>();
-  for (const s of list) {
-    if (!s.parentId || s.orchestrator || !orchestrators.has(s.parentId) || !inList.has(s.parentId)) continue;
-    const bucket = childrenOf.get(s.parentId);
-    if (bucket) bucket.push(s);
-    else childrenOf.set(s.parentId, [s]);
+export function orchestratorTree(
+  orchestratorId: SessionId,
+  fleet: FleetState | undefined,
+  allSessions: readonly SessionMeta[],
+): TreeLine[] {
+  const cards = fleetCards(fleet, allSessions);
+  const numberOf = new Map(cards.map((c) => [c.key, c.number]));
+  const named = new Set<SessionId>();
+  const lines = cards.map((c): TreeLine => {
+    if (c.step.sessionId) named.add(c.step.sessionId);
+    const kind: TreeLineKind =
+      c.kind === 'queued' && fleet && stepDeadDeps(c.step, fleet).length > 0
+        ? 'blocked'
+        : c.kind === 'done' && isLive(c.child)
+          ? 'active'
+          : c.child?.status === 'error'
+            ? 'failed'
+            : c.kind;
+    return {
+      id: treeLineId(orchestratorId, c.key),
+      name: c.child?.name ?? c.step.step.name,
+      number: c.number,
+      kind,
+      ask: c.ask,
+      child: c.child,
+      after: c.step.afterKeys.map((k) => numberOf.get(k)).filter((n): n is number => n !== undefined),
+    };
+  });
+  for (const s of allSessions) {
+    if (s.parentId !== orchestratorId || s.orchestrator || named.has(s.id)) continue;
+    lines.push({ id: treeLineId(orchestratorId, s.id), name: s.name, number: null, ...sessionKind(s), child: s, after: [] });
   }
-  if (childrenOf.size === 0) return list;
+  return lines;
+}
 
-  const out: SessionMeta[] = [];
-  for (const s of list) {
-    if (s.parentId && childrenOf.get(s.parentId)?.includes(s)) continue;
-    out.push(s);
-    const children = childrenOf.get(s.id);
-    if (!children) continue;
-    const fleet = fleets[s.id];
-    const numbers = fleetStepNumbers(fleet);
-    const keyOf = new Map(fleet?.steps.map((st) => [st.sessionId, st.key]) ?? []);
-    const order = (c: SessionMeta) => numbers.get(keyOf.get(c.id) ?? '') ?? Number.MAX_SAFE_INTEGER;
-    const sorted = [...children].sort((a, b) => order(a) - order(b));
-    for (const c of sorted) nested.add(c.id);
-    lastNested.set(s.id, sorted[sorted.length - 1]!.id);
-    out.push(...sorted);
-  }
-  return out;
+/** The strip's `1 / 5`: numbered steps only. */
+export function stepProgress(lines: readonly TreeLine[]): { steps: TreeLine[]; done: number } {
+  const steps = lines.filter((l) => l.number !== null);
+  return { steps, done: steps.filter((l) => l.kind === 'done').length };
 }
 
 export function placeOrchestratorChildren(
@@ -110,44 +118,30 @@ export function placeOrchestratorChildren(
   const orchestrators = new Map<SessionId, SessionMeta>();
   for (const s of allSessions) if (s.orchestrator) orchestrators.set(s.id, s);
 
-  const nested = new Set<SessionId>();
   const via = new Map<SessionId, string>();
-  const queued = new Map<SessionId, QueuedPlaceholder[]>();
-  const lastNested = new Map<SessionId, SessionId>();
-  if (orchestrators.size === 0) return { nodes, placement: { nested, via, queued } };
+  const trees = new Map<SessionId, TreeLine[]>();
+  if (orchestrators.size === 0) return { nodes, placement: { via, trees } };
 
-  let changed = false;
-  const placed = nodes.map((node): RosterStateNode => {
-    let tiers: RosterGroupTier[] | null | undefined = node.tiers;
-    let sessions: SessionMeta[];
-    if (node.tiers) {
-      const nextTiers = node.tiers.map((tier) => {
-        const reordered = nestList(tier.sessions, orchestrators, fleets, nested, lastNested);
-        return reordered === tier.sessions ? tier : { ...tier, sessions: reordered };
-      });
-      if (nextTiers.some((t, i) => t !== node.tiers![i])) tiers = nextTiers;
-      // Keep the band's flat list in the painted (tier) order too.
-      sessions = tiers === node.tiers ? node.sessions : nextTiers.flatMap((t) => t.sessions);
-    } else {
-      sessions = nestList(node.sessions, orchestrators, fleets, nested, lastNested);
-    }
-    if (sessions === node.sessions && tiers === node.tiers) return node;
-    changed = true;
-    return { ...node, sessions, tiers };
-  });
-
-  for (const node of placed) {
-    for (const s of node.sessions) {
-      if (s.orchestrator) {
-        const q = queuedOf(fleets[s.id]);
-        if (q.length > 0) queued.set(lastNested.get(s.id) ?? s.id, q);
-        continue;
-      }
-      if (!s.parentId || nested.has(s.id)) continue;
-      const parent = orchestrators.get(s.parentId);
-      if (parent) via.set(s.id, viaLine(parent.name, fleetStepNumberOf(fleets[parent.id], s.id)));
-    }
+  for (const node of nodes) {
+    if (node.state === 'archived') continue;
+    for (const s of node.sessions) if (s.orchestrator) trees.set(s.id, orchestratorTree(s.id, fleets[s.id], allSessions));
   }
 
-  return { nodes: changed ? placed : nodes, placement: { nested, via, queued } };
+  let changed = false;
+  const placed: RosterStateNode[] = [];
+  for (const node of nodes) {
+    const sessions = node.sessions.filter((s) => {
+      if (s.orchestrator || !s.parentId) return true;
+      if (node.state !== 'attention' && trees.has(s.parentId)) return false;
+      const parent = orchestrators.get(s.parentId);
+      if (parent) via.set(s.id, viaLine(parent.name, fleetStepNumberOf(fleets[parent.id], s.id)));
+      return true;
+    });
+    if (sessions.length === node.sessions.length) placed.push(node);
+    else {
+      changed = true;
+      if (sessions.length > 0) placed.push({ ...node, sessions });
+    }
+  }
+  return { nodes: changed ? placed : nodes, placement: { via, trees } };
 }

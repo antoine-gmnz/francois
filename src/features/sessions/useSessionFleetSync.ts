@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { AppError, SessionMeta, SessionStatus } from '../../../contract/common';
 import { countRunning, isBusyStatus, type SessionDerived } from '../../../contract/fleet-board';
 import { statusTransitionKind, type ActivityKind } from '../../../contract/overview';
-import { diffGetSummary, onDiffEvent, sessionList } from '../../lib/api';
+import { diffGetSummary, getTranscript, onDiffEvent, sessionList } from '../../lib/api';
 import { captureSessionHydration, subscribeSessionEvents } from '../../lib/session-events';
 import { useStore } from '../../lib/store';
 import { clearDraft } from '../../lib/composer-draft';
@@ -11,6 +11,7 @@ import { clearPending, resolvePrompt } from '../../lib/pending-queue';
 import { prunePaletteSession } from '../palette/paletteData';
 import { useShellStore } from '../../lib/shellStore';
 import { activityLabel } from './activity';
+import { pendingQuestionIn, QUESTION_TAIL, questionText, retiresQuestion } from './roster-question';
 import { handleSessionEvent, type SessionEventContext } from './sessionEventHandler';
 
 export interface SessionFleetSync {
@@ -97,6 +98,7 @@ export function useSessionFleetSync(): SessionFleetSync {
   const setSessionActivity = useStore((s) => s.setSessionActivity);
   const markRunningSince = useStore((s) => s.markRunningSince);
   const setPendingAsk = useStore((s) => s.setPendingAsk);
+  const setPendingQuestion = useStore((s) => s.setPendingQuestion);
   const clearRosterSignals = useStore((s) => s.clearRosterSignals);
 
   const [hydrationError, setHydrationError] = useState<AppError | null>(null);
@@ -169,6 +171,17 @@ export function useSessionFleetSync(): SessionFleetSync {
     readDiff(id);
   };
 
+  // FRAN-73: a session already waiting on a question when the roster loads. Dropped if the live
+  // stream answered meanwhile — a new question, or the session no longer waiting.
+  const seedQuestion = (id: string) => {
+    void getTranscript(id, { limit: QUESTION_TAIL }).then((res) => {
+      if (!res.ok) return;
+      const st = useStore.getState();
+      if (st.pendingQuestion.has(id) || st.sessions.find((s) => s.id === id)?.status !== 'awaiting_input') return;
+      setPendingQuestion(id, pendingQuestionIn(res.data.blocks));
+    });
+  };
+
   // split-by-4 FR-27: this only ever runs for PANE 0's session. The pane keeps
   // its slot with the reassigned session (the grid is not torn down over one
   // removal); `reassignActiveSessionId` drops the duplicate pane if the fallback
@@ -204,6 +217,7 @@ export function useSessionFleetSync(): SessionFleetSync {
     if (useStore.getState().activeSessionId === null && data[0]) setActiveSessionId(data[0].id);
     for (const session of data) {
       seedDiff(session.id);
+      if (session.status === 'awaiting_input') seedQuestion(session.id);
       startedRef.current.add(session.id); // restored, not started — no feed entry (overview FR-28)
     }
   };
@@ -238,6 +252,7 @@ export function useSessionFleetSync(): SessionFleetSync {
         // finished turn from a session that merely settled.
         const prev = useStore.getState().sessions.find((session) => session.id === sessionId);
         patchStatus(sessionId, status);
+        if (retiresQuestion(prev?.status, status)) setPendingQuestion(sessionId, null);
         // design 12b: the RUNNING row's elapsed runs from the moment the turn
         // went busy and keeps running ACROSS a parked approval — the process is
         // still alive and the clock is what says how long it has been waiting.
@@ -327,6 +342,13 @@ export function useSessionFleetSync(): SessionFleetSync {
         // Only the ask actually on screen: a late resolution for an older block
         // must not clear the row's CURRENT one.
         if (useStore.getState().pendingAsk.get(sessionId)?.blockId === blockId) setPendingAsk(sessionId, null);
+      },
+      onQuestionAsked: (sessionId, blockId, questions) => {
+        const text = questionText(questions);
+        setPendingQuestion(sessionId, text === null ? null : { blockId, text });
+      },
+      onQuestionResolved: (sessionId, blockId) => {
+        if (useStore.getState().pendingQuestion.get(sessionId)?.blockId === blockId) setPendingQuestion(sessionId, null);
       },
       onCleared: (sessionId) => {
         clearRosterSignals(sessionId);

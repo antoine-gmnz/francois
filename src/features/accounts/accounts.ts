@@ -221,14 +221,12 @@ function emailLocalPart(email: string): string {
 }
 
 /**
- * FR-32 / design brief: the first 2 letters of the label, or — when the label
- * is just the email — the email's local part capped at 6. Uppercase mono, so
- * the badge stays legible at 10px.
+ * FR-32, FRAN-74 (Figma 407:42019 "Account + pane"): the account as a mono word on a roster row —
+ * its label, or the email's local part when the label is just the email. The row truncates it.
  */
 export function accountBadgeText(account: Account): string {
   const label = accountDisplayLabel(account);
-  if (account.email && account.email === label) return emailLocalPart(label).slice(0, 6).toUpperCase();
-  return label.slice(0, 2).toUpperCase();
+  return account.email && account.email === label ? emailLocalPart(label) : label;
 }
 
 /**

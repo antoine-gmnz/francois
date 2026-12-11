@@ -6,6 +6,7 @@
 //   - `runningSince`    when the current turn started, for the row's elapsed
 //   - `pendingAsk`      the parked permission ask, so the row can answer it
 //                       inline instead of making you open the session first
+//   - `pendingQuestion` the text of the question a session waits on (FRAN-73)
 //
 // Deliberately its own slice rather than fields on `SessionDerived`: that map's
 // merge does a field-by-field no-op check (overviewStore.ts) and is read by the
@@ -25,6 +26,12 @@ export interface RosterAsk {
   ask: PermissionAsk;
 }
 
+/** The question a session waits on: its first one's text, and the block that resolves it. */
+export interface RosterQuestion {
+  blockId: BlockId;
+  text: string;
+}
+
 export interface RosterSlice {
   /** sessionId → the live activity line ('editing UsageBar.tsx'). Absent when
    *  the session is not mid-tool. */
@@ -39,11 +46,15 @@ export interface RosterSlice {
   pendingAsk: Map<SessionId, RosterAsk>;
   setPendingAsk: (id: SessionId, ask: RosterAsk | null) => void;
 
-  /** Drops all three for a session that is gone (or was /clear-ed). */
+  /** sessionId → the AskUserQuestion it waits on, if any. */
+  pendingQuestion: Map<SessionId, RosterQuestion>;
+  setPendingQuestion: (id: SessionId, question: RosterQuestion | null) => void;
+
+  /** Drops all four for a session that is gone (or was /clear-ed). */
   clearRosterSignals: (id: SessionId) => void;
 }
 
-/** Shared shape of the three per-session maps: set-or-delete, and bail on a
+/** Shared shape of the four per-session maps: set-or-delete, and bail on a
  *  no-op so an unchanged value never mints a new Map (which would re-render
  *  every row of the roster on every repeated tool.start). */
 function withEntry<V>(map: Map<SessionId, V>, id: SessionId, value: V | null, same: (a: V, b: V) => boolean): Map<SessionId, V> | null {
@@ -63,6 +74,7 @@ function withEntry<V>(map: Map<SessionId, V>, id: SessionId, value: V | null, sa
 const sameString = (a: string, b: string) => a === b;
 const sameNumber = (a: number, b: number) => a === b;
 const sameAsk = (a: RosterAsk, b: RosterAsk) => a.blockId === b.blockId;
+const sameQuestion = (a: RosterQuestion, b: RosterQuestion) => a.blockId === b.blockId && a.text === b.text;
 
 export const createRosterSlice: StateCreator<AppState, [], [], RosterSlice> = (set) => ({
   sessionActivity: new Map(),
@@ -86,15 +98,24 @@ export const createRosterSlice: StateCreator<AppState, [], [], RosterSlice> = (s
       return next === null ? {} : { pendingAsk: next };
     }),
 
+  pendingQuestion: new Map(),
+  setPendingQuestion: (id, question) =>
+    set((s) => {
+      const next = withEntry(s.pendingQuestion, id, question, sameQuestion);
+      return next === null ? {} : { pendingQuestion: next };
+    }),
+
   clearRosterSignals: (id) =>
     set((s) => {
       const sessionActivity = withEntry(s.sessionActivity, id, null, sameString);
       const runningSince = withEntry(s.runningSince, id, null, sameNumber);
       const pendingAsk = withEntry(s.pendingAsk, id, null, sameAsk);
+      const pendingQuestion = withEntry(s.pendingQuestion, id, null, sameQuestion);
       return {
         ...(sessionActivity ? { sessionActivity } : {}),
         ...(runningSince ? { runningSince } : {}),
         ...(pendingAsk ? { pendingAsk } : {}),
+        ...(pendingQuestion ? { pendingQuestion } : {}),
       };
     }),
 });

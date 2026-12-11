@@ -1,6 +1,6 @@
 /* Project scope picker — redesign "Graphite & Signal", Figma "24 · Sidebar /
    Project scope picker" (134:4687; light 142:17085). A floating layer, so it
-   keeps its shadow. Placed at runtime (fixed left/top) under the scope chips. */
+   keeps its shadow. Placed at runtime (fixed left/top) under the scope control. */
 
 .project-scope {
   position: fixed;
@@ -77,6 +77,14 @@
   border-radius: var(--radius-4);
   color: var(--text-primary);
   cursor: pointer;
+}
+/* No pin and no flyout on "All projects": its count stands where a row's does. */
+.project-scope__row--all {
+  padding-right: 34px;
+  margin-bottom: var(--space-2);
+}
+.project-scope__row--all .project-scope__state {
+  color: var(--text-muted);
 }
 .project-scope__row--cursor {
   background: var(--bg-selected);

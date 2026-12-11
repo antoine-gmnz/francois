@@ -1,0 +1,72 @@
+// How a fleet's steps read — shared by the Fleet pane, the Conductor and the roster's conductor
+// card, so the three never disagree on what a step is doing. A card joins the step's state with
+// its child's live status: a child parked on an approval or a question is *needs you* whatever the
+// step says. Cards are numbered by the fleet's one rule (./fleet-steps).
+
+import type { SessionMeta } from '../../contract/common';
+import type { FleetMeters, FleetState, FleetStep } from '../../contract/orchestrator';
+import { fleetStepNumbers } from './fleet-steps';
+
+export type FleetCardKind = 'active' | 'needsYou' | 'done' | 'failed' | 'queued';
+export type FleetAsk = 'approval' | 'question';
+
+export interface FleetCard {
+  key: string;
+  /** 1-based painted position. */
+  number: number;
+  step: FleetStep;
+  kind: FleetCardKind;
+  ask: FleetAsk | null;
+  /** The child session, or null before it exists / after it was removed. */
+  child: SessionMeta | null;
+}
+
+export function fleetCardKind(step: FleetStep, child: SessionMeta | undefined): { kind: FleetCardKind; ask: FleetAsk | null } {
+  if (step.state === 'queued') return { kind: 'queued', ask: null };
+  if (step.state === 'failed' || step.state === 'dropped') return { kind: 'failed', ask: null };
+  if (child?.status === 'awaiting_approval') return { kind: 'needsYou', ask: 'approval' };
+  if (child?.status === 'awaiting_input') return { kind: 'needsYou', ask: 'question' };
+  return { kind: step.state === 'done' ? 'done' : 'active', ask: null };
+}
+
+export function fleetCards(fleet: FleetState | undefined, sessions: readonly SessionMeta[]): FleetCard[] {
+  if (!fleet) return [];
+  const byId = new Map(sessions.map((s) => [s.id, s]));
+  const numbers = fleetStepNumbers(fleet);
+  const out: FleetCard[] = [];
+  for (const step of fleet.steps) {
+    const number = numbers.get(step.key);
+    if (number === undefined) continue; // dropped
+    const child = step.sessionId ? byId.get(step.sessionId) : undefined;
+    out.push({ key: step.key, number, step, ...fleetCardKind(step, child), child: child ?? null });
+  }
+  return out;
+}
+
+/**
+ * The dependencies of `step` that will never finish — failed, dropped, or (`undefined`) unknown to
+ * the fleet. Any of them keeps a queued step queued until *Start now* (orchestrator §10.10).
+ */
+export function stepDeadDeps(step: FleetStep, fleet: FleetState): (FleetStep | undefined)[] {
+  return step.afterKeys
+    .map((k) => fleet.steps.find((s) => s.key === k))
+    .filter((d) => !d || d.state === 'failed' || d.state === 'dropped');
+}
+
+/** `950`, `12.3K`, `250K`, `1.2M`, `3M`. */
+export function formatTokenCount(n: number): string {
+  const trim = (v: number) => String(Math.round(v * 10) / 10);
+  if (n >= 1_000_000) return `${trim(n / 1_000_000)}M`;
+  if (n >= 1_000) return `${trim(n / 1_000)}K`;
+  return String(Math.max(0, Math.round(n)));
+}
+
+const ratio = (a: number, b: number) => (b > 0 ? Math.min(1, Math.max(0, a / b)) : 0);
+
+export const PARTIAL_USAGE_TITLE = "some sessions don't report usage";
+
+/** *Tokens* `used / budget` — `~` and a tooltip when some child reports no usage (FR-17, §7.5). */
+export function tokenMeter(m: FleetMeters): { text: string; fraction: number; title: string | null; reached: boolean } {
+  const text = `${m.tokensPartial ? '~' : ''}${formatTokenCount(m.tokensUsed)} / ${formatTokenCount(m.tokenBudget)}`;
+  return { text, fraction: ratio(m.tokensUsed, m.tokenBudget), title: m.tokensPartial ? PARTIAL_USAGE_TITLE : null, reached: m.tokensUsed >= m.tokenBudget };
+}

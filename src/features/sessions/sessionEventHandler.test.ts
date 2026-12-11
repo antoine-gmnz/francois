@@ -18,6 +18,8 @@ function makeCtx(): MockContext {
     onToolStart: vi.fn(),
     onPermissionAsked: vi.fn(),
     onPermissionResolved: vi.fn(),
+    onQuestionAsked: vi.fn(),
+    onQuestionResolved: vi.fn(),
     onCleared: vi.fn(),
   };
 }
@@ -158,6 +160,16 @@ describe('handleSessionEvent', () => {
     expect(calledCount(ctx)).toBe(1);
   });
 
+  it('routes a question and its resolution (FRAN-73)', () => {
+    const ctx = makeCtx();
+    const questions = [{ question: 'Which branch?', header: 'Base', options: [], multiSelect: false }];
+    handleSessionEvent({ type: 'question.asked', sessionId: 's1', blockId: 'b1', questions }, ctx);
+    handleSessionEvent({ type: 'question.resolved', sessionId: 's1', blockId: 'b1', state: 'answered' }, ctx);
+    expect(ctx.onQuestionAsked).toHaveBeenCalledWith('s1', 'b1', questions);
+    expect(ctx.onQuestionResolved).toHaveBeenCalledWith('s1', 'b1');
+    expect(calledCount(ctx)).toBe(2);
+  });
+
   // Every event type the sidebar does not act on: no ctx callback fires.
   const ignored: SessionEvent[] = [
     { type: 'assistant.delta', sessionId: 's1', blockId: 'b1', text: 'hi', offset: 0 },
@@ -165,8 +177,6 @@ describe('handleSessionEvent', () => {
     { type: 'tool.done', sessionId: 's1', blockId: 'b1', meta: '1 line' },
     { type: 'command.started', sessionId: 's1', blockId: 'b1', command: '/x' },
     { type: 'command.output', sessionId: 's1', blockId: 'b1', card: { kind: 'notice', text: 'x' } },
-    { type: 'question.asked', sessionId: 's1', blockId: 'b1', questions: [] },
-    { type: 'question.resolved', sessionId: 's1', blockId: 'b1', state: 'answered' },
     { type: 'session.commands', sessionId: 's1', commands: [] },
     { type: 'agent.step', sessionId: 's1', agentId: 'a1', step: { seq: 1, kind: 'tool', at: 0, label: 'x' } },
     { type: 'mcp.update', sessionId: 's1', server: { name: 'srv', scope: 'project', status: 'connected' } },

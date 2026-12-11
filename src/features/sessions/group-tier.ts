@@ -12,6 +12,7 @@
 
 import type { SessionMeta } from '../../../contract/common';
 import type { ProjectGroup, ProjectMeta } from '../../../contract/projects';
+import type { RosterFold } from './idle-fold';
 import type { RosterStateNode } from './state-groups';
 
 /** FR-2. `group:<groupId>` | `group:none`. */
@@ -47,6 +48,8 @@ export interface RosterGroupTier {
   groupKey: string;
   label: string;
   sessions: SessionMeta[];
+  /** FRAN-69: this tier's `N older` row (IDLE only). */
+  fold?: RosterFold | null;
 }
 
 /**
