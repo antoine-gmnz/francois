@@ -4,6 +4,7 @@
 //! without a `cohorte` binary. The thread around it only decides *when* to ask.
 
 use super::documents::{self, is_terminal_phase};
+use super::spec_path;
 use super::{
     cli, detect, emit, watch, CohorteState, Event, FeatureState, Health, Inner, PollError,
     RootDocs, Ticket, WaitingCode,
@@ -78,6 +79,7 @@ pub fn apply_list(
         ) else {
             continue;
         };
+        from_list.feature.spec = list.specs.get(id).cloned();
         // A richer status document (drive tail, parked questions) already kept
         // for the same feature content is not downgraded by the poorer list one.
         match docs.features.get(id) {
@@ -304,7 +306,9 @@ pub fn fetch_list(
     if out.exit != 0 {
         return Err(cli::failed(out.exit, &out.stderr));
     }
-    documents::parse_ticket_list(&out.stdout)
+    let mut list = documents::parse_ticket_list(&out.stdout)?;
+    list.specs = spec_path::list_specs(root, &list.features);
+    Ok(list)
 }
 
 pub fn fetch_status(
@@ -324,7 +328,9 @@ pub fn fetch_status(
     if out.exit != 0 {
         return Err(cli::failed(out.exit, &out.stderr));
     }
-    documents::parse_status(&out.stdout, account_id, crate::ids::now_ms())
+    let mut doc = documents::parse_status(&out.stdout, account_id, crate::ids::now_ms())?;
+    spec_path::fill_state(root, &mut doc.state);
+    Ok(doc)
 }
 
 pub fn fetch_health(

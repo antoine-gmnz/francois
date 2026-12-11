@@ -1,0 +1,261 @@
+/* FRAN-79 (CL-4) — the feature view in compartments (Figma C1 421:44610): the
+   phase bar + its one line, two columns, the ticket card and the Run box. */
+
+/* ---------- phase bar: ten segments, one line under them ---------- */
+
+.cohorte-phases {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.cohorte-phases__bar {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* a 3px bar on a 9px hit area, so each phase's name can be hovered */
+.cohorte-phases__seg {
+  height: 9px;
+  padding: 3px 0;
+  border-radius: var(--radius-xs);
+  background: var(--bg-strong);
+  background-clip: content-box;
+}
+.cohorte-phases__seg--done {
+  background: var(--state-success);
+}
+.cohorte-phases__seg--live {
+  background: var(--text-faint);
+}
+.cohorte-phases__seg--failed {
+  background: var(--state-danger);
+}
+.cohorte-phases__seg--abandoned {
+  background: var(--text-faint);
+}
+.cohorte-phases--running .cohorte-phases__seg--live {
+  background: var(--state-running);
+}
+.cohorte-phases--attention .cohorte-phases__seg--live {
+  background: var(--state-attention);
+}
+.cohorte-phases__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  margin: 0;
+  font: var(--type-small);
+  color: var(--text-muted);
+}
+.cohorte-phases__phase {
+  flex-shrink: 0;
+  font: var(--type-small-medium);
+  color: var(--text-primary);
+}
+.cohorte-phases--running .cohorte-phases__phase {
+  color: var(--state-running);
+}
+.cohorte-phases--attention .cohorte-phases__phase {
+  color: var(--state-attention-text);
+}
+.cohorte-phases--danger .cohorte-phases__phase,
+.cohorte-phases--failed .cohorte-phases__phase {
+  color: var(--state-danger-text);
+}
+.cohorte-phases__what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cohorte-phases__branch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--type-mono-small);
+  color: var(--text-muted);
+}
+.cohorte-phases__branch svg {
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+.cohorte-phases__round {
+  flex-shrink: 0;
+  font: var(--type-mono-small);
+  color: var(--text-faint);
+}
+
+/* ---------- two columns: left first in the DOM, a 300px right column ---------- */
+
+.cohorte-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: var(--space-16);
+  align-items: start;
+}
+.cohorte-cols__main,
+.cohorte-cols__aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+/* below 1080px — or in a pane too narrow for both — the right column drops under the left */
+@media (max-width: 1080px) {
+  .cohorte-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 720px) {
+  .cohorte-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cohorte-block__title--drive .cohorte-block__meta {
+  margin-left: 0;
+}
+
+/* ---------- ticket card + Run box ---------- */
+
+.cohorte-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-14) var(--space-16);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+}
+.cohorte-box__title,
+.cohorte-box__label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin: 0;
+  font: var(--type-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.cohorte-box__label {
+  color: var(--text-muted);
+}
+.cohorte-box__tags {
+  display: inline-flex;
+  gap: var(--space-4);
+  margin-left: auto;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.cohorte-box__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.cohorte-box__need {
+  margin: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.cohorte-box__need--clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.cohorte-box__criteria {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: var(--type-small);
+  color: var(--text-secondary);
+}
+.cohorte-box__criteria li {
+  display: flex;
+  gap: var(--space-8);
+  overflow-wrap: anywhere;
+}
+.cohorte-box__num {
+  flex: 0 0 10px;
+  color: var(--text-faint);
+}
+.cohorte-box__more {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: var(--type-small-medium);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.cohorte-box__more:hover {
+  color: var(--text-primary);
+}
+.cohorte-box__more:focus-visible,
+.cohorte-box__link:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--line-default);
+}
+
+.cohorte-box__facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+}
+.cohorte-box__facts:empty {
+  display: none;
+}
+.cohorte-box__facts--foot {
+  padding-top: var(--space-12);
+  border-top: 1px solid var(--line-subtle);
+}
+.cohorte-box__fact {
+  display: flex;
+  gap: var(--space-12);
+  min-width: 0;
+  font: var(--type-small);
+}
+.cohorte-box__fact dt {
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+.cohorte-box__fact dd {
+  margin: 0 0 0 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+.cohorte-box__facts--mono .cohorte-box__fact dd {
+  font: var(--type-mono-small);
+}
+.cohorte-box__link {
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--state-info);
+  cursor: pointer;
+}
+.cohorte-box__link:hover {
+  text-decoration: underline;
+}

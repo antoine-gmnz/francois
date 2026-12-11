@@ -378,6 +378,7 @@ mod tests {
             tickets: vec![],
             features: vec![("remind-patients".into(), raw["feature"].clone())],
             controls: true,
+            specs: Default::default(),
         };
         apply_list(&mut docs, "/r", list, None, 2);
         assert!(docs.features["remind-patients"]

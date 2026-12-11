@@ -18,7 +18,7 @@ reviewed_digest:
 building, failed or had a PR open could not be dropped from Francois. cohorte 4.2.0's
 `checkpoint <t> abandon` needs no open checkpoint: it stops the feature's run (in its own process),
 marks it `abandoned` and moves the ticket back to `backlog`, in any phase. This patch offers it from
-the feature view and from every ticket row.
+the feature view and from the tickets list (the selected ticket's summary panel since cohorte-tickets-panel).
 
 ## 2. Goals & non-goals
 
@@ -42,4 +42,6 @@ the feature view and from every ticket row.
   - `abandon` otherwise.
 - **FR-3 [frontend]** The feature view's aside shows the offer under the drive controls, with one line
   saying what it does. It mounts the confirmation strip itself only when no waiting card is on screen
-  (one strip per root). Each ticket row with a feature shows the button. The row already mounts the strip.
+  (one strip per root). In the tickets list the button sits in the selected ticket's summary panel, between
+  Take and Open, when the ticket has a feature; the panel mounts the strip (amended 2026-12-11 with
+  cohorte-tickets-panel, which took the actions off the rows).

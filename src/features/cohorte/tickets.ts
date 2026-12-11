@@ -1,7 +1,11 @@
 // cohorte-native-v4 FR-33 — the Tickets list: rows grouped by Cohorte status.
+// cohorte-tickets-panel (FRAN-80, CL-5) — a "Waiting on you" group first, a second line per row
+// saying what is happening (and in which tone), and the keyboard selection. Pure.
 
 import type { CohorteAction, CohorteFeatureState, CohorteTicket, CohorteTicketStatus } from '../../../contract/cohorte-native-v4';
+import { stageLabel } from './host-line';
 import { isWaitingOnYou } from './linkage';
+import { answeredAtTerminal, cardKind } from './waiting-card';
 
 export const TICKET_ORDER: readonly CohorteTicketStatus[] = [
   'validate',
@@ -32,36 +36,106 @@ const LABEL: Record<CohorteTicketStatus, string> = {
 const COLLAPSED: ReadonlySet<CohorteTicketStatus> = new Set(['discussion', 'rejected']);
 const PRIORITY = { high: 0, medium: 1, low: 2 } as const;
 
+/** violet = blocked on you, cyan = being driven, quiet otherwise. */
+export type TicketTone = 'attention' | 'running' | 'idle';
+
 export interface TicketRow {
   ticket: CohorteTicket;
   feature: CohorteFeatureState | null;
   waiting: boolean;
   /** Only a backlog ticket can be taken. */
   canTake: boolean;
+  /** The row's second line after the id: what is happening to the ticket. */
+  line: string;
+  tone: TicketTone;
 }
 
+/** `waiting` is the Waiting-on-you group; every other key is a Cohorte status. */
+export type TicketGroupKey = 'waiting' | CohorteTicketStatus;
+
 export interface TicketGroup {
-  status: CohorteTicketStatus;
+  key: TicketGroupKey;
   label: string;
   collapsed: boolean;
   rows: TicketRow[];
 }
 
+const RUNNING_PHASES = new Set(['autopilot', 'building']);
+
+function waitingLine(state: CohorteFeatureState): string {
+  const kind = cardKind(state);
+  switch (kind) {
+    case 'lead':
+      return 'the lead asks';
+    case 'merge':
+      return 'ready to merge';
+    case 'failed':
+      return 'failed';
+    case 'elsewhere':
+    case 'other':
+    case 'none':
+      return state.waiting.word.trim() || 'waiting on you';
+    default: {
+      const cp = `checkpoint ${kind.slice(2)}`;
+      if (answeredAtTerminal(state)) return `${cp} · answer at a terminal`;
+      return state.waiting.code === 'question' ? `${cp} · question` : cp;
+    }
+  }
+}
+
+function rowFacts(ticket: CohorteTicket, feature: CohorteFeatureState | null): Pick<TicketRow, 'waiting' | 'line' | 'tone'> {
+  if (!feature) {
+    const line = ticket.status === 'validate' ? 'new — not taken yet' : ticket.status === 'backlog' ? 'not taken yet' : ticket.status;
+    return { waiting: false, line, tone: 'idle' };
+  }
+  if (isWaitingOnYou(feature.waiting.code)) return { waiting: true, line: waitingLine(feature), tone: 'attention' };
+  const f = feature.feature;
+  if (feature.drive?.running || RUNNING_PHASES.has(f.phase)) return { waiting: false, line: stageLabel(f), tone: 'running' };
+  return { waiting: false, line: f.phase === 'pr' ? 'pr open' : f.phase, tone: 'idle' };
+}
+
+const byPriority = (a: TicketRow, b: TicketRow) => PRIORITY[a.ticket.priority] - PRIORITY[b.ticket.priority] || a.ticket.id.localeCompare(b.ticket.id);
+
+/** Groups in display order: Waiting on you first, then the Cohorte statuses. A waiting ticket is listed once. */
 export function groupTickets(tickets: readonly CohorteTicket[], features: Readonly<Record<string, CohorteFeatureState>>): TicketGroup[] {
+  const waiting: TicketRow[] = [];
   const byStatus = new Map<CohorteTicketStatus, TicketRow[]>();
   for (const ticket of tickets) {
     const feature = features[ticket.id] ?? null;
-    const row: TicketRow = { ticket, feature, waiting: feature ? isWaitingOnYou(feature.waiting.code) : false, canTake: ticket.status === 'backlog' };
+    const row: TicketRow = { ticket, feature, canTake: ticket.status === 'backlog', ...rowFacts(ticket, feature) };
+    if (row.waiting) {
+      waiting.push(row);
+      continue;
+    }
     const bucket = byStatus.get(ticket.status);
     if (bucket) bucket.push(row);
     else byStatus.set(ticket.status, [row]);
   }
-  return TICKET_ORDER.filter((s) => byStatus.has(s)).map((status) => ({
-    status,
-    label: LABEL[status],
-    collapsed: COLLAPSED.has(status),
-    rows: byStatus.get(status)!.sort((a, b) => PRIORITY[a.ticket.priority] - PRIORITY[b.ticket.priority] || a.ticket.id.localeCompare(b.ticket.id)),
-  }));
+  const groups: TicketGroup[] = waiting.length ? [{ key: 'waiting', label: 'Waiting on you', collapsed: false, rows: waiting.sort(byPriority) }] : [];
+  for (const status of TICKET_ORDER) {
+    const rows = byStatus.get(status);
+    if (rows) groups.push({ key: status, label: LABEL[status], collapsed: COLLAPSED.has(status), rows: rows.sort(byPriority) });
+  }
+  return groups;
+}
+
+/** The ticket ids ↑/↓ walk through: the rows of the groups that are open, in display order. */
+export function visibleTicketIds(groups: readonly TicketGroup[], collapsed: Readonly<Partial<Record<TicketGroupKey, boolean>>>): string[] {
+  return groups.filter((g) => !(collapsed[g.key] ?? g.collapsed)).flatMap((g) => g.rows.map((r) => r.ticket.id));
+}
+
+/** The selection after ↑ (-1) / ↓ (+1); clamps at both ends, and starts from the first row. */
+export function moveSelection(ids: readonly string[], current: string | null, delta: 1 | -1): string | null {
+  if (ids.length === 0) return null;
+  const at = current === null ? -1 : ids.indexOf(current);
+  if (at < 0) return ids[0];
+  return ids[Math.min(ids.length - 1, Math.max(0, at + delta))];
+}
+
+/** The selected ticket the panel shows: the chosen one while it is still listed, else the first row. */
+export function resolveSelection(ids: readonly string[], chosen: string | null): string | null {
+  if (chosen !== null && ids.includes(chosen)) return chosen;
+  return ids[0] ?? null;
 }
 
 /** FR-33: the `ticket create --status validate` action from the sheet's fields, or null without a title. */

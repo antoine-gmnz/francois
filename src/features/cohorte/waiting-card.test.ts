@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { featureState } from './cohorte.testutil';
-import { actErrorMessage, answeredAtTerminal, askLine, canRun, cardActions, cardBody, cardKind, cardLabel, decisionFor, drivenByLine, questionText, takesNote, terminalCommand } from './waiting-card';
+import { actErrorMessage, answeredAtTerminal, askLine, buttonKind, canRun, cardActions, cardHeading, cardKind, confirmHintBefore, decisionFor, drivenByLine, noteRule, orderActions, phaseNote, questionText, splitReason, takesNote, terminalCommand, waitingAge } from './waiting-card';
 
 const cp = (kind: 'cp0' | 'cp1' | 'cp2' | 'cp3' | 'cp4', code: 'checkpoint' | 'person' = 'checkpoint') =>
   featureState({ code, word: 'checkpoint' }, { phase: 'checkpoint', checkpoint: { kind, reason: 'why', openedAt: 'x' } });
@@ -33,10 +33,15 @@ describe('cardKind', () => {
 });
 
 describe('labels and body', () => {
-  it('labels per kind', () => {
-    expect(cardLabel('cp2')).toBe('WAITING ON YOU · CP2');
-    expect(cardLabel('merge')).toBe('WAITING ON YOU · MERGE');
-    expect(cardLabel('elsewhere')).toBe('DRIVEN ELSEWHERE');
+  it('heads each kind in plain words with its state icon (CL-1 FR-1)', () => {
+    expect(cardHeading('lead')).toEqual({ label: 'The lead asks', icon: 'question' });
+    expect(cardHeading('cp1')).toEqual({ label: 'Checkpoint 1 · the plan', icon: 'approval' });
+    expect(cardHeading('cp2')).toEqual({ label: 'Checkpoint 2 · a question', icon: 'question' });
+    expect(cardHeading('cp3').icon).toBe('approval');
+    expect(cardHeading('merge')).toEqual({ label: 'Ready to merge', icon: 'approval' });
+    expect(cardHeading('elsewhere')).toEqual({ label: 'Driven elsewhere', icon: 'idle' });
+    expect(cardHeading('failed')).toEqual({ label: 'Failed', icon: 'failed' });
+    for (const k of ['cp0', 'cp4', 'other', 'none'] as const) expect(cardHeading(k).label).not.toMatch(/WAITING|[A-Z]{4}/);
   });
 
   it('words the roster ask', () => {
@@ -44,15 +49,9 @@ describe('labels and body', () => {
     expect(askLine(cp('cp3'))).toBe('T-42 · CP3');
   });
 
-  it('renders the reason and every question as plain text', () => {
-    const s = featureState({ code: 'question', word: 'question', reason: 'Need input', questions: ['Which db?', { question: 'Which cache?' }, { x: 1 }] });
-    expect(cardBody(s)).toEqual(['Need input', 'Which db?', 'Which cache?', '{"x":1}']);
+  it('words any question as text', () => {
+    expect(['Which db?', { question: 'Which cache?' }, { x: 1 }].map(questionText)).toEqual(['Which db?', 'Which cache?', '{"x":1}']);
     expect(questionText(7)).toBe('7');
-  });
-
-  it('adds the failure message once', () => {
-    const s = featureState({ code: 'error', word: 'failed', reason: 'boom' }, { error: 'boom' });
-    expect(cardBody(s)).toEqual(['boom']);
   });
 
   it('names who drives it', () => {
@@ -184,5 +183,121 @@ describe('a CP2 question Cohorte answers only at a terminal', () => {
     expect(terminalCommand('export-csv', '/repo/app')).toBe('cohorte autopilot export-csv --project /repo/app');
     expect(terminalCommand('export-csv', '/Users/me/My Repo')).toBe('cohorte autopilot export-csv --project "/Users/me/My Repo"');
     expect(terminalCommand('x', "/a/it's $HOME")).toBe(`cohorte autopilot x --project '/a/it'\\''s $HOME'`);
+  });
+});
+
+describe('phaseNote (CL-1 FR-1)', () => {
+  it('shows the phase in grey unless it only repeats the checkpoint', () => {
+    expect(phaseNote('framing')).toBe('framing');
+    expect(phaseNote('freezing')).toBe('freezing');
+    expect(phaseNote('checkpoint')).toBeNull();
+    expect(phaseNote('cp2')).toBeNull();
+    expect(phaseNote('')).toBeNull();
+  });
+});
+
+describe('splitReason (CL-1 FR-2)', () => {
+  it('takes the first question as the title and the rest as context', () => {
+    expect(
+      splitReason('Should the reminder go out by SMS, by email, or both? The ticket says "notify patients". SMS needs a provider.'),
+    ).toEqual({ title: 'Should the reminder go out by SMS, by email, or both?', context: 'The ticket says "notify patients". SMS needs a provider.' });
+  });
+
+  it('prefers the first question over an earlier statement', () => {
+    expect(splitReason('Two providers fit. Which one? Both cost money.')).toEqual({ title: 'Which one?', context: 'Two providers fit. Both cost money.' });
+  });
+
+  it('takes the first sentence when nothing is asked', () => {
+    expect(splitReason('The plan is ready. The lead froze its framing into a spec.')).toEqual({
+      title: 'The plan is ready.',
+      context: 'The lead froze its framing into a spec.',
+    });
+  });
+
+  it('a single sentence has no context', () => {
+    expect(splitReason('Which auth provider?')).toEqual({ title: 'Which auth provider?', context: null });
+    expect(splitReason('  no sentence end here  ')).toEqual({ title: 'no sentence end here', context: null });
+  });
+
+  it('empty text gives nothing', () => {
+    expect(splitReason('')).toEqual({ title: '', context: null });
+    expect(splitReason('   ')).toEqual({ title: '', context: null });
+    expect(splitReason(null)).toEqual({ title: '', context: null });
+  });
+
+  it('reads the reason cohorte writes for a terminal-only question', () => {
+    const REASON =
+      'fix asks: Should the export require the admin role? — a security question is answered only at the terminal that runs it: run `cohorte autopilot export-csv` in a terminal';
+    expect(splitReason(REASON)).toEqual({
+      title: 'Should the export require the admin role?',
+      context: 'a security question is answered only at the terminal that runs it: run `cohorte autopilot export-csv` in a terminal',
+    });
+  });
+
+  it('treats a line break as a boundary and keeps the context\'s lines', () => {
+    expect(splitReason('Three decisions taken\nChannel: email\nScheduler: node-cron')).toEqual({
+      title: 'Three decisions taken',
+      context: 'Channel: email\nScheduler: node-cron',
+    });
+  });
+
+  it('does not cut inside a number or a path', () => {
+    expect(splitReason('Bump to 4.3.0 first? See src/a.ts.').title).toBe('Bump to 4.3.0 first?');
+  });
+});
+
+describe('the answer zone (CL-1 FR-4/5/7)', () => {
+  it('states the note rule for the kinds that take one', () => {
+    expect(noteRule('lead')).toBe('Required — the lead reads it as-is');
+    expect(noteRule('cp1')).toMatch(/^Required for Approve and for Correct/);
+    expect(noteRule('cp2', { choices: true })).toMatch(/^Required — the chosen option is sent first/);
+    // nothing to pick (a text question, or the terminal-only variant): no promise about an option
+    expect(noteRule('cp2')).toBe('Required — Cohorte records your words');
+    expect(noteRule('cp3')).toBeNull();
+  });
+
+  it('answers in violet: the primary action of a waiting kind is `attention`', () => {
+    for (const kind of ['lead', 'cp0', 'cp1', 'cp2', 'cp3', 'cp4', 'merge'] as const) {
+      const [first] = cardActions(kind, 'T-1');
+      expect(buttonKind(kind, first)).toBe('attention');
+    }
+    const [retry] = cardActions('failed', 'T-1');
+    expect(buttonKind('failed', retry)).toBe('primary');
+    const [, correct, abandon] = cardActions('cp1', 'T-1');
+    expect(buttonKind('cp1', correct)).toBe('secondary');
+    expect(buttonKind('cp1', abandon)).toBe('danger');
+  });
+
+  it('lays the buttons out with the answer last (rightmost): confirms, then relays, then the primary', () => {
+    expect(orderActions(cardActions('cp2', 'T-1')).map((a) => a.id)).toEqual(['reframe', 'abandon', 'correct', 'continue']);
+    expect(orderActions(cardActions('cp1', 'T-1')).map((a) => a.id)).toEqual(['abandon', 'correct', 'approve']);
+    expect(orderActions(cardActions('cp3', 'T-1')).map((a) => a.id)).toEqual(['abandon', 'approve']);
+    expect(orderActions(cardActions('lead', 'T-1')).map((a) => a.id)).toEqual(['reply']);
+  });
+
+  it('puts the yes hint before the first confirm button, and only when there is one', () => {
+    expect(confirmHintBefore(orderActions(cardActions('cp2', 'T-1')))).toBe('reframe');
+    expect(confirmHintBefore(orderActions(cardActions('cp3', 'T-1')))).toBe('abandon');
+    expect(confirmHintBefore(cardActions('cp2', 'T-1'))).toBe('reframe');
+    expect(confirmHintBefore(cardActions('cp3', 'T-1'))).toBe('approve');
+    expect(confirmHintBefore(cardActions('lead', 'T-1'))).toBeNull();
+    expect(confirmHintBefore([])).toBeNull();
+  });
+});
+
+describe('waitingAge (CL-1 FR-6)', () => {
+  const at = (openedAt: string) => featureState({ code: 'checkpoint', word: 'cp1' }, { checkpoint: { kind: 'cp1', reason: null, openedAt } });
+  const T0 = Date.parse('2026-12-11T10:00:00Z');
+
+  it('counts from the checkpoint opening', () => {
+    expect(waitingAge(at('2026-12-11T10:00:00Z'), T0 + 20_000)).toBe('waiting 20s');
+    expect(waitingAge(at('2026-12-11T10:00:00Z'), T0 + 6 * 60_000 + 5_000)).toBe('waiting 6m');
+    expect(waitingAge(at('2026-12-11T10:00:00Z'), T0 + 3 * 3_600_000)).toBe('waiting 3h');
+    expect(waitingAge(at('2026-12-11T10:00:00Z'), T0 + 50 * 3_600_000)).toBe('waiting 2d');
+  });
+
+  it('is hidden without a date', () => {
+    expect(waitingAge(featureState({ code: 'lead' }), T0)).toBeNull();
+    expect(waitingAge(at('x'), T0)).toBeNull();
   });
 });

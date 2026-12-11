@@ -67,6 +67,13 @@ export interface CohorteFeature {
   plan?: CohortePlan | null;
   stages?: CohorteStage[];
   decisions?: CohorteDecision[];
+  /** cohorte-lisible CL-8: the feature's spec, an existing file the core confined to the project
+   *  root or a linked worktree of the same repository — from the status document's own
+   *  `spec`/`specPath` when it names one, else Cohorte's convention `specs/<ticketId>.md` in the
+   *  worktree. Wire path form (`/` separators, no `\\?\` prefix; `//wsl.localhost/<distro>/…` for
+   *  a WSL project). ABSENT when unknown or refused — hide "Open the spec". Open it with
+   *  `cohorte_open({ target: 'spec' })`. */
+  spec?: string | null;
 }
 
 /** The lead's plan (CP1). Cohorte's shape is not pinned; the core reads it tolerantly. */
@@ -92,14 +99,27 @@ export interface CohorteStage {
   note: string | null;
 }
 
-/** One decision taken on the feature (a checkpoint answer, a parked question). */
+/** One decision taken on the feature (a checkpoint answer, a parked question).
+ *  cohorte-lisible CL-7: the core keeps the newest 20 per feature (stages: newest 60), oldest
+ *  first, and cuts every string at a char boundary (`…` marks the cut). */
 export interface CohorteDecision {
   stage: string;
   question: string;
+  /** The choices offered; ABSENT when there were none (a checkpoint answer). ≤ 12 kept. */
+  options?: string[];
   chosen: string;
-  by: string;                    // 'human' | 'remote' | 'agent' | …
+  by: string;                    // 'human' | 'remote' | 'decider' | 'agent' | …
+  /** What the decider leaned on; ABSENT when Cohorte sent none. */
+  source?: CohorteDecisionSource;
   rationale: string | null;
   at: string;
+}
+
+/** `decisions[].source` as Cohorte writes it, e.g. `{kind: 'spec', ref: '§5', quote: 'zod everywhere'}`. */
+export interface CohorteDecisionSource {
+  kind: string;                  // 'spec' | 'human' | … as Cohorte writes it
+  ref: string | null;
+  quote: string | null;
 }
 
 export type CohorteWaitingCode = 'none' | 'lead' | 'checkpoint' | 'question' | 'elsewhere' | 'person' | 'error';
@@ -118,7 +138,8 @@ export interface CohorteWaiting {
 
 export interface CohorteDrive {
   pid: number;
-  log: string;                   // path of the drive's log
+  log: string;                   // path of the drive's log, as Cohorte wrote it (a Linux path for a
+                                 // WSL project) — display only; open it with cohorte_open({ target: 'log' })
   running: boolean;
   tail: string[];                // last lines, oldest first, ≤ 20 kept
   startedAt?: string | null;     // ISO, when the drive started
@@ -206,6 +227,18 @@ export interface CohorteRun {
 }
 // invoke('cohorte_run', p): Promise<Result<CohorteRun | null>>   — null: no record to read
 // errors: COHORTE_NOT_DETECTED, COHORTE_OUTPUT_INVALID
+
+// ---------- francois:cohorte:open (cohorte-lisible CL-8) ----------
+// Open the feature's spec or its drive's full log in the first detected IDE (same detection order
+// and launcher as `editor_open_target`). The webview names the ticket; the PATH is the core's own
+// (the last kept state: `feature.spec`, `drive.log` mapped onto this host and required to be an
+// existing `*.log` under `cohorte-ui/drives/`). `editor_open` cannot reach either file — the log is in
+// the account's config dir and the spec in a sibling worktree, outside every EditorRoot.
+export type CohorteOpenTarget = 'log' | 'spec';
+export interface CohorteOpenPayload { root: string; ticket: string; target: CohorteOpenTarget }
+// invoke('cohorte_open', p): Promise<Result<null>>
+// errors: COHORTE_NOT_DETECTED (no kept feature for root/ticket), INVALID_INPUT (no spec / no drive log
+//         to open), EDITOR_NOT_FOUND, EDITOR_LAUNCH_FAILED
 
 // ---------- francois:cohorte:act ----------
 export type CohorteAction =

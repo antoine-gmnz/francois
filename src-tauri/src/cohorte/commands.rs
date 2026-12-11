@@ -405,7 +405,12 @@ fn act(
         cli::run(&plan)?
     };
     let now = crate::ids::now_ms();
-    let doc = documents::parse_action(&out.stdout, account_id.clone(), now);
+    let doc = documents::parse_action(&out.stdout, account_id.clone(), now).map(|mut d| {
+        if let Some(f) = d.feature.as_mut() {
+            super::spec_path::fill_state(&root, f);
+        }
+        d
+    });
 
     let Some(doc) = act_doc(out.exit, &out.stderr, &plan.argv, doc)? else {
         poller::wake(app, Some(&root));

@@ -224,7 +224,7 @@ action, `Esc` = blur (gate-keys reuse); `n` in the Tickets list = New ticket.
 - **FR-33 [front] Tickets list** (main-pane tab `cohorte:<root>`, palette "Cohorte: Tickets"): rows
   grouped by Cohorte status (`validate · backlog · framing · building · checkpoint · pr · acceptance ·
   done`, `discussion`/`rejected` collapsed), each with id, title, type, priority, feature phase and
-  a waiting badge. Row actions: **Take** (backlog), **Open** (feature view). **New ticket** opens a
+  a waiting badge. *(Layout, rows and CP0 amended by `cohorte-tickets-panel`.)* Row actions: **Take** (backlog), **Open** (feature view). **New ticket** opens a
   sheet (title, need, type, criteria) → `ticket create --status validate`.
 - **FR-34 [front] Feature view** (`cohorte:<root>/<ticket>`), layout from Figma `26 · Cohorte / Run
   view` (156:15293): header (title, ticket, a **status pill** — Waiting on you · Lead is working ·
@@ -237,7 +237,7 @@ action, `Esc` = blur (gate-keys reuse); `n` in the Tickets list = New ticket.
   state — a run still marked running on a finished feature reads *stopped*), the **decisions**
   (who chose what, when), and an aside with the drive's log and the facts (phase, branch, worktree,
   PR, cost, started, updated). Sections without data are not drawn. Amended 2026-12-07
-  (`feat/cohorte-ticket-screen`).
+  (`feat/cohorte-ticket-screen`); layout amended 2026-12-11 by `cohorte-readable`.
 - **FR-35 [front] Roster**: a session linked to a waiting feature goes under WAITING ON YOU with the
   ask ("T-42 · CP2 question"); waiting features with no linked session appear as a project-level row
   in the same group. No inline Allow/Deny for Cohorte rows (answers need text or a typed confirmation).
@@ -606,3 +606,7 @@ have to match Cohorte's wording to know Continue cannot get past it.
 - The feature view showed no plan, no runs and no decisions, and its phase labels were laid out apart from their segments. `CohorteFeature` gains optional `createdAt`, `plan`, `stages`, `decisions` (read tolerantly — Cohorte's shapes are not pinned) and `CohorteDrive` an optional `startedAt`; FR-34 is rewritten above.
 - A lead wait while **our own drive is running** (a reply was just relayed) is now `none`, not `lead`: the screen said "waiting on you · lead" with a reply box while the lead was still working on the previous reply.
 - **Agent output.** A lead's `AskUserQuestion` is recorded **only** in Cohorte's run record (`<config dir>/cohorte-ui/runs/<projectId>/<runId>.json`) — neither `autopilot --status` nor the drive log carries it, so the card offered a reply box with no question. New request `francois:cohorte:run` (`cohorte_run` → `CohorteRun | null`) reads that record tolerantly (last 200 entries, 8 000 chars per text, ids checked before they become a path; a WSL root with no account dir → `null`). `CohorteFeature` gains `projectId`/`leadRunId`/`currentRunId`, `CohorteStage` a `runId`. The waiting card (lead, CP1, CP2) shows the pending questions with their options — a pick only writes `Header: label` into the reply box, nothing is sent until the person presses the button — and the feature view gains an **Agent output** section (the agent's words, its questions, your replies, tool calls folded per burst), one run at a time. The record's shape is Cohorte-internal and unpinned: worth an upstream `--json` verb.
+
+### 2026-12-11 — cohorte-lisible CL-7 / CL-8 (contract + core, `feat/fran-75-contract-core`)
+
+- `CohorteDecision` gains optional `options` and `source {kind, ref, quote}`; the core keeps the newest 20 decisions / 60 stages and caps string sizes. `CohorteFeature` gains `spec?` (confined to the root or its linked worktree) and a new request `francois:cohorte:open` (`cohorte_open`) opens the spec or the drive log in the IDE. Details: `specs/cohorte-lisible-core.md`.

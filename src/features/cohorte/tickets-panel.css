@@ -1,0 +1,201 @@
+/* cohorte-tickets-panel (FRAN-80, CL-5) — the Tickets list + its 400px summary panel (Figma C3 421:45514). */
+
+.tickets-split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.tickets-split__list {
+  flex: 1;
+  min-width: 0;
+}
+.tickets-split__panel {
+  flex: 0 0 400px;
+  width: 400px;
+  min-height: 0;
+  overflow-y: auto;
+  border-left: 1px solid var(--line-subtle);
+  background: var(--bg-canvas);
+}
+
+/* ---------- rows ---------- */
+
+.cohorte-ticket-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-6) var(--space-8);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.cohorte-ticket-row:hover {
+  background: var(--bg-raised);
+}
+.cohorte-ticket-row--selected,
+.cohorte-ticket-row--selected:hover {
+  background: var(--bg-selected);
+}
+.cohorte-ticket-row__dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--state-attention);
+}
+.cohorte-ticket-row__dot--off {
+  background: transparent;
+}
+.cohorte-ticket-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+}
+.cohorte-ticket-row__title {
+  color: var(--text-primary);
+}
+.cohorte-ticket-row__sub {
+  font: var(--type-small);
+  color: var(--text-faint);
+}
+.cohorte-ticket-row__id {
+  font: var(--type-mono-small);
+}
+.cohorte-ticket-row__line--attention {
+  color: var(--state-attention-text);
+}
+.cohorte-ticket-row__line--running {
+  color: var(--state-running);
+}
+.cohorte-ticket-row__tags {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-4);
+}
+
+/* ---------- summary panel ---------- */
+
+.ticket-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-14);
+  padding: var(--space-20);
+  color: var(--text-secondary);
+  font: var(--type-ui);
+}
+.ticket-summary__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.ticket-summary__id {
+  flex: 1;
+  min-width: 0;
+  font: var(--type-mono-small);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.ticket-summary__tags {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-4);
+}
+.ticket-summary__title {
+  margin: 0;
+  font: var(--type-title);
+  letter-spacing: var(--tracking-title);
+  color: var(--text-primary);
+}
+.ticket-summary__actions {
+  display: flex;
+  gap: var(--space-6);
+}
+.ticket-summary__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.ticket-summary__label {
+  margin: 0;
+  font: var(--type-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.ticket-summary__need {
+  margin: 0;
+  white-space: pre-wrap;
+  color: var(--text-primary);
+}
+.ticket-summary__criteria {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+  padding-left: var(--space-20);
+  color: var(--text-primary);
+}
+.ticket-summary__criteria li::marker {
+  font: var(--type-mono-small);
+  color: var(--text-faint);
+}
+.ticket-summary__facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-6) var(--space-14);
+  margin: 0;
+  padding-top: var(--space-14);
+  border-top: 1px solid var(--line-subtle);
+  font: var(--type-small);
+}
+.ticket-summary__facts dt {
+  color: var(--text-faint);
+}
+.ticket-summary__facts dd {
+  margin: 0;
+  text-align: right;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- CP0 card: the one strong action in the panel ---------- */
+
+.ticket-cp0 {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-14);
+  border: 1px solid var(--tint-attention-line);
+  border-radius: var(--radius-lg);
+  background: var(--tint-attention);
+}
+.ticket-cp0__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--state-attention-text);
+}
+.ticket-cp0__head span {
+  color: var(--text-primary);
+}
+.ticket-cp0__body {
+  margin: 0;
+  font: var(--type-small);
+  color: var(--text-secondary);
+}
+.ticket-cp0__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+.ticket-cp0__hint {
+  margin-left: auto;
+  font: var(--type-small);
+  color: var(--text-faint);
+}
+
+/* The view takes focus for ↑/↓/Enter; it is a region, not a control, so no ring. */
+.tickets-view:focus {
+  outline: none;
+}
