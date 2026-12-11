@@ -160,7 +160,15 @@ pub fn jira_start(
                 ))
                 .map(|_| ())
             },
-            || crate::jira::start_write(&app, &settings, &plan.ticket.id, plan.start_transition),
+            || {
+                crate::jira::start_write(
+                    &app,
+                    &settings,
+                    &plan.ticket.id,
+                    &plan.ticket.key,
+                    plan.start_transition,
+                )
+            },
         )?;
         Ok(serde_json::to_value(data).unwrap_or(Value::Null))
     };

@@ -59,6 +59,8 @@ fn kind_name(kind: JiraWriteKind) -> &'static str {
         JiraWriteKind::HandBackTransition => "handBackTransition",
         JiraWriteKind::HandBackComment => "handBackComment",
         JiraWriteKind::Worklog => "worklog",
+        JiraWriteKind::MirrorTransition => "mirrorTransition",
+        JiraWriteKind::MirrorComment => "mirrorComment",
     }
 }
 
@@ -68,7 +70,8 @@ fn failed(kind: JiraWriteKind, e: AppError, at: i64) -> JiraWriteResult {
     let error = match e.code {
         ErrorCode::JiraUnreachable
         | ErrorCode::JiraNotConnected
-        | ErrorCode::JiraTicketNotFound => e,
+        | ErrorCode::JiraTicketNotFound
+        | ErrorCode::JiraCohorteReading => e,
         // The client only knows "a write"; this line knows which one.
         ErrorCode::JiraWriteFailed => {
             let message = e
@@ -305,6 +308,41 @@ pub fn validate(lines: &HandBackLines) -> Result<(), AppError> {
     Ok(())
 }
 
+/// jira-cohorte-bridge FR-10: cohorte drives the ticket, so each requested hand-back line is
+/// `skipped / cohorte` — decided before any client call, in the same fixed order.
+pub fn hand_back_skipped_for_cohorte(lines: &HandBackLines, now: i64) -> Vec<JiraWriteResult> {
+    let mut out = Vec::new();
+    if lines.transition {
+        out.push(skipped(
+            JiraWriteKind::HandBackTransition,
+            WriteReason::Cohorte,
+            now,
+        ));
+    }
+    if lines.comment.is_some() {
+        out.push(skipped(
+            JiraWriteKind::HandBackComment,
+            WriteReason::Cohorte,
+            now,
+        ));
+    }
+    if lines.worklog_seconds.is_some() {
+        out.push(skipped(JiraWriteKind::Worklog, WriteReason::Cohorte, now));
+    }
+    out
+}
+
+/// jira-cohorte-bridge FR-10: the start write when whether cohorte drives the ticket is not
+/// known yet — failed (retryable), never written.
+pub fn start_failed(e: AppError, now: i64) -> JiraWriteResult {
+    failed(JiraWriteKind::StartTransition, e, now)
+}
+
+/// jira-cohorte-bridge FR-10 for the start write.
+pub fn start_skipped_for_cohorte(now: i64) -> JiraWriteResult {
+    skipped(JiraWriteKind::StartTransition, WriteReason::Cohorte, now)
+}
+
 /// FR-36 lines 2–4, in this fixed order: transition, comment, worklog. A line not present is not
 /// run and has no result; a failed line never stops the next, and nothing is rolled back. Retry
 /// is this same call with the one line (a done transition then reads `already`).
@@ -327,6 +365,10 @@ pub fn hand_back(
     }
     out
 }
+
+// jira-cohorte-bridge JI-10 (FRAN-37): the mirror's writes live in `writes/mirror.rs`.
+mod mirror;
+pub use mirror::{mirror_comment, mirror_transition, MIRROR_COMMENT_LOOKBACK};
 
 #[cfg(test)]
 mod tests {
@@ -892,7 +934,11 @@ mod tests {
                 .to_string_lossy()
                 .replace('\\', "/");
             // `*_tests.rs` are `#[cfg(test)] #[path]` modules: test code only.
-            if rel == "jira/writes.rs" || rel.ends_with("_tests.rs") {
+            // `writes/` holds the module's children (the mirror's writes).
+            if rel == "jira/writes.rs"
+                || rel.starts_with("jira/writes/")
+                || rel.ends_with("_tests.rs")
+            {
                 continue;
             }
             let src = std::fs::read_to_string(&path)
@@ -910,5 +956,27 @@ mod tests {
             }
         }
         assert!(offenders.is_empty(), "{offenders:?}");
+    }
+
+    /// jira-cohorte-bridge FR-10: a cohorte-driven ticket's writes are refused as
+    /// `skipped / cohorte`, one result per requested line, and the wire says `cohorte`.
+    #[test]
+    fn a_cohorte_driven_ticket_skips_every_write_with_reason_cohorte() {
+        let lines = HandBackLines {
+            transition: true,
+            comment: Some("done".into()),
+            worklog_seconds: None,
+        };
+        let out = hand_back_skipped_for_cohorte(&lines, 9);
+        assert_eq!(out.len(), 2);
+        assert!(out
+            .iter()
+            .all(|r| r.outcome == WriteOutcome::Skipped && r.reason == Some(WriteReason::Cohorte)));
+        assert_eq!(out[1].kind, JiraWriteKind::HandBackComment);
+        let start = start_skipped_for_cohorte(3);
+        assert_eq!(
+            serde_json::to_value(&start).unwrap(),
+            serde_json::json!({"kind": "startTransition", "outcome": "skipped", "reason": "cohorte", "at": 3})
+        );
     }
 }

@@ -102,6 +102,18 @@ describe('jira channel binding — Ticket tab (JI-7)', () => {
   });
 });
 
+describe('jira channel binding — With cohorte (jira-cohorte-bridge JI-12)', () => {
+  it('reads with no payload and saves under { settings }', async () => {
+    const api = await import('./api');
+    calls.length = 0;
+    const bridge = { enabled: true, stages: [], todoCountsAsValidated: true, offerCohorteFirst: true, cp4FromJira: true, tableSaved: true };
+    await api.jiraCohorteSettings();
+    await api.jiraSaveCohorteSettings(bridge);
+    expect(calls.map((c) => c.cmd)).toEqual(['jira_cohorte_settings', 'jira_save_cohorte_settings']);
+    expect(calls[1].args).toEqual({ settings: bridge });
+  });
+});
+
 describe('ticketIdsToHydrate (§6)', () => {
   it('asks once per distinct ticket not already in the store', async () => {
     const { ticketIdsToHydrate } = await import('./jiraStore');
@@ -138,6 +150,20 @@ describe('useJiraStore — work and reports (JI-7)', () => {
   });
 });
 
+describe('useJiraStore — the mirror (jira-cohorte-bridge JI-10)', () => {
+  it('a mirror event keeps the last group and writes per Jira issue', async () => {
+    const { useJiraStore } = await import('./jiraStore');
+    useJiraStore.setState({ mirror: {} });
+    const done = { kind: 'mirrorTransition' as const, outcome: 'done' as const, at: 1 };
+    const dup = { kind: 'mirrorComment' as const, outcome: 'skipped' as const, reason: 'already' as const, at: 1 };
+    useJiraStore.getState().applyEvent({ type: 'mirror', ticketId: '10042', group: 'review', writes: [done, dup] });
+    expect(useJiraStore.getState().mirror['10042']).toEqual({ group: 'review', writes: [done, dup] });
+    const back = { kind: 'mirrorTransition' as const, outcome: 'skipped' as const, reason: 'backward' as const, at: 2 };
+    useJiraStore.getState().applyEvent({ type: 'mirror', ticketId: '10042', group: 'working', writes: [back] });
+    expect(useJiraStore.getState().mirror['10042']).toEqual({ group: 'working', writes: [back] });
+  });
+});
+
 describe('useJiraStore', () => {
   it('hydrates settings and connection, counts mappings, and reads enabled', async () => {
     const { useJiraStore, hydrateJira, mappingCount, jiraEnabled } = await import('./jiraStore');
@@ -150,6 +176,16 @@ describe('useJiraStore', () => {
     expect(mappingCount(useJiraStore.getState())).toBe(2);
     expect(jiraEnabled(useJiraStore.getState())).toBe(true);
     expect(useJiraStore.getState().connection).toEqual(connected);
+  });
+
+  it('hydrates the cohorte bridge settings with Jira on (jira-cohorte-bridge FR-22)', async () => {
+    const { useJiraStore, hydrateJira } = await import('./jiraStore');
+    useJiraStore.setState({ connection: null, settings: null, cohorte: null });
+    const bridge = { enabled: true, stages: [], todoCountsAsValidated: true, offerCohorteFirst: false, cp4FromJira: true };
+    replies = { jira_settings: { ok: true, data: settings }, jira_status: { ok: true, data: connected }, jira_cohorte_settings: { ok: true, data: bridge } };
+    await hydrateJira();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(useJiraStore.getState().cohorte).toEqual(bridge);
   });
 
   it('Disconnect (enabled = false) turns every Jira surface off and hydrating never probes', async () => {
@@ -196,5 +232,87 @@ describe('hand-back drafts (FR-37, JI-8)', () => {
     calls.length = 0;
     await jiraHandBack({ ticketId: '1', sessionId: 's1', comment: { body: 'x' } });
     expect(calls).toEqual([{ cmd: 'jira_hand_back', args: { ticketId: '1', sessionId: 's1', comment: { body: 'x' } } }]);
+  });
+});
+
+describe('the CP4 watch (jira-cohorte-bridge FR-20, JI-11)', () => {
+  const proposal = {
+    ticketId: '10042', key: 'ORB-412', cohorteId: 'orb-412-oauth', root: '/r', verdict: 'ok' as const,
+    movedTo: 'Done', by: { accountId: 'a1', displayName: 'Léa M.' }, at: 100,
+  };
+  const other = { movedTo: 'Done', by: { accountId: 'b2', displayName: 'Sam K.' }, at: 200 };
+
+  it('binds jira_cp4_proposals with no payload', async () => {
+    const api = await import('./api');
+    calls.length = 0;
+    await api.jiraCp4Proposals();
+    expect(calls).toEqual([{ cmd: 'jira_cp4_proposals', args: undefined }]);
+  });
+
+  it('a cp4.proposal event sets the entry, keyed by ticket id', async () => {
+    const { useJiraStore } = await import('./jiraStore');
+    useJiraStore.setState({ cp4: {}, work: {} });
+    useJiraStore.getState().applyEvent({ type: 'cp4.proposal', ticketId: '10042', proposal });
+    expect(useJiraStore.getState().cp4['10042']).toEqual({ ticketId: '10042', key: 'ORB-412', proposal });
+  });
+
+  it('null without otherMove withdraws; null with otherMove keeps the note and the key', async () => {
+    const { useJiraStore } = await import('./jiraStore');
+    useJiraStore.setState({ cp4: {}, work: {} });
+    const st = () => useJiraStore.getState();
+    st().applyEvent({ type: 'cp4.proposal', ticketId: '10042', proposal });
+    st().applyEvent({ type: 'cp4.proposal', ticketId: '10042', proposal: null, otherMove: other });
+    expect(st().cp4['10042']).toEqual({ ticketId: '10042', key: 'ORB-412', proposal: null, otherMove: other });
+    st().applyEvent({ type: 'cp4.proposal', ticketId: '10042', proposal: null });
+    expect(st().cp4['10042']).toBeUndefined();
+  });
+
+  it('an otherMove for an unseen ticket takes its key from the work record', async () => {
+    const { useJiraStore } = await import('./jiraStore');
+    const work = { ticketId: '7', key: 'A-7', sessionIds: [], criteria: [], activeMs: 0, pr: null, lastWrites: [] };
+    useJiraStore.setState({ cp4: {}, work: { '7': work } });
+    useJiraStore.getState().applyEvent({ type: 'cp4.proposal', ticketId: '7', proposal: null, otherMove: other });
+    expect(useJiraStore.getState().cp4['7']).toEqual({ ticketId: '7', key: 'A-7', proposal: null, otherMove: other });
+  });
+
+  it('the initial fetch fills the map but never overwrites what an event already set', async () => {
+    const { useJiraStore } = await import('./jiraStore');
+    useJiraStore.setState({ cp4: {} });
+    const st = () => useJiraStore.getState();
+    st().applyEvent({ type: 'cp4.proposal', ticketId: '10042', proposal: { ...proposal, at: 300 } });
+    st().hydrateCp4([
+      { ticketId: '10042', key: 'ORB-412', proposal },
+      { ticketId: '9', key: 'ORB-9', proposal: null, otherMove: other },
+    ]);
+    expect(st().cp4['10042'].proposal?.at).toBe(300);
+    expect(st().cp4['9'].otherMove).toEqual(other);
+  });
+
+  it('initJiraFeed fetches the proposals only with Jira on, through its one listener', async () => {
+    vi.resetModules();
+    listens.length = 0;
+    calls.length = 0;
+    replies = { jira_settings: { ok: true, data: settings }, jira_cp4_proposals: { ok: true, data: [{ ticketId: '1', key: 'ORB-1', proposal: null, otherMove: other }] } };
+    const seen: string[] = [];
+    const { initJiraFeed, useJiraStore } = await import('./jiraStore');
+    initJiraFeed((e) => seen.push(e.type));
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(listens).toEqual(['francois://jira/event']);
+    expect(calls.map((c) => c.cmd)).toEqual(['jira_settings', 'jira_cp4_proposals']);
+    expect(useJiraStore.getState().cp4['1']?.key).toBe('ORB-1');
+  });
+
+  it('initJiraFeed with Jira off never asks the watch; a null reply is tolerated', async () => {
+    vi.resetModules();
+    calls.length = 0;
+    replies = { jira_settings: { ok: true, data: { ...settings, enabled: false } } };
+    const { initJiraFeed, useJiraStore } = await import('./jiraStore');
+    initJiraFeed();
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls.map((c) => c.cmd)).toEqual(['jira_settings']);
+    useJiraStore.getState().hydrateCp4(null as unknown as []);
+    expect(useJiraStore.getState().cp4).toEqual({});
   });
 });

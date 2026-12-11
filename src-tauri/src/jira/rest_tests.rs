@@ -338,7 +338,9 @@ fn changelog_keeps_items_since_the_cutoff() {
         "isLast": true,
         "values": [
             { "created": "2026-12-10T10:00:00.000+0000", "items": [{ "field": "status", "fromString": "À faire", "toString": "En cours" }] },
-            { "created": "2026-12-10T12:00:00.000+0000", "items": [{ "field": "status", "fromString": "En cours", "toString": "Terminé" }] }
+            { "created": "2026-12-10T12:00:00.000+0000",
+              "author": { "accountId": "acc-lea", "displayName": "Léa M." },
+              "items": [{ "field": "status", "fromString": "En cours", "toString": "Terminé" }] }
         ]
     });
     let (c, _) = client(vec![ok(200, serde_json::to_vec(&body).unwrap())]);
@@ -346,6 +348,12 @@ fn changelog_keeps_items_since_the_cutoff() {
     let got = c.changelog("10087", since).unwrap();
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].to.as_deref(), Some("Terminé"));
+    // jira-cohorte-bridge FR-20: the history's author is who moved it.
+    let author = got[0].author.as_ref().unwrap();
+    assert_eq!(
+        (author.account_id.as_str(), author.display_name.as_str()),
+        ("acc-lea", "Léa M.")
+    );
 }
 
 #[test]

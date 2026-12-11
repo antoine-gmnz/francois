@@ -1,0 +1,25 @@
+{
+  "ticket": {
+    "id": "orb-412-oauth-state-retry",
+    "title": "ORB-412 OAuth state retry",
+    "type": "bug",
+    "status": "validate",
+    "requester": "Léa M.",
+    "priority": "high",
+    "size": "?",
+    "created": "2026-12-10",
+    "updated": "2026-12-10T23:35:36.991Z",
+    "parent": null,
+    "pr": null,
+    "conversation": null,
+    "need": "Jira ORB-412 · https://x.atlassian.net/browse/ORB-412\n\ndesc",
+    "value": "",
+    "criteria": [
+      "A retried callback keeps state"
+    ],
+    "outOfScope": [],
+    "notes": "",
+    "acceptance": null,
+    "feedback": []
+  }
+}
