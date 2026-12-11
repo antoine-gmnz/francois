@@ -4,8 +4,10 @@
 // (61). A plan pending over a fleet that already has steps (a second plan) stacks the two: the
 // plan — the thing waiting on you — on top, the Fleet still reachable under it.
 //
-// While it conducts, the Conductor carries the spawn log under its header and, above the composer,
-// a *needs you · Open* notice per blocked child plus the live *Watching …* line (ConductingBlock).
+// The Conductor reads as a T1 transcript (FRAN-56): card-less prompts, replies headed *<mark>
+// Orchestrator · model*, and — above the composer, while it conducts — one step thread: the
+// expandable *Spawned N sessions* step, a violet *needs you* step per blocked child, and the live
+// *Watching …* step (ConductingBlock).
 //
 // Narrow (< 760px of pane, the right column hidden): *Edit plan* stacks the PROPOSED PLAN editor
 // under the Conductor rather than entering an edit mode nobody can see (orchestrator-session.css).
@@ -19,7 +21,7 @@
 import { useCallback, useState } from 'react';
 import type { ConversationBlock } from '../../contract/conversation-view';
 import ConversationView, { type ConversationViewProps } from '../features/conversation/ConversationView';
-import { ConductingFoot, SpawnLog } from '../features/orchestrator/ConductingBlock';
+import { ConductingThread } from '../features/orchestrator/ConductingBlock';
 import { ConductorHeader } from '../features/orchestrator/ConductorHeader';
 import { FleetPane } from '../features/orchestrator/FleetPane';
 import { anchorScanKey } from '../features/orchestrator/plan-draft';
@@ -35,6 +37,8 @@ import { topbarTier } from './topbar';
 
 export const PLAN_PLACEHOLDER = 'Change the plan…';
 export const STEER_PLACEHOLDER = 'Steer the orchestrator…';
+/** FRAN-56: the Conductor's replies read *<mark> Orchestrator · model* (FRAN-44 speaker header). */
+const CONDUCTOR_SPEAKER = 'Orchestrator';
 
 export default function OrchestratorSessionView(props: ConversationViewProps) {
   const { sessionId } = props;
@@ -64,18 +68,18 @@ export default function OrchestratorSessionView(props: ConversationViewProps) {
       <div className={review.editing ? 'orch-session__body orch-session__body--editing' : 'orch-session__body'}>
         <div className="orch-session__conductor">
           <ConductorHeader meta={meta} />
-          {!review.pending && <SpawnLog orchestratorId={sessionId} />}
           <ConversationView
             {...props}
             toolRowOverride={override}
             aboveComposer={
               <>
                 {pinned}
-                <ConductingFoot orchestratorId={sessionId} />
+                <ConductingThread orchestratorId={sessionId} showSpawn={!review.pending} />
               </>
             }
             composerPlaceholder={review.pending ? PLAN_PLACEHOLDER : STEER_PLACEHOLDER}
             onRenderedBlocks={onRenderedBlocks}
+            speakerName={CONDUCTOR_SPEAKER}
           />
         </div>
         <div className="orch-session__side">
