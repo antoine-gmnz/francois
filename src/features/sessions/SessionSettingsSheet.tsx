@@ -53,6 +53,7 @@ import {
 } from './session-settings';
 import './session-settings-sheet.css';
 import { GitRow, PermissionsRow, ResponseRow } from './SharedSettingsRows';
+import { requestTicketTask } from '../jira/ticket-task-request';
 
 export type SessionSettingsSheetProps =
   | { mode: 'create'; seed?: SessionSettingsCarryOver; onClose: () => void; onCreated: (meta: SessionMeta) => void }
@@ -249,7 +250,13 @@ function EditSheet({
               role="button"
               tabIndex={0}
               className="session-settings-sheet__fixed-carry"
-              onClick={() => onCarryOver(carryOverToCreate(session, projects))}
+              // jira-tickets FR-25d: a ticket session carries its ticket over — New task on
+              // *From a ticket* with it selected (the FR-21 path), not a blank copy.
+              onClick={() => {
+                if (!session.ticket) return onCarryOver(carryOverToCreate(session, projects));
+                onClose();
+                requestTicketTask(session.ticket.key);
+              }}
             >
               New session from these ↗
             </span>}

@@ -10,6 +10,7 @@
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { AssistantBody, SubagentBanner, ToolRail, ToolRow, UserBody } from './Block';
 import { Arrive } from './Arrive';
+import { BriefBody } from './BriefBody';
 import { PlanCard } from './PlanCard';
 import { ThinkingBody } from './ThinkingBlock';
 import {
@@ -55,6 +56,8 @@ function TurnImpl({
   density = DEFAULT_DENSITY,
   promptAt,
   reveal,
+  briefBlockId,
+  briefKey,
 }: {
   turn: TranscriptTurn;
   /** The session's model, shown on a reply. Absent on an agent trail or before meta lands. */
@@ -85,6 +88,10 @@ function TurnImpl({
    * block folded into it.
    */
   reveal?: { blockId: string; seq: number };
+  /** jira-tickets FR-25c: the brief's block id — passed only to the turn holding it. */
+  briefBlockId?: string;
+  /** jira-tickets FR-25c: the session's ticket key, for the `Brief · <KEY>` head. */
+  briefKey?: string;
 }) {
   const startedAt = turnStartedAt(turn);
   // A reply states what it cost; a prompt states its clock, in its label.
@@ -135,7 +142,7 @@ function TurnImpl({
   }
   const leaving = useFoldingOut(liveSteps, work?.kind === 'work' ? work.steps : NO_STEPS);
 
-  const ctx: BodyCtx = { sessionId, onOpenShell, planBlockId, live, rowOverride: rowOverride ?? null, sent, blocks: turn.blocks };
+  const ctx: BodyCtx = { sessionId, onOpenShell, planBlockId, live, rowOverride: rowOverride ?? null, sent, blocks: turn.blocks, briefId: briefKey ? (briefBlockId ?? null) : null };
   const body =
     fold === null
       ? renderBody(turn.blocks.map((b, index) => ({ kind: 'block', block: b, index, failed: false })), ctx)
@@ -160,7 +167,7 @@ function TurnImpl({
                 {userInitials}
               </span>
             )}
-            <span className="turn__who">You</span>
+            <span className="turn__who">{briefBlockId && briefKey ? `Brief · ${briefKey}` : 'You'}</span>
             {startedAt !== null && <span className="turn__clock">{formatClock(startedAt)}</span>}
           </div>
           <div className="turn__body">{body}</div>
@@ -219,6 +226,8 @@ interface BodyCtx {
   rowOverride: ToolRowOverride | null;
   sent: boolean;
   blocks: TurnBlock[];
+  /** jira-tickets FR-25c: the brief's block id, drawn as a BriefBody; null when this turn holds none. */
+  briefId: string | null;
 }
 
 interface FocusCtx {
@@ -237,7 +246,7 @@ interface FocusCtx {
  * (FRAN-60) the finished steps arrive already folded into one `work` segment.
  */
 function renderBody(segments: FoldSegment[], ctx: BodyCtx, focus?: FocusCtx) {
-  const { sessionId, onOpenShell, planBlockId, live, rowOverride, sent, blocks } = ctx;
+  const { sessionId, onOpenShell, planBlockId, live, rowOverride, sent, blocks, briefId } = ctx;
   // FRAN-42: every piece but the rail sits in an <Arrive> (always rendered, so
   // the tree never changes shape); a rail's rows arrive one by one inside it
   // (ToolRow), which is what lets a row appended to an existing rail fade in.
@@ -305,7 +314,8 @@ function renderBody(segments: FoldSegment[], ctx: BodyCtx, focus?: FocusCtx) {
       continue;
     }
     flush();
-    if (b.kind === 'user') out.push(piece(b.blockId, <UserBody b={b} />));
+    if (b.kind === 'user' && b.blockId === briefId) out.push(piece(b.blockId, <BriefBody b={b} />));
+    else if (b.kind === 'user') out.push(piece(b.blockId, <UserBody b={b} />));
     else if (b.kind === 'assistant') out.push(piece(b.blockId, <AssistantBody b={b} />));
     else if (b.kind === 'thinking') out.push(piece(b.blockId, <ThinkingBody b={b} durationMs={thinkingDurationMs(blocks, seg.index)} />));
     else out.push(piece(b.blockId, <SubagentBanner b={b} />));

@@ -16,6 +16,9 @@ import { permissionRulesCapability, sessionCapability, sessionIsRetired } from '
 import { filterSessionsInProject } from '../../lib/session-scope';
 import { resolveDensity, useDensityStore } from '../../lib/densityStore';
 import { useStore } from '../../lib/store';
+import { useJiraStore } from '../../lib/jiraStore';
+import { pickUpCountLabel, rosterTicketMode } from '../jira/ticket-roster';
+import { requestTicketTask } from '../jira/ticket-task-request';
 import { focusedSessionId } from '../../lib/layoutStore';
 import { clearReport, resolveClearProjectId } from '../conversation/attachments';
 import { useBlameStore } from '../code/blame';
@@ -158,6 +161,17 @@ export function registerBuiltinCommands(): void {
     run: () => {
       useStore.getState().setAdoptCloudOpen(true);
     },
+  });
+
+  // 1j — Pick up a ticket (jira-tickets FR-25, JI-6): New task on *From a ticket* — offered only
+  // once Jira is set up, like the roster footer it mirrors.
+  registerPaletteCommand({
+    id: 'jira-pick-up-ticket',
+    glyph: '＋',
+    name: 'Pick up a ticket',
+    hint: () => pickUpCountLabel(useJiraStore.getState().lastListCount) ?? 'Jira',
+    enabled: () => rosterTicketMode(useJiraStore.getState()),
+    run: () => requestTicketTask(),
   });
 
   // 1b — Session settings… (session-settings-sheet FR-19): opens the same sheet
