@@ -194,3 +194,8 @@
   font: var(--type-small);
   color: var(--text-faint);
 }
+
+/* The view takes focus for ↑/↓/Enter; it is a region, not a control, so no ring. */
+.tickets-view:focus {
+  outline: none;
+}

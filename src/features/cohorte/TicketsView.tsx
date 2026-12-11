@@ -3,7 +3,8 @@
 // 400px summary panel on the right that shows the selected ticket (and carries CP0).
 
 import { Plus, RefreshCw, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { isTypingTarget } from '../../app/shortcut-guard';
 import type { CohorteTicket } from '../../../contract/cohorte-native-v4';
 import { useCohorteStore } from '../../lib/cohorteStore';
 import { Button } from '../../ui/Button';
@@ -17,12 +18,11 @@ import TicketSummary from './TicketSummary';
 import './cohorte.css';
 import './tickets-panel.css';
 
-/** A key typed into a field (or on a focused button, for Enter) belongs to it, not to the list. */
+/** A key typed into a field (or Enter on a focused button/link) belongs to it, not to the list. */
 function ownsKey(target: EventTarget | null, key: string): boolean {
-  const el = target as HTMLElement | null;
-  if (!el || !el.tagName) return false;
-  if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable) return true;
-  return key === 'Enter' && (el.tagName === 'BUTTON' || el.tagName === 'A');
+  const el = target instanceof HTMLElement ? target : null;
+  if (isTypingTarget(el)) return true;
+  return key === 'Enter' && el !== null && (el.tagName === 'BUTTON' || el.tagName === 'A');
 }
 
 export default function TicketsView({ root }: { root: string }): JSX.Element {
@@ -36,41 +36,42 @@ export default function TicketsView({ root }: { root: string }): JSX.Element {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
 
   const ids = useMemo(() => visibleTicketIds(groups, collapsed), [groups, collapsed]);
   const selectedId = resolveSelection(ids, chosen);
   const selected = useMemo(() => groups.flatMap((g) => g.rows).find((r) => r.ticket.id === selectedId) ?? null, [groups, selectedId]);
 
-  // The keys read the latest list through a ref, so the listener is installed once.
-  const keyState = useRef({ ids, selectedId, selected });
-  keyState.current = { ids, selectedId, selected };
-
-  // `n` = New ticket, ↑/↓ = selection, Enter = open the selected ticket's feature. Capture phase,
-  // so the app-wide `n` (new session) never also fires.
+  // `n` = New ticket. Capture phase, so the app-wide `n` (new session) never also fires.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key !== 'n' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
       if (ownsKey(e.target, e.key)) return;
-      const { ids: list, selectedId: cur, selected: row } = keyState.current;
-      if (e.key === 'n') {
-        if (e.repeat) return;
-        e.preventDefault();
-        e.stopPropagation();
-        setCreating(true);
-      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        e.stopPropagation();
-        setChosen(moveSelection(list, cur, e.key === 'ArrowDown' ? 1 : -1));
-      } else if (e.key === 'Enter') {
-        if (e.repeat || !row?.feature) return;
-        e.preventDefault();
-        e.stopPropagation();
-        openFeature(root, row.ticket.id);
-      }
+      e.preventDefault();
+      e.stopPropagation();
+      setCreating(true);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+
+  // The view takes focus when it opens, so ↑/↓/Enter reach it — and only it: they are handled on
+  // the view's own element, never window-wide, so the roster, another pane or a modal keep theirs.
+  useEffect(() => {
+    if (!viewRef.current?.contains(document.activeElement)) viewRef.current?.focus({ preventScroll: true });
   }, [root]);
+
+  // ↑/↓ = selection, Enter = open the selected ticket's feature (nothing without one).
+  const onViewKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || ownsKey(e.target, e.key)) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setChosen(moveSelection(ids, selectedId, e.key === 'ArrowDown' ? 1 : -1));
+    } else if (e.key === 'Enter' && !e.repeat && selected?.feature) {
+      e.preventDefault();
+      openFeature(root, selected.ticket.id);
+    }
+  };
 
   useEffect(() => {
     if (!selectedId) return;
@@ -80,7 +81,7 @@ export default function TicketsView({ root }: { root: string }): JSX.Element {
   const take = (t: CohorteTicket) => void runRelay(root, t.id, { verb: 'take', ticket: t.id }).then(setError);
 
   return (
-    <div className="cohorte-view">
+    <div ref={viewRef} className="cohorte-view tickets-view" tabIndex={-1} onKeyDown={onViewKey}>
       <header className="cohorte-view__head">
         <h2 className="cohorte-view__title">Tickets</h2>
         <code className="cohorte-view__root">{root}</code>
@@ -114,7 +115,10 @@ export default function TicketsView({ root }: { root: string }): JSX.Element {
                   <span className="cohorte-group__label">{g.label}</span>
                   <span className="cohorte-group__count">{g.rows.length}</span>
                 </button>
-                {!isCollapsed && g.rows.map((r) => <Row key={r.ticket.id} row={r} selected={r.ticket.id === selectedId} onSelect={() => setChosen(r.ticket.id)} />)}
+                {!isCollapsed && g.rows.map((r) => <Row key={r.ticket.id} row={r} selected={r.ticket.id === selectedId} onSelect={() => {
+                  setChosen(r.ticket.id);
+                  viewRef.current?.focus({ preventScroll: true });
+                }} />)}
               </section>
             );
           })}

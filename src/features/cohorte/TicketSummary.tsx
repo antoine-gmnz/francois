@@ -43,7 +43,7 @@ export default function TicketSummary({ root, row, onTake }: { root: string; row
           )}
         </div>
       )}
-      {ticket.status === 'validate' && <Cp0Card root={root} ticket={ticket.id} />}
+      <Cp0Card root={root} ticket={ticket.id} validate={ticket.status === 'validate'} />
       {ticket.need.trim() && (
         <section className="ticket-summary__section">
           <h4 className="ticket-summary__label">Need</h4>
@@ -80,13 +80,16 @@ export default function TicketSummary({ root, row, onTake }: { root: string; row
  * CP0: a `validate` ticket has no feature yet, so its decision lives here. Both moves are
  * person-only and confirmed by typing `yes` in the strip this card opens — never by a button.
  */
-function Cp0Card({ root, ticket }: { root: string; ticket: string }): JSX.Element {
+function Cp0Card({ root, ticket, validate }: { root: string; ticket: string; validate: boolean }): JSX.Element | null {
   // Only a CP0 confirmation for this ticket mounts the strip here, so one PTY never gets two strips.
+  // The card outlives the `validate` status while its strip is open, so Cohorte's result stays
+  // readable after the poll that moved the ticket.
   const stripOpen = useCohorteStore((s) => {
     const c = s.confirms[root];
     return c?.ticket === ticket && c.decision.kind === 'cp0';
   });
   const [error, setError] = useState<string | null>(null);
+  if (!validate && !stripOpen) return null;
   const cp0 = (to: 'backlog' | 'rejected') => {
     setError(null);
     void startConfirm(root, { kind: 'cp0', ticket, to }).then((err) => setError(err ? actErrorMessage(err) : null));

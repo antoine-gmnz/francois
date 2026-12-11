@@ -55,10 +55,12 @@ Rows read on two levels and a "Waiting on you" group opens the list. The CP0 dec
 - **FR-5** Selection: walks the rows of open groups in display order (`visibleTicketIds`);
   ↑/↓ clamp at both ends (`moveSelection`). The default and the fallback when the selected
   ticket disappears or its group collapses is the first visible row (`resolveSelection`).
-- **FR-6** Keys (window, capture phase): `n` new ticket; ↑/↓ selection; Enter opens the selected
-  ticket's feature, and does nothing without one. Keys typed into an input/textarea/select/
-  contentEditable are ignored; Enter on a focused button/link belongs to it (so Enter in the `yes`
-  field confirms, and Enter on *Take* takes).
+- **FR-6** Keys: `n` opens New ticket (window, capture phase — unchanged). ↑/↓ move the selection
+  and Enter opens the selected ticket's feature (nothing without one); these are handled **on the
+  Tickets view's own element**, which takes focus when it opens and on a row click — never
+  window-wide, so the roster, another pane or a modal keep their arrows and Enter. Keys typed into
+  a typing target (`isTypingTarget`) are ignored; Enter on a focused button/link belongs to it (so
+  Enter in the `yes` field confirms, and Enter on *Take* takes).
 - **FR-7** Panel: id, tags (type · priority · size), title, *Take* (backlog only) / *Open ⏎* (with a
   feature), the CP0 card for `validate`, **Need**, **Acceptance criteria · n** (numbered), and
   Requester / Parent / Updated (Parent omitted when null; Need/criteria omitted when empty).
