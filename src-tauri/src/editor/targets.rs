@@ -147,14 +147,29 @@ fn dispatch_target(
         Ok(file) => file,
         Err(message) => return err(ErrorCode::InvalidInput, message),
     };
+    launch_file(&path, position.as_deref(), editors, launch_editor)
+}
+
+/// cohorte-lisible CL-8: open an existing file the core itself resolved (never a
+/// webview-supplied path) in the first detected IDE — `cohorte_open`'s launcher.
+pub(crate) fn open_file_in_ide(path: &str) -> IpcResult<Option<()>> {
+    launch_file(path, None, cached_editors, spawn_editor)
+}
+
+fn launch_file(
+    path: &str,
+    position: Option<&str>,
+    editors: impl FnOnce() -> Vec<super::EditorInfo>,
+    launch_editor: impl FnOnce(&[String]) -> std::io::Result<()>,
+) -> IpcResult<Option<()>> {
     let editors = editors();
     let Some(editor) = editors.first() else {
         return err(ErrorCode::EditorNotFound, "no supported IDE is installed");
     };
-    let argv = if std::path::Path::new(&path).is_dir() {
-        super::launch_argv(&editor.path, &path)
+    let argv = if std::path::Path::new(path).is_dir() {
+        super::launch_argv(&editor.path, path)
     } else {
-        file_launch_argv(&editor.path, &path, position.as_deref())
+        file_launch_argv(&editor.path, path, position)
     };
     match launch_editor(&argv) {
         Ok(()) => ok(None),
