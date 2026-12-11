@@ -29,6 +29,8 @@
 //!  * `link`       — jira-cohorte-bridge FR-2–FR-5 (JI-9): the key-prefix join, pure.
 //!  * `bridge_settings` — jira-cohorte-bridge JI-12: Settings › With cohorte — the model, its
 //!    validated save into `jira.json` › `cohorte`, and one accessor per concern for JI-10/JI-11.
+//!  * `cp4`        — jira-cohorte-bridge JI-11: the CP4 watch — a requester's move in Jira read
+//!    as a proposal during `acceptance` only (FR-20), memory only, reads only.
 //!  * `bridge`     — jira-cohorte-bridge JI-9: FR-1's gate, the
 //!    "is this ticket driven by cohorte" query (FR-10) and the `ticket create` draft (FR-8).
 //!  * `commands`   — the Tauri command surface.
@@ -46,6 +48,7 @@ mod brief;
 mod client;
 mod commands;
 mod connection;
+pub mod cp4;
 mod credentials;
 mod criteria;
 mod jql;
@@ -451,6 +454,15 @@ pub enum JiraEvent {
         ticket_id: String,
         group: bridge::StageGroup,
         writes: Vec<JiraWriteResult>,
+    },
+    /// jira-cohorte-bridge FR-20 (JI-11): the CP4 watch read a change — once per change.
+    /// `proposal: null` withdraws one.
+    #[serde(rename = "cp4.proposal", rename_all = "camelCase")]
+    Cp4Proposal {
+        proposal: Option<cp4::Cp4Proposal>,
+        ticket_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        other_move: Option<cp4::Cp4OtherMove>,
     },
 }
 

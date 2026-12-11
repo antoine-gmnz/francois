@@ -28,6 +28,7 @@ pub(crate) use documents::{parse_feature, parse_ticket};
 #[cfg(all(test, unix))] // the live checks build fake `cohorte` shell scripts
 mod live_tests;
 mod poller;
+pub(crate) use poller::window_hidden;
 mod run_log;
 mod schema;
 mod watch;
@@ -97,6 +98,11 @@ pub struct Ticket {
     /// `onAcceptanceEnd`). Core only — not on the wire: jira-cohorte-bridge FR-15 posts it.
     #[serde(skip)]
     pub acceptance: Option<String>,
+    /// When the ticket entered acceptance: `ticket.acceptance.at` (cohorte 4.2's
+    /// `onAcceptanceEnd` stamps it with the note). Core only — jira-cohorte-bridge FR-20 watches
+    /// Jira's changelog from there.
+    #[serde(skip)]
+    pub acceptance_at: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

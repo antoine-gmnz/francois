@@ -31,6 +31,11 @@ pub struct JiraState {
     work: WorkStore,
     /// jira-cohorte-bridge FR-16 (JI-10): `jira-bridge.json`, loaded on first use.
     mirror: super::mirror::MemoryStore,
+    /// jira-cohorte-bridge FR-20 (JI-11): the CP4 watch, memory only.
+    cp4: std::sync::Mutex<super::cp4::Watch>,
+    /// The watch's readings as of its last pass — what `jira_cp4_proposals` answers, so the
+    /// command never waits on a pass's Jira reads.
+    cp4_states: std::sync::Mutex<Vec<super::cp4::Cp4State>>,
 }
 
 impl Default for JiraState {
@@ -45,6 +50,8 @@ impl Default for JiraState {
             creds,
             work: WorkStore::default(),
             mirror: super::mirror::MemoryStore::default(),
+            cp4: std::sync::Mutex::default(),
+            cp4_states: std::sync::Mutex::default(),
         }
     }
 }
@@ -683,4 +690,96 @@ pub(super) fn mirror_root(app: &AppHandle, root: &str) -> bool {
         );
     }
     pending
+}
+
+// ---------- jira-cohorte-bridge JI-11 (FRAN-38): the CP4 watch ----------
+
+/// Every linked ticket in `acceptance` across the mapped projects whose cohorte root is detected
+/// and kept (FR-1 / FR-4: unmapped projects are never tested). Reads cohorte's kept documents only.
+fn cp4_watched(app: &AppHandle, settings: &JiraSettings) -> Vec<super::cp4::Watched> {
+    let Some(state) = app.try_state::<crate::cohorte::CohorteState>() else {
+        return Vec::new();
+    };
+    // root → (its view, the Jira project keys mapped to it)
+    let mut roots: Vec<(crate::cohorte::RootView, Vec<String>)> = Vec::new();
+    for m in &settings.mappings {
+        let Ok((_, dir)) = crate::project::name_and_root(app, &m.project_id) else {
+            continue;
+        };
+        let Some(view) = crate::cohorte::view_for_dir(&state, &dir) else {
+            continue;
+        };
+        match roots
+            .iter_mut()
+            .find(|(v, _)| crate::cohorte::same_root(&v.root, &view.root))
+        {
+            Some((_, keys)) => keys.push(m.jira_project_key.clone()),
+            None => roots.push((view, vec![m.jira_project_key.clone()])),
+        }
+    }
+    let mut out: Vec<super::cp4::Watched> = Vec::new();
+    for (view, keys) in &roots {
+        for w in super::cp4::watched_in(view, keys) {
+            if !out.iter().any(|o| o.key == w.key) {
+                out.push(w);
+            }
+        }
+    }
+    out
+}
+
+/// FR-20 / FR-20b: one pass of the CP4 watch on its own thread — reads only, then one
+/// `cp4.proposal` event per changed reading. Nothing here runs cohorte or writes Jira.
+pub(super) fn cp4_tick(app: &AppHandle, hidden: bool) {
+    let Ok(settings) = settings(app) else {
+        return;
+    };
+    let bridge = cohorte_settings(app);
+    let on = super::cp4::watch_on(settings.enabled, &bridge);
+    let watched = if on {
+        cp4_watched(app, &settings)
+    } else {
+        Vec::new()
+    };
+    let state = app.state::<Arc<JiraState>>();
+    let changed = {
+        let mut watch = state.cp4.lock().unwrap_or_else(|p| p.into_inner());
+        let changed = super::cp4::pass_gated(
+            &mut watch,
+            state.service.client.as_ref(),
+            &watched,
+            &bridge,
+            settings.enabled,
+            now_ms(),
+            hidden,
+        );
+        *state.cp4_states.lock().unwrap_or_else(|p| p.into_inner()) = watch.states();
+        changed
+    };
+    for s in changed {
+        let _ = app.emit(
+            EVENT_CHANNEL,
+            JiraEvent::Cp4Proposal {
+                proposal: s.proposal,
+                ticket_id: s.ticket_id,
+                other_move: s.other_move,
+            },
+        );
+    }
+}
+
+/// `francois:jira:cp4Proposals` — the watch's current readings (memory only, FR-20): a held
+/// proposal or a *moved by someone else* note per linked ticket in `acceptance`.
+#[tauri::command]
+pub fn jira_cp4_proposals(
+    state: State<'_, Arc<JiraState>>,
+) -> IpcResult<Vec<super::cp4::Cp4State>> {
+    Ok::<_, AppError>(
+        state
+            .cp4_states
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone(),
+    )
+    .into()
 }

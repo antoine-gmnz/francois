@@ -248,7 +248,7 @@ export type CohortePersonDecision =
   | { kind: 'cp3-approve'; ticket: string }                                      // checkpoint <t> approve
   | { kind: 'cp2-reframe'; ticket: string; note: string }                        // checkpoint <t> reframe --note=<text> (note required, non-blank)
   | { kind: 'merge'; ticket: string }
-  | { kind: 'accept'; ticket: string; verdict: 'ok' | 'not-quite' }
+  | { kind: 'accept'; ticket: string; verdict: 'ok' | 'not-quite'; note?: string } // accept <t> <verdict> [--note=<text>] (jira-cohorte-bridge FR-20c; ≤ 8 KiB, the user's own words)
   | { kind: 'take-over'; ticket: string };
 export interface CohorteConfirmStartPayload { root: string; sessionId?: SessionId; decision: CohortePersonDecision }
 export interface CohorteConfirmStartData { confirmId: string; command: string }   // command = what Cohorte will show as typed

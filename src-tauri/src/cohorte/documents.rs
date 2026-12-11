@@ -78,6 +78,13 @@ pub fn parse_ticket(v: &Value) -> Result<Ticket, AppError> {
             .map(str::trim)
             .filter(|t| !t.is_empty())
             .map(str::to_owned),
+        acceptance_at: v
+            .get("acceptance")
+            .and_then(|a| a.get("at"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned),
     })
 }
 
