@@ -38,6 +38,10 @@
   color: var(--text-primary);
 }
 
+.activity-row__mark {
+  flex-shrink: 0;
+}
+
 .activity-row__clock {
   flex-shrink: 0;
   font: var(--type-mono-small);
@@ -66,7 +70,8 @@
 
 .activity-row__line,
 .activity-row__phases {
-  padding-left: 21px;
+  /* Under the name: state glyph 13 + gap 8 + mark 12 + gap 8. */
+  padding-left: 41px;
   font: var(--type-small);
   color: var(--text-muted);
 }

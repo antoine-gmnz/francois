@@ -4,25 +4,47 @@
 //
 // Drawn to Figma "Graphite & Signal" 17 · Subagent drill-in (138:6593): a 60px
 // header (back · breadcrumb `session › subagent` · name + state chip + facts ·
-// Stop), the 680px reading column opening on the task card, a live "what it is
-// doing now" line, and a dashed no-input strip where a composer would be.
+// Stop), the 680px reading column, and a quiet no-input line where a composer
+// would be. What it is doing now is the step thread's own running row — the
+// session transcript has no separate live line, so neither does this.
+//
+// FRAN-55 (UN-3): the column is the session transcript's own — the parent's
+// task is a user turn (`Task from <parent>`, the parent's mark) and the agent's
+// work the turns answering it, through the same Turn + step thread (T1,
+// 360:36195). A reply's header carries the agent's mark, the provider's name
+// and the agent's name, as T1's subagent turn does.
 
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentInfo, SessionEvent } from '../../../contract/common';
 import type { AgentBlock } from '../../../contract/agent-tab';
 import type { ConversationBlock } from '../../../contract/conversation-view';
 import { agentsList, agentsTranscript, onAgentEvent, sessionInterrupt } from '../../lib/api';
 import { subscribeSessionEvents } from '../../lib/session-events';
 import { useStore } from '../../lib/store';
+import { useSessionMeta } from '../../lib/hooks/useSessionMeta';
 import { useTimedError } from '../../lib/hooks/useTimedError';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { StateIcon } from '../../ui/StateIcon';
+import { providerMarkLabel, sessionProvider } from '../../ui/provider-mark';
 import Block from '../conversation/Block';
+import Turn from '../conversation/Turn';
 import { TRANSCRIPT_TEXT_SELECT_STYLE } from '../conversation/conversation-blocks';
+import { subagentRuns } from '../conversation/subagent-line';
+import { SubagentRunsContext } from '../conversation/subagent-runs-context';
+import { turnIsStreaming, type TranscriptItem } from '../conversation/transcript-turns';
+import type { AssistantSpeaker } from '../conversation/turn-speaker';
 import { ASYNC_MARKER, STEP_GLYPH, STEP_GLYPH_COLOR, TRAIL_EMPTY_LABEL, isAtBottom, showAsyncMarker } from './agent-trail';
-import { agentStateChip, isBackEscape, noInputLine, taskClock } from './agent-view';
+import {
+  agentStateChip,
+  drillInItems,
+  isBackEscape,
+  noInputLine,
+  taskBlock,
+  taskTurnLabel,
+  type DrillInItem,
+} from './agent-view';
 import {
   CLOSED_TRANSCRIPT,
   agentBannerMeta,
@@ -35,6 +57,9 @@ import {
 } from '../../lib/agent-tab';
 import './agents.css';
 import './agent-view.css';
+
+/** Stable empty list while the transcript is in flight or failed. */
+const NO_BLOCKS: readonly AgentBlock[] = [];
 
 /** Stop's failure banner clears itself after this long — same window as the
     composer's send-error toast (useSessionAttachments.ts). */
@@ -65,6 +90,11 @@ export default function AgentView({ agentId, sessionId, onBack, escapeToBack = t
   const [stopping, setStopping] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const sessionName = useStore((s) => s.sessions.find((x) => x.id === sessionId)?.name ?? null);
+  // FRAN-55: a session's subagents run on its own runtime, so the parent's mark
+  // is the agent's mark too. Null until the meta lands — no guessed vendor.
+  const session = useSessionMeta(sessionId);
+  const accounts = useStore((s) => s.accounts);
+  const provider = useMemo(() => (session ? sessionProvider(session, accounts) : null), [session, accounts]);
   const { error: stopError, setError: setStopError, schedule: scheduleStopError } = useTimedError();
 
   // FR-19: the header's own view of the agent — seeded from agents_list and kept
@@ -189,6 +219,33 @@ export default function AgentView({ agentId, sessionId, onBack, escapeToBack = t
   const chip = agent ? agentStateChip(agent.status, elapsedMs) : null;
   const name = agent?.name ?? 'agent';
 
+  // FRAN-55: the task opens the column as a user turn; memoised on its fields
+  // so the task turn keeps its identity and its memo bails on every tick.
+  const taskId = agent?.id ?? null;
+  const taskText = agent?.task ?? '';
+  const taskAt = agent?.startedAt ?? 0;
+  const task = useMemo(
+    () => (taskId !== null && taskText !== '' ? taskBlock(taskId, taskText, taskAt) : null),
+    [taskId, taskText, taskAt],
+  );
+  const shownBlocks = state.loading || state.error ? NO_BLOCKS : state.blocks;
+  const prevItems = useRef<DrillInItem[] | undefined>(undefined);
+  const items = useMemo(() => {
+    const next = drillInItems(task, shownBlocks, prevItems.current);
+    prevItems.current = next;
+    return next;
+  }, [task, shownBlocks]);
+  const runs = useMemo(
+    () => ({ sessionId, runs: subagentRuns(items as TranscriptItem[]) }),
+    [sessionId, items],
+  );
+  const speaker = useMemo<AssistantSpeaker | null>(
+    () => (provider ? { provider, name: providerMarkLabel(provider) } : null),
+    [provider],
+  );
+  const taskLabel = taskTurnLabel(sessionName);
+  const earlierRow = earlier && !state.loading && !state.error ? <div className="agent-view-notice">{earlier}</div> : null;
+
   return (
     <div className="agent-view" data-session-id={sessionId}>
       <div className="agent-view__header">
@@ -249,42 +306,47 @@ export default function AgentView({ agentId, sessionId, onBack, escapeToBack = t
         style={TRANSCRIPT_TEXT_SELECT_STYLE}
       >
         <div className="agent-view__column">
-          {/* The task card opens the column — the first thing read, per the mock. */}
-          {agent?.task && (
-            <div className="agent-task">
-              <div className="agent-task__meta">
-                <span className="agent-task__label">{sessionName ? `Task from ${sessionName}` : 'Task'}</span>
-                <span className="agent-task__time">{taskClock(agent.startedAt)}</span>
-              </div>
-              <span className="agent-task__text">{agent.task}</span>
-            </div>
-          )}
+          {/* The task turn first; the dropped-blocks notice heads the agent's own part. */}
+          {task === null && earlierRow}
+          <SubagentRunsContext.Provider value={runs}>
+            {items.map((item) =>
+              item.kind === 'turn' && item.turnId === task?.blockId ? (
+                <Fragment key={item.turnId}>
+                  <div className="conv-item">
+                    <Turn turn={item} userLabel={taskLabel} userMark={provider ?? undefined} now={0} sessionId={sessionId} />
+                  </div>
+                  {earlierRow}
+                </Fragment>
+              ) : item.kind === 'turn' ? (
+                <div key={item.turnId} className="conv-item">
+                  <Turn
+                    turn={item}
+                    // T1's subagent turn: the provider's name, then the agent's.
+                    model={name}
+                    speaker={speaker}
+                    now={turnIsStreaming(item) ? clockNow : 0}
+                    sessionId={sessionId}
+                  />
+                </div>
+              ) : (
+                <div key={item.block.blockId} className="conv-item">
+                  <AgentBlockRow block={item.block} sessionId={sessionId} />
+                </div>
+              ),
+            )}
+          </SubagentRunsContext.Provider>
           {state.loading ? null : state.error ? ( // FR-16: nothing while in flight
             <div className="agent-view-error">{state.error.message}</div>
           ) : state.blocks.length === 0 ? (
             <div className="agent-view-empty">{TRAIL_EMPTY_LABEL}</div>
-          ) : (
-            <>
-              {earlier && <div className="agent-view-notice">{earlier}</div>}
-              {state.blocks.map((block) => (
-                <AgentBlockRow key={block.blockId} block={block} sessionId={sessionId} />
-              ))}
-            </>
-          )}
-          {/* async-agents FR-10: the newest step's label, live while it runs. */}
-          {running && agent?.lastActivity && (
-            <div className="agent-view__live">
-              <StateIcon kind="running" size={14} />
-              <span className="truncate">{agent.lastActivity}</span>
-            </div>
-          )}
+          ) : null}
         </div>
       </div>
 
-      {/* Where a composer would be: a subagent takes no input. */}
+      {/* Where a composer would be: a subagent takes no input — a quiet line, not a control. */}
       <div className="agent-view__footer">
         <div className="agent-view__no-input">
-          <Icon name="agent" size={14} />
+          <Icon name="agent" size={12} />
           <span className="agent-view__no-input-text">{noInputLine(name, sessionName)}</span>
           {escapeToBack && <span className="agent-view__no-input-key">Esc to go back</span>}
         </div>

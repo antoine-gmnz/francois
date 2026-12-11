@@ -1,5 +1,6 @@
 // The session panel's Activity section — redesign "Graphite & Signal", Figma
-// "16 · Panel / Activity" (134:3540, light 142:14231): the focused session's
+// "16 · Panel / Activity" (134:3540, light 142:14231) — FRAN-55 adds a 12px
+// provider mark before each name: the focused session's
 // subagents and Workflow runs in one list, RUNNING then FINISHED. A running row
 // carries its live clock and a stop control; a finished row a chevron. Clicking
 // a row opens that agent's (or workflow's) transcript tab — the same tab a card
@@ -23,6 +24,8 @@ import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { SidePanelBody, SidePanelEmpty, SidePanelFooter, SidePanelLabel } from '../../ui/SidePanel';
+import { ProviderMark } from '../../ui/ProviderMark';
+import { sessionProvider, type ProviderKind } from '../../ui/provider-mark';
 import { StateIcon } from '../../ui/StateIcon';
 import { Tag } from '../../ui/Tag';
 import type { StateKind } from '../../ui/state-kind';
@@ -45,6 +48,9 @@ const GLYPH: Record<ActivityItem['status'], StateKind> = {
 };
 
 export default function ActivitySection({ session }: SessionPanelSectionProps) {
+  // FRAN-55: a session's subagents run on its own runtime — one mark for every row.
+  const accounts = useStore((s) => s.accounts);
+  const provider = useMemo(() => sessionProvider(session, accounts), [session, accounts]);
   const syncAgentTab = useStore((s) => s.syncAgentTab);
   const openAgentTab = useStore((s) => s.openAgentTab);
   const { agents, loading, listError } = useAgentsFeed({ sessionId: session.id, syncAgentTab });
@@ -112,6 +118,7 @@ export default function ActivitySection({ session }: SessionPanelSectionProps) {
                   <ActivityRow
                     key={item.id}
                     item={item}
+                    provider={provider}
                     now={now}
                     lead={i === 0}
                     canStop={canStop && item.stoppable && !stopping.has(item.id)}
@@ -129,6 +136,7 @@ export default function ActivitySection({ session }: SessionPanelSectionProps) {
                   <ActivityRow
                     key={item.id}
                     item={item}
+                    provider={provider}
                     now={now}
                     lead={false}
                     canStop={false}
@@ -163,6 +171,7 @@ export default function ActivitySection({ session }: SessionPanelSectionProps) {
  */
 function ActivityRow({
   item,
+  provider,
   now,
   lead,
   canStop,
@@ -171,6 +180,7 @@ function ActivityRow({
   onJump,
 }: {
   item: ActivityItem;
+  provider: ProviderKind;
   now: number;
   lead: boolean;
   canStop: boolean;
@@ -188,7 +198,9 @@ function ActivityRow({
     <div className="activity-row-wrap">
       <div className={classes.join(' ')} onClick={onOpen} title={item.openable ? `${item.name} — open its transcript` : item.name}>
         <div className="activity-row__head">
+          {/* FRAN-58's live dot is the state; the mark only says who runs it. */}
           <StateIcon kind={GLYPH[item.status]} size={13} />
+          <ProviderMark provider={provider} size={12} className="activity-row__mark" />
           <span className="activity-row__name truncate">{item.name}</span>
           <Tag>{item.kind}</Tag>
           <span className={live ? 'activity-row__clock activity-row__clock--live' : 'activity-row__clock'}>
