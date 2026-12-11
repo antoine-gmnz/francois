@@ -744,8 +744,10 @@ pub(crate) fn create_session_impl(
                 None => session,
             };
             // orchestrator FR-19: a child's parent, stamped here and nowhere else.
+            // jira-tickets FR-19: the ticket, stamped here and nowhere else.
             let session = Session {
                 parent_id: preset.as_ref().and_then(|p| p.parent_id.clone()),
+                ticket: preset.as_ref().and_then(|p| p.ticket.clone()),
                 ..session
             };
             let meta_before = session.meta(&app);
@@ -851,6 +853,11 @@ pub fn session_remove(
                 }
                 // FR-25: its fleet record goes with it; children keep a dangling parentId.
                 crate::session::orchestrator_pump::on_orchestrator_removed(&session_id);
+            }
+            if let Some(ticket) = &session.ticket {
+                // jira-tickets FR-20: the work record drops the session, and goes with its last one.
+                crate::session::ticket_report::drop_request(&session_id);
+                crate::jira::work_session_removed(&app, &ticket.id, &session_id);
             }
             if let Some(parent) = &session.parent_id {
                 // FR-14/FR-25: removing a child fails its step if still active.

@@ -1,5 +1,5 @@
 // The session panel's section registry — redesign "Graphite & Signal", Figma
-// "Session panel" 130:378: Changes · Plan · Activity · Context.
+// "Session panel" 130:378: (Ticket ·) Changes · Plan · Activity · Context.
 //
 // HOW TO ADD A SECTION (screen agents):
 //  1. Build its component in the feature that owns the data, e.g.
@@ -21,6 +21,7 @@ import ActivitySection, { ActivityBadge } from '../../features/agents/ActivitySe
 import CohortePanelSection, { CohorteBadge } from '../../features/cohorte/CohortePanelSection';
 import ChangesSection, { ChangesBadge } from '../../features/diff/ChangesSection';
 import ContextSection from '../../features/mcp/ContextSection';
+import TicketSection, { TicketBadge } from '../../features/jira/TicketSection';
 import type { CohorteDetection } from '../../../contract/cohorte-native-v4';
 import type { SessionPanelTab } from '../../lib/sessionPanelStore';
 import type { IconName } from '../../ui/icons';
@@ -58,6 +59,15 @@ export interface SectionAvailabilityContext {
 }
 
 export const SESSION_PANEL_SECTIONS: readonly SessionPanelSection[] = [
+  // jira-tickets FR-29b: first, and only for a session working a Jira ticket.
+  {
+    id: 'ticket',
+    label: 'Ticket',
+    icon: 'doc',
+    Badge: TicketBadge,
+    Body: TicketSection,
+    available: (session) => session?.ticket !== undefined,
+  },
   { id: 'changes', label: 'Changes', icon: 'branch', Badge: ChangesBadge, Body: ChangesSection },
   { id: 'activity', label: 'Activity', icon: 'activity', Badge: ActivityBadge, Body: ActivitySection },
   { id: 'context', label: 'Context', icon: 'layers', Body: ContextSection },

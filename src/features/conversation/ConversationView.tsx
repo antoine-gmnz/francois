@@ -1,3 +1,4 @@
+import { briefBlockId } from './brief-block';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ConversationBlock } from '../../../contract/conversation-view';
 import { isBusyStatus } from '../../../contract/fleet-board';
@@ -92,6 +93,11 @@ export interface ConversationViewProps {
   aboveComposer?: ReactNode;
   composerPlaceholder?: string;
   onRenderedBlocks?: (blocks: readonly ConversationBlock[]) => void;
+  /**
+   * jira-cohorte-bridge FR-9c — a line pinned above the transcript (a cohorte host's *cohorte
+   * drives <KEY> in its own worktree*). Filled by the app shell, so this feature names no other.
+   */
+  pinned?: ReactNode;
 }
 
 export interface ToolRowOverride {
@@ -110,6 +116,7 @@ export default function ConversationView({
   aboveComposer,
   composerPlaceholder,
   onRenderedBlocks,
+  pinned,
 }: ConversationViewProps) {
   const meta = useSessionMeta(sessionId);
   // FRAN-43: resolved once here so every Turn receives a string, never the Account.
@@ -196,6 +203,13 @@ export default function ConversationView({
   // booleans actually flips, not on every streamed token.
   // plan-view: only the latest TodoWrite is drawn as a card (see ./plan-view).
   const planBlockId = useMemo(() => latestPlanBlockId(state.blocks), [state.blocks]);
+  // jira-tickets FR-25c: a ticket session's first user block renders as its BRIEF.
+  const ticketKey = meta?.ticket?.key;
+  const hasMoreOnDisk = earlierRow.visible && earlierRow.count === null;
+  const briefId = useMemo(
+    () => briefBlockId(state.blocks, ticketKey !== undefined, hasMoreOnDisk),
+    [state.blocks, ticketKey, hasMoreOnDisk],
+  );
   const hasPendingQuestion = useMemo(() => hasPendingQuestionBlock(state.blocks), [state.blocks]);
   const hasPendingPermission = useMemo(() => hasPendingPermissionBlock(state.blocks), [state.blocks]);
 
@@ -228,6 +242,8 @@ export default function ConversationView({
         {/* claude-project-health: untrusted folder ignoring its allow rules, and
             Cohorte's guard missing its interpreter. Probed on open/switch. */}
         <ProjectHealthBanners sessionId={sessionId} visible={visible} />
+
+        {pinned}
 
 
         {/* pi-session-durability §8: missing/corrupt/incompatible/account-missing
@@ -315,6 +331,9 @@ export default function ConversationView({
                             ? planBlockId
                             : undefined
                         }
+                        // Two primitives, not an object, so Turn's memo still bails on a token.
+                        briefBlockId={briefId !== null && item.blocks.some((b) => b.blockId === briefId) ? briefId : undefined}
+                        briefKey={ticketKey}
                         // Like planBlockId: only the turn holding the row gets it,
                         // so every other Turn's memo still bails.
                         rowOverride={

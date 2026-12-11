@@ -5,6 +5,7 @@
 import type { SessionMeta } from '../../../contract/common';
 import type { SessionPanelSectionProps } from '../../app/session-panel/sections';
 import { useCohorteStore, featureStates } from '../../lib/cohorteStore';
+import { useJiraStore } from '../../lib/jiraStore';
 import { Button } from '../../ui/Button';
 import { SidePanelBody, SidePanelEmpty, SidePanelLabel } from '../../ui/SidePanel';
 import { Tag } from '../../ui/Tag';
@@ -13,6 +14,7 @@ import { driveTail, phaseStrip } from './feature-view';
 import { isWaitingOnYou, linkedFeature, sessionRoot } from './linkage';
 import { costLabel } from './settings';
 import DriveControls from './DriveControls';
+import { useHeldCp4 } from './useHeldCp4';
 import WaitingCard from './WaitingCard';
 import './cohorte.css';
 
@@ -29,9 +31,15 @@ export default function CohortePanelSection({ session }: SessionPanelSectionProp
   const detections = useCohorteStore((s) => s.detections);
   const root = sessionRoot(session, detections);
   const rootState = useCohorteStore((s) => (root ? s.roots[root] : undefined));
+  // jira-cohorte-bridge FR-9b: a host's Cohorte tab shows its ticket's feature (bridge on only).
+  const ticketLink = useJiraStore((s) => (s.settings?.enabled ?? false) && (s.cohorte?.enabled ?? false));
+  const linkedNow = root ? linkedFeature(session, rootState, ticketLink) : null;
+  // jira-cohorte-bridge FR-20c: a CP4 proposal held from Jira shows its card even when cohorte's
+  // own `waiting` does not say the person is needed.
+  const held = useHeldCp4(root, linkedNow?.feature.ticketId ?? null);
   if (!root) return <SidePanelEmpty>This session is not in a Cohorte project.</SidePanelEmpty>;
 
-  const linked = linkedFeature(session, rootState);
+  const linked = linkedNow;
   if (linked) {
     const id = linked.feature.ticketId;
     const strip = phaseStrip(linked.feature.phase);
@@ -51,7 +59,7 @@ export default function CohortePanelSection({ session }: SessionPanelSectionProp
             Open feature
           </Button>
         </div>
-        {isWaitingOnYou(linked.waiting.code) || linked.waiting.code === 'elsewhere' ? (
+        {isWaitingOnYou(linked.waiting.code) || linked.waiting.code === 'elsewhere' || held ? (
           <WaitingCard root={root} state={linked} sessionId={session.id} compact />
         ) : (
           <p className="cohorte-panel__quiet">Nothing waits on you here.</p>
