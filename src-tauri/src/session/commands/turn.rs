@@ -23,6 +23,11 @@ pub enum SendSource {
     /// francois:skills:run: custom skills pass through byte-for-byte
     /// (interactive-commands §2 non-goal) — never intercepted, always a real turn.
     Skill,
+    /// jira-tickets FR-18: a ticket session's brief, sent as its first turn by
+    /// `jira_start`. Raw like `Skill` (a user-edited brief starting with `/` is
+    /// never taken for a command) but, unlike `Skill`, it asks no capability of
+    /// the runtime — every runtime (Claude Code, Codex, Grok, endpoint) gets it.
+    Brief,
 }
 
 /// The intercept decision for a send (interactive-commands FR-1/2), honoring the
@@ -30,7 +35,7 @@ pub enum SendSource {
 pub fn send_intercept(text: &str, source: SendSource) -> Option<(String, Option<String>)> {
     match source {
         SendSource::Typed => intercepted_command(text),
-        SendSource::Skill => None,
+        SendSource::Skill | SendSource::Brief => None,
     }
 }
 
@@ -566,6 +571,15 @@ pub fn session_clear(
 mod tests {
     use super::*;
     use crate::session::testutil::*;
+
+    /// jira-tickets FR-18: a brief is sent raw — even one an edit left starting
+    /// with a slash command is the session's first message, never a command.
+    #[test]
+    fn a_brief_is_never_intercepted() {
+        assert!(send_intercept("/model opus", SendSource::Typed).is_some());
+        assert_eq!(send_intercept("/model opus", SendSource::Brief), None);
+        assert_eq!(send_intercept("/compact", SendSource::Brief), None);
+    }
 
     #[test]
     fn clear_full_reset_on_idle_session() {

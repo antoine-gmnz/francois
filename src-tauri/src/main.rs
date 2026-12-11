@@ -66,6 +66,9 @@ fn main() {
         // every detect/refresh (`resolve`, `cohorte_refresh`), and in each
         // poller on a kick and at most every 5 s — not on every 500 ms tick.
         .manage(cohorte::CohorteState::default())
+        // jira-tickets (JI-2, FRAN-29 L8): the REST client, its saved credentials, the connection
+        // probe and the list cache.
+        .manage(std::sync::Arc::new(francois::jira::JiraState::default()))
         .setup(|app| {
             diagnostics::install_panic_log(app.handle());
             // core-architecture-wave3 FR-9: the crate root is the one place that
@@ -102,6 +105,15 @@ fn main() {
             // BEFORE sessions, so load_persisted can fall an accountId that no
             // longer resolves back to `default` (FR-10).
             account::load_accounts(app.handle());
+            // jira-tickets FR-3b: the saved Jira site/email/token into the REST client (two small
+            // file reads; no request is made until a Jira command runs).
+            francois::jira::load_credentials(app.handle());
+            // jira-cohorte-bridge FR-11 (JI-10): the stage → status mirror listens to cohorte's
+            // documents in-process, on its own thread (no spawn, no request until a stage moves).
+            francois::jira::mirror::start(app.handle());
+            // jira-cohorte-bridge FR-20 (JI-11): the CP4 watch — reads Jira only for linked
+            // tickets in cohorte's `acceptance` stage, on its own thread.
+            francois::jira::cp4::start(app.handle());
             // session-profiles: no ordering dependency on session load — a
             // session's profile ref is snapshotted verbatim and never
             // re-resolved (FR-16) — loaded here alongside its registry peers.
@@ -345,6 +357,27 @@ fn main() {
             cohorte::cohorte_confirm_start,
             cohorte::cohorte_confirm_input,
             cohorte::cohorte_confirm_cancel,
+            francois::jira::jira_status,
+            francois::jira::jira_test,
+            francois::jira::jira_connect,
+            francois::jira::jira_disconnect,
+            francois::jira::jira_list,
+            francois::jira::jira_get,
+            francois::jira::jira_settings,
+            francois::jira::jira_save_settings,
+            francois::jira::jira_projects,
+            francois::jira::jira_project_statuses,
+            francois::jira::jira_set_criterion,
+            francois::jira::jira_cohorte_settings,
+            francois::jira::jira_save_cohorte_settings,
+            francois::jira::jira_cp4_proposals,
+            francois::jira::jira_cohorte_draft,
+            session::jira_start,
+            session::jira_ticket_sessions,
+            session::jira_work,
+            session::jira_request_report,
+            session::jira_hand_back,
+            session::jira_cohorte_host,
             diff::diff_get_summary,
             diff::diff_get_file_diff,
             diff::diff_stage_all,

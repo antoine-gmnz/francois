@@ -9,8 +9,12 @@ import type { SessionId, SessionMeta } from '../../contract/common';
 import { focusedSessionId } from './layoutStore';
 import type { AppState } from './store';
 
-/** The panel's tabs, in the design's order; `cohorte` (cohorte-native-v4 FR-30) trails and shows only in a detected project. */
-export const SESSION_PANEL_TABS = ['changes', 'plan', 'activity', 'context', 'cohorte'] as const;
+/**
+ * The panel's tabs, in the design's order. `ticket` (jira-tickets FR-29b) leads and shows only for
+ * a session working a Jira ticket; `cohorte` (cohorte-native-v4 FR-30) trails and shows only in a
+ * detected project.
+ */
+export const SESSION_PANEL_TABS = ['ticket', 'changes', 'plan', 'activity', 'context', 'cohorte'] as const;
 export type SessionPanelTab = (typeof SESSION_PANEL_TABS)[number];
 
 const OPEN_KEY = 'francois.sessionPanel';

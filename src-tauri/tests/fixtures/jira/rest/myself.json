@@ -1,0 +1,18 @@
+{
+  "self": "https://thebidouilleagency.atlassian.net/rest/api/3/user?accountId=557058:00000000-0000-0000-0000-000000000001",
+  "accountId": "557058:00000000-0000-0000-0000-000000000001",
+  "displayName": "Reporter One",
+  "active": true,
+  "timeZone": "Europe/Paris",
+  "accountType": "atlassian",
+  "emailAddress": "reporter@example.com",
+  "locale": "fr_FR",
+  "groups": {
+    "size": 0,
+    "items": []
+  },
+  "applicationRoles": {
+    "size": 0,
+    "items": []
+  }
+}

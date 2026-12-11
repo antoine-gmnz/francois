@@ -1,0 +1,170 @@
+/* jira-tickets FR-36 — Hand back (Figma 65 `342:32800`, light L65 `343:33464`). Graphite cards
+   on the modal surface, one per write; colour is state only — a line's outcome (done green,
+   failed red) is the one coloured text. Tokens only; both themes. */
+
+.hand-back__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-16) var(--space-24);
+  border-bottom: 1px solid var(--line-subtle);
+  flex-shrink: 0;
+}
+.hand-back__title {
+  color: var(--text-primary);
+  font: var(--type-body);
+  font-weight: 600;
+}
+
+.hand-back__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-20) var(--space-24);
+  overflow-y: auto;
+  min-height: 0;
+}
+.hand-back__ticket {
+  color: var(--text-primary);
+  font: var(--type-body);
+  font-weight: 500;
+}
+.hand-back__summary {
+  color: var(--text-muted);
+  font: var(--type-small);
+  margin-bottom: var(--space-4);
+}
+.hand-back__loading {
+  padding: var(--space-24);
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+
+.hand-back__line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-14) var(--space-14);
+  background: var(--bg-card);
+  border-radius: var(--radius-8);
+}
+.hand-back__line-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+.hand-back__line-text {
+  flex: 1;
+  min-width: 0;
+}
+.hand-back__line-title {
+  color: var(--text-primary);
+  font: var(--type-ui);
+}
+.hand-back__line--off .hand-back__line-title {
+  color: var(--text-muted);
+}
+.hand-back__line-sub {
+  color: var(--text-muted);
+  font: var(--type-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hand-back__comment {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.hand-back__textarea {
+  min-height: 120px;
+  resize: vertical;
+  padding: var(--space-12);
+  background: var(--bg-input);
+  border: 1px solid var(--line-default);
+  border-radius: var(--radius-6);
+  color: var(--text-primary);
+  font: var(--type-small);
+}
+.hand-back__textarea:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -1px;
+}
+.hand-back__textarea:disabled {
+  color: var(--text-muted);
+}
+.hand-back__appended,
+.hand-back__hint {
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.hand-back__appended {
+  font: var(--type-mono-small);
+  overflow-wrap: anywhere;
+}
+.hand-back__posted {
+  margin: 0;
+  padding: var(--space-12);
+  background: var(--bg-input);
+  border-radius: var(--radius-6);
+  color: var(--text-secondary);
+  font: var(--type-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.hand-back__duration {
+  width: 120px;
+  height: 28px;
+  padding: 0 var(--space-8);
+  background: var(--bg-input);
+  border: 1px solid var(--line-default);
+  border-radius: var(--radius-6);
+  color: var(--text-primary);
+  font: var(--type-mono-small);
+}
+
+.hand-back__outcome {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  font: var(--type-small);
+  color: var(--text-muted);
+}
+.hand-back__outcome--done > span:first-child {
+  color: var(--state-success-text);
+}
+.hand-back__outcome--failed > span:first-child {
+  color: var(--state-danger-text);
+}
+.hand-back__outcome-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hand-back__link {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--text-primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.hand-back__link:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.hand-back__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-14) var(--space-24);
+  border-top: 1px solid var(--line-subtle);
+  flex-shrink: 0;
+}
+.hand-back__foot-note {
+  flex: 1;
+  color: var(--text-muted);
+  font: var(--type-small);
+}
