@@ -9,6 +9,7 @@ import { EmptyPane } from '../../ui/EmptyPane';
 import { Tag } from '../../ui/Tag';
 import { StateIcon } from '../../ui/StateIcon';
 import { closeCohorteTab, openFeature, runRelay, startConfirm } from './actions';
+import AbandonControl from './AbandonControl';
 import ConfirmStrip from './ConfirmStrip';
 import { actErrorMessage } from './waiting-card';
 import { refreshCohorte } from './cohorteFeed';
@@ -121,6 +122,7 @@ function Row({ row, root, onTake }: { row: TicketRow; root: string; onTake: (t: 
             Take
           </Button>
         )}
+        {feature && <AbandonControl root={root} state={feature} cardShown={false} ownsStrip={false} compact />}
         {feature && (
           <Button size="sm" variant="ghost" onClick={() => openFeature(root, ticket.id)}>
             Open
