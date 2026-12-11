@@ -582,23 +582,35 @@ Read by JI-12 (FRAN-39), JI-10 (FRAN-37) and JI-11 (FRAN-38), stacked on this la
    (`Ticket.acceptance`, `#[serde(skip)]` — not on the wire); the rejection reason is the words after
    `": "` in the rationale of the feature's last `chosen: "abandon"` decision (`typed at a terminal:
    <words>`). A CP0 reject records no reason, so nothing is posted. The CP1 plan is `plan.summary`
-   (≤ 4 KiB); since the trigger is the group change, a plan that appears after `framing` is not posted.
-   Bodies: `cohorte · <stage>\n\n<text>` (`Pull request: <url>` for `pr`).
+   (≤ 4 KiB). Bodies: `cohorte · <stage>\n\n<text>` (`Pull request: <url>` for `pr`).
 6. **No double comment.** Before posting, `mirror_comment` reads the newest 100 comments and skips
    (`already`) one whose text equals the body, whitespace ignored (ADF paragraphs / hard breaks read
    back equal). A transition re-run reads `already`. Unreadable comments ⇒ `failed`, never a blind post.
-7. **Jira unreachable.** A failed read or write leaves the memory as it was (the change stays queued)
-   and the root is replayed every 60 s on the mirror thread until Jira answers; a done transition with
-   a failed comment replays as `already` + the comment. cohorte is never waited on.
-8. **Off means off.** Jira off or the bridge switch off ⇒ no call, no write, memory untouched (turning
+7. **Owed comment (decision against FR-13's letter).** cohorte 4.2 writes the CP1 plan *after* `take`
+   (`plan: null` in `take.json` / `status-framing.json`) and a PR link can land a poll after `pr`, so a
+   comment whose group is entered before its source exists is remembered (`commentOwed` in the memo)
+   and posted once the source appears **while the group holds** — still duplicate-checked; rounds
+   without a new source stay silent. No transition is ever made inside a group.
+8. **Failures (§7).** Only `JIRA_UNREACHABLE` / `JIRA_NOT_CONNECTED` are queued: the memory keeps the
+   change and the root is replayed every 60 s (on a deadline, so a busy root's events never starve
+   it) until Jira answers; a done transition with a failed comment replays as `already` + the comment.
+   Any other failure (ticket deleted, write refused) is recorded `failed` once and the mirror moves on.
+   The memo keeps the issue id once read (`issueId`), and the glue falls back to the `TicketWork` for
+   the key, so a failure before Jira answered still reaches `lastWrites` and the `mirror` event.
+   cohorte is never waited on.
+9. **Off means off.** Jira off or the bridge switch off ⇒ no call, no write, memory untouched (turning
    it back on catches up once, forward-only). A group set to *not mirrored* advances the memory with no
    call. An unlinked cohorte ticket (no mapped key, or a title without the key) is never resolved, so
    it costs no Jira call; first sight records without any call.
-9. **Results.** `JiraWriteKind` gains `mirrorTransition` / `mirrorComment`; results land in the
+10. **Results.** `JiraWriteKind` gains `mirrorTransition` / `mirrorComment`; results land in the
    ticket's `TicketWork.lastWrites` (record created without a session on first need,
    `WorkStore::record_mirror_writes`) + `work.update`, and the spec's `{ type: 'mirror', ticketId,
    group, writes }` event (the ticket text says `mirror.update`; the frozen contract name is kept).
    `jiraStore.mirror` keeps the last one per issue id; no UI reads it yet (JI-11's Ticket tab will).
-10. **Not built here:** `jira_links` / `link.update` (the frontend still derives links, JI-9 note 5).
+11. **Not built here:** `jira_links` / `link.update` (the frontend still derives links, JI-9 note 5).
     Memory is keyed by Jira key; a key moved to another project (§7) keeps mirroring under the old key
-    only while the old project stays mapped.
+    only while the old project stays mapped. The mirror does not consult FR-1's `connected` state — a
+    signed-out Jira simply fails as `JIRA_NOT_CONNECTED` and is replayed. Lost memory is first sight
+    (no write), per FR-16, rather than a Jira-read reconstruction. The in-process listener
+    (`listen_any` on the cohorte channel) is not exercised by a test (no tauri `test` feature) — not
+    checked in a running app.

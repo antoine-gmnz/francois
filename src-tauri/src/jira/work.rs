@@ -344,6 +344,21 @@ impl WorkStore {
         .flatten()
     }
 
+    /// jira-cohorte-bridge (JI-10): the issue id of the record for `key`, when there is one —
+    /// how a mirror failure before Jira answered still finds its ticket (a host session's record).
+    pub fn id_for_key(&self, dir: &Path, key: &str) -> Option<String> {
+        self.with(dir, |m| {
+            Ok((
+                m.values()
+                    .find(|w| w.key.eq_ignore_ascii_case(key))
+                    .map(|w| w.ticket_id.clone()),
+                false,
+            ))
+        })
+        .ok()
+        .flatten()
+    }
+
     /// jira-cohorte-bridge FR-14 (JI-10): the mirror's results join `lastWrites` like the
     /// hand-back's — the record is created on first need for a ticket with no host session
     /// (no session listed; `ensure` sets them when one opens). `None` when `writes` is empty.

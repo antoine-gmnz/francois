@@ -664,8 +664,8 @@ pub(super) fn mirror_root(app: &AppHandle, root: &str) -> bool {
         if let Some(e) = o.writes.iter().find_map(|r| r.error.as_ref()) {
             after::<()>(app, &Err(e.clone()));
         }
-        let Some(ticket_id) = o.ticket_id else {
-            continue;
+        let Some(ticket_id) = o.ticket_id.or_else(|| state.work.id_for_key(&dir, &o.key)) else {
+            continue; // Jira never answered for it and no session carries it: nothing to show
         };
         if let Some(work) = state
             .work

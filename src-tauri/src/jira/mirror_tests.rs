@@ -107,8 +107,8 @@ fn memo(group: StageGroup, status: Option<&str>) -> Memory {
     Memory::from([(
         KEY.to_string(),
         Memo {
-            last_group: group,
             last_mirrored_status: status.map(str::to_string),
+            ..Memo::seen(group)
         },
     )])
 }
@@ -134,13 +134,7 @@ fn first_sight_records_the_group_without_any_jira_call() {
     let (out, changed) = reconcile(&j, &settings(), &table(), &[linked("building")], &mut m, 1);
     assert!(out.is_empty() && changed);
     assert!(j.calls().is_empty(), "{:?}", j.calls());
-    assert_eq!(
-        m[KEY],
-        Memo {
-            last_group: StageGroup::Working,
-            last_mirrored_status: None
-        }
-    );
+    assert_eq!(m[KEY], Memo::seen(StageGroup::Working));
 }
 
 // ---------- FR-13: many stages, one status = one write ----------
@@ -676,4 +670,114 @@ fn a_ticket_keeps_its_acceptance_note_summary_off_the_wire() {
             None
         );
     }
+}
+
+// ---------- failures: only an unreachable Jira is queued (§7) ----------
+
+#[test]
+fn a_deleted_ticket_is_recorded_failed_once_and_not_replayed() {
+    let mut j = jira("In Progress", &[]);
+    j.issue_error = Some(AppError::new(ErrorCode::JiraTicketNotFound, "gone"));
+    let mut m = memo(StageGroup::Working, Some("In Progress"));
+    m.get_mut(KEY).unwrap().issue_id = Some(ID.into());
+    let out = pass(&j, &table(), &linked("pr"), &mut m);
+    assert!(!out[0].pending);
+    assert_eq!(out[0].writes[0].outcome, WriteOutcome::Failed);
+    assert_eq!(
+        out[0].ticket_id.as_deref(),
+        Some(ID),
+        "the remembered id carries the failure"
+    );
+    assert_eq!(m[KEY].last_group, StageGroup::Review, "the mirror moves on");
+    let n = j.calls().len();
+    assert!(pass(&j, &table(), &linked("pr"), &mut m).is_empty());
+    assert_eq!(j.calls().len(), n);
+}
+
+#[test]
+fn a_refused_transition_is_recorded_failed_and_not_replayed() {
+    let mut j = jira("In Progress", &[]);
+    j.transition_error = Some(AppError::new(
+        ErrorCode::JiraWriteFailed,
+        "a field is required",
+    ));
+    let mut m = memo(StageGroup::Working, Some("In Progress"));
+    let out = pass(&j, &table(), &linked("pr"), &mut m);
+    assert_eq!(out[0].writes[0].outcome, WriteOutcome::Failed);
+    assert!(!out[0].pending);
+    assert_eq!(m[KEY].last_group, StageGroup::Review);
+    assert_eq!(m[KEY].last_mirrored_status.as_deref(), Some("In Progress"));
+    assert_eq!(m[KEY].issue_id.as_deref(), Some(ID));
+}
+
+#[test]
+fn an_unreachable_jira_still_reports_on_a_known_issue_id() {
+    let mut j = jira("In Progress", &[]);
+    j.issue_error = Some(AppError::new(ErrorCode::JiraNotConnected, "signed out"));
+    let mut m = memo(StageGroup::Working, Some("In Progress"));
+    m.get_mut(KEY).unwrap().issue_id = Some(ID.into());
+    let out = pass(&j, &table(), &linked("pr"), &mut m);
+    assert!(out[0].pending);
+    assert_eq!(out[0].ticket_id.as_deref(), Some(ID));
+    assert_eq!(m[KEY].last_group, StageGroup::Working);
+}
+
+// ---------- an owed comment: the source appears after the group was entered ----------
+
+#[test]
+fn the_cp1_plan_written_after_take_is_posted_once_when_it_appears() {
+    let mut b = table();
+    for r in &mut b.stages {
+        if r.group == StageGroup::Working {
+            r.post = Some(true);
+        }
+    }
+    let j = jira("To Do", &[]);
+    let mut m = memo(StageGroup::Backlog, Some("To Do"));
+    // take → framing: no plan yet — the transition, and the comment owed
+    let out = pass(&j, &b, &linked("framing"), &mut m);
+    assert_eq!(out[0].writes.len(), 1);
+    assert!(m[KEY].comment_owed);
+    // a round with still no plan: silent
+    let n = j.calls().len();
+    assert!(pass(&j, &b, &linked("framing"), &mut m).is_empty());
+    assert_eq!(j.calls().len(), n);
+    // the lead wrote the plan: posted, once
+    let mut l = linked("checkpoint");
+    l.plan = Some("Retry the OAuth state once.".into());
+    let out = pass(&j, &b, &l, &mut m);
+    assert_eq!(out[0].writes.len(), 1);
+    assert_eq!(out[0].writes[0].kind, JiraWriteKind::MirrorComment);
+    assert_eq!(out[0].writes[0].outcome, WriteOutcome::Done);
+    assert!(!m[KEY].comment_owed);
+    assert!(pass(&j, &b, &l, &mut m).is_empty());
+    assert_eq!(
+        writes_called(&j),
+        vec!["transition 10042 to-In Progress", "add_comment 10042"]
+    );
+    assert_eq!(
+        j.comment_bodies.lock().unwrap()[0],
+        "cohorte · checkpoint\n\nRetry the OAuth state once."
+    );
+}
+
+#[test]
+fn a_pr_link_one_poll_late_is_still_posted() {
+    let j = jira("In Progress", &[]);
+    let mut m = memo(StageGroup::Working, Some("In Progress"));
+    pass(&j, &table(), &linked("pr"), &mut m);
+    assert!(m[KEY].comment_owed);
+    let mut l = linked("pr");
+    l.pr = Some("https://github.com/o/r/pull/9".into());
+    pass(&j, &table(), &l, &mut m);
+    assert_eq!(
+        writes_called(&j),
+        vec!["transition 10042 to-In Review", "add_comment 10042"]
+    );
+}
+
+#[test]
+fn a_memo_without_the_new_fields_still_reads() {
+    let m: Memo = serde_json::from_value(json!({"lastGroup": "working"})).unwrap();
+    assert_eq!(m, Memo::seen(StageGroup::Working));
 }

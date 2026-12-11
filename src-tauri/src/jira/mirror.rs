@@ -50,6 +50,26 @@ pub struct Memo {
     /// The status the mirror last put (or found) the ticket in; `None` until it mirrored one.
     #[serde(default)]
     pub last_mirrored_status: Option<String>,
+    /// Jira's issue id, once read — so a failure before the issue answers still lands on its
+    /// `TicketWork` and in a `mirror` event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue_id: Option<String>,
+    /// The group's comment is switched on but its source had not appeared when the group was
+    /// entered: posted once it does, while the group holds (still checked for duplicates).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub comment_owed: bool,
+}
+
+impl Memo {
+    /// FR-16 first sight: the group, nothing mirrored yet.
+    pub fn seen(group: StageGroup) -> Memo {
+        Memo {
+            last_group: group,
+            last_mirrored_status: None,
+            issue_id: None,
+            comment_owed: false,
+        }
+    }
 }
 
 pub type Memory = BTreeMap<String, Memo>;
@@ -263,6 +283,18 @@ fn failed(r: &JiraWriteResult) -> bool {
     r.outcome == WriteOutcome::Failed
 }
 
+/// Worth replaying: Jira could not be reached or refused the sign-in. Anything else (the ticket
+/// deleted, a write refused) is recorded as `failed` and the mirror moves on (§7).
+pub fn retryable(r: &JiraWriteResult) -> bool {
+    r.outcome == WriteOutcome::Failed
+        && r.error.as_ref().is_some_and(|e| {
+            matches!(
+                e.code,
+                crate::ipc::ErrorCode::JiraUnreachable | crate::ipc::ErrorCode::JiraNotConnected
+            )
+        })
+}
+
 /// One pass over a root's linked tickets (FR-13–FR-17). Returns an [`Outcome`] for each ticket
 /// that needed Jira; the memory is updated in place and the bool says whether it changed.
 pub fn reconcile(
@@ -281,91 +313,91 @@ pub fn reconcile(
     for l in links {
         let Some(memo) = memory.get(&l.key).cloned() else {
             // FR-16 first sight: record, never write.
-            memory.insert(
-                l.key.clone(),
-                Memo {
-                    last_group: l.group,
-                    last_mirrored_status: None,
-                },
-            );
+            memory.insert(l.key.clone(), Memo::seen(l.group));
             changed = true;
             continue;
-        };
-        if memo.last_group == l.group {
-            continue; // FR-13: rounds, questions, anything inside one group
-        }
-        let advance = |memory: &mut Memory, status: Option<String>| {
-            memory.insert(
-                l.key.clone(),
-                Memo {
-                    last_group: l.group,
-                    last_mirrored_status: status,
-                },
-            );
         };
         let target = bridge.status_for(l.group).map(str::to_string);
+        let comment = target.as_ref().and_then(|_| comment_for(bridge, l));
+        let group_changed = memo.last_group != l.group;
+        let owed_now = memo.comment_owed && comment.is_some();
+        if !(group_changed || owed_now) {
+            continue; // FR-13: rounds, questions, anything inside one group
+        }
         // "Many stages, one status": the mapped status did not change ⇒ no transition (and so a
         // manual move made since is left alone, FR-17).
-        let status_changes = match (&target, &memo.last_mirrored_status) {
-            (Some(t), Some(last)) => !same(t, last),
-            (Some(_), None) => true,
-            (None, _) => false,
+        let status_changes = group_changed
+            && match (&target, &memo.last_mirrored_status) {
+                (Some(t), Some(last)) => !same(t, last),
+                (Some(_), None) => true,
+                (None, _) => false,
+            };
+        // The group posts but its source is not there yet (the CP1 plan is written after
+        // `take`, a PR link may land a poll after `pr`): owed, posted once it appears.
+        let owed_next = target.is_some() && bridge.posts(l.group) && comment.is_none();
+        let mut next = Memo {
+            last_group: l.group,
+            last_mirrored_status: memo.last_mirrored_status.clone(),
+            issue_id: memo.issue_id.clone(),
+            comment_owed: owed_next,
         };
-        let comment = target.as_ref().and_then(|_| comment_for(bridge, l));
         if !status_changes && comment.is_none() {
-            // not mirrored, or nothing to say: the group moves on without a Jira call
-            advance(memory, memo.last_mirrored_status.clone());
+            // not mirrored, or nothing to say yet: the group moves on without a Jira call
+            memory.insert(l.key.clone(), next);
             changed = true;
             continue;
         }
-        let issue = match client.issue(&l.key) {
-            Ok(issue) => issue,
-            Err(e) => {
-                let kind = if status_changes {
+        let mut writes_out = Vec::new();
+        let issue = client.issue(&l.key);
+        match &issue {
+            Err(e) => writes_out.push(JiraWriteResult {
+                kind: if status_changes {
                     super::JiraWriteKind::MirrorTransition
                 } else {
                     super::JiraWriteKind::MirrorComment
-                };
-                outcomes.push(Outcome {
-                    key: l.key.clone(),
-                    ticket_id: None,
-                    group: l.group,
-                    writes: vec![JiraWriteResult {
-                        kind,
-                        outcome: WriteOutcome::Failed,
-                        reason: None,
-                        error: Some(e),
-                        at: now,
-                    }],
-                    pending: true,
-                });
-                continue;
-            }
-        };
-        let mut writes_out = Vec::new();
-        let mut mirrored = memo.last_mirrored_status.clone();
-        if let (true, Some(t)) = (status_changes, &target) {
-            let ahead = is_ahead(bridge, &issue.status.name, l.group);
-            let r = writes::mirror_transition(client, &issue.id, &issue.status.name, t, ahead, now);
-            // Jira is at the target now (moved, or found there): that is what was mirrored.
-            if r.outcome == WriteOutcome::Done || r.reason == Some(super::WriteReason::Already) {
-                mirrored = Some(t.clone());
-            }
-            writes_out.push(r);
-        }
-        if let Some(body) = comment {
-            if !writes_out.iter().any(failed) {
-                writes_out.push(writes::mirror_comment(client, &issue.id, &body, now));
+                },
+                outcome: WriteOutcome::Failed,
+                reason: None,
+                error: Some(e.clone()),
+                at: now,
+            }),
+            Ok(issue) => {
+                next.issue_id = Some(issue.id.clone());
+                if let (true, Some(t)) = (status_changes, &target) {
+                    let ahead = is_ahead(bridge, &issue.status.name, l.group);
+                    let current = &issue.status.name;
+                    let r = writes::mirror_transition(client, &issue.id, current, t, ahead, now);
+                    // Jira is at the target now (moved, or found there): that is what was mirrored.
+                    if r.outcome == WriteOutcome::Done
+                        || r.reason == Some(super::WriteReason::Already)
+                    {
+                        next.last_mirrored_status = Some(t.clone());
+                    }
+                    writes_out.push(r);
+                }
+                if let Some(body) = &comment {
+                    if !writes_out.iter().any(failed) {
+                        writes_out.push(writes::mirror_comment(client, &issue.id, body, now));
+                    }
+                }
             }
         }
-        let pending = writes_out.iter().any(failed);
-        if !pending {
-            advance(memory, mirrored);
+        let pending = writes_out.iter().any(retryable);
+        if pending {
+            // queued: the memory keeps the change to replay, learning only the issue id
+            if let Some(slot) = memory.get_mut(&l.key) {
+                if slot.issue_id != next.issue_id {
+                    slot.issue_id = next.issue_id.clone();
+                    changed = true;
+                }
+            }
+        } else {
+            memory.insert(l.key.clone(), next.clone());
             changed = true;
         }
         outcomes.push(Outcome {
             key: l.key.clone(),
-            ticket_id: Some(issue.id.clone()),
+            ticket_id: next.issue_id,
             group: l.group,
             writes: writes_out,
             pending,
@@ -411,15 +443,23 @@ pub fn start(app: &tauri::AppHandle) {
 
 fn worker(app: &tauri::AppHandle, rx: &std::sync::mpsc::Receiver<String>) {
     use std::sync::mpsc::RecvTimeoutError;
+    use std::time::{Duration, Instant};
+    let every = Duration::from_millis(RETRY_MS);
     let mut pending: BTreeSet<String> = BTreeSet::new();
+    let mut next_retry = Instant::now() + every;
     loop {
-        let roots: BTreeSet<String> =
-            match rx.recv_timeout(std::time::Duration::from_millis(RETRY_MS)) {
-                // a burst of events for one poll is one pass
-                Ok(first) => std::iter::once(first).chain(rx.try_iter()).collect(),
-                Err(RecvTimeoutError::Timeout) => pending.clone(),
-                Err(RecvTimeoutError::Disconnected) => return,
-            };
+        let wait = next_retry.saturating_duration_since(Instant::now());
+        let mut roots: BTreeSet<String> = match rx.recv_timeout(wait) {
+            // a burst of events for one poll is one pass
+            Ok(first) => std::iter::once(first).chain(rx.try_iter()).collect(),
+            Err(RecvTimeoutError::Timeout) => BTreeSet::new(),
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        // A busy root's events must not starve a queued one: replay on the deadline regardless.
+        if Instant::now() >= next_retry {
+            roots.extend(pending.iter().cloned());
+            next_retry = Instant::now() + every;
+        }
         for root in roots {
             if super::commands::mirror_root(app, &root) {
                 pending.insert(root);
