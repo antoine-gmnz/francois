@@ -10,8 +10,8 @@
 
 use super::schema::{control_reply, error_message, has_controls, pending_control};
 use super::{
-    Checkpoint, CommandCost, ControlReply, Decision, Drive, Driver, Feature, FeatureState, Health,
-    HealthCheck, HealthSummary, Metrics, Plan, PlanCriterion, PlanSurface, Stage, Ticket, Waiting,
+    Checkpoint, CommandCost, ControlReply, Drive, Driver, Feature, FeatureState, Health,
+    HealthCheck, HealthSummary, Metrics, Plan, PlanCriterion, PlanSurface, Ticket, Waiting,
     WaitingCode,
 };
 use crate::ipc::{AppError, ErrorCode};
@@ -116,13 +116,15 @@ pub fn parse_feature(v: &Value) -> Result<Feature, AppError> {
         lead_run_id: s(v, "leadRunId"),
         current_run_id: s(v, "currentRunId"),
         plan: v.get("plan").filter(|p| p.is_object()).map(parse_plan),
-        stages: objects(v, "stages").map(parse_stage).collect(),
-        decisions: objects(v, "decisions").map(parse_decision).collect(),
+        stages: super::history::parse_stages(v),
+        decisions: super::history::parse_decisions(v),
+        spec: None,
+        spec_declared: s(v, "spec").or_else(|| s(v, "specPath")),
         id,
     })
 }
 
-fn objects<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+pub(super) fn objects<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     v.get(key)
         .and_then(Value::as_array)
         .into_iter()
@@ -173,30 +175,6 @@ fn parse_plan(p: &Value) -> Plan {
         assumptions: strings(p, "assumptions"),
         questions: strings(p, "questions"),
         size: s(p, "size"),
-    }
-}
-
-fn parse_stage(x: &Value) -> Stage {
-    Stage {
-        stage: s_or(x, "stage", ""),
-        run_id: s(x, "runId").filter(|r| !r.is_empty()),
-        model: s(x, "model"),
-        status: s_or(x, "status", ""),
-        cost_usd: x.get("costUsd").and_then(Value::as_f64),
-        started_at: s(x, "startedAt"),
-        ended_at: s(x, "endedAt"),
-        note: s(x, "note"),
-    }
-}
-
-fn parse_decision(x: &Value) -> Decision {
-    Decision {
-        stage: s_or(x, "stage", ""),
-        question: s_or(x, "question", ""),
-        chosen: s_or(x, "chosen", ""),
-        by: s_or(x, "by", ""),
-        rationale: s(x, "rationale").filter(|r| !r.is_empty()),
-        at: s_or(x, "at", ""),
     }
 }
 
@@ -882,59 +860,6 @@ mod tests {
             derive_waiting(Some(&rest), &[], &f, Some(&stopped)).code,
             WaitingCode::Lead
         );
-    }
-
-    #[test]
-    fn a_real_abandoned_status_carries_its_plan_runs_and_decisions() {
-        // Captured live from cohorte 4.2.0 (`autopilot <id> --status --json`).
-        let d = parse_status(
-            include_str!("fixtures/v4.2.0/status-abandoned-with-plan.json"),
-            None,
-            0,
-        )
-        .unwrap();
-        let f = &d.state.feature;
-        assert_eq!(f.phase, "abandoned");
-        let plan = f.plan.as_ref().unwrap();
-        assert!(plan.summary.starts_with("The '/' command popup"));
-        assert_eq!(plan.criteria.len(), 6);
-        assert_eq!(plan.surfaces[0].key, "frontend");
-        assert_eq!(plan.size.as_deref(), Some("S"));
-        assert_eq!(f.stages[0].stage, "learn");
-        assert_eq!(f.stages[0].run_id.as_deref(), Some("f2d0b904"));
-        assert_eq!(f.lead_run_id.as_deref(), Some("2be2c3ec"));
-        assert_eq!(f.project_id.as_deref(), Some("a0fcf91677"));
-        assert_eq!(f.stages[0].status, "running");
-        assert_eq!(f.decisions[0].chosen, "abandon");
-        assert!(f.created_at.is_some());
-        assert_eq!(d.state.waiting.code, WaitingCode::None);
-    }
-
-    #[test]
-    fn plan_stages_and_decisions_are_read_tolerantly() {
-        let f = serde_json::json!({
-            "id":"a","phase":"abandoned","createdAt":"2026-12-07T16:20:59Z",
-            "plan":{"summary":"s","criteria":[{"id":"C1","text":"one"},"two",3],
-                    "surfaces":[{"key":"frontend","tasks":["t1",{"x":1}]}],
-                    "risks":["r"],"assumptions":[],"questions":[{"question":"q?"}],"size":"S"},
-            "stages":[{"stage":"learn","model":"sonnet","status":"running","costUsd":null,
-                       "startedAt":"2026-12-07T16:54:48Z","endedAt":null,"note":"abandoned"}, 7],
-            "decisions":[{"stage":"cp1","question":"Abandon","chosen":"abandon","by":"human",
-                          "rationale":"","at":"2026-12-07T16:54:48Z"}]
-        });
-        let feat = parse_feature(&f).unwrap();
-        let plan = feat.plan.unwrap();
-        assert_eq!(plan.criteria.len(), 2);
-        assert_eq!(plan.criteria[1].id, "C2");
-        assert_eq!(plan.surfaces[0].tasks, vec!["t1"]);
-        assert_eq!(plan.questions, vec!["q?"]);
-        assert_eq!(feat.stages.len(), 1);
-        assert_eq!(feat.stages[0].cost_usd, None);
-        assert_eq!(feat.decisions[0].rationale, None);
-        assert_eq!(feat.created_at.as_deref(), Some("2026-12-07T16:20:59Z"));
-        let bare =
-            parse_feature(&serde_json::json!({"id":"b","phase":"framing","plan":null})).unwrap();
-        assert!(bare.plan.is_none() && bare.stages.is_empty() && bare.decisions.is_empty());
     }
 
     #[test]

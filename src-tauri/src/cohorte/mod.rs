@@ -22,6 +22,7 @@ mod commands;
 mod confirm;
 mod detect;
 mod documents;
+mod history;
 /// Lets another domain's tests build a `Feature` from a cohorte document (jira-cohorte-bridge).
 #[cfg(test)]
 pub(crate) use documents::{parse_feature, parse_ticket};
@@ -31,6 +32,7 @@ mod poller;
 pub(crate) use poller::window_hidden;
 mod run_log;
 mod schema;
+mod spec_path;
 mod watch;
 
 pub use actions::{
@@ -139,6 +141,14 @@ pub struct Feature {
     pub plan: Option<Plan>,
     pub stages: Vec<Stage>,
     pub decisions: Vec<Decision>,
+    /// cohorte-lisible CL-8: the feature's spec as an openable path (wire form,
+    /// `fs_util::norm_path`), set by `spec_path::fill_spec` only when it is an
+    /// existing file inside the project root or its linked worktree. Omitted otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spec: Option<String>,
+    /// The spec path the document itself named (`spec` / `specPath`), unvalidated. Core only.
+    #[serde(skip)]
+    pub spec_declared: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -185,10 +195,26 @@ pub struct Stage {
 pub struct Decision {
     pub stage: String,
     pub question: String,
+    /// The choices offered (cohorte-lisible CL-7); omitted when there were none
+    /// (a checkpoint answer).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
     pub chosen: String,
     pub by: String,
+    /// What the decider leaned on (`spec §5`, …); omitted when Cohorte sent none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<DecisionSource>,
     pub rationale: Option<String>,
     pub at: String,
+}
+
+/// `decisions[].source` — `{kind, ref, quote}` (`kind`: `spec`, `human`, …).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct DecisionSource {
+    pub kind: String,
+    #[serde(rename = "ref")]
+    pub reference: Option<String>,
+    pub quote: Option<String>,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
