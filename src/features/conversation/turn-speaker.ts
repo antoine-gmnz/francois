@@ -28,13 +28,17 @@ export interface AssistantSpeaker {
  * FRAN-44: the vendor behind a session's replies, from `SessionMeta.agentRuntime`
  * and its account (an endpoint's vendor is read off its base URL — providerOf).
  * Null before the meta lands, so the header never names a guess.
+ *
+ * FRAN-56: `roleName` replaces the vendor's name (the Conductor reads
+ * *Orchestrator · model*); the mark stays the vendor's. Empty = the vendor.
  */
 export function assistantSpeaker(
   accounts: Account[],
   agentRuntime: AgentRuntime | undefined,
   accountId: AccountId | undefined,
+  roleName?: string,
 ): AssistantSpeaker | null {
   if (agentRuntime === undefined) return null;
   const provider = providerOf(agentRuntime, findAccount(accounts, accountId));
-  return { provider, name: providerMarkLabel(provider) };
+  return { provider, name: roleName || providerMarkLabel(provider) };
 }

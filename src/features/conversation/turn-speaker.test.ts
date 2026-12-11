@@ -33,5 +33,11 @@ describe('assistantSpeaker (FRAN-44)', () => {
 
   it('is null until the session meta has landed', () => {
     expect(assistantSpeaker([], undefined, undefined)).toBeNull();
+    expect(assistantSpeaker([], undefined, undefined, 'Orchestrator')).toBeNull();
+  });
+
+  it('takes a role name in place of the vendor, keeping the vendor mark (FRAN-56)', () => {
+    expect(assistantSpeaker([], 'claude-code', 'a1', 'Orchestrator')).toEqual({ provider: 'claude', name: 'Orchestrator' });
+    expect(assistantSpeaker([], 'claude-code', 'a1', '')).toEqual({ provider: 'claude', name: 'Claude' });
   });
 });

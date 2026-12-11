@@ -53,6 +53,15 @@ export function fleetCards(fleet: FleetState | undefined, sessions: readonly Ses
   return out;
 }
 
+/**
+ * FRAN-56 (TC-8): the fleet row's provider mark is alive only while its child is
+ * writing — a started child whose session is `running`. A step with no child yet,
+ * a child parked on you, idle, done or failed keeps a still mark.
+ */
+export function fleetMarkLive(card: FleetCard): boolean {
+  return card.kind === 'active' && card.child?.status === 'running';
+}
+
 // ---------- the meter strip ----------
 
 export interface FleetCounts {

@@ -18,6 +18,7 @@ import {
   fleetCardKind,
   fleetCards,
   fleetCountItems,
+  fleetMarkLive,
   fleetCounts,
   formatTokenCount,
   needsYouNotices,
@@ -329,5 +330,22 @@ describe('the calm fleet row', () => {
   it('summarises the spawn in one line', () => {
     expect(conductorSummary(cards)).toEqual({ title: 'Spawned 5 sessions', detail: '2 started · 1 queued · 1 done · 1 failed' });
     expect(conductorSummary(cards.slice(3, 4))).toEqual({ title: 'Spawned 1 session', detail: '1 queued' });
+  });
+});
+
+describe('fleetMarkLive (FRAN-56 / TC-8)', () => {
+  const f = fleet([
+    step(1, 'a', 'active', { sessionId: 'c1' }),
+    step(2, 'b', 'active', { sessionId: 'c2' }),
+    step(3, 'c', 'active', { sessionId: 'c3' }),
+    step(4, 'd', 'active'),
+    step(5, 'e', 'done', { sessionId: 'c5' }),
+    step(6, 'f', 'queued'),
+    step(7, 'g', 'failed', { sessionId: 'c7' }),
+  ]);
+  const cards = fleetCards(f, [child('c1', 'running'), child('c2', 'awaiting_approval'), child('c3', 'idle'), child('c5', 'running'), child('c7', 'running')]);
+
+  it('animates only a started child that is writing right now', () => {
+    expect(cards.map(fleetMarkLive)).toEqual([true, false, false, false, false, false, false]);
   });
 });
