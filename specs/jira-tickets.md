@@ -21,9 +21,11 @@ design_files:
 
 > **Status: frozen (2026-12-10)**, from Jira FRAN-28 (JI-1) for epic FRAN-26. Every FR names the
 > JI-n ticket that builds it (§11). The transport (decision 1 of the epic) is settled by the
-> parallel spike JI-0 (FRAN-27): this spec is written against the `JiraClient` trait with `acli`
-> as the default implementation, and every transport detail (argv, auth, JSON shapes, how a
-> comment body is encoded) is **per `specs/research/jira-transport.md`**. Decisions 2–4 of the
+> parallel spike JI-0 (FRAN-27): this spec is written against the `JiraClient` trait, and every
+> transport detail (endpoints, auth, JSON shapes, how a comment body is encoded) is **per
+> `specs/research/jira-transport.md`**. **Decision 1 is REST v3 + an API token** (amended by
+> FRAN-29 L8, 2026-12-10 — §10.0): `RestClient` is the only implementation; the first build
+> shipped `acli`, which cannot list transitions or log work, and is removed. Decisions 2–4 of the
 > epic are settled in §10.
 
 ## 1. Summary
@@ -42,7 +44,7 @@ the picker opens and never stored.
 
 - **Goals**
   - Domain `jira`, core module `src-tauri/src/jira/`, contract `contract/jira-tickets.ts`, a
-    `JiraClient` trait with `AcliClient` as its only v1 implementation.
+    `JiraClient` trait with `RestClient` (REST v3 + API token) as its only implementation (§10.0).
   - Settings › App › **Jira** (Figma 66): connection, Jira project ↔ Francois project mapping,
     the one JQL, the branch / session name templates, the criteria source and the four writes.
   - New task modal: a **From a ticket** segment (Figma 63) with the ticket list, the editable
@@ -59,14 +61,18 @@ the picker opens and never stored.
     no second query, no saved views.
   - Jira's colours, lozenges and icons: type and status render as neutral text.
   - An epic picked up as an orchestrator (its sub-tasks as the plan of Figma 61): later.
-  - A REST + API-token client. The trait leaves room for it; v1 ships `acli` only
-    (per `specs/research/jira-transport.md`).
+  - OAuth 3LO, scoped API tokens (they need the `api.atlassian.com/ex/jira/{cloudId}` gateway,
+    research §Recommendation) and an OS-keychain store: later. v1 takes an **unscoped** API
+    token and keeps it in a user-only file.
+  - `acli`, or any second transport behind the trait.
   - Anything cohorte: that is `jira-cohorte-bridge`, which builds on this spec.
 
 ## 3. User stories / flows
 
-1. **Connect (66).** Settings › App › Jira shows *Connected as Antoine G. · acme.atlassian.net*
-   because `acli` is already logged in; **Test** re-probes. You map `ORB → orbit`, `DOC → docs`,
+1. **Connect (66).** Settings › App › Jira asks for the site (`acme`), the account email and an
+   API token created at `id.atlassian.com/manage-profile/security/api-tokens`. **Connect** checks
+   them against Jira and then shows *Connected as Antoine G. · acme.atlassian.net*; **Test**
+   re-probes. You map `ORB → orbit`, `DOC → docs`,
    `INF → infra` (base branch `main` each), keep the default JQL and templates, and leave *Log
    work time* off.
 2. **Pick up (63).** `n` opens **New task** on *From a ticket*. Six tickets load (only the mapped
@@ -94,40 +100,70 @@ the filter, `⏎` selects, `⌘⏎` starts; `Esc` closes.
 ### 4.1 Connection & client — JI-2 (FRAN-29)
 
 - **FR-1 Module.** Domain `jira`; `src-tauri/src/jira/` holds `mod.rs` (model, settings,
-  persistence), `client.rs` (the `JiraClient` trait), `acli.rs` (`AcliClient`), `criteria.rs`
+  persistence), `client.rs` (the `JiraClient` trait), `rest.rs` (`RestClient`),
+  `credentials.rs` (the saved site, email and token), `criteria.rs`
   (FR-13), `brief.rs` (FR-14), `writes.rs` (FR-30–FR-36), `work.rs` (FR-20–FR-24) and
   `commands.rs`. Each child carries its own tests.
 - **FR-2 `JiraClient` trait.** Synchronous (no `tokio`, decision 2026-08-24), object-safe, with
   exactly: `whoami`, `projects`, `search(jql, max)`, `issue(idOrKey)`, `comments(id, max)`,
   `transitions(id)`, `transition(id, transitionId)`, `add_comment(id, body)`,
   `add_worklog(id, seconds, started)`, `changelog(id, since)`. Every core path talks to the trait;
-  tests use an in-memory fake. Nothing outside `acli.rs` knows the transport.
-- **FR-3 `AcliClient`.** Spawns `acli` through `process_util`'s login-shell PATH helper, argv
-  only, never a shell; stdin closed; timeout 15 s; stdout capped at 4 MiB (over →
-  `JIRA_OUTPUT_INVALID`); stderr ≤ 2 KiB, sanitised before it crosses IPC (decision 2026-08-04).
-  Francois stores **no secret**: authentication is `acli`'s own. Argv, JSON shapes and the site
-  selection are per `specs/research/jira-transport.md`, pinned by captured fixtures under
-  `src-tauri/src/jira/fixtures/`. Unknown JSON fields are ignored; a missing required field is
-  `JIRA_OUTPUT_INVALID`.
-- **FR-4 Connection state.** `jira_status` returns `JiraConnection`: `cli-missing` (no `acli`
-  on PATH) · `signed-out` (no usable login) · `connected` (site + user) · `error` (last probe
-  failed, with the error). The probe is cached for the process and re-run by `jira_test`, by
-  saving settings, and after any call that returns an auth failure.
-- **FR-5 Bounds.** At most one `acli` spawn per verb kind at a time; list and detail calls for a
+  tests use an in-memory fake. Nothing outside `rest.rs` knows the transport.
+- **FR-3 `RestClient` (decision 1, amended).** Jira Cloud REST **v3** over `ureq`, behind an
+  `Http` seam (tests replay fixtures through a fake HTTP layer and never reach a live site).
+  `https://<site>/rest/api/3/…`, `Authorization: Basic base64(email:token)`, `Accept:
+  application/json`; https only, **no redirects** (a redirect would carry the header elsewhere),
+  timeout 15 s, response bodies capped at 4 MiB (over → `JIRA_OUTPUT_INVALID`). Endpoints, per
+  research §3: `GET /myself` (probe), `POST /search/jql` (one page, `maxResults ≤ 50`; it carries
+  `isLast`, no total), `GET /issue/{id}?fields=*all`, `GET /issue/{id}/comment?orderBy=-created`,
+  `GET` / `POST /issue/{id}/transitions` (`{"transition":{"id"}}`, 204), `POST
+  /issue/{id}/comment` (body as ADF), `POST /issue/{id}/worklog` (`timeSpentSeconds`, `started`
+  as `yyyy-MM-dd'T'HH:mm:ss.SSSZ`, `comment` as ADF), `GET /project/search`, `GET
+  /issue/{id}/changelog`. Status mapping: no token → `JIRA_NOT_CONNECTED`; `401` →
+  `JIRA_NOT_CONNECTED` (*reconnect* — tokens expire); `404` (and `403`) on an issue →
+  `JIRA_TICKET_NOT_FOUND`; `400` on a search → `JIRA_JQL_INVALID { message }`; any refusal of a
+  write → `JIRA_WRITE_FAILED { kind, message }`; `429` / `5xx` / transport failure →
+  `JIRA_UNREACHABLE`. Jira's error text is sanitised and capped at 500 chars before it crosses
+  IPC; no URL, header or `ureq` error text ever does. Unknown JSON fields are ignored; a missing
+  required field is `JIRA_OUTPUT_INVALID`.
+- **FR-3b Credentials.** `jira_connect { site, email, token }` normalises the site (`acme` →
+  `acme.atlassian.net`; `https://` and a trailing `/` stripped; `http://`, a port, a path or a
+  non-hostname → `INVALID_INPUT { field: 'site' }`), checks `email` and `token` shape (`INVALID_INPUT
+  { field }`), then probes `GET /myself` **with the candidate credentials before saving anything**:
+  a refusal or an unreachable site returns the error and leaves the saved connection as it was.
+  On success the token is written to `<app config dir>/jira/<site>.token` with
+  `fs_util::write_user_only_file` (`0600` on unix, a user-only ACL on Windows), and `{ site,
+  email, tokenSavedAt }` to `<app config dir>/jira/connection.json`; a previous site's token file
+  is deleted. The token is **write-only across IPC**: it is never returned, emitted, logged or
+  put in an error, and it never reaches a session or a model. `jira_disconnect` deletes the token
+  file (site and email are kept, to prefill a reconnect). Both clear the list cache and replace
+  the cached probe.
+- **FR-4 Connection state.** `jira_status` returns `JiraConnection { transport: 'rest' }`:
+  `signed-out` (no token saved, or Jira refused it — then `tokenSavedAt` is present and `error`
+  says why) · `connected` (site + user) · `error` (last probe failed otherwise, with the error).
+  The probe is cached for the process and re-run by `jira_test`, by `jira_connect` /
+  `jira_disconnect`, by saving settings, and after any call that returns an auth failure.
+- **FR-5 Bounds.** At most one Jira request per verb kind at a time; list and detail calls for a
   stale request are dropped, never queued. Ticket text (summary, description, comments) never
   reaches a log line or diagnostics bundle — only keys and ids do.
 
 ### 4.2 Settings › Jira — JI-3 (FRAN-30)
 
 - **FR-6 Page.** Settings gains an **App › Jira** page (`SettingsPage` `'jira'`), beside
-  Accounts. It shows, in order: the connection card (FR-4, **Test**, and the sign-in hint per
-  `specs/research/jira-transport.md` when `signed-out` / `cli-missing`), *Projects ↔
+  Accounts. It shows, in order: the connection card (FR-4, FR-6b), *Projects ↔
   repositories*, *What "Pick up a ticket" lists*, *Branch and session names*, *Acceptance
   criteria*, *What Francois may write to Jira*. Edits save when a field is left (`jira_saveSettings`).
   The nav count is the number of mappings.
+- **FR-6b Connection card.** Connected: *Connected as <name>*, site · email · *token saved <date>*
+  · checked ago, with **Test**, **Replace token**, **Disconnect** and **Turn off** (FR-11b).
+  Otherwise a form: *Site* (prefilled with the saved one), *Email* (prefilled), *API token*
+  (a password field, always empty — the core never sends it back; cleared after every submit),
+  where to create an (unscoped) token, and **Connect**; Jira's refusal shows under the form.
+  **Disconnect** is offered whenever a token is saved (`tokenSavedAt`), connected or not. A saved token
+  Jira now refuses reads *Jira refused the saved token — it may have expired. Paste a new one.*
 - **FR-7 Persistence.** `JiraSettings` is one JSON file in the app data dir (`jira.json`,
-  decision 2026-08-17), written atomically. A missing file is the defaults (§5). The site is the
-  one `acli` is logged into; the file stores no credential.
+  decision 2026-08-17), written atomically. A missing file is the defaults (§5). It stores no
+  credential: the site, email and token are FR-3b's, in the app config dir.
 - **FR-8 Mapping.** A mapping is `{ jiraProjectKey, projectId, baseBranch? }`. One Jira project
   maps to at most one Francois project; one Francois project may receive several Jira projects.
   **Map a Jira project** lists `jira_projects` (keys the user can see) minus the mapped ones.
@@ -136,7 +172,8 @@ the filter, `⏎` selects, `⌘⏎` starts; `Esc` closes.
   *Deleting a row sweeps…*). Keys are validated `^[A-Z][A-Z0-9_]{0,49}$`.
 - **FR-9 JQL.** One string, default
   `assignee = currentUser() AND sprint in openSprints() AND statusCategory != Done`. The field
-  shows the result count of a dry run (`jira_list` with the draft, count only). An invalid JQL
+  shows the result count of a dry run (`jira_list` with the draft, count only; *50+* past one
+  page, REST carries no total). An invalid JQL
   saves nothing and shows Jira's message under the field (`JIRA_JQL_INVALID`).
 - **FR-10 Templates.** Branch template default `{type}/{key}-{slug}`; session name template
   default `{slug}`. Placeholders: `{key}` (the issue key, verbatim, e.g. `ORB-412`, `A_1-7`),
@@ -157,11 +194,11 @@ the filter, `⏎` selects, `⌘⏎` starts; `Esc` closes.
   writes use only the saved name (FR-33). The page states: *Every write is shown before it
   happens and posted as you. Francois never closes, deletes or reassigns tickets, and never
   edits a description.*
-- **FR-11b Disconnect.** Francois holds no credential, so **Disconnect** sets
-  `JiraSettings.enabled = false`: every Jira surface (segment, roster footer action, Ticket tab
-  writes, bridge) disappears and no `acli` call is made; mappings and options are kept. The card
-  then shows **Reconnect** and how to sign out of the transport itself, per
-  `specs/research/jira-transport.md`.
+- **FR-11b Turn off / Disconnect.** **Turn off** sets `JiraSettings.enabled = false`: every
+  Jira surface (segment, roster footer action, Ticket tab writes, bridge) disappears and no Jira
+  request is made; mappings, options and the saved token are kept, and the card shows **Turn
+  on**. **Disconnect** is FR-3b's `jira_disconnect`: it forgets the token, the state becomes
+  `signed-out` and the card shows the connect form; mappings and options are kept.
 - **FR-12 Criteria source (epic decision 4, §10.3).** `criteriaSource` is either
   `{ kind: 'section', heading }` (default, heading `Acceptance criteria`) or
   `{ kind: 'field', fieldId }` (a Jira custom field id, `customfield_\d+`). The page offers both;
@@ -316,7 +353,7 @@ cohorte link to it remains). Nothing in it is Jira text except the
   Settings switch and, per ticket, by its line in the modal; each is shown before it happens and
   runs only after an explicit click. No code path outside `writes.rs` calls a write method of
   `JiraClient` (enforced by a test that greps the core for `transition(`, `add_comment(`,
-  `add_worklog(` callers). Every write runs as the user `acli` is logged in as. (The only other
+  `add_worklog(` callers). Every write runs as the user whose API token is saved (FR-3b). (The only other
   caller kind `writes.rs` will ever accept is `jira-cohorte-bridge`'s stage mirror, which
   *replaces* these four for a cohorte-driven ticket and is configured in Settings, not clicked.)
 - **FR-31 Start transition.** Target = Settings' start status name (FR-11).
@@ -384,15 +421,20 @@ import type { AppError, JiraIssueId, JiraKey, ProjectId, SessionId, SessionMeta,
 // carries TicketRef; this file imports them and never redefines them.
 export type { JiraIssueId, JiraKey, TicketRef };
 
-export type JiraConnectionState = 'cli-missing' | 'signed-out' | 'connected' | 'error';
+export type JiraConnectionState = 'signed-out' | 'connected' | 'error';
 export interface JiraConnection {
   state: JiraConnectionState;
-  transport: 'acli';
-  site?: string;                                  // 'acme.atlassian.net'
+  transport: 'rest';
+  site?: string;                                  // 'acme.atlassian.net' — the saved site, connected or not
+  email?: string;                                 // the saved account email (not a secret)
+  tokenSavedAt?: number;                          // present ⇔ a token is saved; the token itself never crosses IPC
   user?: { accountId: string; displayName: string };
   checkedAt: number;
-  error?: AppError;                               // state === 'error'
+  error?: AppError;                               // state === 'error', or why a saved token was refused
 }
+
+/** `jira_connect` — the only payload that ever carries the API token, frontend → core, once. */
+export interface JiraConnectInput { site: string; email: string; token: string }
 
 export interface JiraProjectMapping {
   jiraProjectKey: string;                         // ^[A-Z][A-Z0-9_]{0,49}$
@@ -528,9 +570,8 @@ export type JiraEvent =
   | { type: 'report.failed'; sessionId: SessionId; ticketId: JiraIssueId; reason: 'busy' | 'noBlock' | 'malformed' };
 
 export type JiraErrorCode =
-  | 'JIRA_CLI_MISSING'        // acli not on the login-shell PATH
-  | 'JIRA_NOT_CONNECTED'      // acli has no usable login
-  | 'JIRA_UNREACHABLE'        // network / site down / timeout
+  | 'JIRA_NOT_CONNECTED'      // no API token saved, or Jira refused it (401)
+  | 'JIRA_UNREACHABLE'        // network / site down / timeout / 429 / 5xx
   | 'JIRA_JQL_INVALID'        // detail: { message }
   | 'JIRA_NO_MAPPING'         // list with zero mappings
   | 'JIRA_PROJECT_NOT_MAPPED' // detail: { projectKey }
@@ -545,11 +586,14 @@ export type JiraErrorCode =
 | `francois:jira:test` | `jira_test` | `void` → `JiraConnection` (re-probe) | — |
 | `francois:jira:settings` | `jira_settings` | `void` → `JiraSettings` | `INTERNAL` |
 | `francois:jira:saveSettings` | `jira_save_settings` | `JiraSettings` → `JiraSettings` | `INVALID_INPUT { field }`, `JIRA_JQL_INVALID`, `PROJECT_NOT_FOUND` |
-| `francois:jira:projects` | `jira_projects` | `void` → `JiraProjectRef[]` | `JIRA_CLI_MISSING`, `JIRA_NOT_CONNECTED`, `JIRA_UNREACHABLE` |
+| `francois:jira:connect` | `jira_connect` | `JiraConnectInput` → `JiraConnection` | `INVALID_INPUT { field }`, `JIRA_NOT_CONNECTED` (Jira refused the token), `JIRA_UNREACHABLE`, `INTERNAL` (token file not written); nothing is saved on any error (FR-3b) |
+| `francois:jira:disconnect` | `jira_disconnect` | `void` → `JiraConnection` (`signed-out`) | `INTERNAL` |
+| `francois:jira:projects` | `jira_projects` | `void` → `JiraProjectRef[]` | `JIRA_NOT_CONNECTED`, `JIRA_UNREACHABLE` |
 | `francois:jira:projectStatuses` | `jira_project_statuses` | `void` → `JiraStatusesData` | `JIRA_NO_MAPPING`, `JIRA_NOT_CONNECTED`, `JIRA_UNREACHABLE` |
-| `francois:jira:list` | `jira_list` | `JiraListInput` → `JiraListData` | `JIRA_NO_MAPPING`, `JIRA_JQL_INVALID`, `JIRA_CLI_MISSING`, `JIRA_NOT_CONNECTED`, `JIRA_UNREACHABLE`, `JIRA_OUTPUT_INVALID` |
+| `francois:jira:list` | `jira_list` | `JiraListInput` → `JiraListData` | `JIRA_NO_MAPPING`, `JIRA_JQL_INVALID`, `JIRA_NOT_CONNECTED`, `JIRA_UNREACHABLE`, `JIRA_OUTPUT_INVALID` |
 | `francois:jira:get` | `jira_get` | `JiraKeyInput` → `JiraTicketDetail` | `JIRA_TICKET_NOT_FOUND`, `JIRA_PROJECT_NOT_MAPPED`, `JIRA_UNREACHABLE`, `JIRA_NOT_CONNECTED`, `JIRA_OUTPUT_INVALID` |
 | `francois:jira:start` | `jira_start` | `JiraStartInput` → `JiraStartData` | `INVALID_INPUT { field }`, `JIRA_PROJECT_NOT_MAPPED`, every `session_create` / worktree error; Jira failures come back as `writes` results only |
+| `francois:jira:ticketSessions` | `jira_ticket_sessions` | `JiraTicketInput` → `SessionMeta[]` | — (JI-4 build note 5) |
 | `francois:jira:work` | `jira_work` | `JiraTicketInput` → `TicketWork` | `JIRA_TICKET_NOT_FOUND` (no record) |
 | `francois:jira:setCriterion` | `jira_set_criterion` | `SetCriterionInput` → `TicketWork` | `INVALID_INPUT`, `JIRA_TICKET_NOT_FOUND` |
 | `francois:jira:requestReport` | `jira_request_report` | `RequestReportInput` → `void` | `SESSION_NOT_FOUND`, `SESSION_BUSY`, `INVALID_INPUT` (no ticket) |
@@ -598,16 +642,17 @@ template rendering and status resolution are pure functions with unit tests in t
 | **Ticket deleted** | `jira_get` → `JIRA_TICKET_NOT_FOUND`. The session keeps `ticket`; the Ticket tab shows *ORB-412 no longer exists in Jira (or you lost access)*, keeps local checks and links, and disables every write. |
 | **Ticket moved to another project** | Jira resolves the old key to the new one; `jira_get` returns `movedTo`. Writes keep targeting `ticket.id`. The tab shows *Moved to NEW-9*. If the new project is unmapped, writes are disabled (`notMapped`) as above; `TicketRef.key` is not rewritten. |
 | **Project key with digits or `_`** (`A1`, `A_1`) | Keys validate against `^[A-Z][A-Z0-9_]{0,49}$`; `{key}` is used verbatim in branches (`_` and digits are valid in refs); `{slug}` never contains `_`. Roster/header render the key verbatim. |
-| `acli` not installed / logged out | `cli-missing` / `signed-out`: Settings shows the hint (per research doc); the segment shows the state + **Set up Jira**. |
+| No token / token refused or expired | `signed-out` (with `tokenSavedAt` and the error when Jira refused a saved token, `401`): Settings shows the connect form; the segment shows the state + **Set up Jira**. |
+| Rate limited | `429` → `JIRA_UNREACHABLE` *Jira is rate-limiting requests — try again in n s* (`Retry-After`); nothing is retried automatically. |
 | JQL invalid | `JIRA_JQL_INVALID` with Jira's message under the Settings field; the picker shows it with **Edit in Settings**. |
-| More than 50 results | First 50, `truncated: true`, footer *Showing 50 of 132 — narrow the query in Settings*. |
+| More than 50 results | First 50, `truncated: true`, footer *Showing the first 50 — narrow the query in Settings* (*Showing 50 of 132* only when Jira reports a total, which `POST /search/jql` does not); the Settings dry run reads *50+ results*. |
 | No criteria found | `criteria: []`; the tab says *No acceptance criteria found in <section "…" / field …>*; Hand back's summary omits `k / m`. |
 | Branch already checked out | session-worktree FR-5 applies (open the existing worktree, or edit the branch). Branch in use at create → `WORKTREE_BRANCH_IN_USE`, nothing written to Jira. |
 | Same ticket started twice in a race | Both sessions are created; the second start write is `skipped: already`. |
 | Session busy when Hand back opens | FR-37: no draft request; the field is empty and editable. |
 | Report block malformed or missing | `report.failed`; a one-line notice in the tab; no proposal changes. |
 | Brief over 64 KiB after editing | **Start** disabled, *Brief is too long (n KiB / 64)*. |
-| A WSL project | Worktree and session creation follow wsl-filesystem; `acli` runs on the host. |
+| A WSL project | Worktree and session creation follow wsl-filesystem; Jira requests are made by the core itself, on the host. |
 
 ## 8. Design brief
 
@@ -621,7 +666,8 @@ only for a session's own state. **Corrections to the mocks** are listed in the d
 
 ## 9. Acceptance criteria
 
-- [ ] With `acli` absent / logged out / logged in, Settings › Jira shows `cli-missing` / `signed-out` / *Connected as …*; Francois stores no credential (grep of `jira.json`). (FR-3, FR-4, FR-7) — JI-2/JI-3
+- [ ] With no token / a refused token / a good token, Settings › Jira shows the connect form / *Jira refused the saved token* / *Connected as …*; `jira.json` holds no credential and the token is only in the user-only `jira/<site>.token` (FR-3b, FR-4, FR-7) — JI-2/JI-3, FRAN-29 L8
+- [ ] `RestClient` sends each research §3 request (method, path, Basic header, body pinned by `rest/requests/*.json`) through a fake HTTP layer, and maps 401/404/400/429/transport to FR-3's codes; the start and hand-back transitions POST the transition **id** the workflow offers, and the worklog is written. (FR-3, FR-31–FR-35) — FRAN-29 L8
 - [ ] `jira_list` sends `(<jql>) AND project in (<mapped>) ORDER BY …` with max 50; a row of an unmapped project is dropped; no file is written. (FR-16, FR-39) — JI-2
 - [ ] `extract_criteria` returns the list under the configured heading, `[]` without one, and the custom field's lines when configured. (FR-13) — JI-2
 - [ ] The brief contains key line, summary, description, numbered criteria and ≤ 10 comments, ≤ 32 KiB, criteria never cut. (FR-14) — JI-2
@@ -636,6 +682,15 @@ only for a session's own state. **Corrections to the mocks** are listed in the d
 - [ ] Every §7 case named by the ticket (unmapped project, status not in workflow, Jira unreachable, ticket deleted or moved, key with digits or `_`) has a core test against the fake client. — JI-2/JI-8
 
 ## 10. Decisions (settled 2026-12-10, at the freeze)
+
+0. **Transport: REST v3 + API token (epic decision 1, FRAN-29 L8 amendment).** The research's
+   recommendation, taken after the first build proved its point: `acli` has no transition list
+   and no worklog, so FR-31/FR-32 were always skipped and FR-35 always failed. `RestClient`
+   (FR-3) replaces `AcliClient`, which is removed rather than kept as a fallback (keeping it
+   meant a second connection model, `cli-missing`, `JIRA_CLI_MISSING` and a transport switch for
+   a client that cannot do two of the four writes). The token is stored per FR-3b — the research
+   proposal (`multi-provider-endpoint` FR-2's user-only file), since no keychain crate is a
+   dependency.
 
 1. **Tickets live in Sessions (epic decision 2).** Roster + New task, no app-bar view. The New
    task segment becomes `From a ticket · Blank task · Orchestrator`: the mocks show two
@@ -656,9 +711,9 @@ only for a session's own state. **Corrections to the mocks** are listed in the d
    convention); mock 63's `feat/` on a Bug is corrected. **`{key}` keeps Jira's case**
    (`feat/ORB-412-…`, mock 64). A cohorte-driven ticket's branch is cohorte's own (lowercase,
    `jira-cohorte-bridge`).
-8. **Connection wording**: mock 66's *API token in the OS keychain* contradicts `acli` and
-   decision 2026-08-12 (no keychain); the card states what the transport reports, per
-   `specs/research/jira-transport.md`.
+8. **Connection wording**: mock 66's *API token in the OS keychain* is not what v1 does (no
+   keychain crate, decision 2026-08-12); the card says the token is saved for this user only on
+   this machine (FR-3b, FR-6b).
 9. **Writes target the issue id**, not the key, so a moved ticket is still written correctly.
 10. **Status names come from the workflows, not from English defaults.** The epic notes FRAN has
     neither *In Review* nor *Acceptance*, and this site's statuses are French (*À faire*): an
@@ -668,14 +723,14 @@ only for a session's own state. **Corrections to the mocks** are listed in the d
 11. **A short session name, editable in the modal** (mocks: `oauth-state-retry`), defaulting to
     the template; the branch's `{slug}` follows it. The bridge files the cohorte title as
     `"<KEY> <short name>"`, which fixes cohorte's immutable id.
-12. **Disconnect** cannot sign out of `acli` (Francois holds no credential): it turns the
-    integration off in Francois and says how to sign out of the transport (FR-11b).
+12. **Disconnect forgets the token; Turn off keeps it** (FR-11b) — two separate controls, since
+    Francois now holds the credential.
 
 ## 11. Traceability — FR → frame → ticket → test
 
 | FR | Frame | Ticket | Test |
 |---|---|---|---|
-| FR-1–FR-5 | 66 (connection card) | JI-2 FRAN-29 | core: fake `JiraClient`; `acli` argv/fixture parsers; bounds |
+| FR-1–FR-5 (incl. FR-3b) | 66 (connection card) | JI-2 FRAN-29 (+ L8 REST) | core: fake `JiraClient`; `RestClient` over a fake HTTP layer and the REST fixtures; credentials store; bounds |
 | FR-6–FR-12 (incl. FR-11b) | 66 | JI-3 FRAN-30 | core: settings round-trip, validation, template render, status preselection (unique-category / named / empty); front: settings-nav `'jira'`, Disconnect hides surfaces |
 | FR-13–FR-17 | 63 (detail pane) | JI-2 FRAN-29 | core: `extract_criteria`, brief, slug, JQL wrapper (pure) |
 | FR-18–FR-21 | 63 → 64 | JI-4 FRAN-31 | core: `jira_start` order + no-write-on-failure; `TicketRef` serde round-trip; branch suffix |
@@ -699,7 +754,39 @@ only for a session's own state. **Corrections to the mocks** are listed in the d
 
 ## Remediation
 
-(Empty until a review returns findings.)
+**Ship review of L0–L8, 2026-12-11** (adversarial review of `origin/main...jira/fran-29b-rest-transport`).
+The six invariants (writes gated in the core and only on a click, no guessed status, token never
+in the webview/logs/a model, unmapped projects never shown, ticket-less sessions unchanged, ticket
+text only in its own session) hold, with one gap, fixed:
+
+1. **BLOCKING, fixed in L7** — the write gate checked the mapping on the key stored at start, which
+   a move never rewrites, so a ticket moved to an unmapped project still got every hand-back write
+   (§7 *moved*). `writes.rs` now reads the issue the id names and gates on its live project
+   (`notMapped`); the same read stops `jira_start` trusting a webview id/key pair, and a deleted
+   ticket posts nothing on any line (§7 *deleted*). The Hand back dialog disables its lines from
+   `movedTo`. Tests: `a_ticket_moved_to_an_unmapped_project_gets_no_hand_back_write`,
+   `a_start_on_an_issue_of_an_unmapped_project_is_not_mapped`, `hand-back.test.ts` §7 moved.
+2. **Fixed in L6** — the evidence reader took the last assistant block anywhere after the report
+   prompt, so a prompt queued during the report turn had its reply read as the report. It now
+   stops at the next user block (`a_queued_turn_after_the_report_is_never_read_as_its_reply`).
+
+**Open, non-blocking — follow-ups:**
+- **FR-35 `activeMs` and FR-38 `TicketWork.pr` are not accumulated / persisted by the core yet**
+  (JI-7/JI-8 stacking note 1194): the worklog field starts empty, the header's *· 1h 05 active*
+  and the roster's `PR #n` never show. The acceptance rows for FR-35/FR-38 (§9, §11) are deferred
+  to a follow-up ticket.
+- The report send checks *busy* and then sends under a separate lock, so a turn starting in
+  between queues the report prompt (decision 2026-10-08 says never queued). Make `do_send` refuse
+  with `SESSION_BUSY` for a `Brief` source under the same lock.
+- A comment/worklog whose response is lost (15 s timeout) reads `JIRA_UNREACHABLE` and Retry may
+  post it twice; word the line *may have been posted — check Jira* or check before retrying.
+- The token file `<config>/jira/<site>.token` is user-only but readable by any session running as
+  that user (keychain follow-up; consider a default permission-guardrails deny on that path).
+- `jira_status`/`jira_test` do not check `settings.enabled` in the core (FR-11b is UI-enforced);
+  `francois sessions` (CLI) lists each session's `ticket.summary`/`url`; `jira-work.json` keeps
+  Jira's error text in `lastWrites[].error`; a superseded `jira_get` is shown as an error by the
+  Hand back dialog and a stuck loader by the Ticket tab; three commands take typed args that
+  reject instead of resolving to `Result` on a malformed payload.
 
 ## Build notes — JI-2 (FRAN-29), 2026-12-10
 
@@ -751,4 +838,443 @@ Decisions taken while building §4.1/§4.3. Notes 3, 4, 9 and 10 **change or nar
 15. **Criteria default heading stays `Acceptance criteria`** (the spec's one configurable
     string), so FRAN tickets need `Critères d'acceptation` set in Settings; a leading `[ ]` /
     `[x]` (also escaped) is read as a checkbox, per research §4.
+
+
+## Build notes — JI-3 (FRAN-30), 2026-12-10
+
+1. **Status pickers under `acli` (FR-11).** `acli` has no workflow/status endpoint (research §1),
+   so `jira_projectStatuses` offers the statuses **seen** on each mapped project's 100 most
+   recently updated issues (`project in (…) ORDER BY updated DESC`), per project, deduplicated,
+   ordered by category. Real names from that project, never an English default; a status no issue
+   has reached yet is missing until one does. The saved name is always offered even when absent
+   from the sample. Swapping the transport for a workflow read changes only this command.
+   Because the names are a sample, the picker labels a name *not seen in <KEY>* (not *not in*),
+   and the preselection is a claim about the sample — still only shown, then saved, never used
+   at runtime without the user seeing it.
+2. **Preselection runs in the frontend** (`features/jira/jira-settings.ts` `preselectStatuses`,
+   unit-tested), not the core: it needs the statuses read, and the core's save never calls Jira.
+   It fires once — the save that adds the first mapping (both statuses still empty) arms it, the
+   next statuses read applies it — and only if nothing was picked meanwhile.
+3. **Command names are the spec's** (`jira_settings`, `jira_save_settings`, `jira_projects`,
+   `jira_project_statuses`), not the ticket's working names (`jira_settings_get` /
+   `jira_settings_set`). `jira_save_settings` takes `{ settings }`.
+4. **Save validation (core, `jira/settings.rs`)**: FR-8 keys, one Francois project per Jira key
+   (`INVALID_INPUT { field: 'mappings' }`), unknown project → `PROJECT_NOT_FOUND`; base branch
+   blank → absent, whitespace refused; FR-9 the JQL must survive the wrapper locally
+   (`JIRA_JQL_INVALID`), and the page dry-runs it against Jira first when connected, saving
+   nothing on Jira's refusal; FR-10 unknown placeholders / unmatched braces / empty templates
+   refused (`{summary}` session name only); FR-12 heading non-empty, field id `customfield_\d+`.
+   A save clears the list cache and re-probes the connection unless Jira was just turned off.
+5. **Orphan sweep (FR-8)** happens on every read (`jira_settings` and every command that loads
+   the settings), against the live project registry; the file is rewritten on the next save.
+6. **Settings routing**: App › Jira is owned by the `accountsOpen` flag, like Accounts
+   (`settings-nav.ts` `isAppPage`). The nav count is the number of mappings.
+7. **One subscriber** to `francois://jira/event`: `initJiraFeed()` (`src/lib/jiraStore.ts`), called
+   from App's mount next to `initCohorteFeed`. It also reads the settings (no `acli` spawn); the
+   connection probe runs when the Settings page opens.
+8. **Unmap** is a direct `×` per row (the mock's `⋯` menu would hold only that one action).
+   Without a connection the *Map a Jira project* row takes a typed key instead of a list.
+9a. **Saves are serialised** (`serialSaves`, unit-tested): each edit is a function applied to
+    the latest stored settings, one save at a time, so a blur that fires two saves (leave a field
+    by clicking a switch) never writes one over the other, and the JQL save after its dry run
+    cannot clobber an edit made meanwhile.
+9b. **FR-5 / FR-11b on the new reads**: `jira_projects` and `jira_projectStatuses` run through
+    `Service` with a gate each; turned off ⇒ `JIRA_NOT_CONNECTED { disabled }` with no spawn. The
+    page reads the probe (`jira_status`) only when Jira is on. A save's re-probe is
+    `reprobe_if_idle`, so a burst of saves shares one `auth status`.
+9. **A transition write with no picked status** shows its switch off and disabled with *Pick a
+   status — this write stays off until one is chosen*; the stored boolean is kept.
+10. **Disconnect copy** (FR-11b): *Jira is turned off in Francois* + `acli jira auth logout`;
+    sign-in hint `acli jira auth login --web` for `cli-missing` / `signed-out`. Errors show the
+    `AppError.message` only, never its `detail`.
+11. **Not done in JI-3, deliberately:** template rendering lives in the frontend only
+    (`jira-settings.ts`, mirrors `slug.rs`) — §5/§11 place it in the core, but no core path needs
+    a rendered name yet (the modal passes `branch`/`sessionName` to `jira_start`); JI-4 adds a core
+    renderer if it must re-derive one. The FR-10 preview always uses `ORB-412 · OAuth state retry`
+    (the store keeps no last list until JI-5). The FR-12 field picker is a typed
+    `customfield_…` id, not a list from the client (the trait has no fields verb).
+12. **Departures from frame 66**: the mapping table edits in place (a project select and a
+    base-branch input where the frame draws text); unmap is `×` (note 8). Visual conformance was
+    checked against the 66 / L66 screenshots only — the page was not rendered in a running app.
+13. **Orphan sweep at startup** is safe: `project::load_projects` runs synchronously in
+    `.setup()`, before any IPC, so `initJiraFeed`'s read sees the loaded registry.
+
+
+## Build notes — JI-4 (FRAN-31), 2026-12-10
+
+1. **`jira_start`, not a widened `session_create`.** The ticket asks for `session_create` to take
+   `ticket` + `brief`; the frozen contract already chose `jira_start` (FR-18, §5), so
+   `session_create`'s wire is byte-identical and a session without a ticket is created exactly as
+   before. `ticket` reaches the session through the core-only `CreatePreset` (like the
+   orchestrator's `parentId`), stamped in `create_session_impl` and nowhere else.
+2. **Where it lives.** `jira_start` and `jira_ticket_sessions` are in
+   `session/commands/ticket.rs` (the `orchestrator_create` precedent); the validation and the
+   create → brief → write order are pure in `jira/start.rs` over three injected steps, and the
+   start write is in `jira/writes.rs` (FR-30). `jira` never names `session`, so no new
+   `jira <-> session` module cycle.
+3. **A brief that fails to send** returns that error and **skips the start write**: the session
+   exists (it is in the roster), but nothing started, so Jira is not told work began. A create
+   failure returns before any Jira call (tested). "Sent" means accepted by `do_send`: a failure
+   *after* it (the runtime's preflight, the child's spawn) surfaces as a session error on the
+   turn, after the start write ran; a preflight failure also leaves the brief out of the
+   transcript (`turn.rs` buffers the user block only once preflight passes) — the same as for any
+   first message today.
+4. **Project defaults applied** (FR-18 step 1): model (unless the modal chose one), effort,
+   permission mode, runtime, `allowGit`, account and response mode, from `project::session_seed`.
+   **A default profile is not applied** — resolving its system prompt and argv is the modal's job
+   today (projects FR-19); JI-5 can pass a profile once `JiraStartInput` carries one.
+5. **`jira_ticket_sessions { ticketId }` → `SessionMeta[]`** (additive verb, like `refresh?`):
+   the ticket names it `jira_ticket_sessions(key)`, but sessions are matched on `ticket.id`
+   (Jira's stable id, §7 *moved*), oldest first, derived from the live engine — nothing persisted.
+6. **`jira-work.json` / `TicketWork` (FR-20) is not created yet.** Nothing in JI-4 reads it, and
+   its contents (criteria checks, `activeMs`, `lastWrites`) are JI-7/JI-8's; the session list it
+   would hold is derived (note 5). `jira_work` lands with the record. The confidentiality test
+   (`the_module_neither_logs_nor_writes_files`) will need `work.rs` exempted like `settings.rs`.
+7. **The brief is sent with a new `SendSource::Brief`**: raw like `Skill` (an edited brief that
+   starts with `/model` is a message, not a command) but asking no runtime capability, so Claude
+   Code, Codex, Grok and endpoint sessions all receive it through the same `do_send` →
+   `begin_turn` path as a typed first message (user block buffered, persisted, `message.user`).
+8. **Start write (FR-31/FR-33) under `acli`**: the current status is read (`issue`), *already*
+   there ⇒ `skipped/already`; the offered transitions are matched by name ⇒ `notInWorkflow` when
+   absent. `acli` cannot list transitions (JI-2 note 3), so the **saved name is passed as is** —
+   `acli` transitions by exact status name, nothing is mapped to a "closest" one — and Jira's
+   refusal comes back `failed`. Disabled / unticked / Jira off ⇒ `skipped/disabled`, no status ⇒
+   `skipped/noStatus`, both with no `acli` call. JI-8 owns the rest of `writes.rs`.
+9. **Templates stay in the frontend** (JI-3 note 11): the modal sends the rendered `branch` and
+   `sessionName`, which the core re-validates (branch: `git check-ref-format --branch` rules + no
+   leading `-`; name 1–60 chars). FR-21's `-2`/`-3` default is `nextTicketBranch` in
+   `features/jira/jira-settings.ts` (unit-tested) for JI-5's modal to use. A branch that exists is
+   reused, one checked out elsewhere is `WORKTREE_BRANCH_IN_USE` — unchanged session-worktree FR-5.
+10. **Argv unchanged without a ticket**: `spawn.rs`, `child_env.rs` and every adapter's args are
+    untouched; their existing argv tests still pass. A ticket only adds the `ticket` key to the
+    session record and to `session.meta`.
+11. **Open: Grok passes the prompt as argv** (`-p <PROMPT>`). Windows caps a whole command line
+    at 32,767 characters (≈ 8K if `grok` resolves to a `.cmd` shim run through `cmd.exe`), so a
+    long brief — even one at FR-14's 32 KiB default cap — can fail the Grok turn's spawn. It shows
+    as a session error on the first turn after `jira_start` returned (note 3), not as a refused
+    start. Pre-existing for any long Grok message; the fix (prompt via file/stdin) is an adapter
+    change outside this ticket. Claude Code, Codex and endpoint sessions are not affected.
+12. **The start write runs outside the FR-5 per-verb gates** and synchronously inside
+    `jira_start`: up to two `acli` calls (`view`, then `transition`; 15 s timeout each) after the
+    session is already live and its brief sent. JI-5's modal should treat `jira_start` as
+    possibly slow and show the session as soon as its `session.meta` arrives.
+13. **Unverified against a live `acli`**: the start write targets the numeric issue id
+    (decision 9) as `--key=<id>` and `view <id>`; the research doc only shows keys. `jira_get`
+    already passes the id to `comment list --key` (JI-2), so this is the same assumption —
+    re-capture before relying on it; a refusal comes back as a `failed` write, never as a lost
+    session.
+
+
+
+## Build notes — JI-5 (FRAN-32), 2026-12-10
+
+Frontend only: no Rust, no contract change beyond the invoke wrapper `jiraGet` the contract
+already named (`jira_get`, FR-17).
+
+1. **The frozen spec beats the ticket text**, as in JI-2..JI-4: three segments
+   `From a ticket · Blank task · Orchestrator` (§10.1), **no** *Assigned to me / Open sprint /
+   Recently viewed* scopes (§10.6, one JQL, client filter), **one** start-write switch (§10.5).
+   The ticket's "mapping ticket → `SessionCreateInput`" is ticket → `JiraStartInput`
+   (`startInput`, JI-4 note 1): `session_create`'s wire is unchanged.
+2. **The write seam.** The start write is data — `startWritePlan(settings, detail)` decides shown /
+   disabled / default — and the only way it leaves the modal is `JiraStartInput.startTransition`,
+   which is `true` only when the row is shown, enabled **and** ticked (tested). The core's
+   `jira_start` → `writes.rs` (JI-4, owned by JI-8) is the single seam; the modal never calls a
+   write verb. Nothing in `writes.rs` was touched.
+3. **Under `acli` the preview is `available: false` with no reason** (JI-2 note 3) while the core
+   still transitions by the saved name (JI-4 note 8), so only `reason: 'notInWorkflow'` disables
+   the switch (*FRAN has no "In Review" — skipped*); `already` shows it **off** (FR-21). Settings'
+   write off or no status picked ⇒ the row is not drawn.
+4. **Segment state** (`jiraSegmentState`): Jira off / unhydrated ⇒ the segment is not rendered
+   (FR-11b); `cli-missing` / `signed-out` / `error` / no mapping ⇒ the state line + **Set up Jira**.
+   The modal calls `hydrateJira()` on open — nothing else probes the connection at app start.
+   The default is fixed once the probe answers, so the body never flips under the user. The
+   last-used segment is window chrome (`localStorage` `francois.newTask.segment`); a settings
+   carry-over (*New session from these*) always opens on *Blank task*.
+5. **Set up Jira / Edit in Settings** close the modal and park a request
+   (`features/jira/settings-request.ts`, the cohorte precedent): `setAccountsOpen(true)` alone
+   lands on Accounts.
+6. **Filter** (`filterTickets`): every whitespace token must prefix-match the key or a summary
+   word (words split on non-letters, so `config.retry.maxAttempts` holds `retry`). Type and status
+   are not searchable.
+7. **"Already worked" line** (`workedLine`): live (non-terminal) sessions matched on `ticket.id`; a
+   session waiting on you wins over a running one; `running` counts from `startedAt`, the others
+   from `lastActivityAt`. The line carries the session's state colour — the only colour in a row.
+8. **Keyboard**: the cursor is not the selection. `↑/↓` move the cursor and `⏎` selects (fires
+   `jira_get`) **only from the filter or the list** (`listKey` scope); anywhere else — the brief,
+   the switch, the model menu, a segment tab — those keys stay the control's own. `/` focuses the
+   filter from anywhere but a text field, `⌘⏎` starts, `Esc` closes. Re-selecting the loaded
+   ticket keeps its edited draft; selecting another resets the model override. A `jira_get` answer for a key no
+   longer selected, and any `superseded` error (JI-2 note 10), are dropped.
+9. **Start** (`jira_start` can take ~30 s after the session is live, JI-4 note 12): the modal
+   hands the session over (`onCreated` + close) as soon as its `session.meta` lands in the store
+   (`upsertSession` appends an unknown id) — matched on `ticket.id`, not in the roster before the
+   click — and the call runs on. A failed
+   start write then arrives as an error toast (*Session started, but ORB-412 was not moved in
+   Jira — …*). **Retry** for that write is JI-8's (no retry verb in the contract yet).
+10. **Model**: the picker loads the project's default account's catalog and starts on the project
+    default; `modelId` is sent only when changed (the core applies the default otherwise).
+    The profile, effort, permissions etc. are the project defaults the core applies (JI-4 note 4).
+11. **Brief** is measured in UTF-8 bytes against 64 KiB (§7 *Brief over 64 KiB*); the short name
+    1–60 chars; the branch through session-worktree's `isValidBranchName`. Editing the short name
+    re-renders `{slug}` in the branch until the branch is edited by hand.
+12. **List rows carry no sprint or points** today (JI-2 note 14): line 3 renders what is present
+    (`orbit` alone). `jiraStore.lastListCount` keeps the last list's row count for JI-6's footer
+    (§10.4), memory only.
+13. **Components**: `TicketKey` and `TicketRow` in `src/features/jira/` (design brief). The modal
+    is 1040 wide on *From a ticket* (frame 63), 640 otherwise.
+14. **Cross-feature imports** (warn-level ratchet): `jira → sessions` for `ModelPicker`,
+    `isStartChord` and `isValidBranchName`, `sessions → jira` for the body. Moving `ModelPicker`
+    to `src/ui/` would clear the first; not done here.
+15. **Opening on a ticket** (FR-21 / FR-25 footer / FR-25d): `requestTicketTask(key?)`
+    (`features/jira/ticket-task-request.ts`) parks the request and opens New task; the dialog
+    takes it once on mount, opens on *From a ticket* and fetches that key's detail. JI-6 / JI-7
+    call it — they need not touch `NewTaskDialog.tsx`.
+16. **FR-21 branch**: a ticket already worked (any session with that `ticket.id` and a worktree)
+    defaults to the oldest session's branch + `-2` (`-3`, …, `nextTicketBranch`, skipping every
+    branch a session holds); that branch does not follow the short name.
+17. **List errors** name their cause (`listErrorLine`): only an unreachable Jira reads *Couldn't
+    reach <site>*; a refused JQL / no mapping / not connected say so, with **Edit in Settings**.
+    A probe that fails outright becomes the `error` state, never an endless *Checking…*.
+18. **Not verified in a running app**: the layout was checked against the 63 screenshot only;
+    L63 and the two component frames were not fetched — light relies on tokens alone. The list
+    pane shrinks to 260 px so the 720 px minimum window still fits (the panel clamps to the
+    viewport).
+
+## Build notes — JI-6 (FRAN-33), 2026-12-10
+
+Frontend only: no Rust, no contract change.
+
+1. **"Unchanged when Jira is not connected" — the gate** (`rosterTicketMode`,
+   `features/jira/ticket-roster.ts`, unit-tested): the *No ticket* mention, the **Pick up a
+   ticket** footer and its palette command show only when Jira is on (FR-11b) **and** has at
+   least one mapping **and** no probe that ran says anything but `connected`. An unprobed
+   connection counts as connected (nothing probes at start, JI-3 note 7; a mapping exists only
+   because the user connected once). Settings default to `enabled: true` with no mapping, so a
+   fresh install's roster is pixel-identical to before. A session that **carries** `ticket`
+   still shows its key, header chip and brief whatever the gate says — the ticket is that
+   session's identity (FR-19), not a Jira surface.
+2. **Placement** (`features/sessions/ticket-placement.ts`, unit-tested) runs on the output of
+   the orchestrator placement and reads band/tier from node membership. The lead is the oldest
+   live session (`startedAt`, the core's own *oldest first* key in `ticket_session_ids`), else
+   the oldest; others nest under it (oldest first) only inside its painted list. A row already
+   nested under an orchestrator stays there. The lead is judged against the unfiltered list.
+   A ticket whose session waits on you is in NEEDS YOU as that session's own keyed row (its
+   Allow / Deny intact) — the group is never moved as a whole (decision 2026-08-20).
+3. **Row shapes**: a keyed row (lead, or a sibling in another band) reads `Ticket key` +
+   summary, second line `<session> · <activity>`; a **nested** sibling reads as a plain row
+   (name + activity, no chip), as frame 64 draws `regression-test`. The approval card keeps its
+   lines and adds the session name under a keyed head; it does **not** take a *No ticket* line
+   (its own lines already say what it asks). Orchestrator rows never say *No ticket* (an
+   orchestrator is not a task on a ticket).
+4. **Settled second line** (`ticketSecondLine`): reads `TicketWork` from `jiraStore.work`
+   (hydrated/updated from JI-7 on). *Handed back* needs JI-8's `lastWrites` and takes the status
+   name from Settings' hand-back status (the write targets exactly that name, FR-33); absent
+   data falls through to today's line. The header pill appends `· 1 h 05 active` only once
+   `activeMs > 0` (JI-8's FR-35); until then it is today's pill.
+5. **Footer**: a row above the existing strip (Agents · MCP · Skills · Flows · Profiles stays),
+   *+ Pick up a ticket* with `n for you` from `lastListCount` (absent until the picker ran,
+   §10.4). It and the palette command call `requestTicketTask()` (JI-5 note 15).
+6. **`'ticket'` joins `SESSION_PANEL_TABS` first** here (FR-29b) so the header chip can open
+   it; the section registers with JI-7. Until then the panel falls back to its first section.
+7. **FR-25c / FR-25d** (in §11's JI-6 row, not in the ticket's list) are done: the brief block is
+   positional (`briefBlockId`: the first user block of a ticket session, **only while the
+   transcript's start is held** — with older pages still on disk no block is called the brief);
+   the turn head reads `Brief · <KEY>`, body clamped to 3 lines with an expander. The settings
+   sheet's FIXED AT SPAWN leads with `ticket  ORB-412 · <summary>`, and *New session from these*
+   on a ticket session closes the sheet and calls `requestTicketTask(key)` (FR-21 path).
+8. **Not verified in a running app**: checked against the 64 / L64 screenshots only; nothing
+   was rendered, so FRAN-33's *conforme aux frames 64 / L64* is unverified.
+
+## Build notes — JI-7 (FRAN-34), 2026-12-10
+
+1. **`jira/work.rs` is the record** (FR-20): `jira-work.json`, one `TicketWork` per issue id,
+   loaded lazily, written atomically after a mutation that changed something; exempted with
+   `settings.rs` in the confidentiality test. Created by `jira_start` right after the session
+   (before the brief, so a brief that fails still leaves it), and lazily by `jira_work` for a
+   ticket session that predates JI-7. Dropped with its last session (`session_remove`).
+   `sessionIds` is re-derived from the live engine on every `jira_work` (JI-4 note 5).
+   An unreadable file loads as empty rather than refusing every Jira surface.
+2. **Criteria reach the record only through `jira_get`** (FR-18 makes no Jira call): every
+   successful `jira_get` re-aligns the record by text (`align_criteria`: a check — and a
+   proposal — survives only on an item whose text is unchanged; identical texts keep independent
+   checks) and emits `work.update`. So the tab can show known criteria while Jira is unreachable.
+3. **FR-39 / persistence**: checks persist; **proposals are memory only** (the file must hold
+   ids, keys, session ids, check state and criteria strings only — evidence is none of those).
+   A restart keeps every tick and drops pending proposals.
+4. **Only a click ticks** (FR-26): `jira_set_criterion` is the only path that sets `checked`;
+   `apply_proposals` never touches it (tested, core and front). The tab's three states —
+   `confirmed` (ticked), `proposed` (unticked + a `met` proposal, shows **Tick**), `unchecked` —
+   and the `n / m` counter count ticks only.
+5. **Ask for evidence** (FR-27, `handBack: false` only — `true` is JI-8's FR-37 and is refused
+   `INVALID_INPUT { field: 'handBack' }` for now): refused `SESSION_BUSY` while a turn runs (never
+   queued), `INVALID_INPUT` without known criteria. The core sends `report::prompt` (raw, like
+   the brief) and parks the request keyed by session + the prompt's block id
+   (`session/ticket_report.rs`). Every turn end already passes through
+   `orchestrator_pump::on_child_progress`; that is the one seam the hook sits on. A request is
+   settled by the first progress call after its own user block is buffered and the session is
+   no longer busy; it reads the last assistant block **after** that user block, so an earlier
+   reply is never taken for it. `jira::report_arrived` parses (last ```` ```francois-criteria ````
+   block, ≤ 32 items, evidence cut to 500 chars, out-of-range indices dropped, a later item for an
+   index wins) and emits `report` + `work.update`, or `report.failed { noBlock | malformed }`.
+   Known gap: a report turn whose preflight fails never buffers its user block, so its request
+   stays parked (memory only) until the next request on that session or its removal.
+6. **The prompt is visible** in the transcript as a user message (it is a real turn).
+7. **Pull request line** reads `TicketWork.pr` (FR-38, JI-8) when set, else the PR open on this
+   session's own branch through the Changes card's `useSessionPull` (`gh`, polled while the tab
+   is open; no `gh` ⇒ *none yet*).
+8. **Jira unreachable / ticket deleted / unmapped**: the header shows one *Not refreshed — …*
+   line (`refreshErrorLine`), comments say *Comments not refreshed*, and the criteria, checks
+   and links (all local) stay. A `superseded` read is dropped.
+9a. **Ask for evidence** is disabled only while the session's turn runs; a re-ask re-parks (so
+    a request lost to a failed preflight never leaves the button dead).
+9b. **Work records are hydrated once per ticket per app run** from the roster
+    (`hydrateTicketWork` / `ticketIdsToHydrate`, §6) so the settled rows' *n / m · ready to hand
+    back* line and the tab badge hold before any Ticket tab is opened; later changes arrive as
+    `work.update`.
+9. **Hand back seam** (`features/jira/hand-back-request.ts`): `requestHandBack({ ticketId, key,
+   sessionId })` → the listener JI-8's modal registers with `onHandBackRequest`. With no listener
+   (this branch) the button toasts *Hand back is not available in this build yet.* The button is
+   always enabled and turns primary when `n == m` (never with no criteria). With Jira turned off
+   (FR-11b) the footer is not drawn; the local criteria and links still are.
+10. **FR-29b default tab**: the first time a ticket session's panel renders in this app run
+    (memory-only set; the panel only renders while open, so this never opens a closed panel), the
+    panel switches to Ticket through the ordinary tab setter — which also persists `ticket` as
+    the global last tab; a session without a ticket then falls back to the first section.
+11. **Merge point with JI-8**: JI-8 adds `lastWrites`/`activeMs`/`pr` updates and FR-37's
+    `handBack: true` to the same `work.rs` / `jira_request_report` — expect a conflict there.
+12. **Not verified in a running app**: layout checked against the 64 and L64 screenshots only
+    (L64 adds no colour beyond tokens); nothing was rendered.
+
+## Build notes — JI-8 (FRAN-35), 2026-12-10
+
+1. **Core (`jira/writes.rs`)**: `hand_back_transition`, `comment`, `worklog`, plus `hand_back`
+   running them in the fixed order transition → comment → worklog with no early return (a failed
+   line never stops the next, nothing rolled back). Each write is gated **in the core** before any
+   client call: Jira off or its Settings switch off ⇒ `skipped/disabled`; the key's project no
+   longer mapped ⇒ `skipped/notMapped`; no hand-back status ⇒ `skipped/noStatus`. Start and
+   hand-back transitions share one FR-33 resolver, so a retried transition that already landed
+   reads `skipped/already` (idempotent). FR-30's grep test scans every production slice of
+   `src-tauri/src` for `.transition(` / `.add_comment(` / `.add_worklog(` outside `writes.rs`.
+2. **The PR link is composed by the modal, not the core** (FR-34 departure). The contract carries
+   no PR URL, and FRAN-35 requires *the comment shown is exactly the one posted*: the modal
+   appends `Pull request: <url>` (`composeComment`, unless the body already holds it) before
+   sending, shows it under the field (`+ Pull request: …`) and, after the run, the exact posted
+   body; the core posts the body byte for byte (tested against the fake's captured body).
+3. **`jira_hand_back`** lives in `session/commands/ticket.rs` beside `jira_start` (`jira` never
+   names `session`): it writes only to the session's own `ticket` — a `ticketId` that is not that
+   session's is `INVALID_INPUT { field: 'ticketId' }`, an unknown session `SESSION_NOT_FOUND`;
+   an empty / over-16 KiB comment or a worklog under 60 s is `INVALID_INPUT { field }` before any
+   write. **Retry** is the same verb with one line (no new contract). A session cannot reach this
+   verb: it is only invoked from the modal's click.
+4. **PR line (FR-36.1)**: `create-pr.ts` reused; it gains an optional `{ titlePrefix }` so the title
+   starts with `<KEY>: ` (Figma 65) — without it the prompt is byte-identical (tested), so the
+   Changes panel and the palette are unchanged. `requestCreatePr` resolves on accept, so the modal
+   waits on the sessions store (`waitSettled`: busy → idle, or a 3 s grace if it never turns busy),
+   then FR-38 is `github_list_pulls { state: 'all' }` filtered on `head === branch` client-side
+   (the core has no `--head` filter). A busy session fails the line *<session> is busy — Retry*
+   without sending.
+5. **Not built here — `TicketWork` / `jira-work.json` / `jira_work` / `activeMs` (FR-20, FR-35) and
+   `lastWrites`**: JI-7 (parallel) owns the record, and two `work.rs` would collide. Consequences:
+   the worklog line has no default (*Log time on <KEY>*, typed as `1h 05m`), the summary line
+   shows only `s sessions · f files +a −d` (criteria `k / m` and commits have no source on this
+   branch), and hand-back results are not persisted, so JI-6's *Handed back · <status> · PR #n*
+   line has nothing to read yet. Whoever lands `TicketWork` should record `JiraHandBackData.writes`
+   into `lastWrites` in `jira_hand_back`.
+6. **Draft comment (FR-37)**: on open, an idle session is asked through `jira_request_report
+   { handBack: true }` (wrapper `jiraRequestReport`; **the verb is JI-7's and does not exist on
+   this branch**, so it currently fails and the field reads *No draft from the session — write
+   the comment yourself*). `report.handBackDraft` / `report.failed` land in
+   `jiraStore.handBackDrafts` (the one event router); a draft older than the opening is ignored;
+   *Write it yourself* drops the pending one. Busy ⇒ refused in place, never auto-sent.
+7. **Entry point**: `requestHandBack(sessionId)` (`features/jira/hand-back-request.ts`) is the one
+   way in; `HandBackHost` is mounted once in `App`. JI-7's Ticket tab footer calls it. Interim:
+   a `<KEY> · Hand back <KEY>…` row under the session panel's tab strip for a ticket session while
+   Jira is on (remove it once the Ticket tab lands).
+8. **Start-write Retry (JI-5 note 9)** is not wired: the start toast still has no Retry. The core
+   seam exists (`writes::start_transition`) but no verb re-runs it alone; add one (or a
+   `startTransition` line on `jira_hand_back`) with the contract owner.
+9. **Unverified against a live `acli`**: `add_worklog` is always `JIRA_WRITE_FAILED` under `acli`
+   (JI-2 note 3), so the worklog line fails until the transport changes; the comment goes through
+   `--body=<text>` as argv — a 16 KiB multi-line body is untested on Windows when `acli` resolves
+   to a `.cmd` shim (≈ 8K command-line cap).
+10. **Cross-feature import** (warn-level ratchet): `jira → diff` for `requestCreatePr`, as FR-36
+    requires reuse "as is". Layout checked against the 65 screenshot only (L65 not fetched; light
+    relies on tokens); not rendered in a running app.
+11. **Modal state rules**: the switches take their defaults once the ticket and PR reads settle
+    (**Hand back** stays disabled until then), and a switch the user moved is never re-ticked by a
+    later read (`mergeTicks`). The modal stays dismissible while the PR line waits on the session
+    (which may park on an approval — the line then reads *<session> is waiting on you*); a modal
+    dismissed mid-run sends no Jira line. A closed, unmerged PR does not count as existing. Only a
+    comment Jira accepted is shown as posted; before the click, a PR line that will run shows
+    *+ Pull request: <url> — appended once the PR exists* under the field.
+
+## Build notes — stacking JI-7 and JI-8 (FRAN-34 + FRAN-35), 2026-12-10
+
+JI-7 and JI-8 were built side by side off JI-5; the stack puts JI-8 on top of JI-7 and wires the
+seams each left for the other.
+
+1. **One entry point** (supersedes JI-7 note 9 and JI-8 note 7): `requestHandBack({ ticketId,
+   key, sessionId })` (`features/jira/hand-back-request.ts`) opens the Hand back modal on that
+   session — it sets the store `HandBackHost` reads. The listener seam (`onHandBackRequest`), the
+   *not available in this build* toast and JI-8's interim `<KEY> · Hand back <KEY>…` row under the
+   session panel's tab strip are gone: the Ticket tab's footer is the way in.
+2. **`lastWrites`** (closes JI-8 note 5's hand-over): `jira_hand_back` records its results into
+   the ticket's `TicketWork.lastWrites` (`WorkStore::record_writes`) and emits `work.update`, so
+   JI-6's *Handed back · <status>* roster line has its source. The latest result **per write
+   kind** is kept: a one-line Retry replaces that line's result and leaves the others. A ticket
+   with no record writes nothing there. `activeMs` and `pr` stay at their defaults — still open.
+3. **FR-37 draft** (supersedes JI-7 note 5's refusal of `handBack: true` and JI-8 note 6's
+   *the verb does not exist*): `jira_request_report { handBack: true }` sends
+   `report::prompt_with_hand_back` — the criteria turn plus a ```` ```francois-handback ````
+   block, or the draft request alone when no criteria are known yet — and parks the request with
+   `hand_back`. On settle, `report::settle` reads the draft (last block, trimmed, ≤ 16 KiB on a
+   char boundary) into `report.handBackDraft`; a missing or bad criteria block then costs only the
+   proposals, and `report.failed` fires only when neither arrived. Busy is still refused in place,
+   never queued. A ticket with no work record refuses with `INVALID_INPUT` (the modal reads that
+   as *no draft*). Known rough edge: `report` / `report.failed` carry no `handBack` flag, so a
+   hand-back draft turn also updates the Ticket tab's *Ask for evidence* notice.
+
+## Build notes — FRAN-29 L8 (REST transport), 2026-12-11
+
+Decision 1 recorded as **REST v3 + API token** (§10.0, FR-3, FR-3b). This supersedes JI-2 notes
+1–5, the `acli` parts of JI-3 note 1 and JI-4 note 8, and JI-8 note 9: wherever an earlier note
+says *under `acli`*, read the REST behaviour below.
+
+1. **`AcliClient` is removed**, not kept as a fallback: a client that cannot list transitions or
+   log work would have cost a second connection model, `cli-missing`, `JIRA_CLI_MISSING` and a
+   transport switch. `ConnectionState` loses `cli-missing`, `Transport` is `'rest'`, and
+   `JIRA_CLI_MISSING` leaves `ErrorCode` (core + `contract/error-code.ts`). The logged-out `acli`
+   captures stay under `tests/fixtures/jira/acli/` as the research's evidence.
+2. **FR-2 `transition(id, transitionId)`** as the spec always said: `writes.rs` resolves the
+   saved status name against `transitions(id)` (same case-insensitive match as the preview in
+   `status.rs`) and posts the matched transition's **id**. A transitions list that cannot be read
+   now fails the write (`failed`), where `acli` passed the name through. `RestClient` refuses a
+   non-numeric transition id before any request.
+3. **Write errors**: `RestClient` only knows "a write"; `writes.rs` rewrites
+   `JIRA_WRITE_FAILED.detail.kind` to the line's kind (`startTransition`, …) and keeps Jira's
+   message.
+4. **Comment and worklog bodies**: text → ADF as paragraphs (blank lines) with hard breaks
+   (single newlines); Markdown stays literal, so Jira shows exactly what the user approved. The
+   worklog carries the fixed comment *Session Francois* (research `requests/worklog_create.json`),
+   and `started` is sent in UTC (`…000+0000`).
+5. **Search** has no `total` on `POST /search/jql`: `JiraListData.total` is the rows returned and
+   `truncated` comes from `isLast: false`, so the footer reads *Showing 50* without *of 132* —
+   a count needs `POST /search/approximate-count`, a follow-up.
+6. **Status pickers (FR-11)** still sample statuses from recent issues (JI-3 note 1): the trait
+   gained no workflow read. `GET /project/{key}/statuses` would replace the sample — follow-up.
+7. **`changelog`** (for `jira-cohorte-bridge`) is `GET /issue/{id}/changelog`, paged ≤ 10 × 100,
+   filtered to `created ≥ since`; its test fixture is hand-written (none was captured).
+8. **Credentials load** in `.setup()` (`jira::load_credentials`, two small file reads, no request).
+   `jira_connect` probes with the candidate credentials **outside** the FR-5 gates and saves only
+   on success; connect/disconnect replace the cached probe and clear the list cache.
+9. **Unverified envelopes** (research §1/§5): the REST fixtures' values are live but their
+   envelopes were not re-captured; `json.rs` stays tolerant. Re-capture with one authenticated
+   `curl -u email:token` per call before tightening anything.
+10. **Scoped API tokens** (gateway `api.atlassian.com/ex/jira/{cloudId}`) are not supported in
+    v1: such a token gets `401` on the site URL and reads as *refused*. Open question for a
+    follow-up (store the `cloudId`, retry through the gateway on `401`).
+11. **Settings › Jira card** (frontend): *Disconnect* (forget the token) and *Turn off*
+    (`enabled: false`, FR-11b) are separate controls; the API-token page URL is shown as text
+    (no external-link helper exists in the app).
 

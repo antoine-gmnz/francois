@@ -20,6 +20,7 @@ spike. Re-capture with one authenticated `curl -u email:token` per call before f
 | `comments_one.json`, `comment_create_response.json` | `GET …/comment`, `POST …/comment` (201) | **Reconstructed.** No comment was written during the spike. |
 | `myself.json` | `GET /rest/api/3/myself` (auth probe) | Reconstructed, anonymised. |
 | `error_issue_not_found.json` | 404 from `GET /issue/{key}` | Reconstructed. |
+| *(none)* changelog | `GET /rest/api/3/issue/{id}/changelog` | **Not captured.** `rest_tests.rs` uses a hand-written body (FRAN-29 L8). |
 | `requests/*.json` | request bodies: search, transition (`POST …/transitions`, 204), comment (`POST …/comment`, 201), worklog (`POST …/worklog`, 201) | Written for the epic's four writes. Status codes unverified. |
 
 Anonymisation: every account id is `557058:00000000-0000-0000-0000-00000000000N`, names are
@@ -32,6 +33,9 @@ and `"Task"` from the project-statuses endpoint. Status names are the workflow's
 type/status **ids**, never on display names.
 
 ## `acli/` — real `acli` 1.3.42-stable captures (Windows, **not authenticated**)
+
+Kept as the research's evidence only: `AcliClient` was removed when REST became the transport
+(FRAN-29 L8), so no test reads these any more.
 
 Captured verbatim from `acli.exe` downloaded on 2026-12-10. With no Jira session on the
 machine, only the logged-out behaviour could be recorded.
