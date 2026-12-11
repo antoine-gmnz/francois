@@ -371,6 +371,9 @@ pub struct TicketList {
     pub features: Vec<(String, Value)>,
     /// `has_controls` of the list document.
     pub controls: bool,
+    /// cohorte-lisible CL-8: `feature.spec` per ticket, resolved by `poller::fetch_list`
+    /// before the state lock is taken (it stats the disk). Empty = none known.
+    pub specs: std::collections::HashMap<String, String>,
 }
 
 pub fn parse_ticket_list(stdout: &str) -> Result<TicketList, AppError> {
@@ -392,6 +395,7 @@ pub fn parse_ticket_list(stdout: &str) -> Result<TicketList, AppError> {
         tickets,
         features,
         controls: has_controls(&doc),
+        specs: Default::default(),
     })
 }
 

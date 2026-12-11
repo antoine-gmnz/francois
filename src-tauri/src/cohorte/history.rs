@@ -21,6 +21,9 @@ const TEXT_MAX: usize = 600;
 const WORD_MAX: usize = 160;
 /// Options listed per decision.
 const OPTIONS_KEEP: usize = 12;
+/// A rationale carries the person's own words (`jira::mirror::abandon_reason` posts
+/// them to Jira), so it keeps far more than other prose.
+const RATIONALE_MAX: usize = 4000;
 
 /// `t` cut to at most `max` chars, with `…` marking the cut.
 pub(super) fn clip(t: String, max: usize) -> String {
@@ -85,12 +88,15 @@ fn parse_decision(x: &Value) -> Decision {
             .flatten()
             .filter_map(|o| o.as_str().or_else(|| o.get("label")?.as_str()))
             .take(OPTIONS_KEEP)
-            .map(|o| clip(o.to_owned(), WORD_MAX))
+            // Same limit as `chosen`, so a picked option still equals it.
+            .map(|o| clip(o.to_owned(), TEXT_MAX))
             .collect(),
         chosen: clip(s_or(x, "chosen", ""), TEXT_MAX),
         by: clip(s_or(x, "by", ""), WORD_MAX),
         source: x.get("source").filter(|v| v.is_object()).map(parse_source),
-        rationale: text(x, "rationale").filter(|r| !r.is_empty()),
+        rationale: s(x, "rationale")
+            .map(|r| clip(r, RATIONALE_MAX))
+            .filter(|r| !r.is_empty()),
         at: clip(s_or(x, "at", ""), WORD_MAX),
     }
 }
@@ -257,7 +263,7 @@ mod tests {
 
     #[test]
     fn long_strings_are_cut_at_a_char_boundary() {
-        let long = "é§—".repeat(1000);
+        let long = "é§—".repeat(2000);
         let f = parse_feature(&json!({"id":"a","phase":"autopilot","decisions":[{
             "stage":long,"question":long,"chosen":long,"by":"decider","rationale":long,"at":"",
             "options":(0..40).map(|_| long.clone()).collect::<Vec<_>>(),
@@ -267,9 +273,13 @@ mod tests {
         assert_eq!(d.question.chars().count(), TEXT_MAX);
         assert!(d.question.ends_with('…'));
         assert_eq!(d.stage.chars().count(), WORD_MAX);
-        assert_eq!(d.rationale.as_deref().unwrap().chars().count(), TEXT_MAX);
+        assert_eq!(
+            d.rationale.as_deref().unwrap().chars().count(),
+            RATIONALE_MAX
+        );
         assert_eq!(d.options.len(), OPTIONS_KEEP);
-        assert_eq!(d.options[0].chars().count(), WORD_MAX);
+        // A picked option stays equal to `chosen` after the cut.
+        assert_eq!(d.options[0], d.chosen);
         let src = d.source.as_ref().unwrap();
         assert_eq!(src.reference.as_deref().unwrap().chars().count(), WORD_MAX);
         assert_eq!(src.quote.as_deref().unwrap().chars().count(), TEXT_MAX);

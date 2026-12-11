@@ -79,7 +79,7 @@ pub fn apply_list(
         ) else {
             continue;
         };
-        spec_path::fill_state(root, &mut from_list);
+        from_list.feature.spec = list.specs.get(id).cloned();
         // A richer status document (drive tail, parked questions) already kept
         // for the same feature content is not downgraded by the poorer list one.
         match docs.features.get(id) {
@@ -306,7 +306,9 @@ pub fn fetch_list(
     if out.exit != 0 {
         return Err(cli::failed(out.exit, &out.stderr));
     }
-    documents::parse_ticket_list(&out.stdout)
+    let mut list = documents::parse_ticket_list(&out.stdout)?;
+    list.specs = spec_path::list_specs(root, &list.features);
+    Ok(list)
 }
 
 pub fn fetch_status(

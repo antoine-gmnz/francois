@@ -16,6 +16,7 @@
 
 use super::{Feature, FeatureState};
 use crate::wsl::wsl_unc_to_linux;
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 /// `\\wsl.localhost\Ubuntu\home\u\app` → `\\wsl.localhost\Ubuntu`.
@@ -147,6 +148,22 @@ pub(super) fn fill_state(root: &str, state: &mut FeatureState) {
     fill_spec(root, &mut state.feature);
 }
 
+/// The spec of every feature of a `ticket list` document, keyed by ticket id —
+/// resolved off the state lock (`poller::fetch_list`), since each one stats the disk.
+pub(super) fn list_specs(
+    root: &str,
+    features: &[(String, serde_json::Value)],
+) -> HashMap<String, String> {
+    features
+        .iter()
+        .filter_map(|(id, raw)| {
+            let mut f = super::documents::parse_feature(raw).ok()?;
+            fill_spec(root, &mut f);
+            Some((id.clone(), f.spec?))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,6 +216,27 @@ mod tests {
             resolve_spec(&s(&root), None, "t1", None),
             Some(canon_wire(&spec))
         );
+    }
+
+    #[test]
+    fn a_list_document_s_specs_are_resolved_per_ticket() {
+        let tmp = TempDir::new();
+        let (root, wt) = repo_with_worktree(&tmp);
+        let spec = wt.join("specs").join("add-login.md");
+        write(&spec, "# spec");
+        let features = vec![
+            (
+                "add-login".to_string(),
+                serde_json::json!({"id":"add-login","phase":"autopilot","worktree":s(&wt)}),
+            ),
+            (
+                "other".to_string(),
+                serde_json::json!({"id":"other","phase":"framing","worktree":s(&wt)}),
+            ),
+        ];
+        let specs = list_specs(&s(&root), &features);
+        assert_eq!(specs.len(), 1);
+        assert_eq!(specs["add-login"], canon_wire(&spec));
     }
 
     #[test]

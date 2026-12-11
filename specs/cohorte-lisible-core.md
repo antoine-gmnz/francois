@@ -2,7 +2,7 @@
 id: cohorte-lisible-core
 feature_id: cohorte-lisible-core
 title: Cohorte lisible — contract + core for stages/decisions (CL-7) and Open log / Open the spec (CL-8)
-status: in-review
+status: in-progress
 branch: feat/fran-75-contract-core
 created: 2026-12-11
 depends_on: [cohorte-native-v4, cohorte-drive-control, wsl-filesystem, ctrl-click-links]
@@ -44,8 +44,11 @@ spec path and a way to open both the spec and the drive's full log.
 - **FR-1** `stages[]` / `decisions[]` keep their existing shape and gain, on decisions only,
   `options?: string[]` (absent when empty; ≤ 12, string or `{label}` entries) and
   `source?: {kind, ref, quote}` (absent when not an object).
-- **FR-2** Bounds: newest 20 decisions, newest 60 stages, oldest first; prose fields ≤ 600 chars,
-  short fields ≤ 160, cut at a char boundary with `…`.
+- **FR-2** Bounds: newest 20 decisions, newest 60 stages, oldest first; question, `chosen`, options,
+  quote and note ≤ 600 chars (one limit, so a picked option still equals `chosen`), rationale ≤ 4000
+  (the person's own words, which `jira::mirror::abandon_reason` posts), short fields ≤ 160; cut at a
+  char boundary with `…`.
+- **FR-2b** A list poll resolves its specs in `fetch_list`, before the state lock (each one stats the disk).
 - **FR-3** Cohorte 4.2.0 documents (no `options`/`source` beyond what they carry) parse unchanged.
 - **FR-4** `feature.spec`: the document's `feature.spec` / `feature.specPath` if present (absolute,
   or relative to the worktree), else `specs/<ticketId>.md` in the worktree (the root when the
@@ -87,11 +90,11 @@ not duplicated onto `CohorteFeatureState` as the ticket's wording suggested.
   session (its cwd) and maps a Linux path only when that session runs in WSL; the Cohorte view is
   per-project. It remains a fallback for `spec` (already a host path) when a session is at hand.
 
-## 9. Acceptance criteria
+## 7. Acceptance criteria
 
 - [x] serde round trip on `v4.3.0/status-cp2-answer-at-terminal.json` and `status-no-control.json`.
 - [x] every `v4.2.0/status-*.json` fixture still parses.
 - [x] a spec path outside the root and its worktree is refused; traversal and `.git` refused.
 - [x] no known spec → `spec` absent.
-- [x] WSL path mapping through the root's UNC prefix.
+- [x] WSL path mapping through the root's UNC prefix (pure test; not run against a real distro — none on the dev box).
 - [ ] front: rendering without `stages`/`decisions` identical to CL-3/CL-1 (front story).
