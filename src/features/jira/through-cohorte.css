@@ -1,0 +1,129 @@
+/* Figma 67 (346:33878 / L67 349:35243) — How to work it + Becomes a cohorte ticket.
+   Colour = state only: violet for an ask on you, cyan for a live drive, everything else neutral. */
+
+.through-cohorte {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.through-cohorte__cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-10);
+}
+.through-cohorte__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-12);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-5);
+  background: var(--bg-card);
+  cursor: pointer;
+}
+.through-cohorte__card:hover {
+  background: var(--bg-raised);
+}
+.through-cohorte__card--on {
+  border-color: var(--line-default);
+  background: var(--bg-selected);
+}
+.through-cohorte__card:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+.through-cohorte__card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--text-primary);
+  font: var(--type-ui);
+}
+.through-cohorte__glyph {
+  color: var(--text-secondary);
+  font: var(--type-mono-medium);
+}
+.through-cohorte__card-body {
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+
+.through-cohorte__preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.through-cohorte__preview-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+.through-cohorte__id {
+  overflow: hidden;
+  color: var(--text-primary);
+  font: var(--type-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.through-cohorte__table {
+  width: 100%;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-5);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.through-cohorte__row td {
+  padding: var(--space-6) var(--space-12);
+  border-bottom: 1px solid var(--line-subtle);
+  vertical-align: top;
+}
+.through-cohorte__row:last-child td {
+  border-bottom: none;
+}
+.through-cohorte__field {
+  width: 34%;
+  color: var(--text-muted);
+  font: var(--type-mono);
+}
+.through-cohorte__value {
+  color: var(--text-secondary);
+  font: var(--type-small);
+}
+.through-cohorte__row--muted .through-cohorte__value {
+  color: var(--text-muted);
+}
+
+.through-cohorte__linked {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-10) var(--space-12);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-5);
+  background: var(--bg-card);
+}
+.through-cohorte__linked-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.through-cohorte__line {
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.through-cohorte__line--running {
+  color: var(--state-running);
+}
+.through-cohorte__line--attention {
+  color: var(--state-attention-text);
+}
+
+/* The confirmation strip above the footer (Figma 67: full-bleed band). */
+.through-cohorte__strip {
+  padding: var(--space-8) var(--space-20);
+  border-top: 1px solid var(--line-subtle);
+}

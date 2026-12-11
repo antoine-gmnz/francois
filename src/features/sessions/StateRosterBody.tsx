@@ -242,6 +242,9 @@ function StateRow({ session, state, index, ...ctx }: StateRowProps) {
   const nested = (ctx.placement?.nested.has(session.id) ?? false) || ticketNested;
   // jira-tickets FR-25: a ticket row leads with its key + summary; a nested one reads as a plain row.
   const ticket: TicketLine = { keyed: session.ticket !== undefined && !ticketNested, noTicket: ctx.ticketMode === true && !session.ticket };
+  // jira-cohorte-bridge FR-9c: a host reads `cohorte · <stage> · <drive>` — unless it runs a turn
+  // of its own, whose activity wins.
+  const hostLine = session.status === 'running' || session.status === 'starting' ? null : (ctx.cohorte?.hostLines.get(session.id) ?? null);
   const classNames = [`roster-row roster-row--${state}`];
   if (card) classNames.push('roster-row--card');
   if (state === 'idle' || state === 'archived') classNames.push('roster-row--quiet');
@@ -284,9 +287,9 @@ function StateRow({ session, state, index, ...ctx }: StateRowProps) {
         ) : state === 'attention' ? (
           <AttentionBody session={session} tags={tags} via={via} now={ctx.now} ticket={ticket} cohorteAsk={ctx.cohorte?.bySession.get(session.id)?.line ?? null} />
         ) : state === 'running' ? (
-          <RunningBody session={session} tags={tags} via={via} now={ctx.now} ticket={ticket} />
+          <RunningBody session={session} tags={tags} via={via} now={ctx.now} ticket={ticket} hostLine={hostLine} />
         ) : (
-          <QuietBody session={session} state={state} tags={tags} via={via} now={ctx.now} ticket={ticket} derived={ctx.derived.get(session.id)} />
+          <QuietBody session={session} state={state} tags={tags} via={via} now={ctx.now} ticket={ticket} derived={ctx.derived.get(session.id)} hostLine={hostLine} />
         )}
       </div>
     </div>
@@ -450,18 +453,21 @@ function RunningBody({
   via,
   now,
   ticket,
+  hostLine,
 }: {
   session: SessionMeta;
   tags: JSX.Element;
   via: string | null;
   now: number;
   ticket: TicketLine;
+  hostLine: string | null;
 }) {
   const since = useStore((s) => s.runningSince.get(session.id));
   const activity = useStore((s) => s.sessionActivity.get(session.id));
   // audit C4: a turn waiting out a provider retry is not working — say so.
   const retry = activeRetry(session);
-  const line = useTicketSub(session, ticket, false, retry ? retrySubLine(retry, now) : (activity ?? null));
+  const sub = useTicketSub(session, ticket, false, retry ? retrySubLine(retry, now) : (activity ?? null));
+  const line = hostLine ?? sub;
   return (
     <>
       <div className="roster-row__head">
@@ -492,6 +498,7 @@ function QuietBody({
   now,
   ticket,
   derived,
+  hostLine,
 }: {
   session: SessionMeta;
   state: SessionState;
@@ -500,9 +507,11 @@ function QuietBody({
   now: number;
   ticket: TicketLine;
   derived: SessionDerived | undefined;
+  hostLine: string | null;
 }) {
   const work = workLine(derived);
-  const line = useTicketSub(session, ticket, true, null);
+  const sub = useTicketSub(session, ticket, true, null);
+  const line = hostLine ?? sub;
   const unseen = useStore((s) => s.unseenTurns[session.id] === true);
   return (
     <>

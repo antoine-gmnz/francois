@@ -1,8 +1,9 @@
-// jira-tickets FR-29 / FR-36 (JI-7 → JI-8) — the ONE seam between the Ticket tab's
-// **Hand back <KEY>…** and the Hand back modal (Figma 65), which JI-8 builds. The tab calls
-// `requestHandBack`; the modal registers with `onHandBackRequest` (once, at mount) and opens on
-// each request. Nothing else in the tab knows the modal exists.
+// jira-tickets FR-29 / FR-36 (JI-7 → JI-8) — the ONE entry point to the Hand back modal (Figma 65).
+// The Ticket tab's **Hand back <KEY>…** footer (and anything else that offers it) calls
+// `requestHandBack`; `HandBackHost` (mounted once in App) renders the modal for the requested
+// session. Opening it writes nothing to Jira: only the modal's **Hand back <KEY>** click does.
 
+import { create } from 'zustand';
 import type { JiraIssueId, JiraKey, SessionId } from '../../../contract/common';
 
 export interface HandBackRequest {
@@ -12,20 +13,17 @@ export interface HandBackRequest {
   sessionId: SessionId;
 }
 
-type Listener = (request: HandBackRequest) => void;
-const listeners = new Set<Listener>();
-
-/** The modal's subscription. Returns the unsubscribe. */
-export function onHandBackRequest(listener: Listener): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+interface HandBackRequestState {
+  sessionId: SessionId | null;
 }
 
-/** Routes the request to the modal. False when nothing is listening (no modal in this build). */
-export function requestHandBack(request: HandBackRequest): boolean {
-  if (listeners.size === 0) return false;
-  for (const l of listeners) l(request);
-  return true;
+export const useHandBackRequest = create<HandBackRequestState>(() => ({ sessionId: null }));
+
+/** Opens the modal on `request.sessionId` (the modal reads the session's own ticket). */
+export function requestHandBack(request: HandBackRequest): void {
+  useHandBackRequest.setState({ sessionId: request.sessionId });
+}
+
+export function closeHandBack(): void {
+  useHandBackRequest.setState({ sessionId: null });
 }

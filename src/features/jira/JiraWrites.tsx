@@ -13,10 +13,12 @@ export interface JiraWritesProps {
   /** Null when not read (signed out, off, failed): the picker then offers the saved name only. */
   statuses: JiraStatusesData | null;
   error: string | null;
+  /** jira-cohorte-bridge FR-23: With cohorte is shown, so say these writes are off for its tickets. */
+  cohorteNote?: boolean;
   onSave: (update: SettingsUpdate) => void;
 }
 
-export default function JiraWrites({ settings, statuses, error, onSave }: JiraWritesProps): JSX.Element {
+export default function JiraWrites({ settings, statuses, error, cohorteNote = false, onSave }: JiraWritesProps): JSX.Element {
   const w = settings.writes;
   const set = (patch: Partial<JiraWriteSettings>) => onSave((s) => ({ ...s, writes: { ...s.writes, ...patch } }));
   return (
@@ -52,6 +54,7 @@ export default function JiraWrites({ settings, statuses, error, onSave }: JiraWr
           <Switch label="Log work time" on={w.worklog} onChange={(worklog) => set({ worklog })} />
         </WriteRow>
       </div>
+      {cohorteNote && <p className="jira-settings__hint">Off for tickets cohorte drives — see With cohorte.</p>}
       {error && <p className="jira-settings__error">{error}</p>}
     </section>
   );

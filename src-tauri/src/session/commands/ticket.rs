@@ -8,13 +8,16 @@
 //!   matched on `ticket.id` (Jira's stable issue id, so a moved ticket keeps its sessions),
 //!   oldest first.
 //!
-//! Both live on the session side, like `orchestrator_create`, so `jira` never names `session`.
+//! * `jira_hand_back` (JI-8, FR-36) — the session's own `TicketRef`, then `jira::writes`.
+//!
+//! All live on the session side, like `orchestrator_create`, so `jira` never names `session`.
 //! The wire is flat and every part arrives as raw JSON: a malformed part resolves to
 //! `INVALID_INPUT { field }` instead of Tauri rejecting the invoke.
 
 use super::orchestrator::CreatePreset;
 use crate::ipc::{ok, AppError, ErrorCode, IpcResult};
 use crate::jira::start::{self, JiraStartInput, StartPlan};
+use crate::jira::writes::HandBackLines;
 use crate::jira::TicketRef;
 use crate::session::worktree::{git, WorktreeCreateInput};
 use crate::session::{do_send, uuid, Engine, SendSource, SessionMeta};
@@ -157,7 +160,15 @@ pub fn jira_start(
                 ))
                 .map(|_| ())
             },
-            || crate::jira::start_write(&app, &settings, &plan.ticket.id, plan.start_transition),
+            || {
+                crate::jira::start_write(
+                    &app,
+                    &settings,
+                    &plan.ticket.id,
+                    &plan.ticket.key,
+                    plan.start_transition,
+                )
+            },
         )?;
         Ok(serde_json::to_value(data).unwrap_or(Value::Null))
     };
@@ -221,7 +232,8 @@ pub fn jira_work(
 /// francois:jira:requestReport — `RequestReportInput { sessionId, handBack }` (FR-27). Sends the
 /// session the core-authored report turn and parks the request; the reply is read when that
 /// turn settles (`ticket_report`). Refused while the session is busy — never queued for later
-/// (decision 2026-10-08 *nothing auto-sent*). `handBack: true` (FR-37's draft) is JI-8's.
+/// (decision 2026-10-08 *nothing auto-sent*). `handBack: true` (FR-37, opening Hand back) asks
+/// for the hand-back draft too — even before any criteria are known.
 #[tauri::command(async)]
 pub fn jira_request_report(
     app: AppHandle,
@@ -237,12 +249,7 @@ pub fn jira_request_report(
         )
     };
     let run = || -> Result<(), AppError> {
-        if hand_back == Some(true) {
-            return Err(invalid(
-                "The hand-back draft is not available yet.",
-                "handBack",
-            ));
-        }
+        let hand_back = hand_back == Some(true);
         let (ticket, busy) = engine
             .with_session(&session_id, |s| {
                 (s.ticket.clone(), crate::session::status::is_busy(&s.status))
@@ -255,18 +262,24 @@ pub fn jira_request_report(
                 "The session is busy — ask again when its turn ends.",
             ));
         }
-        let (prompt, _) = crate::jira::report_prompt(&app, &ticket.id).ok_or_else(|| {
-            invalid(
-                "No acceptance criteria are known for this ticket yet.",
-                "sessionId",
-            )
-        })?;
+        let (prompt, _) =
+            crate::jira::report_prompt(&app, &ticket.id, hand_back).ok_or_else(|| {
+                invalid(
+                    if hand_back {
+                        "This ticket has no work record yet."
+                    } else {
+                        "No acceptance criteria are known for this ticket yet."
+                    },
+                    "sessionId",
+                )
+            })?;
         let block_id = uuid();
         crate::session::ticket_report::park(
             &session_id,
             crate::session::ticket_report::PendingReport {
                 ticket_id: ticket.id.clone(),
                 block_id: block_id.clone(),
+                hand_back,
             },
         );
         // Raw and capability-free, like the brief: every runtime can answer it.
@@ -288,11 +301,124 @@ pub fn jira_request_report(
     }
 }
 
+#[derive(serde::Deserialize)]
+struct CommentLine {
+    body: String,
+}
+
+#[derive(serde::Deserialize)]
+struct WorklogLine {
+    seconds: u64,
+}
+
+/// contract `JiraHandBackInput` minus the ids — each line present only if ticked (FR-36).
+/// `transition` is `true` or absent; `false` is read as absent.
+pub(crate) fn parse_hand_back(
+    transition: Option<Value>,
+    comment: Option<Value>,
+    worklog: Option<Value>,
+) -> Result<HandBackLines, AppError> {
+    Ok(HandBackLines {
+        transition: part::<Option<bool>>(transition, "transition")?.unwrap_or(false),
+        comment: part::<Option<CommentLine>>(comment, "comment")?.map(|c| c.body),
+        worklog_seconds: part::<Option<WorklogLine>>(worklog, "worklog")?.map(|w| w.seconds),
+    })
+}
+
+/// The `TicketRef` the hand back writes to: the session's own, and only if it is `ticket_id`.
+/// The session can never name a different ticket than the one it was started on (FR-19).
+pub(crate) fn hand_back_ticket(
+    engine: &Engine,
+    session_id: &str,
+    ticket_id: &str,
+) -> Result<TicketRef, AppError> {
+    let ticket = engine
+        .with_session(session_id, |s| s.ticket.clone())
+        .ok_or_else(|| AppError::new(ErrorCode::SessionNotFound, "No such session."))?;
+    match ticket {
+        Some(t) if t.id == ticket_id => Ok(t),
+        _ => Err(AppError::with_detail(
+            ErrorCode::InvalidInput,
+            "This session does not work on that ticket.",
+            serde_json::json!({ "field": "ticketId" }),
+        )),
+    }
+}
+
+/// francois:jira:handBack — `JiraHandBackInput` → `JiraHandBackData`. A user click in the Hand
+/// back modal is the only caller: nothing a session sends reaches this verb (FRAN-35). Per-line
+/// failures are results, never an error; Retry is the same call with that one line.
+#[tauri::command(async)]
+pub fn jira_hand_back(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    ticket_id: String,
+    session_id: String,
+    transition: Option<Value>,
+    comment: Option<Value>,
+    worklog: Option<Value>,
+) -> IpcResult<Value> {
+    let run = || -> Result<Value, AppError> {
+        let lines = parse_hand_back(transition, comment, worklog)?;
+        let ticket = hand_back_ticket(&engine, session_id.trim(), ticket_id.trim())?;
+        let writes = crate::jira::hand_back_writes(&app, &ticket.id, &ticket.key, &lines)?;
+        Ok(serde_json::json!({ "writes": writes }))
+    };
+    match run() {
+        Ok(v) => ok(v),
+        Err(e) => e.into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::session::testutil::{test_engine_with, test_session};
     use serde_json::json;
+
+    #[test]
+    fn the_hand_back_wire_keeps_only_present_lines() {
+        let l = parse_hand_back(
+            Some(json!(true)),
+            Some(json!({"body": "Fixed."})),
+            Some(json!({"seconds": 3900})),
+        )
+        .unwrap();
+        assert!(l.transition);
+        assert_eq!(l.comment.as_deref(), Some("Fixed."));
+        assert_eq!(l.worklog_seconds, Some(3900));
+        assert_eq!(
+            parse_hand_back(None, None, None).unwrap(),
+            HandBackLines::default()
+        );
+        let e = parse_hand_back(None, Some(json!({"text": "x"})), None).unwrap_err();
+        assert_eq!(e.detail.unwrap()["field"], "comment");
+    }
+
+    #[test]
+    fn hand_back_writes_only_to_the_sessions_own_ticket() {
+        let mut a = test_session();
+        a.id = "a".into();
+        a.ticket = Some(ticket("10042"));
+        let engine = test_engine_with(a);
+        let mut plain = test_session();
+        plain.id = "p".into();
+        engine.sessions_guard().insert("p".into(), plain);
+        assert_eq!(
+            hand_back_ticket(&engine, "a", "10042").unwrap().key,
+            "ORB-412"
+        );
+        let other = hand_back_ticket(&engine, "a", "99").unwrap_err();
+        assert_eq!(other.code, ErrorCode::InvalidInput);
+        assert_eq!(
+            hand_back_ticket(&engine, "p", "10042").unwrap_err().code,
+            ErrorCode::InvalidInput
+        );
+        assert_eq!(
+            hand_back_ticket(&engine, "zz", "10042").unwrap_err().code,
+            ErrorCode::SessionNotFound
+        );
+    }
 
     fn ticket(id: &str) -> TicketRef {
         TicketRef {

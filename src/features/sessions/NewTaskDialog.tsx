@@ -129,7 +129,7 @@ export function NewTaskDialog({
       // A failed probe must not leave the segment on "Checking…" forever.
       const st = useJiraStore.getState();
       if (!probed && st.settings?.enabled && !st.connection) {
-        st.setConnection({ state: 'error', transport: 'acli', checkedAt: Date.now(), error: { code: 'JIRA_UNREACHABLE', message: 'The Jira connection could not be checked.' } });
+        st.setConnection({ state: 'error', transport: 'rest', checkedAt: Date.now(), error: { code: 'JIRA_UNREACHABLE', message: 'The Jira connection could not be checked.' } });
       }
     });
   }, []);

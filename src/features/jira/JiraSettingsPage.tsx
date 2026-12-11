@@ -1,21 +1,27 @@
 // jira-tickets FR-6–FR-12 (JI-3, FRAN-30) — Settings › App › Jira (Figma 66 `338:32331`, light
 // L66 `343:33728`). In order: the connection card, Projects ↔ repositories, what "Pick up a
-// ticket" lists, branch and session names, acceptance criteria, what Francois may write. Every
+// ticket" lists, branch and session names, acceptance criteria, what Francois may write — and,
+// when a mapped project has cohorte ≥ 4.2, WITH COHORTE between the projects and the query
+// (jira-cohorte-bridge FR-21–FR-23, JI-12, Figma 70 / L70). Every
 // edit saves when its field is left (`jira_saveSettings`); the core re-validates and returns
 // what it saved, which becomes the page's state.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppError } from '../../../contract/common';
-import type { JiraProjectRef, JiraSettings, JiraStatusesData } from '../../../contract/jira-tickets';
-import { jiraList, jiraProjects, jiraProjectStatuses, jiraSaveSettings, jiraTest } from '../../lib/api';
+import type { JiraCohorteSettings } from '../../../contract/jira-cohorte-bridge';
+import type { JiraConnection, JiraProjectRef, JiraSettings, JiraStatusesData } from '../../../contract/jira-tickets';
+import { cohorteDetect, jiraCohorteSettings, jiraConnect, jiraDisconnect, jiraList, jiraProjects, jiraProjectStatuses, jiraSaveCohorteSettings, jiraSaveSettings, jiraTest } from '../../lib/api';
+import { useCohorteStore } from '../../lib/cohorteStore';
 import { hydrateJira, useJiraStore } from '../../lib/jiraStore';
 import { useStore } from '../../lib/store';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { SettingsField, SettingsHeader, SettingsSelect } from '../../ui/Settings';
+import { cohorteSection, mappedRoots, preselectedSettings } from './cohorte-settings';
+import JiraCohorte from './JiraCohorte';
 import JiraMappings from './JiraMappings';
 import JiraWrites from './JiraWrites';
-import { connectionView, type ConnectionView, PREVIEW_TICKET, preselectStatuses, renderBranch, renderSessionName, serialSaves, type SettingsUpdate, templateProblem } from './jira-settings';
+import { connectErrorField, connectionView, countFigure, type ConnectionView, PREVIEW_TICKET, preselectStatuses, renderBranch, renderSessionName, serialSaves, type SettingsUpdate, templateProblem } from './jira-settings';
 import './jira.css';
 
 /** A refused save, pinned to the field the core named (`detail.field`). */
@@ -40,8 +46,12 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
   const settings = useJiraStore((s) => s.settings);
   const connection = useJiraStore((s) => s.connection);
   const projects = useStore((s) => s.projects);
+  const cohorte = useJiraStore((s) => s.cohorte);
+  const detections = useCohorteStore((s) => s.detections);
+  const [cohorteError, setCohorteError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
   const [testing, setTesting] = useState(false);
+  const [replacing, setReplacing] = useState(false);
   const [jiraProjectList, setJiraProjectList] = useState<JiraProjectRef[] | null>(null);
   const [statuses, setStatuses] = useState<JiraStatusesData | null>(null);
   const [count, setCount] = useState<JqlCount>({ kind: 'idle' });
@@ -75,6 +85,30 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
     [],
   );
 
+  // jira-cohorte-bridge FR-21–FR-23: the bridge settings save one at a time on the latest copy.
+  const saveCohorte = useMemo(
+    () =>
+      serialSaves<JiraCohorteSettings>(
+        async (next) => {
+          try {
+            const r = await jiraSaveCohorteSettings(next);
+            if (!r.ok) {
+              setCohorteError(r.error.message);
+              return null;
+            }
+            setCohorteError(null);
+            useJiraStore.getState().setCohorte(r.data);
+            return r.data;
+          } catch {
+            setCohorteError('Could not reach the core.');
+            return null;
+          }
+        },
+        () => useJiraStore.getState().cohorte,
+      ),
+    [],
+  );
+
   useEffect(() => {
     void hydrateJira().finally(() => setProbed(true));
     const t = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -96,6 +130,38 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
     void loadStatuses();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read when the mapped set changes
   }, [live, settings?.mappings.map((m) => m.jiraProjectKey).join(',')]);
+
+  // jira-cohorte-bridge FR-21: the bridge settings (hydrateJira skips them while Jira is off).
+  useEffect(() => {
+    if (settings?.enabled !== true || useJiraStore.getState().cohorte) return;
+    void jiraCohorteSettings()
+      .then((r) => r.ok && useJiraStore.getState().setCohorte(r.data))
+      .catch(() => {});
+  }, [settings?.enabled]);
+
+  // FR-21: is cohorte ≥ 4.2 in a mapped project? Ask once for each mapped root not yet detected.
+  const roots = settings ? mappedRoots(settings.mappings, projects) : [];
+  useEffect(() => {
+    for (const root of roots) {
+      if (useCohorteStore.getState().detections[root]) continue;
+      void cohorteDetect({ startDir: root })
+        .then((r) => {
+          if (!r.ok) return;
+          const store = useCohorteStore.getState();
+          store.setDetection(root, r.data);
+          if (r.data.state === 'detected' && r.data.root && !store.roots[r.data.root]) store.applyEvent({ type: 'detection', startDir: root, detection: r.data });
+        })
+        .catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run when the mapped roots change
+  }, [roots.join('\n')]);
+  const cohorteInfo = settings ? cohorteSection(settings.mappings, projects, detections) : null;
+  const showCohorte = cohorteInfo !== null && cohorte !== null;
+
+  // FR-12: the table's first-use preselection from the workflows' own names — SHOWN as a draft,
+  // never saved by opening the page: the user saves it (Save, or editing a row on it), and the
+  // mirror uses only saved names.
+  const draftOf = useCallback((s: JiraCohorteSettings) => (statuses ? (preselectedSettings(s, statuses.byProject) ?? s) : s), [statuses]);
 
   // FR-9: the saved query's count, on open.
   useEffect(() => {
@@ -166,6 +232,18 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
     }
   }
 
+  async function disconnect(): Promise<void> {
+    try {
+      const r = await jiraDisconnect();
+      if (r.ok) {
+        useJiraStore.getState().setConnection(r.data);
+        setReplacing(false);
+      } else setSaveError({ field: 'page', message: r.error.message });
+    } catch {
+      setSaveError({ field: 'page', message: 'Could not reach the core.' });
+    }
+  }
+
   if (!settings) {
     return (
       <div className="jira-settings">
@@ -175,7 +253,7 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
   }
 
   const view: ConnectionView | null = !settings.enabled
-    ? connectionView(connection ?? { state: 'signed-out', transport: 'acli', checkedAt: now }, false, now)
+    ? connectionView(connection ?? { state: 'signed-out', transport: 'rest', checkedAt: now }, false, now)
     : connection
       ? connectionView(connection, true, now)
       : probed
@@ -201,16 +279,29 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
               <Button size="sm" variant="secondary" disabled={testing} onClick={() => void test()}>
                 {testing ? 'Testing…' : 'Test'}
               </Button>
+              {connection?.state === 'connected' && (
+                <Button size="sm" variant="secondary" onClick={() => setReplacing((r) => !r)}>
+                  Replace token
+                </Button>
+              )}
+              {connection?.tokenSavedAt !== undefined && (
+                <Button size="sm" variant="ghost" onClick={() => void disconnect()} title="Forget the saved API token">
+                  Disconnect
+                </Button>
+              )}
               <Button size="sm" variant="ghost" onClick={() => void save((s) => ({ ...s, enabled: false }))} title="Turn Jira off in Francois">
-                Disconnect
+                Turn off
               </Button>
             </>
           ) : (
             <Button size="sm" variant="secondary" onClick={() => void save((s) => ({ ...s, enabled: true }))}>
-              Reconnect
+              Turn on
             </Button>
           )}
         </div>
+        {settings.enabled && (connection?.state !== 'connected' || replacing) && (
+          <ConnectForm key={replacing ? 'replace' : 'connect'} connection={connection} onDone={() => setReplacing(false)} />
+        )}
         {saveError?.field === 'page' && <p className="jira-settings__error">{saveError.message}</p>}
       </section>
 
@@ -223,6 +314,8 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
         error={saveError?.field === 'mappings' ? saveError.message : null}
         onSave={(update) => void saveMappings(update)}
       />
+
+      {showCohorte && <JiraCohorte settings={cohorte} draftOf={draftOf} info={cohorteInfo} statuses={statuses} error={cohorteError} onSave={(update) => void saveCohorte(update)} />}
 
       <section className="jira-settings__section" aria-label='What "Pick up a ticket" lists'>
         <h2 className="jira-settings__eyebrow">What “Pick up a ticket” lists</h2>
@@ -260,11 +353,70 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
         settings={settings}
         statuses={statuses}
         error={saveError?.field === 'writes' ? saveError.message : null}
+        cohorteNote={showCohorte && cohorte.enabled}
         onSave={(update) => void save(update)}
       />
 
       <p className="jira-settings__footer">Edits save when you leave a field. Ticket text is sent to the model only for the sessions you start.</p>
     </div>
+  );
+}
+
+/** FR-6b: the token lives in this input only — cleared after every submit, never stored. */
+function ConnectForm({ connection, onDone }: { connection: JiraConnection | null; onDone: () => void }): JSX.Element {
+  const [site, setSite] = useState(connection?.site ?? '');
+  const [email, setEmail] = useState(connection?.email ?? '');
+  const [token, setToken] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ field: 'site' | 'email' | 'token' | null; message: string } | null>(null);
+
+  async function submit(): Promise<void> {
+    setBusy(true);
+    const input = { site: site.trim(), email: email.trim(), token: token.trim() };
+    setToken('');
+    try {
+      const r = await jiraConnect(input);
+      if (r.ok) {
+        setError(null);
+        useJiraStore.getState().setConnection(r.data);
+        onDone();
+      } else setError({ field: connectErrorField(r.error), message: r.error.message });
+    } catch {
+      setError({ field: null, message: 'Could not reach the core.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const cls = (f: 'site' | 'email' | 'token', mono = false) =>
+    ['settings-input', mono ? 'settings-input--mono' : '', error?.field === f ? 'settings-input--error' : ''].filter(Boolean).join(' ');
+  const hint = (f: 'site' | 'email' | 'token') => (error?.field === f ? <span className="jira-settings__error">{error.message}</span> : undefined);
+
+  return (
+    <form
+      className="jira-connect"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <SettingsField label="Site" hint={hint('site')}>
+        <input className={cls('site', true)} spellCheck={false} value={site} placeholder="acme.atlassian.net" onChange={(e) => setSite(e.target.value)} />
+      </SettingsField>
+      <SettingsField label="Email" hint={hint('email')}>
+        <input className={cls('email')} type="email" spellCheck={false} value={email} placeholder="you@company.com" onChange={(e) => setEmail(e.target.value)} />
+      </SettingsField>
+      <SettingsField label="API token" hint={hint('token')}>
+        <input className={cls('token', true)} type="password" autoComplete="off" spellCheck={false} value={token} onChange={(e) => setToken(e.target.value)} />
+      </SettingsField>
+      <p className="jira-settings__hint">Create an API token without scopes at id.atlassian.com/manage-profile/security/api-tokens</p>
+      {error && error.field === null && <p className="jira-settings__error">{error.message}</p>}
+      <div className="jira-connect__actions">
+        <Button type="submit" size="sm" disabled={busy || !site.trim() || !email.trim() || !token.trim()}>
+          {busy ? 'Connecting…' : 'Connect'}
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -284,7 +436,7 @@ function JqlField({
     count.kind === 'counting'
       ? 'counting…'
       : count.kind === 'count'
-        ? `${count.truncated ? `50 of ${count.total}` : count.total} result${count.total === 1 ? '' : 's'}`
+        ? countFigure(count.total, count.truncated)
         : count.kind === 'error'
           ? count.message
           : null;

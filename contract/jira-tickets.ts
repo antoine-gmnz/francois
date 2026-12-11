@@ -3,19 +3,31 @@
 // `Result<T>` (from ./common) wraps every invoke(). The JiraErrorCode members below are also
 // declared in contract/error-code.ts, which is the union the core is compile-checked against.
 import type { AppError, JiraIssueId, JiraKey, ProjectId, SessionId, SessionMeta, TicketRef } from './common';
+import type { Cp4OtherMove, Cp4Proposal, StageGroup } from './jira-cohorte-bridge';
 
 // JiraIssueId, JiraKey and TicketRef live in common.ts (below), next to the SessionMeta that
 // carries TicketRef; this file imports them and never redefines them.
 export type { JiraIssueId, JiraKey, TicketRef };
 
-export type JiraConnectionState = 'cli-missing' | 'signed-out' | 'connected' | 'error';
+// FRAN-29 (L8): REST v3 + an API token is the only transport (epic decision 1). `signed-out` =
+// no token saved, or Jira refused the saved one (`tokenSavedAt` present then: reconnect).
+export type JiraConnectionState = 'signed-out' | 'connected' | 'error';
 export interface JiraConnection {
   state: JiraConnectionState;
-  transport: 'acli';
-  site?: string;                                  // 'acme.atlassian.net'
+  transport: 'rest';
+  site?: string;                                  // 'acme.atlassian.net' — the saved site, connected or not
+  email?: string;                                 // the saved account email (not a secret)
+  tokenSavedAt?: number;                          // present ⇔ a token is saved; the token itself never crosses IPC
   user?: { accountId: string; displayName: string };
   checkedAt: number;
-  error?: AppError;                               // state === 'error'
+  error?: AppError;                               // state === 'error', or why a saved token was refused
+}
+
+/** `jira_connect` — the only payload that ever carries the API token, frontend → core, once. */
+export interface JiraConnectInput {
+  site: string;                                   // 'acme', 'acme.atlassian.net' or 'https://acme.atlassian.net/'
+  email: string;
+  token: string;                                  // write-only: never echoed, logged, or returned
 }
 
 export interface JiraProjectMapping {
@@ -38,7 +50,7 @@ export interface JiraWriteSettings {
 }
 
 export interface JiraSettings {
-  enabled: boolean;                               // default true; false = Disconnect (FR-11b)
+  enabled: boolean;                               // default true; false = Turn off (FR-11b)
   mappings: JiraProjectMapping[];
   jql: string;
   branchTemplate: string;                         // default '{type}/{key}-{slug}'
@@ -89,11 +101,18 @@ export interface TransitionPreview {
   reason?: 'notInWorkflow' | 'already';
 }
 
-export type JiraWriteKind = 'startTransition' | 'handBackTransition' | 'handBackComment' | 'worklog';
+// mirrorTransition / mirrorComment: jira-cohorte-bridge FR-14/FR-18 (JI-10) — the mirror's writes,
+// the only caller kinds besides the four user writes that writes.rs accepts.
+export type JiraWriteKind =
+  | 'startTransition' | 'handBackTransition' | 'handBackComment' | 'worklog'
+  | 'mirrorTransition' | 'mirrorComment';
 export interface JiraWriteResult {
   kind: JiraWriteKind;
   outcome: 'done' | 'skipped' | 'failed';
-  reason?: 'notInWorkflow' | 'already' | 'disabled' | 'notMapped' | 'noStatus'; // noStatus: none picked (FR-11)
+  // noStatus: none picked (FR-11). cohorte: the ticket is driven by cohorte (jira-cohorte-bridge FR-10).
+  // backward (additive, JI-10): Jira's status already maps to a later stage group — the mirror never
+  // moves a ticket back. `already` on a mirrorComment: the same text is on the issue (no double post).
+  reason?: 'notInWorkflow' | 'already' | 'disabled' | 'notMapped' | 'noStatus' | 'cohorte' | 'backward';
   error?: AppError;                               // outcome === 'failed'
   at: number;
 }
@@ -155,12 +174,17 @@ export type JiraEvent =
   | { type: 'report'; sessionId: SessionId; ticketId: JiraIssueId;
       proposals: { index: number; met: boolean; evidence: string }[];
       handBackDraft?: string }
-  | { type: 'report.failed'; sessionId: SessionId; ticketId: JiraIssueId; reason: 'busy' | 'noBlock' | 'malformed' };
+  | { type: 'report.failed'; sessionId: SessionId; ticketId: JiraIssueId; reason: 'busy' | 'noBlock' | 'malformed' }
+  // jira-cohorte-bridge FR-14 (JI-10): the mirror acted on a stage-group change (each write done /
+  // skipped / failed). Same results land in the ticket's `TicketWork.lastWrites` (+ `work.update`).
+  | { type: 'mirror'; ticketId: JiraIssueId; group: StageGroup; writes: JiraWriteResult[] }
+  // jira-cohorte-bridge FR-20 (JI-11): the CP4 watch read a change — emitted once per change, never
+  // per poll. `proposal: null` withdraws one (stage left acceptance, switch off, move undone).
+  | { type: 'cp4.proposal'; proposal: Cp4Proposal | null; ticketId: JiraIssueId; key?: JiraKey; otherMove?: Cp4OtherMove };
 
 export type JiraErrorCode =
-  | 'JIRA_CLI_MISSING'        // acli not on the login-shell PATH
-  | 'JIRA_NOT_CONNECTED'      // acli has no usable login
-  | 'JIRA_UNREACHABLE'        // network / site down / timeout
+  | 'JIRA_NOT_CONNECTED'      // no API token saved, or Jira refused it (401)
+  | 'JIRA_UNREACHABLE'        // network / site down / timeout / 429 / 5xx
   | 'JIRA_JQL_INVALID'        // detail: { message }
   | 'JIRA_NO_MAPPING'         // list with zero mappings
   | 'JIRA_PROJECT_NOT_MAPPED' // detail: { projectKey }

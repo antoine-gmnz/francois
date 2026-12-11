@@ -319,11 +319,77 @@ impl WorkStore {
         .ok()
         .flatten()
     }
+    /// FR-36 (JI-8): the hand-back results land in `lastWrites` — the latest result per write
+    /// kind, so a one-line Retry replaces that line's result and keeps the others. `None` when
+    /// the ticket has no record or `writes` is empty.
+    pub fn record_writes(
+        &self,
+        dir: &Path,
+        ticket_id: &str,
+        writes: &[JiraWriteResult],
+    ) -> Option<TicketWork> {
+        self.with(dir, |m| {
+            let Some(w) = m.get_mut(ticket_id) else {
+                return Ok((None, false));
+            };
+            if writes.is_empty() {
+                return Ok((None, false));
+            }
+            w.last_writes
+                .retain(|old| !writes.iter().any(|new| new.kind == old.kind));
+            w.last_writes.extend(writes.iter().cloned());
+            Ok((Some(w.clone()), true))
+        })
+        .ok()
+        .flatten()
+    }
+
+    /// jira-cohorte-bridge (JI-10): the issue id of the record for `key`, when there is one —
+    /// how a mirror failure before Jira answered still finds its ticket (a host session's record).
+    pub fn id_for_key(&self, dir: &Path, key: &str) -> Option<String> {
+        self.with(dir, |m| {
+            Ok((
+                m.values()
+                    .find(|w| w.key.eq_ignore_ascii_case(key))
+                    .map(|w| w.ticket_id.clone()),
+                false,
+            ))
+        })
+        .ok()
+        .flatten()
+    }
+
+    /// jira-cohorte-bridge FR-14 (JI-10): the mirror's results join `lastWrites` like the
+    /// hand-back's — the record is created on first need for a ticket with no host session
+    /// (no session listed; `ensure` sets them when one opens). `None` when `writes` is empty.
+    pub fn record_mirror_writes(
+        &self,
+        dir: &Path,
+        ticket_id: &str,
+        key: &str,
+        writes: &[JiraWriteResult],
+    ) -> Option<TicketWork> {
+        if writes.is_empty() {
+            return None;
+        }
+        self.with(dir, |m| {
+            let w = m
+                .entry(ticket_id.to_string())
+                .or_insert_with(|| TicketWork::new(ticket_id, key));
+            w.last_writes
+                .retain(|old| !writes.iter().any(|new| new.kind == old.kind));
+            w.last_writes.extend(writes.iter().cloned());
+            Ok((Some(w.clone()), true))
+        })
+        .ok()
+        .flatten()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::jira::{JiraWriteKind, WriteOutcome};
     use serde_json::json;
 
     fn crit(text: &str, checked: bool) -> CriterionState {
@@ -453,7 +519,7 @@ mod tests {
         store.set_criterion(dir.path(), "1", 1, true).unwrap();
         let w = store
             .propose(
-                dir.path(),
+                &dir.0,
                 "1",
                 "s1",
                 &[ProposalInput {
@@ -527,11 +593,99 @@ mod tests {
         assert!(WorkStore::default().get(dir.path(), "1").is_none());
     }
 
+    fn write(kind: JiraWriteKind, outcome: WriteOutcome, at: i64) -> JiraWriteResult {
+        JiraWriteResult {
+            kind,
+            outcome,
+            reason: None,
+            error: None,
+            at,
+        }
+    }
+
+    #[test]
+    fn hand_back_results_keep_the_latest_per_kind_and_persist() {
+        use JiraWriteKind::{HandBackComment, HandBackTransition, Worklog};
+        let dir = tmp();
+        let store = WorkStore::default();
+        assert!(store
+            .record_writes(dir.path(), "1", &[write(Worklog, WriteOutcome::Done, 1)])
+            .is_none());
+        store
+            .ensure(dir.path(), "1", "ORB-1", &["s".into()])
+            .unwrap();
+        assert!(store.record_writes(dir.path(), "1", &[]).is_none());
+        store
+            .record_writes(
+                &dir.0,
+                "1",
+                &[
+                    write(HandBackTransition, WriteOutcome::Done, 1),
+                    write(HandBackComment, WriteOutcome::Failed, 1),
+                ],
+            )
+            .unwrap();
+        // Retry re-runs the comment alone: its result replaces the failed one, the rest stay.
+        let w = store
+            .record_writes(
+                &dir.0,
+                "1",
+                &[write(HandBackComment, WriteOutcome::Done, 2)],
+            )
+            .unwrap();
+        assert_eq!(
+            w.last_writes,
+            vec![
+                write(HandBackTransition, WriteOutcome::Done, 1),
+                write(HandBackComment, WriteOutcome::Done, 2),
+            ]
+        );
+        let back = WorkStore::default().get(dir.path(), "1").unwrap();
+        assert_eq!(back.last_writes, w.last_writes);
+    }
+
     #[test]
     fn an_unreadable_file_loads_as_empty() {
         let dir = tmp();
         std::fs::create_dir_all(dir.path()).unwrap();
         std::fs::write(dir.path().join(WORK_FILE), b"not json").unwrap();
         assert!(load_work(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn mirror_writes_create_the_record_without_a_session_and_keep_the_latest_per_kind() {
+        let dir = tmp();
+        let store = WorkStore::default();
+        let w = |kind, at| JiraWriteResult {
+            kind,
+            outcome: WriteOutcome::Done,
+            reason: None,
+            error: None,
+            at,
+        };
+        assert_eq!(store.record_mirror_writes(&dir.0, "1", "ORB-1", &[]), None);
+        let got = store
+            .record_mirror_writes(
+                &dir.0,
+                "1",
+                "ORB-1",
+                &[w(JiraWriteKind::MirrorTransition, 1)],
+            )
+            .unwrap();
+        assert!(got.session_ids.is_empty());
+        assert_eq!(got.key, "ORB-1");
+        let got = store
+            .record_mirror_writes(
+                &dir.0,
+                "1",
+                "ORB-1",
+                &[
+                    w(JiraWriteKind::MirrorTransition, 2),
+                    w(JiraWriteKind::MirrorComment, 2),
+                ],
+            )
+            .unwrap();
+        assert_eq!(got.last_writes.len(), 2);
+        assert!(got.last_writes.iter().all(|r| r.at == 2));
     }
 }

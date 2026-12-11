@@ -137,8 +137,8 @@ export default function Sidebar({ home }: { home: string }) {
     [cohorte, inScope, fleets],
   );
   const stateNodes = useMemo(
-    () => groupSessionsByState(inScope, unseenTurns, forceAttention),
-    [inScope, unseenTurns, forceAttention],
+    () => groupSessionsByState(inScope, unseenTurns, forceAttention, cohorte.driving),
+    [inScope, unseenTurns, forceAttention, cohorte.driving],
   );
   const [collapsedStates, setCollapsedStates] = useState<ReadonlySet<string>>(loadCollapsedStates);
 

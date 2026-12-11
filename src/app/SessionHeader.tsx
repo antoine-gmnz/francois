@@ -29,6 +29,8 @@ import { RemoteControlBadge } from '../features/remote/RemoteControlBadge';
 import { activeRetry, retryLabel } from '../features/sessions/retry-status';
 import { worktreeChipLabel } from '../features/sessions/worktree';
 import { TicketKey } from '../features/jira/TicketKey';
+import { hostHeaderLine } from '../features/cohorte/host-line';
+import { useHostFeature } from '../features/cohorte/useHostFeature';
 import { formatActiveMs, ticketActiveMs } from '../features/jira/ticket-roster';
 import { useJiraStore } from '../lib/jiraStore';
 import { agentTabLabel, tabIdFor, type AgentTabRef } from '../lib/agent-tab';
@@ -91,6 +93,8 @@ export default function SessionHeader({
   const ticketId = active?.ticket?.id;
   const activeMs = ticketActiveMs(useJiraStore((s) => (ticketId ? s.work[ticketId] : undefined)));
   const toggleSessionPanel = useStore((s) => s.toggleSessionPanel);
+  // jira-cohorte-bridge FR-9c: a host's second line follows its cohorte feature.
+  const host = useHostFeature(active);
   // Split panes carry their own tab strips; a view control here would be a third,
   // ambiguous one, so it steps aside while split.
   const split = useStore((s) => s.extraPanes.length > 0);
@@ -126,7 +130,7 @@ export default function SessionHeader({
         const crumb = orchestratorCrumb(active, projects);
         return { branch: crumb, text: crumb, title: crumb };
       })()
-    : sessionMetaLine(active, home, active.worktree ? worktreeChipLabel(active.worktree) : null);
+    : sessionMetaLine(active, home, active.worktree ? worktreeChipLabel(active.worktree) : null, host ? hostHeaderLine(host.state.feature) : null);
 
   return (
     <div className="session-header-box">

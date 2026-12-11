@@ -13,7 +13,7 @@ const settings: JiraSettings = {
   criteriaSource: { kind: 'section', heading: 'Acceptance criteria' },
   writes: { startTransition: true, startStatus: null, handBackTransition: true, handBackStatus: 'In Review', handBackComment: true, worklog: false },
 };
-const conn = (state: JiraConnection['state']): JiraConnection => ({ state, transport: 'acli', checkedAt: 1 });
+const conn = (state: JiraConnection['state']): JiraConnection => ({ state, transport: 'rest', checkedAt: 1 });
 
 function work(over: Partial<TicketWork> = {}): TicketWork {
   return { ticketId: '1', key: 'ORB-412', sessionIds: ['s'], criteria: [], activeMs: 0, pr: null, lastWrites: [], ...over };
@@ -26,7 +26,7 @@ describe('rosterTicketMode — the roster is unchanged until Jira is set up', ()
     expect(rosterTicketMode({ settings: { ...settings, enabled: false }, connection: conn('connected') })).toBe(false);
   });
   it('is off when a probe that ran is not connected', () => {
-    for (const s of ['cli-missing', 'signed-out', 'error'] as const) {
+    for (const s of ['signed-out', 'error'] as const) {
       expect(rosterTicketMode({ settings, connection: conn(s) })).toBe(false);
     }
   });

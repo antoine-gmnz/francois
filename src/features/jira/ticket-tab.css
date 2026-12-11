@@ -189,3 +189,130 @@
   color: var(--text-faint);
   font: var(--type-small);
 }
+
+/* ── jira-cohorte-bridge FR-19 (JI-11): a cohorte-linked ticket as checkpoints — Figma 68
+   `348:34478`, light L68 `349:35410`. Neutral rows; colour is the state glyph alone, plus the
+   violet outline of a CP4 proposal held from Jira and the live row's card surface. ── */
+.ticket-cp__cohorte {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+}
+.ticket-cp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-8) var(--space-14) 0;
+}
+.ticket-cp__head {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+.ticket-cp__label {
+  color: var(--text-muted);
+  font: var(--type-label);
+  letter-spacing: var(--tracking-label);
+}
+.ticket-cp__col {
+  color: var(--text-faint);
+  font: var(--type-small);
+  font-size: 11px;
+}
+.ticket-cp__row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-10);
+  padding: var(--space-7) var(--space-10);
+  border: 1px solid transparent;
+  border-radius: var(--radius-6);
+}
+.ticket-cp__row--live {
+  background: var(--bg-card);
+  border-color: var(--line-subtle);
+}
+.ticket-cp__row--held {
+  background: var(--tint-attention);
+  border-color: var(--state-attention);
+}
+.ticket-cp__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.ticket-cp__title {
+  color: var(--text-primary);
+  font: var(--type-ui);
+}
+.ticket-cp__row--pending .ticket-cp__title {
+  color: var(--text-secondary);
+}
+.ticket-cp__row--live .ticket-cp__title,
+.ticket-cp__row--held .ticket-cp__title {
+  font: var(--type-ui-medium);
+}
+.ticket-cp__sub {
+  color: var(--text-muted);
+  font: var(--type-small);
+  font-size: 11px;
+  line-height: 15px;
+  overflow-wrap: anywhere;
+}
+.ticket-cp__status {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  font: var(--type-mono-small);
+}
+.ticket-cp__status--faint {
+  color: var(--text-faint);
+}
+.ticket-cp__other {
+  padding: var(--space-2) var(--space-10);
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.ticket-cp__mirror {
+  margin: 0;
+  padding: var(--space-12) var(--space-14) var(--space-4);
+  color: var(--text-muted);
+  font: var(--type-small);
+  line-height: 17px;
+}
+.ticket-cp__criteria {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0 var(--space-14);
+  list-style: none;
+}
+.ticket-cp__crit {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.ticket-cp__crit-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-primary);
+  font: var(--type-small);
+}
+.ticket-cp__origin {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+  font-size: 10px;
+}
+.ticket-cp__foot {
+  margin: 0;
+  padding: var(--space-8) var(--space-14) 0;
+  color: var(--text-faint);
+  font: var(--type-small);
+  font-size: 11px;
+}
