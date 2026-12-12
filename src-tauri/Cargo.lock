@@ -1058,7 +1058,7 @@ dependencies = [
 
 [[package]]
 name = "francois"
-version = "0.102.0"
+version = "0.102.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
