@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({
   cohorteAct: vi.fn(),
+  cohorteOpen: vi.fn(),
   cohorteConfirmStart: vi.fn(),
   cohorteConfirmCancel: vi.fn(),
   sessionCreate: vi.fn(),
@@ -20,7 +21,7 @@ vi.mock('../../lib/send-prompt', () => ({ sendPrompt }));
 import type { CohorteFeatureState } from '../../../contract/cohorte-native-v4';
 import { useCohorteStore } from '../../lib/cohorteStore';
 import { useStore } from '../../lib/store';
-import { closeConfirm, launchSlash, runControl, runRelay, startConfirm } from './actions';
+import { closeConfirm, launchSlash, openFile, runControl, runRelay, startConfirm } from './actions';
 import { featureState, ticket } from './cohorte.testutil';
 import { atOrUnder, focusedIdleSession, runItem } from './menu-run';
 import { MENU_ITEMS } from './actions-menu';
@@ -34,6 +35,21 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.cohorteConfirmCancel.mockResolvedValue({ ok: true, data: null });
   reset();
+});
+
+describe('openFile (cohorte-lisible-front FR-16/FR-18)', () => {
+  it('asks the core for the file by ticket, never by path', async () => {
+    api.cohorteOpen.mockResolvedValue({ ok: true, data: null });
+    expect(await openFile(ROOT, 'T-42', 'spec')).toBeNull();
+    expect(api.cohorteOpen).toHaveBeenCalledWith({ root: ROOT, ticket: 'T-42', target: 'spec' });
+  });
+
+  it('says what could not open, and why', async () => {
+    api.cohorteOpen.mockResolvedValue({ ok: false, error: { code: 'EDITOR_NOT_FOUND', message: 'no supported IDE is installed' } });
+    expect(await openFile(ROOT, 'T-42', 'log')).toBe('Could not open the log: no supported IDE is installed');
+    api.cohorteOpen.mockRejectedValue(new Error('gone'));
+    expect(await openFile(ROOT, 'T-42', 'spec')).toBe('Could not open the spec: the core did not answer');
+  });
 });
 
 describe('runRelay', () => {

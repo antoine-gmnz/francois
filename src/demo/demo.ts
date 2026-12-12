@@ -265,6 +265,9 @@ function route(cmd: string, a: Args): unknown {
       return ok(demoCohorteRun(String(g?.runId ?? a?.runId ?? '')));
     case 'cohorte_act':
       return ok({ exitCode: 0, feature: null, ticket: null });
+    // The spec opens; the log answers like a machine with no IDE, so the inline error can be seen.
+    case 'cohorte_open':
+      return (g?.target ?? a?.target) === 'log' ? { ok: false, error: { code: 'EDITOR_NOT_FOUND', message: 'no supported IDE is installed' } } : ok(null);
     case 'cohorte_confirm_start': {
       const confirmId = `demo-confirm-${Date.now()}`;
       setTimeout(() => emit('francois://cohorte/event', { type: 'confirm.output', confirmId, chunk: 'Ship this feature? Type yes to confirm: ' }), 50);

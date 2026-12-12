@@ -112,7 +112,8 @@ The open row, the unclamped text and the unfolded Runs are component state. Noth
 ## 8. Design brief
 
 C1–C4 (pending validation). Deviations: C4's left column is a short header (`Channel`) the contract does
-not carry — the question is shown; C3's explanatory sentence under the rows is a note, not copy; DriveControls is not drawn.
+not carry — the question is shown; C3's explanatory sentence under the rows is a note, not copy; DriveControls is not drawn;
+the compact card keeps the note rule and the `yes` hint the mock leaves out.
 
 ## 9. Acceptance criteria
 
@@ -121,7 +122,8 @@ not carry — the question is shown; C3's explanatory sentence under the rows is
 - [x] `CohorteBadge` unchanged.
 - [x] Without `stages` / `decisions` / `spec` the markup is the first wave's (`wave1-render.test.ts`, recorded before this work).
 - [x] A failed open is shown (FR-18).
-- [ ] Panel and CP1 card rendered in both themes.
+- [x] Panel (linked, unlinked, open card, `yes` strip) and CP1 card rendered in both themes, on the demo fixtures.
+- [ ] `cohorte_open` from the buttons against a real IDE, and the panel on a real Cohorte project (manual).
 
 ## Remediation
 

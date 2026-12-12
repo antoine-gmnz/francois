@@ -35,6 +35,7 @@ describe('cohorte channel binding', () => {
     await api.cohorteHealth({ root: '/repo', sessionId: 's1' });
     await api.cohorteMetrics({ root: '/repo' });
     await api.cohorteAct({ root: '/repo', action: { verb: 'take', ticket: 'T-1' } });
+    await api.cohorteOpen({ root: '/repo', ticket: 'T-1', target: 'spec' });
     await api.cohorteConfirmStart({ root: '/repo', decision: { kind: 'merge', ticket: 'T-1' } });
     await api.cohorteConfirmInput({ confirmId: 'c1', text: 'yes' });
     await api.cohorteConfirmCancel({ confirmId: 'c1' });
@@ -45,13 +46,15 @@ describe('cohorte channel binding', () => {
       'cohorte_health',
       'cohorte_metrics',
       'cohorte_act',
+      'cohorte_open',
       'cohorte_confirm_start',
       'cohorte_confirm_input',
       'cohorte_confirm_cancel',
     ]);
     expect(calls[1].args).toEqual({});
     expect(calls[5].args).toEqual({ root: '/repo', action: { verb: 'take', ticket: 'T-1' } });
-    expect(calls[7].args).toEqual({ confirmId: 'c1', text: 'yes' });
+    expect(calls[6].args).toEqual({ root: '/repo', ticket: 'T-1', target: 'spec' });
+    expect(calls[8].args).toEqual({ confirmId: 'c1', text: 'yes' });
   });
 
   it('subscribes to the cohorte event stream', async () => {

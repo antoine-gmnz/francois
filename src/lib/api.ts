@@ -10,6 +10,7 @@ import type {
   CohorteEvent,
   CohorteHealth,
   CohorteMetrics,
+  CohorteOpenPayload,
   CohorteRefreshPayload,
   CohorteRootPayload,
   CohorteRun,
@@ -816,6 +817,8 @@ export const cohorteTickets = (p: CohorteTicketsPayload) => ipc<Result<CohorteTi
 export const cohorteHealth = (p: CohorteRootPayload) => ipc<Result<CohorteHealth>>('cohorte_health', p);
 export const cohorteMetrics = (p: CohorteRootPayload) => ipc<Result<CohorteMetrics>>('cohorte_metrics', p);
 export const cohorteRun = (p: CohorteRunPayload) => ipc<Result<CohorteRun | null>>('cohorte_run', p);
+/** cohorte-lisible CL-8: the feature's spec or its drive's log, in the first detected IDE. */
+export const cohorteOpen = (p: CohorteOpenPayload) => ipc<Result<null>>('cohorte_open', p);
 export const cohorteAct = (p: CohorteActPayload) => ipc<Result<CohorteActData>>('cohorte_act', p);
 export const cohorteConfirmStart = (p: CohorteConfirmStartPayload) => ipc<Result<CohorteConfirmStartData>>('cohorte_confirm_start', p);
 /** FR-15/FR-16: the ONLY write path to a confirmation PTY — one caller, the card's typed-answer field. */

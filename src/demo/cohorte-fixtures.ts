@@ -81,6 +81,7 @@ export function demoCohorteData(): CohorteTicketsData {
     'T-43': feature('T-43', 'Audit log export', 'checkpoint', { code: 'checkpoint', word: 'cp1', reason: 'Frame is ready for your approval.' }, {
       checkpoint: cp('cp1', 'Frame is ready for your approval.'),
       worktree: '~/code/orbit-audit-log-export',
+      spec: '~/code/orbit-audit-log-export/specs/T-43.md',
       createdAt: iso(40),
       plan: {
         summary: 'Admins export the audit log as CSV or NDJSON for a date range, streamed so a year of events never sits in memory.',

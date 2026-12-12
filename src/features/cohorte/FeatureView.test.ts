@@ -47,6 +47,25 @@ describe('the CP1 card (FR-13, FR-14)', () => {
   });
 });
 
+describe('Open the spec / Open log (FR-17)', () => {
+  it('offers the spec on the CP1 card only when one is known, in both forms', () => {
+    const card = (s: CohorteFeatureState, compact = false) => renderToStaticMarkup(createElement(WaitingCard, { root: ROOT, state: s, compact }));
+    const spec = '/r/specs/T-42.md';
+    expect(card(cp1({ spec }))).toContain('Open the spec');
+    expect(card(cp1({ spec, decisions: [] }))).toContain('Open the spec');
+    expect(card(cp1({ spec }), true)).toContain('Open the spec');
+    for (const none of [undefined, null]) expect(card(cp1({ spec: none }))).not.toContain('Open the spec');
+    expect(card(featureState({ code: 'person', word: 'cp3' }, { spec }))).not.toContain('Open the spec');
+  });
+
+  it('offers the log only when the drive has one', () => {
+    const drive = { pid: 1, log: '/x/T-42.log', running: false, tail: [] };
+    expect(view(cp1({}, { drive }))).toContain('Open log');
+    expect(view(cp1({}, { drive: { ...drive, log: '' } }))).not.toContain('Open log');
+    expect(view(cp1())).not.toContain('Open log');
+  });
+});
+
 describe('each thing once (FR-15)', () => {
   it("takes the card's decisions out of the Decisions block, and only those", () => {
     const html = view(cp1());

@@ -26,6 +26,7 @@ import QuestionChoices from './QuestionChoices';
 import { askedBesideChoices, choicesOf, choicesSignature, noteFor, pickOption, picksFor, readQuestions, type Picks } from './question-choices';
 import RunQuestions from './RunQuestions';
 import { useCohorteRun } from './useCohorteRun';
+import { useOpenFile } from './useOpenFile';
 import TerminalAnswer from './TerminalAnswer';
 import WaitingCardHead from './WaitingCardHead';
 import {
@@ -103,6 +104,7 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
   });
   // one picker per question: the run's copy of a question already shown as choices goes
   const asked = asksInWords ? askedBesideChoices(pendingQuestions(agentRun), choices) : null;
+  const spec = useOpenFile(root, ticket, 'spec');
   const setNote = (v: string) => useCohorteStore.getState().setDraft(key, v);
   // jira-cohorte-bridge FR-20c: the requester answered in Jira — the CP4 card proposes her answer.
   const held = useHeldCp4(root, ticket);
@@ -188,7 +190,25 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
           {state.feature.pr}
         </button>
       )}
-      {kind === 'cp1' && <LeadDecisions decisions={leadDecisions(f)} now={now} onRead={compact ? () => openFeature(root, ticket) : undefined} />}
+      {kind === 'cp1' && (
+        <LeadDecisions
+          decisions={leadDecisions(f)}
+          now={now}
+          onRead={compact ? () => openFeature(root, ticket) : undefined}
+          action={
+            f.spec && (
+              <button type="button" className="lead-decisions__read" title={f.spec} onClick={spec.open}>
+                Open the spec
+              </button>
+            )
+          }
+        />
+      )}
+      {spec.error && (
+        <p className="cohorte-card__error" role="alert">
+          {spec.error}
+        </p>
+      )}
       {takesNote(actions) ? (
         <div className="cohorte-card__answer">
           <textarea

@@ -5,6 +5,12 @@
   flex-direction: column;
   gap: var(--space-8);
 }
+.lead-decisions__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
 .lead-decisions__title {
   margin: 0;
   font: var(--type-label);

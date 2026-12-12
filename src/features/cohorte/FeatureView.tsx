@@ -31,6 +31,7 @@ import AgentOutput from './AgentOutput';
 import { RunBox, TicketCard } from './FeatureAside';
 import PhaseSegments from './PhaseSegments';
 import { useHeldCp4 } from './useHeldCp4';
+import { useOpenFile } from './useOpenFile';
 import WaitingCard from './WaitingCard';
 import './cohorte.css';
 import './feature-view.css';
@@ -119,7 +120,7 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
                 <p className="cohorte-now__text">{head.detail}</p>
               </section>
             )}
-            <DriveBlock state={state} now={now} />
+            <DriveBlock key={f.ticketId} root={root} state={state} now={now} />
             <AgentOutput root={root} state={state} now={now} />
             <PlanSection state={state} />
             <RunsSection key={ticketId} state={state} now={now} folds={stagesDrawn} />
@@ -163,7 +164,8 @@ function PhaseBar({ state, tone, now }: { state: CohorteFeatureState; tone: Tone
 }
 
 /** The drive's last lines (CL-3), with the Readable | Raw switch in the block's header. */
-function DriveBlock({ state, now }: { state: CohorteFeatureState; now: number }) {
+function DriveBlock({ root, state, now }: { root: string; state: CohorteFeatureState; now: number }) {
+  const log = useOpenFile(root, state.feature.ticketId, 'log');
   const drive = state.drive;
   const tail = driveTail(drive);
   const started = drive?.startedAt ? clock(drive.startedAt, now) : '';
@@ -175,7 +177,17 @@ function DriveBlock({ state, now }: { state: CohorteFeatureState; now: number })
         <span className="cohorte-view__spacer" />
         <span className={`cohorte-side__state${drive?.running ? ' cohorte-side__state--live' : ''}`}>{drive ? (drive.running ? 'running' : 'stopped') : 'none'}</span>
         {tail.length > 0 && <TailModeSwitch />}
+        {drive?.log && (
+          <Button size="sm" variant="ghost" title={drive.log} onClick={log.open}>
+            Open log
+          </Button>
+        )}
       </h3>
+      {log.error && (
+        <p className="cohorte-card__error" role="alert">
+          {log.error}
+        </p>
+      )}
       {drive ? (
         <>
           {tail.length > 0 ? <DriveOutput tail={tail} now={now} state={state} /> : <p className="cohorte-block__empty">No output yet.</p>}

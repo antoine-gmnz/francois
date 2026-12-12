@@ -2,9 +2,9 @@
 // confirmation lifecycle (FR-14/FR-32), opening the tabs (FR-33/FR-34) and the
 // `/cohorte-*` launcher (FR-37). Each relayed call is exactly one `cohorte_act`.
 
-import type { CohorteAction, CohorteControlOp, CohortePersonDecision } from '../../../contract/cohorte-native-v4';
+import type { CohorteAction, CohorteControlOp, CohorteOpenTarget, CohortePersonDecision } from '../../../contract/cohorte-native-v4';
 import type { AppError, SessionId, SessionMeta } from '../../../contract/common';
-import { cohorteAct, cohorteConfirmCancel, cohorteConfirmStart, sessionCreate } from '../../lib/api';
+import { cohorteAct, cohorteConfirmCancel, cohorteConfirmStart, cohorteOpen, sessionCreate } from '../../lib/api';
 import { draftKey, useCohorteStore } from '../../lib/cohorteStore';
 import { sendPrompt } from '../../lib/send-prompt';
 import { useStore } from '../../lib/store';
@@ -36,6 +36,16 @@ export async function runRelay(root: string, ticket: string, action: CohorteActi
     return 'Could not reach the core.';
   } finally {
     useCohorteStore.getState().setBusy(key, false);
+  }
+}
+
+/** cohorte-lisible-front FR-16: open the feature's spec or its drive's log. Resolves the inline error text, or null. */
+export async function openFile(root: string, ticket: string, target: CohorteOpenTarget): Promise<string | null> {
+  try {
+    const res = await cohorteOpen({ root, ticket, target });
+    return res.ok ? null : `Could not open the ${target}: ${res.error.message}`;
+  } catch {
+    return `Could not open the ${target}: the core did not answer`;
   }
 }
 

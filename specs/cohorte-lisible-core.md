@@ -97,4 +97,4 @@ not duplicated onto `CohorteFeatureState` as the ticket's wording suggested.
 - [x] a spec path outside the root and its worktree is refused; traversal and `.git` refused.
 - [x] no known spec → `spec` absent.
 - [x] WSL path mapping through the root's UNC prefix (pure test; not run against a real distro — none on the dev box).
-- [ ] front: rendering without `stages`/`decisions` identical to CL-3/CL-1 (front story).
+- [x] front: rendering without `stages`/`decisions` identical to CL-3/CL-1 (`cohorte-lisible-front`).
