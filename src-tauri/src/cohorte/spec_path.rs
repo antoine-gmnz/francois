@@ -92,7 +92,7 @@ fn is_worktree_of(root: &str, root_c: &Path, worktree: &Path) -> bool {
 }
 
 /// A ticket id usable as a file name: no separators, no `..`, nothing empty.
-fn safe_name(id: &str) -> bool {
+pub(super) fn safe_name(id: &str) -> bool {
     !id.is_empty()
         && !id.contains(['/', '\\', ':', '\0'])
         && Path::new(id)

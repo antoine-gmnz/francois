@@ -11,6 +11,7 @@
 use crate::ipc::{AppError, ErrorCode};
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// The last entries kept — a long build run has thousands of tool events.
@@ -53,6 +54,14 @@ pub enum Entry {
         at: u64,
         name: String,
         summary: Option<String>,
+    },
+    /// A tool call that needed the developer's permission.
+    Approval {
+        at: u64,
+        tool: String,
+        summary: Option<String>,
+        /// `allow` / `deny`; `None` = nobody answered it
+        decision: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     Result {
@@ -132,7 +141,16 @@ fn parse_question(q: &Value) -> Option<Question> {
     })
 }
 
-fn parse_entry(e: &Value) -> Option<Entry> {
+/// `requestId` → decision, from the `resolved` events that answer the asks.
+fn decisions(events: &[Value]) -> HashMap<&str, &str> {
+    events
+        .iter()
+        .filter(|e| e.get("kind").and_then(Value::as_str) == Some("resolved"))
+        .filter_map(|e| Some((e.get("requestId")?.as_str()?, e.get("decision")?.as_str()?)))
+        .collect()
+}
+
+fn parse_entry(e: &Value, decided: &HashMap<&str, &str>) -> Option<Entry> {
     let at = e.get("t").and_then(Value::as_u64).unwrap_or(0);
     match e.get("kind").and_then(Value::as_str)? {
         "text" => Some(Entry::Text {
@@ -158,6 +176,16 @@ fn parse_entry(e: &Value) -> Option<Entry> {
             name: s(e, "name").unwrap_or_else(|| "tool".into()),
             summary: s(e, "summary").map(clip),
         }),
+        "approval" => Some(Entry::Approval {
+            at,
+            tool: s(e, "tool").unwrap_or_else(|| "a tool".into()),
+            summary: s(e, "summary").filter(|x| !x.is_empty()).map(clip),
+            decision: e
+                .get("requestId")
+                .and_then(Value::as_str)
+                .and_then(|id| decided.get(id))
+                .map(|d| (*d).to_string()),
+        }),
         "result" => Some(Entry::Result {
             at,
             ok: e.get("ok").and_then(Value::as_bool).unwrap_or(false),
@@ -175,12 +203,15 @@ pub fn parse_run(text: &str) -> Result<Run, AppError> {
             "Cohorte's run record is not valid JSON.",
         )
     })?;
-    let mut entries: Vec<Entry> = v
+    let events = v
         .get("events")
         .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(parse_entry)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let decided = decisions(events);
+    let mut entries: Vec<Entry> = events
+        .iter()
+        .filter_map(|e| parse_entry(e, &decided))
         .collect();
     let dropped = entries.len().saturating_sub(ENTRIES_KEEP);
     entries.drain(..dropped);
@@ -238,6 +269,45 @@ mod tests {
             |e| matches!(e, Entry::Reply { text, .. } if text == "Do as you think it's better")
         ));
         assert!(r.entries.iter().any(|e| matches!(e, Entry::Tool { .. })));
+    }
+
+    #[test]
+    fn a_permission_nobody_answered_is_kept_with_its_command() {
+        let r = parse_run(include_str!("fixtures/v4.2.0/run-lead-permission.json")).unwrap();
+        assert_eq!(r.status, "stopped");
+        let Some(Entry::Approval {
+            tool,
+            summary,
+            decision,
+            ..
+        }) = r.entries.last()
+        else {
+            panic!("expected an approval, got {:?}", r.entries.last());
+        };
+        assert_eq!(tool, "PowerShell");
+        assert!(summary.as_deref().unwrap().contains("git log"));
+        assert_eq!(*decision, None);
+    }
+
+    #[test]
+    fn an_answered_permission_carries_its_decision() {
+        let r = parse_run(
+            &serde_json::json!({"events": [
+                {"t":1,"kind":"approval","requestId":"a","tool":"Bash","summary":"ls"},
+                {"t":2,"kind":"resolved","requestId":"a","decision":"allow"},
+                {"t":3,"kind":"approval","requestId":"b","tool":"Bash","summary":"rm x"},
+                {"t":4,"kind":"resolved","requestId":"b","decision":"deny"}
+            ]})
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(&r.entries).unwrap(),
+            serde_json::json!([
+                {"kind":"approval","at":1,"tool":"Bash","summary":"ls","decision":"allow"},
+                {"kind":"approval","at":3,"tool":"Bash","summary":"rm x","decision":"deny"}
+            ])
+        );
     }
 
     #[test]

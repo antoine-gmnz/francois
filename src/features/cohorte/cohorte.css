@@ -90,6 +90,18 @@
   font: var(--type-small);
   color: var(--text-muted);
 }
+.cohorte-card__command {
+  margin: 0;
+  max-height: 160px;
+  overflow: auto;
+  padding: var(--space-8);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  font: var(--type-mono-small);
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .cohorte-card__terminal-row {
   display: flex;
   align-items: center;

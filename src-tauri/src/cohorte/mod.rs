@@ -22,6 +22,7 @@ mod commands;
 mod confirm;
 mod detect;
 mod documents;
+mod drive_log;
 mod history;
 /// Lets another domain's tests build a `Feature` from a cohorte document (jira-cohorte-bridge).
 #[cfg(test)]
@@ -256,6 +257,7 @@ pub struct Waiting {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Drive {
+    /// 0 = the drive has ended and was read back from its log (`drive_log`)
     pub pid: u64,
     pub log: String,
     pub running: bool,

@@ -81,6 +81,15 @@ export default function AgentOutput({ root, state, now }: { root: string; state:
                     </span>
                   </li>
                 );
+              case 'approval':
+                return (
+                  <li key={it.key} className={`cohorte-output__question${it.decision === null ? ' cohorte-output__question--open' : ''}`}>
+                    <span className="cohorte-output__who">
+                      Asked to run {it.tool} · {it.decision === 'allow' ? 'allowed' : it.decision ? 'denied' : live ? 'waiting for an answer' : 'nobody could answer, so the run stopped'}
+                    </span>
+                    {it.command && <pre className="cohorte-card__command scz">{it.command}</pre>}
+                  </li>
+                );
               case 'tools':
                 return (
                   <li key={it.key} className="cohorte-output__tools">

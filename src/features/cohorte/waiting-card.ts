@@ -161,15 +161,20 @@ export function splitReason(text: string | null | undefined): { title: string; c
   return { title: parts[at].text, context: context || null };
 }
 
+/** Cohorte's whole message when a lead run was cut short: it names no cause. */
+const LEAD_STOPPED = /^the lead run stopped\.?$/i;
+
 /** The reason the card shows: the waiting reason, else the open checkpoint's. */
 export function cardReason(state: CohorteFeatureState): string | null {
-  return state.waiting.reason || state.feature.checkpoint?.reason || null;
+  const reason = state.waiting.reason || state.feature.checkpoint?.reason || null;
+  return reason && LEAD_STOPPED.test(reason) ? 'The lead stopped before it finished. Reply to start it again.' : reason;
 }
 
 /** FRAN-76 (CL-1 FR-4) — the rule written left of the buttons in the answer zone. */
-export function noteRule(kind: CardKind, opts: { choices?: boolean } = {}): string | null {
+export function noteRule(kind: CardKind, opts: { choices?: boolean; permission?: boolean } = {}): string | null {
   switch (kind) {
     case 'lead':
+      if (opts.permission) return 'A reply cannot give the permission — tell the lead to do without it';
       return 'Required — the lead reads it as-is';
     case 'cp1':
       return 'Required for Approve and for Correct — Cohorte keeps them as your validation';
@@ -282,6 +287,14 @@ const shellArg = (arg: string): string => {
 /** The command the user runs in a terminal to answer a terminal-only question. */
 export function terminalCommand(ticket: string, root: string): string {
   return `cohorte autopilot ${shellArg(ticket)} --project ${shellArg(root)}`;
+}
+
+/**
+ * The command that restarts the lead where its permission can be answered. Not `cohorte autopilot`
+ * (what Cohorte's own log suggests): while framing, that verb starts nothing and returns at once.
+ */
+export function permissionCommand(ticket: string, root: string): string {
+  return `cohorte lead ${shellArg(ticket)} --note "Try that again" --project ${shellArg(root)}`;
 }
 
 export function drivenByLine(waiting: CohorteWaiting): string {

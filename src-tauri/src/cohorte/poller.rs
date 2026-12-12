@@ -4,6 +4,7 @@
 //! without a `cohorte` binary. The thread around it only decides *when* to ask.
 
 use super::documents::{self, is_terminal_phase};
+use super::drive_log;
 use super::spec_path;
 use super::{
     cli, detect, emit, watch, CohorteState, Event, FeatureState, Health, Inner, PollError,
@@ -322,7 +323,7 @@ pub fn fetch_status(
     let plan = cli::Plan::flow(
         root,
         vec!["autopilot".into(), ticket.into(), "--status".into()],
-        config_dir,
+        config_dir.clone(),
     );
     let out = run_locked(&state, root, &plan)?;
     if out.exit != 0 {
@@ -330,6 +331,7 @@ pub fn fetch_status(
     }
     let mut doc = documents::parse_status(&out.stdout, account_id, crate::ids::now_ms())?;
     spec_path::fill_state(root, &mut doc.state);
+    drive_log::fill_drive(root, config_dir.as_deref(), &mut doc.state);
     Ok(doc)
 }
 
