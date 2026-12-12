@@ -199,14 +199,19 @@ export function confirmHintBefore(actions: readonly CardAction[]): string | null
 
 /** FRAN-76 (CL-1 FR-6) — `waiting 6m` since the checkpoint opened; `null` without a date. */
 export function waitingAge(state: CohorteFeatureState, now: number): string | null {
-  const opened = state.feature.checkpoint?.openedAt;
-  const t = opened ? Date.parse(opened) : NaN;
+  const age = waitedFor(state.feature.checkpoint?.openedAt, now);
+  return age && `waiting ${age}`;
+}
+
+/** `6m` since `iso`; `null` without a readable date. */
+export function waitedFor(iso: string | null | undefined, now: number): string | null {
+  const t = iso ? Date.parse(iso) : NaN;
   if (Number.isNaN(t)) return null;
   const s = Math.max(0, Math.floor((now - t) / 1000));
-  if (s < 60) return `waiting ${s}s`;
-  if (s < 3600) return `waiting ${Math.floor(s / 60)}m`;
-  if (s < 86_400) return `waiting ${Math.floor(s / 3600)}h`;
-  return `waiting ${Math.floor(s / 86_400)}d`;
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86_400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86_400)}d`;
 }
 
 /** The short ask a roster row carries ("T-42 · CP2 question"). */

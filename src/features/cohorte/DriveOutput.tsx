@@ -6,9 +6,12 @@
 
 import { SquareTerminal } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { clock } from './feature-detail';
-import { compactLines, parseDriveTail, speakerHue, useTailModeStore, type DriveDecision, type DriveLine, type TailMode } from './drive-lines';
+import type { CohorteFeatureState } from '../../../contract/cohorte-native-v4';
+import { StateIcon } from '../../ui/StateIcon';
+import { clock, RUN_KIND } from './feature-detail';
+import { compactLines, parseDriveTail, speakerHue, useTailModeStore, type DriveDecision, type TailMode } from './drive-lines';
 import { DRIVE_TAIL_MAX } from './feature-view';
+import { stagedLines, stepFigure, type OutputLine } from './stage-lines';
 import './cohorte.css';
 import './drive-output.css';
 
@@ -45,7 +48,7 @@ function Decision({ d }: { d: DriveDecision }) {
   );
 }
 
-function Row({ line, now }: { line: DriveLine; now: number }): JSX.Element {
+function Row({ line, now }: { line: OutputLine; now: number }): JSX.Element {
   let body: ReactNode;
   switch (line.kind) {
     case 'header':
@@ -55,6 +58,17 @@ function Row({ line, now }: { line: DriveLine; now: number }): JSX.Element {
           <strong className="drive-out__verb">{line.verb}</strong>
           {line.args && <span className="drive-out__args">{line.args}</span>}
           {line.at && <span className="drive-out__at">{clock(line.at, now)}</span>}
+        </>
+      );
+      break;
+    case 'stage':
+      body = (
+        <>
+          <StateIcon kind={RUN_KIND[line.row.state]} size={14} className="drive-out__state" />
+          <span className="drive-out__step">{line.row.name}</span>
+          {line.row.model !== '—' && <span className="drive-out__src">{line.row.model}</span>}
+          {line.row.note && line.row.state !== 'done' && <span className="drive-out__note">{line.row.note}</span>}
+          <span className="drive-out__at">{stepFigure(line.row)}</span>
         </>
       );
       break;
@@ -94,7 +108,7 @@ function Row({ line, now }: { line: DriveLine; now: number }): JSX.Element {
       break;
   }
   return (
-    <li className={`drive-out__line drive-out__line--${line.kind}`} title={line.raw}>
+    <li className={`drive-out__line drive-out__line--${line.kind}${line.kind === 'stage' ? ` drive-out__line--${line.row.state}` : ''}`} title={line.raw}>
       {body}
     </li>
   );
@@ -103,16 +117,20 @@ function Row({ line, now }: { line: DriveLine; now: number }): JSX.Element {
 export interface DriveOutputProps {
   tail: readonly string[];
   now: number;
+  /** the feature's document: its `stages[]` give the step lines a state and a duration (CL-7) */
+  state?: CohorteFeatureState;
   /** the session panel's form: last three readable lines, Readable only */
   compact?: boolean;
 }
 
 /** The lines themselves, in the mode the switch is on (always Readable when compact). */
-export default function DriveOutput({ tail, now, compact = false }: DriveOutputProps): JSX.Element {
+export default function DriveOutput({ tail, now, state, compact = false }: DriveOutputProps): JSX.Element {
   const mode = useTailModeStore((s) => s.mode);
   const last = tail.slice(-DRIVE_TAIL_MAX);
   if (!compact && mode === 'raw') return <pre className="cohorte-tail">{last.join('\n')}</pre>;
-  const lines = compact ? compactLines(last) : parseDriveTail(last);
+  const parsed = parseDriveTail(last);
+  const all: OutputLine[] = state ? stagedLines(parsed, state, now) : parsed;
+  const lines = compact ? compactLines(all) : all;
   return (
     <ol className={`drive-out${compact ? ' drive-out--compact' : ''}`} aria-label="Drive output">
       {lines.map((l, i) => (

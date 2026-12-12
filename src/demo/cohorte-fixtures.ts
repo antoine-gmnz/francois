@@ -51,12 +51,37 @@ export function demoCohorteData(): CohorteTicketsData {
       stages: [{ stage: 'lead', runId: 'lead-41', model: 'opus', status: 'done', costUsd: 1.84, startedAt: iso(29), endedAt: iso(26), note: null }],
     }),
     'T-42': {
-      ...feature('T-42', 'Rate-limit the public API', 'checkpoint', { code: 'question', word: 'question', reason: 'The lead needs two decisions before it freezes the plan.', questions: ['Which store backs the counters: Redis or Postgres?', { question: 'Should 429s carry a Retry-After header?' }] }, { checkpoint: cp('cp2', 'Open questions'), worktree: '~/code/orbit-rate-limit' }),
-      drive: { pid: 4121, log: '/tmp/cohorte/T-42.log', running: false, tail: ['framing: reading the spec', 'autopilot: build round 1', 'autopilot: parked a question for you'] },
+      ...feature('T-42', 'Rate-limit the public API', 'checkpoint', { code: 'question', word: 'question', reason: 'The lead needs two decisions before it freezes the plan.', questions: ['Which store backs the counters: Redis or Postgres?', { question: 'Should 429s carry a Retry-After header?' }] }, {
+        checkpoint: cp('cp2', 'Open questions'),
+        worktree: '~/code/orbit-rate-limit',
+        stages: [
+          { stage: 'build', model: 'sonnet', status: 'done', costUsd: 0.5, startedAt: iso(20), endedAt: iso(16), note: null },
+          { stage: 'review', model: 'opus', status: 'failed', costUsd: 0.3, startedAt: iso(16), endedAt: iso(13), note: '2 blocking findings' },
+          { stage: 'fix', model: 'sonnet', status: 'stopped', costUsd: null, startedAt: iso(13), endedAt: iso(12), note: null },
+        ],
+      }),
+      drive: {
+        pid: 4121,
+        log: '/tmp/cohorte/T-42.log',
+        running: false,
+        startedAt: iso(20),
+        tail: [
+          `# cohorte autopilot T-42 --project /code/orbit --no-interactive — ${iso(20)}`,
+          '▶ build · sonnet',
+          '  decider: Which validation library? → zod (Recommended) (spec §5)',
+          '✓ build · done ($0.50)',
+          '▶ review · opus',
+          'error: npm test failed — 2 of 48 tests in limiter.test.ts',
+          '✗ review · failed ($0.30) · 2 blocking findings',
+          '▶ fix · sonnet',
+          '✗ fix · stopped',
+        ],
+      },
     },
     'T-43': feature('T-43', 'Audit log export', 'checkpoint', { code: 'checkpoint', word: 'cp1', reason: 'Frame is ready for your approval.' }, {
       checkpoint: cp('cp1', 'Frame is ready for your approval.'),
       worktree: '~/code/orbit-audit-log-export',
+      spec: '~/code/orbit-audit-log-export/specs/T-43.md',
       createdAt: iso(40),
       plan: {
         summary: 'Admins export the audit log as CSV or NDJSON for a date range, streamed so a year of events never sits in memory.',
@@ -77,7 +102,12 @@ export function demoCohorteData(): CohorteTicketsData {
       projectId: 'demo',
       leadRunId: 'lead-43',
       stages: [{ stage: 'lead', runId: 'lead-43', model: 'opus', status: 'done', costUsd: 0.62, startedAt: iso(38), endedAt: iso(31), note: null }],
-      decisions: [],
+      decisions: [
+        { stage: '', question: 'Which formats first?', options: ['CSV and NDJSON', 'CSV only'], chosen: 'CSV and NDJSON', by: 'human', rationale: null, at: iso(33) },
+        { stage: '', question: 'How to stream a year of events?', chosen: 'a database cursor', by: 'decider', source: { kind: 'spec', ref: '§2', quote: 'never hold an export in memory' }, rationale: 'the audit spec says so', at: iso(32) },
+        { stage: '', question: 'Which library writes the CSV?', chosen: 'csv-stringify', by: 'decider', source: { kind: 'recommendation', ref: null, quote: null }, rationale: 'reversible', at: iso(32) },
+        { stage: 'cp1', question: 'CP1 · the plan is ready', chosen: 'correct', by: 'remote', rationale: 'relayed from a Claude Code session — the developer said: "keep the date range"', at: iso(31) },
+      ],
     }),
     'T-50': {
       ...feature('T-50', 'Fix the command menu', 'framing', { code: 'none', word: 'framing' }, {

@@ -85,9 +85,9 @@ export function parseDriveTail(tail: readonly string[]): DriveLine[] {
 
 export const COMPACT_LINES = 3;
 
-/** The session panel's compact form (CL-6): the last three readable lines. */
-export function compactLines(tail: readonly string[], n = COMPACT_LINES): DriveLine[] {
-  return parseDriveTail(tail).slice(-n);
+/** The session panel's compact form (CL-6): the last three readable lines. The header is the section's caption there. */
+export function compactLines<L extends { kind: string }>(lines: readonly L[], n = COMPACT_LINES): L[] {
+  return lines.filter((l) => l.kind !== 'header').slice(-n);
 }
 
 export type SpeakerHue = 'purple' | 'teal' | 'blue' | 'slate' | 'clay' | 'purple-soft';

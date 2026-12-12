@@ -5,7 +5,8 @@
 // on a 300px right column that drops under the left one below 1080px.
 
 import { ArrowLeft, GitBranch } from 'lucide-react';
-import type { CohorteFeatureState } from '../../../contract/cohorte-native-v4';
+import { useState } from 'react';
+import type { CohorteDecision, CohorteFeatureState } from '../../../contract/cohorte-native-v4';
 import { useCohorteStore } from '../../lib/cohorteStore';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { Button } from '../../ui/Button';
@@ -14,24 +15,29 @@ import { StateIcon } from '../../ui/StateIcon';
 import type { StateKind } from '../../ui/state-kind';
 import { Tag } from '../../ui/Tag';
 import { openTickets } from './actions';
-import { clock, decisionRows, headline, stageRows, type RunState, type Tone } from './feature-detail';
-import { phaseLine, phaseSegments } from './feature-layout';
+import { clock, decisionRows, headline, RUN_KIND, stageRows, type RunState, type Tone } from './feature-detail';
+import { phaseLine, phaseTone } from './feature-layout';
 import { DRIVE_TAIL_MAX, driveTail } from './feature-view';
+import { leadDecisions } from './lead-decisions';
 import { isWaitingOnYou } from './linkage';
+import { parseDriveTail, useTailModeStore } from './drive-lines';
+import { drawsStage, stagedLines } from './stage-lines';
+import { cardKind } from './waiting-card';
 import { costLabel } from './settings';
 import AbandonControl from './AbandonControl';
 import DriveControls from './DriveControls';
 import DriveOutput, { TailModeSwitch } from './DriveOutput';
 import AgentOutput from './AgentOutput';
 import { RunBox, TicketCard } from './FeatureAside';
+import PhaseSegments from './PhaseSegments';
 import { useHeldCp4 } from './useHeldCp4';
+import { useOpenFile } from './useOpenFile';
 import WaitingCard from './WaitingCard';
 import './cohorte.css';
 import './feature-view.css';
 import './feature-compartments.css';
 
 const TONE_KIND: Record<Tone, StateKind> = { running: 'running', attention: 'question', success: 'done', danger: 'failed', idle: 'idle' };
-const RUN_KIND: Record<RunState, StateKind> = { done: 'done', live: 'running', failed: 'failed', stopped: 'idle' };
 const RUN_LABEL: Record<RunState, string> = { done: 'Done', live: 'Running', failed: 'Failed', stopped: 'Stopped' };
 
 export default function FeatureView({ root, ticketId }: { root: string; ticketId: string }): JSX.Element {
@@ -41,6 +47,7 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
   const now = useElapsedClock(state != null, state?.drive?.running ? 1000 : 30_000);
   // jira-cohorte-bridge FR-20c: a CP4 proposal held from Jira shows its card.
   const held = useHeldCp4(root, ticketId);
+  const readable = useTailModeStore((s) => s.mode === 'readable');
 
   const back = (
     <Button size="sm" variant="ghost" onClick={() => openTickets(root)}>
@@ -81,6 +88,9 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
   const f = state.feature;
   const head = headline(state, now);
   const cardShown = isWaitingOnYou(state.waiting.code) || state.waiting.code === 'elsewhere' || held != null;
+  // each thing once (FR-15): the CP1 card lists the lead's decisions, the output its stages
+  const onCard = cardShown && cardKind(state) === 'cp1' ? leadDecisions(f) : [];
+  const stagesDrawn = readable && drawsStage(stagedLines(parseDriveTail(driveTail(state.drive)), state, now));
   return (
     <div className="cohorte-view">
       <header className="cohorte-view__head">
@@ -110,11 +120,11 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
                 <p className="cohorte-now__text">{head.detail}</p>
               </section>
             )}
-            <DriveBlock state={state} now={now} />
+            <DriveBlock key={f.ticketId} root={root} state={state} now={now} />
             <AgentOutput root={root} state={state} now={now} />
             <PlanSection state={state} />
-            <RunsSection state={state} now={now} />
-            <DecisionsSection state={state} now={now} />
+            <RunsSection key={ticketId} state={state} now={now} folds={stagesDrawn} />
+            <DecisionsSection state={state} now={now} shown={onCard} />
           </div>
           <aside className="cohorte-cols__aside">
             {ticket && <TicketCard key={ticket.id} ticket={ticket} now={now} />}
@@ -131,16 +141,10 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
 /** Ten segments, one per Cohorte phase (named on hover), and one line saying where it stands. */
 function PhaseBar({ state, tone, now }: { state: CohorteFeatureState; tone: Tone; now: number }) {
   const f = state.feature;
-  const segments = phaseSegments(f);
   const line = phaseLine(state, now);
-  const terminal = f.phase === 'failed' || f.phase === 'abandoned' ? f.phase : null;
   return (
-    <div className={`cohorte-phases cohorte-phases--${terminal ?? tone}`}>
-      <ol className="cohorte-phases__bar" aria-label={`Phase ${f.phase}`}>
-        {segments.map((s) => (
-          <li key={s.id} className={`cohorte-phases__seg cohorte-phases__seg--${s.state}`} title={s.id} aria-current={s.state === 'live' ? 'step' : undefined} />
-        ))}
-      </ol>
+    <div className={phaseTone(f, tone)}>
+      <PhaseSegments feature={f} />
       <p className="cohorte-phases__line">
         <span className="cohorte-phases__phase">{line.phase}</span>
         <span className="cohorte-phases__what">
@@ -160,7 +164,8 @@ function PhaseBar({ state, tone, now }: { state: CohorteFeatureState; tone: Tone
 }
 
 /** The drive's last lines (CL-3), with the Readable | Raw switch in the block's header. */
-function DriveBlock({ state, now }: { state: CohorteFeatureState; now: number }) {
+function DriveBlock({ root, state, now }: { root: string; state: CohorteFeatureState; now: number }) {
+  const log = useOpenFile(root, state.feature.ticketId, 'log');
   const drive = state.drive;
   const tail = driveTail(drive);
   const started = drive?.startedAt ? clock(drive.startedAt, now) : '';
@@ -172,10 +177,20 @@ function DriveBlock({ state, now }: { state: CohorteFeatureState; now: number })
         <span className="cohorte-view__spacer" />
         <span className={`cohorte-side__state${drive?.running ? ' cohorte-side__state--live' : ''}`}>{drive ? (drive.running ? 'running' : 'stopped') : 'none'}</span>
         {tail.length > 0 && <TailModeSwitch />}
+        {drive?.log && (
+          <Button size="sm" variant="ghost" title={drive.log} onClick={log.open}>
+            Open log
+          </Button>
+        )}
       </h3>
+      {log.error && (
+        <p className="cohorte-card__error" role="alert">
+          {log.error}
+        </p>
+      )}
       {drive ? (
         <>
-          {tail.length > 0 ? <DriveOutput tail={tail} now={now} /> : <p className="cohorte-block__empty">No output yet.</p>}
+          {tail.length > 0 ? <DriveOutput tail={tail} now={now} state={state} /> : <p className="cohorte-block__empty">No output yet.</p>}
           <p className="cohorte-side__foot" title={drive.log}>
             pid {drive.pid}
             {started && ` · started ${started}`}
@@ -239,13 +254,31 @@ function PlanSection({ state }: { state: CohorteFeatureState }) {
   );
 }
 
-function RunsSection({ state, now }: { state: CohorteFeatureState; now: number }) {
+/** `folds`: the output above already draws the stages — the table (costs, older runs) waits behind its heading. */
+function RunsSection({ state, now, folds }: { state: CohorteFeatureState; now: number; folds: boolean }) {
+  const [unfolded, setUnfolded] = useState(false);
   const rows = stageRows(state.feature, now);
   if (rows.length === 0) return null;
+  if (folds && !unfolded) {
+    return (
+      <section className="cohorte-block">
+        <button type="button" className="cohorte-block__title cohorte-block__fold" aria-expanded={false} onClick={() => setUnfolded(true)}>
+          <span aria-hidden>▸</span> Runs · {rows.length}
+        </button>
+      </section>
+    );
+  }
   return (
     <section className="cohorte-block">
       <h3 className="cohorte-block__title">
-        Runs <span className="cohorte-block__meta">{state.feature.rounds > 0 ? `${state.feature.rounds} review round${state.feature.rounds === 1 ? '' : 's'}` : ''}</span>
+        {folds ? (
+          <button type="button" className="cohorte-block__title cohorte-block__fold" aria-expanded onClick={() => setUnfolded(false)}>
+            <span aria-hidden>▾</span> Runs
+          </button>
+        ) : (
+          'Runs'
+        )}{' '}
+        <span className="cohorte-block__meta">{state.feature.rounds > 0 ? `${state.feature.rounds} review round${state.feature.rounds === 1 ? '' : 's'}` : ''}</span>
       </h3>
       <table className="cohorte-runs">
         <thead>
@@ -278,8 +311,8 @@ function RunsSection({ state, now }: { state: CohorteFeatureState; now: number }
   );
 }
 
-function DecisionsSection({ state, now }: { state: CohorteFeatureState; now: number }) {
-  const rows = decisionRows(state.feature);
+function DecisionsSection({ state, now, shown }: { state: CohorteFeatureState; now: number; shown: readonly CohorteDecision[] }) {
+  const rows = decisionRows(state.feature, shown);
   if (rows.length === 0) return null;
   return (
     <section className="cohorte-block">

@@ -3,7 +3,7 @@
 // (right column, below it). Figma C1 421:44610.
 
 import type { CohorteFeature, CohorteFeatureState, CohorteTicket } from '../../../contract/cohorte-native-v4';
-import { clock, headline, track, TRACK } from './feature-detail';
+import { clock, headline, track, TRACK, type Tone } from './feature-detail';
 import { PHASES } from './feature-view';
 import { costLabel } from './settings';
 import { cardKind } from './waiting-card';
@@ -48,6 +48,11 @@ export function phaseSegments(f: CohorteFeature): PhaseSegment[] {
     id,
     state: f.phase === 'done' ? 'done' : at < 0 ? 'todo' : i < at ? 'done' : i === at ? (end ?? 'live') : 'todo',
   }));
+}
+
+/** The class that colours the live segment (and the line under it). */
+export function phaseTone(f: CohorteFeature, tone: Tone): string {
+  return `cohorte-phases cohorte-phases--${f.phase === 'failed' || f.phase === 'abandoned' ? f.phase : tone}`;
 }
 
 export function phaseLine(state: CohorteFeatureState, now: number): PhaseLine {

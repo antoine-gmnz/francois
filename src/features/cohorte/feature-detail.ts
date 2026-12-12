@@ -3,7 +3,8 @@
 // their own segments, one headline that never contradicts the drive, the agent
 // runs and the decisions taken.
 
-import type { CohorteFeature, CohorteFeatureState } from '../../../contract/cohorte-native-v4';
+import type { CohorteDecision, CohorteFeature, CohorteFeatureState } from '../../../contract/cohorte-native-v4';
+import type { StateKind } from '../../ui/state-kind';
 import { isWaitingOnYou } from './linkage';
 import { costLabel } from './settings';
 import { cardKind } from './waiting-card';
@@ -107,6 +108,8 @@ export function headline(state: CohorteFeatureState, now: number): Headline {
 }
 
 export type RunState = 'done' | 'live' | 'failed' | 'stopped';
+export const RUN_KIND: Record<RunState, StateKind> = { done: 'done', live: 'running', failed: 'failed', stopped: 'idle' };
+
 export interface StageRow {
   key: string;
   name: string;
@@ -122,7 +125,7 @@ const TERMINAL = new Set(['done', 'failed', 'abandoned']);
 export function stageRows(f: CohorteFeature, now: number): StageRow[] {
   return (f.stages ?? []).map((s, i): StageRow => {
     const status = s.status.toLowerCase();
-    let state: RunState = status === 'running' ? 'live' : /fail|error/.test(status) ? 'failed' : 'done';
+    let state: RunState = status === 'running' ? 'live' : /fail|error/.test(status) ? 'failed' : /stop|cancel|abort/.test(status) ? 'stopped' : 'done';
     // A run the record still calls running on a finished feature was cut off — never show it live.
     if (state === 'live' && TERMINAL.has(f.phase)) state = 'stopped';
     const start = s.startedAt ? Date.parse(s.startedAt) : NaN;
@@ -151,13 +154,16 @@ export interface DecisionRow {
 
 const BY: Record<string, string> = { human: 'you', remote: 'relayed from a session', ui: 'cohorte ui', agent: 'an agent' };
 
-export function decisionRows(f: CohorteFeature): DecisionRow[] {
-  return (f.decisions ?? []).map((d, i) => ({
+export const decidedBy = (by: string): string => BY[by] ?? by;
+
+/** The decisions taken, minus those another block already lists (`shown`). */
+export function decisionRows(f: CohorteFeature, shown: readonly CohorteDecision[] = []): DecisionRow[] {
+  return (f.decisions ?? []).filter((d) => !shown.includes(d)).map((d, i) => ({
     key: `${i}:${d.at}`,
     stage: d.stage.toUpperCase(),
     question: d.question,
     chosen: d.chosen,
-    by: BY[d.by] ?? d.by,
+    by: decidedBy(d.by),
     rationale: d.rationale ?? '',
     at: d.at,
   }));

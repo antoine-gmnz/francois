@@ -71,6 +71,11 @@ describe('stageRows', () => {
     expect(row).toMatchObject({ name: 'learn', model: 'sonnet', state: 'stopped', cost: '—', note: 'abandoned' });
   });
 
+  it('reads a run Cohorte stopped as stopped, not done (4.3 fixture: the `fix` stage)', () => {
+    const run = (status: string) => ({ stage: 'fix', model: null, status, costUsd: null, startedAt: null, endedAt: null, note: null });
+    expect(stageRows(st('cp2', {}, { stages: ['stopped', 'cancelled', 'done', 'failed'].map(run) }).feature, T).map((r) => r.state)).toEqual(['stopped', 'stopped', 'done', 'failed']);
+  });
+
   it('times a finished stage from start to end and a live one up to now', () => {
     const f = st('building', {}, {
       stages: [

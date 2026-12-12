@@ -12,17 +12,21 @@ import { githubOpenUrl } from '../../lib/api';
 import { draftKey, useCohorteStore } from '../../lib/cohorteStore';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { Button } from '../../ui/Button';
-import { runRelay, startConfirm } from './actions';
+import { openFeature, runRelay, startConfirm } from './actions';
+import ClampedText from './ClampedText';
 import ConfirmStrip from './ConfirmStrip';
 import Cp4FromJira from './Cp4FromJira';
 import { jiraCp4Takes } from './cp4-jira-card';
 import { useHeldCp4 } from './useHeldCp4';
 import { pendingQuestions } from './agent-output';
 import { cardKey } from './feature-view';
+import LeadDecisions from './LeadDecisions';
+import { leadDecisions } from './lead-decisions';
 import QuestionChoices from './QuestionChoices';
 import { askedBesideChoices, choicesOf, choicesSignature, noteFor, pickOption, picksFor, readQuestions, type Picks } from './question-choices';
 import RunQuestions from './RunQuestions';
 import { useCohorteRun } from './useCohorteRun';
+import { useOpenFile } from './useOpenFile';
 import TerminalAnswer from './TerminalAnswer';
 import WaitingCardHead from './WaitingCardHead';
 import {
@@ -40,6 +44,7 @@ import {
   orderActions,
   splitReason,
   takesNote,
+  waitedFor,
   waitingAge,
   type CardAction,
   type CardKind,
@@ -83,7 +88,8 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
   const picks = picksFor(heldPicks, sig);
   const pick = (q: number, label: string, multi: boolean) => setHeldPicks((h) => ({ sig, picks: pickOption(picksFor(h, sig), q, label, multi) }));
   const hasDate = Boolean(state.feature.checkpoint?.openedAt);
-  const age = waitingAge(state, useElapsedClock(hasDate, AGE_TICK_MS));
+  const now = useElapsedClock(hasDate, AGE_TICK_MS);
+  const age = compact ? waitedFor(state.feature.checkpoint?.openedAt, now) : waitingAge(state, now);
   // The agent's own questions live only in its run record (AskUserQuestion): read it
   // for the kinds that answer in words, so the reply box never comes without the ask.
   const asksInWords = kind === 'lead' || kind === 'cp1' || kind === 'cp2';
@@ -98,6 +104,7 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
   });
   // one picker per question: the run's copy of a question already shown as choices goes
   const asked = asksInWords ? askedBesideChoices(pendingQuestions(agentRun), choices) : null;
+  const spec = useOpenFile(root, ticket, 'spec');
   const setNote = (v: string) => useCohorteStore.getState().setDraft(key, v);
   // jira-cohorte-bridge FR-20c: the requester answered in Jira — the CP4 card proposes her answer.
   const held = useHeldCp4(root, ticket);
@@ -137,6 +144,8 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
   const failure = kind === 'failed' && f.error && f.error !== reason ? f.error : null;
   const rule = noteRule(kind, { choices: choices.length > 0 && !atTerminal });
   const hintBefore = confirmHintBefore(ordered);
+  // CL-6: in the panel the context is three lines, and the header or the row already names the ticket
+  const clampMore = compact ? (kind === 'lead' || kind === 'cp2' ? 'Show the whole question' : 'Show the whole message') : undefined;
   const cls = `cohorte-card cohorte-card--${kind}${compact ? ' cohorte-card--compact' : ''}`;
   const buttons = ordered.map((a) => (
     <Fragment key={a.id}>
@@ -155,9 +164,9 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
   ));
   return (
     <section className={cls} tabIndex={0} aria-label={`Cohorte · ${ticket}`} aria-busy={busy} onKeyDown={onKeyDown}>
-      <WaitingCardHead kind={kind} phase={f.phase} age={age} ticket={ticket} title={title} context={context}>
+      <WaitingCardHead kind={kind} phase={f.phase} age={age} ticket={compact ? undefined : ticket} title={title} context={context} clampMore={clampMore}>
         {kind === 'elsewhere' && <p className="cohorte-card__driven">{drivenByLine(state.waiting)}</p>}
-        {failure && <p className="cohorte-card__context">{failure}</p>}
+        {failure && (clampMore ? <ClampedText text={failure} className="cohorte-card__context" more={clampMore} /> : <p className="cohorte-card__context">{failure}</p>)}
       </WaitingCardHead>
       {choices.length > 0 && (
         <QuestionChoices questions={choices} picks={picks} onPick={pick} disabled={busy || stripOpen} readOnly={atTerminal} />
@@ -180,6 +189,25 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
         <button type="button" className="cohorte-card__pr" title="Open the pull request" onClick={() => void githubOpenUrl({ cwd: root, url: state.feature.pr as string })}>
           {state.feature.pr}
         </button>
+      )}
+      {kind === 'cp1' && (
+        <LeadDecisions
+          decisions={leadDecisions(f)}
+          now={now}
+          onRead={compact ? () => openFeature(root, ticket) : undefined}
+          action={
+            f.spec && (
+              <button type="button" className="lead-decisions__read" title={f.spec} onClick={spec.open}>
+                Open the spec
+              </button>
+            )
+          }
+        />
+      )}
+      {spec.error && (
+        <p className="cohorte-card__error" role="alert">
+          {spec.error}
+        </p>
       )}
       {takesNote(actions) ? (
         <div className="cohorte-card__answer">
