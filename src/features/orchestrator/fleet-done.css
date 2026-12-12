@@ -1,0 +1,50 @@
+/* The finished steps of a large plan, on one line (FleetDoneFold.tsx; Figma 60d 439:46659). */
+.fleet-done {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-9) var(--space-12);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-8);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+}
+.fleet-done:hover {
+  border-color: var(--line-default);
+  background: var(--bg-raised);
+}
+.fleet-done:focus-visible {
+  outline: 1px solid var(--border-focus);
+  outline-offset: 2px;
+}
+.fleet-done__count {
+  flex-shrink: 0;
+  color: var(--text-primary);
+  font: var(--type-ui-medium);
+}
+.fleet-done__names {
+  flex: 1;
+  min-width: 0;
+  font: var(--type-small);
+}
+.fleet-done__total {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: var(--space-8);
+  font: var(--type-mono-small);
+}
+.fleet-done__chevron {
+  flex-shrink: 0;
+  transition: transform var(--dur-fast) var(--ease-calm);
+}
+.fleet-done--open .fleet-done__chevron {
+  transform: rotate(90deg);
+}
+/* Below 840px of window: no diff, as on the cards. */
+.fleet--compact .fleet-done__total {
+  display: none;
+}

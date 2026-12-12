@@ -25,11 +25,25 @@ export interface OrchestratorFetchers {
   config: (input: OrchestratorIdInput) => Promise<Result<OrchestratorConfig>>;
 }
 
+/** What the user did to an orchestrator's Fleet pane. Kept while its session is open, across remounts; never saved. */
+export interface FleetView {
+  /** The finished steps of a large plan are unfolded. */
+  doneOpen: boolean;
+  /** Where the user left the timeline, in px; null while it follows the live steps. */
+  timelineTop: number | null;
+}
+
+/** Nothing folded out, nothing scrolled. */
+export const FLEET_VIEW: FleetView = { doneOpen: false, timelineTop: null };
+
 export interface OrchestratorStoreState {
   /** orchestrator id → its latest FleetState. */
   fleets: Readonly<Record<SessionId, FleetState>>;
   /** orchestrator id → its config, fetched once. */
   configs: Readonly<Record<SessionId, OrchestratorConfig>>;
+  /** orchestrator id → what the user did to its Fleet pane; absent until they do something. */
+  fleetViews: Readonly<Record<SessionId, FleetView>>;
+  setFleetView: (id: SessionId, patch: Partial<FleetView>) => void;
   /** Fetches the fleet (every call) and the config (until one fetch succeeds). Never rejects. */
   hydrate: (id: SessionId) => Promise<void>;
   /** `fleet.update` — authoritative; accepted for ids never hydrated too. */
@@ -78,6 +92,9 @@ export function createOrchestratorStore(api: OrchestratorFetchers): UseBoundStor
   return create<OrchestratorStoreState>((set, get) => ({
     fleets: {},
     configs: {},
+    fleetViews: {},
+
+    setFleetView: (id, patch) => set((s) => ({ fleetViews: { ...s.fleetViews, [id]: { ...(s.fleetViews[id] ?? FLEET_VIEW), ...patch } } })),
 
     hydrate: async (id) => {
       const life = lives.get(id) ?? 0;
@@ -113,10 +130,11 @@ export function createOrchestratorStore(api: OrchestratorFetchers): UseBoundStor
       lives.set(id, (lives.get(id) ?? 0) + 1);
       events.delete(id);
       decided.delete(id);
-      const { fleets, configs } = get();
+      const { fleets, configs, fleetViews } = get();
       const nextFleets = without(fleets, id);
       const nextConfigs = without(configs, id);
-      if (nextFleets !== fleets || nextConfigs !== configs) set({ fleets: nextFleets, configs: nextConfigs });
+      const nextViews = without(fleetViews, id);
+      if (nextFleets !== fleets || nextConfigs !== configs || nextViews !== fleetViews) set({ fleets: nextFleets, configs: nextConfigs, fleetViews: nextViews });
     },
 
     runFleetCommand: async (id, call) => {

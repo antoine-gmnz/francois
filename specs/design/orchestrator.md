@@ -56,7 +56,8 @@ a minimum window of 720px. There is no mobile layout.
     a meter strip (*N running · N needs you · N done · N queued · N failed*, then *Parallel* as one
     slot per session with `a / b`, a bar past 8; *Tokens* bar `used / budget`, prefixed `~` when
     partial; **Limits**). Then the timeline (one row per step: session pale, current turn solid,
-    wait violet, queued *next* chips linked to their dependencies). Then one card per step: needs you first and full width, then on two
+    wait violet, queued *next* chips linked to their dependencies; past 8 steps it shows 8 rows and
+    scrolls). Then one card per step: needs you first and full width, then on two
     columns running, failed and queued, done; plan order inside each group. Every card has the same
     head: project tile with the state badge, provider mark, name, subagent dots, clock, and the
     step's task on one line.
@@ -70,6 +71,8 @@ a minimum window of 720px. There is no mobile layout.
     - **failed** (danger tint and border): the error in place of the task, the branch and **Drop**;
     - **queued** (dashed, neutral): the live state of each dependency, what else holds it,
       **Start now** and × to drop it.
+    - Past 8 steps the done cards fold into one line, last: *N done*, the names, the total diffstat,
+      a chevron that unfolds them.
 - **Roster (60)**: the orchestrator row shows *Conducting N sessions · k needs you*. Children that
   share its state band nest under it with a 1px rail, and queued steps nest as muted dashed rows
   (*Waits on …*). A child in another band shows in that band with a second line `via <name> ·

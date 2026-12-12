@@ -54,6 +54,7 @@
 }
 .fleet-tl__body {
   position: relative;
+  container-type: inline-size;
 }
 .fleet-tl__lines {
   position: absolute;
@@ -72,8 +73,18 @@
 }
 
 /* ── the rows ── */
-.fleet-tl__rows {
+.fleet-tl__sheet {
   position: relative;
+}
+/* Past 8 steps: 8 rows, and the scrollbar in the card's padding. The rows keep the width of the
+   body, whatever the scrollbar takes, so that they stay under the axis, which does not scroll. */
+.fleet-tl__rows--scroll {
+  max-height: calc(var(--fleet-tl-rows) * var(--fleet-tl-row));
+  margin-right: -11px;
+  overflow: hidden auto;
+}
+.fleet-tl__rows--scroll .fleet-tl__sheet {
+  width: 100cqw;
 }
 .fleet-tl__list {
   margin: 0;
@@ -99,6 +110,7 @@
 }
 .fleet-tl__row:focus-visible {
   outline: 1px solid var(--border-focus);
+  outline-offset: -1px;
 }
 .fleet-tl__label {
   display: flex;

@@ -21,7 +21,7 @@ const sessions = [
   child('c2', 'awaiting_approval', { startedAt: 1000 }),
   child('c3', 'idle', { startedAt: 1000 }),
 ];
-const html = renderToStaticMarkup(createElement(FleetTimeline, { fleet: f, cards: fleetCards(f, sessions), sessions }));
+const html = renderToStaticMarkup(createElement(FleetTimeline, { fleet: f, cards: fleetCards(f, sessions), sessions, onPick: () => {} }));
 const rows = html.split('<li>').slice(1);
 
 describe('the timeline', () => {

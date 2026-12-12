@@ -1,23 +1,27 @@
 // The Fleet's timeline (Figma 60c 435:46289, light 435:46549): one row per step in plan order, what
 // its session has done since it started, and what the queued ones wait on. fleet-timeline.ts decides
-// all of it; this paints it. The axis and its lines are drawn apart from the list of rows, so that
-// the list alone can scroll (FV-6).
+// all of it; this paints it. The axis and its lines are drawn apart from the rows, which alone scroll
+// past 8 steps (60d 439:46659): the links are in there with them, so each stays on its rows.
 
 import type { CSSProperties } from 'react';
 import type { SessionMeta } from '../../../contract/common';
 import type { FleetState } from '../../../contract/orchestrator';
-import { fleetCardDomId, type FleetCard } from '../../lib/fleet-cards';
+import type { FleetCard } from '../../lib/fleet-cards';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { useStore } from '../../lib/store';
 import { StateIcon } from '../../ui/StateIcon';
+import { isLargeFleet, liveWindowStart, TIMELINE_ROWS } from './fleet-large';
 import { fleetTimeline, timelineTick, type TimelineLink, type TimelineMark, type TimelineRow } from './fleet-timeline';
 import { CHIP_WIDTH, linkGutter, linkPath, ROW_HEIGHT, type LinkGutter } from './fleet-timeline-links';
+import { useTimelineScroll } from './useTimelineScroll';
 import './fleet-timeline.css';
 
 export interface FleetTimelineProps {
   fleet: FleetState;
   cards: readonly FleetCard[];
   sessions: readonly SessionMeta[];
+  /** A click on a step's row. */
+  onPick: (stepKey: string) => void;
 }
 
 // Places on the axis, the only inline styles here: each is a moment, known at runtime.
@@ -26,15 +30,18 @@ const fromLeft = (at: number): CSSProperties => ({ left: percent(at) });
 const fromRight = (at: number): CSSProperties => ({ right: percent(1 - at) });
 const between = (from: number, to: number): CSSProperties => ({ ...fromRight(to), width: percent(to - from) });
 
-export function FleetTimeline({ fleet, cards, sessions }: FleetTimelineProps): JSX.Element {
+export function FleetTimeline({ fleet, cards, sessions, onPick }: FleetTimelineProps): JSX.Element {
   const runningSince = useStore((s) => s.runningSince);
   const waitingSince = useStore((s) => s.waitingSince);
   const tick = timelineTick(cards);
   const now = useElapsedClock(tick !== null, tick ?? undefined);
   const { rows, ticks, now: nowLabel, links, done, next } = fleetTimeline({ fleet, cards, sessions, runningSince, waitingSince, now });
   const gutter = linkGutter(links, rows.some((r) => r.kind === 'queued'));
+  const large = isLargeFleet(cards);
+  const scroll = useTimelineScroll(fleet.orchestratorId, large ? liveWindowStart(cards) : 0);
   const size = {
     '--fleet-tl-row': `${ROW_HEIGHT}px`,
+    '--fleet-tl-rows': TIMELINE_ROWS,
     '--fleet-tl-gutter': `${gutter.width}px`,
     '--fleet-tl-chip': `${CHIP_WIDTH}px`,
     '--fleet-tl-chip-at': `${gutter.chip}px`,
@@ -67,13 +74,15 @@ export function FleetTimeline({ fleet, cards, sessions }: FleetTimelineProps): J
             ))}
             {nowLabel && <i className="fleet-tl__line fleet-tl__line--now" />}
           </div>
-          <div className="fleet-tl__rows">
-            <ol className="fleet-tl__list">
-              {rows.map((row) => (
-                <Row key={row.key} row={row} />
-              ))}
-            </ol>
-            {links.length > 0 && <Links links={links} gutter={gutter} rows={rows.length} />}
+          <div {...scroll} className={large ? 'fleet-tl__rows fleet-tl__rows--scroll scz' : 'fleet-tl__rows'}>
+            <div className="fleet-tl__sheet">
+              <ol className="fleet-tl__list">
+                {rows.map((row) => (
+                  <Row key={row.key} row={row} onPick={onPick} />
+                ))}
+              </ol>
+              {links.length > 0 && <Links links={links} gutter={gutter} rows={rows.length} />}
+            </div>
           </div>
         </div>
       </div>
@@ -81,10 +90,10 @@ export function FleetTimeline({ fleet, cards, sessions }: FleetTimelineProps): J
   );
 }
 
-function Row({ row }: { row: TimelineRow }) {
+function Row({ row, onPick }: { row: TimelineRow; onPick: (stepKey: string) => void }) {
   return (
     <li>
-      <button type="button" className={`fleet-tl__row fleet-tl__row--${row.kind}`} aria-label={row.label} title={row.label} onClick={() => showCard(row.key)}>
+      <button type="button" className={`fleet-tl__row fleet-tl__row--${row.kind}`} aria-label={row.label} title={row.label} onClick={() => onPick(row.key)}>
         <span className="fleet-tl__label">
           <span className="fleet-tl__number">{row.number}</span>
           <StateIcon kind={row.icon} size={13} />
@@ -126,11 +135,4 @@ function Links({ links, gutter, rows }: { links: readonly TimelineLink[]; gutter
       <path className="fleet-tl__link fleet-tl__link--blocked" d={path(true)} />
     </svg>
   );
-}
-
-/** Scrolls to the step's card and lands the keyboard on it, as the Conductor's *needs you* line does. */
-function showCard(stepKey: string) {
-  const card = document.getElementById(fleetCardDomId(stepKey));
-  card?.scrollIntoView({ block: 'nearest' });
-  card?.focus({ preventScroll: true });
 }

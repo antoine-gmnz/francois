@@ -589,6 +589,19 @@ The full brief will be authored to `specs/design/orchestrator.md` on freeze.
     settled the axis stops at the last end. The head reads *N of M done* and what the next step
     waits on. A click scrolls to the card. A missing date gives a plainer row, never a guess: a
     session reloaded after a restart has no known creation, and its row keeps only its end.
+  - **Large plans** (FV-6, FRAN-90; Figma 60d `439:46659`, light `439:47112`): past 8 steps, dropped
+    ones not counted, two things change together. At 8, neither does.
+    - The timeline shows 8 rows and scrolls inside its card. The axis and its lines stay; the links
+      scroll with the rows, so one that leaves the view is cut, never moved. It stands on the live
+      steps: the window that shows the most of them, the first on top; with none, the next queued
+      step. It follows them until the user scrolls it, and holds still under the pointer or the
+      keyboard's focus.
+    - The done cards fold into one line: *N done*, their names, the total `+312 −88` of the diffs
+      that are known (nothing when none is), a chevron. A click unfolds them under it. Needs-you and
+      failed cards never fold, so a done step that asks again leaves the line.
+    - A click in the timeline on a folded step unfolds the line, then goes to the card.
+    - Both choices, unfolded and scrolled, are per orchestrator and last as long as its session is in
+      the list (`orchestratorStore.fleetViews`). Nothing is persisted.
 - **Colour is state only**: cyan = active, violet = needs you (the plan card included), green =
   done, dashed neutral = queued. The plan card is anchored in place of the Bash tool row whose
   output names its `requestId`. If no row matches, it is pinned above the composer.

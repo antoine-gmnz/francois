@@ -43,6 +43,16 @@ function fetchers(over: Partial<OrchestratorFetchers> = {}): OrchestratorFetcher
 }
 
 describe('orchestratorStore', () => {
+  it('keeps what the user did to a Fleet pane until its session goes', () => {
+    const store = createOrchestratorStore(fetchers());
+    store.getState().setFleetView('o1', { doneOpen: true });
+    store.getState().setFleetView('o1', { timelineTop: 52 });
+    store.getState().applyEvent({ type: 'fleet.update', fleet: fleet('o1') });
+    expect(store.getState().fleetViews).toEqual({ o1: { doneOpen: true, timelineTop: 52 } });
+    store.getState().forget('o1');
+    expect(store.getState().fleetViews).toEqual({});
+  });
+
   it('hydrate stores the fleet and the config', async () => {
     const api = fetchers();
     const store = createOrchestratorStore(api);
