@@ -72,6 +72,9 @@ export interface FleetStep {
   sessionId?: SessionId; // present once started
   afterKeys: string[];
   error?: AppError; // failed only
+  /** Epoch ms the step became done or failed (FR-14a); never moves afterwards. Absent on a step that
+   *  has not ended, and on one that ended before this field existed. */
+  endedAt?: number;
 }
 
 export interface FleetMeters {

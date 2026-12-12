@@ -7,6 +7,7 @@
 //   - `pendingAsk`      the parked permission ask, so the row can answer it
 //                       inline instead of making you open the session first
 //   - `pendingQuestion` the text of the question a session waits on (FRAN-73)
+//   - `waitingSince`    since when it waits on you (orchestrator FR-22a)
 //
 // Deliberately its own slice rather than fields on `SessionDerived`: that map's
 // merge does a field-by-field no-op check (overviewStore.ts) and is read by the
@@ -50,11 +51,19 @@ export interface RosterSlice {
   pendingQuestion: Map<SessionId, RosterQuestion>;
   setPendingQuestion: (id: SessionId, question: RosterQuestion | null) => void;
 
-  /** Drops all four for a session that is gone (or was /clear-ed). */
+  /**
+   * orchestrator FR-22a: sessionId → epoch ms the session started waiting on the user
+   * (`awaiting_approval` / `awaiting_input`). Absent when it is not waiting — and when it was
+   * already waiting as the window loaded, so a reader shows "waiting" with no duration then.
+   */
+  waitingSince: Map<SessionId, number>;
+  markWaitingSince: (id: SessionId, at: number | null) => void;
+
+  /** Drops all five for a session that is gone (or was /clear-ed). */
   clearRosterSignals: (id: SessionId) => void;
 }
 
-/** Shared shape of the four per-session maps: set-or-delete, and bail on a
+/** Shared shape of the five per-session maps: set-or-delete, and bail on a
  *  no-op so an unchanged value never mints a new Map (which would re-render
  *  every row of the roster on every repeated tool.start). */
 function withEntry<V>(map: Map<SessionId, V>, id: SessionId, value: V | null, same: (a: V, b: V) => boolean): Map<SessionId, V> | null {
@@ -105,17 +114,26 @@ export const createRosterSlice: StateCreator<AppState, [], [], RosterSlice> = (s
       return next === null ? {} : { pendingQuestion: next };
     }),
 
+  waitingSince: new Map(),
+  markWaitingSince: (id, at) =>
+    set((s) => {
+      const next = withEntry(s.waitingSince, id, at, sameNumber);
+      return next === null ? {} : { waitingSince: next };
+    }),
+
   clearRosterSignals: (id) =>
     set((s) => {
       const sessionActivity = withEntry(s.sessionActivity, id, null, sameString);
       const runningSince = withEntry(s.runningSince, id, null, sameNumber);
       const pendingAsk = withEntry(s.pendingAsk, id, null, sameAsk);
       const pendingQuestion = withEntry(s.pendingQuestion, id, null, sameQuestion);
+      const waitingSince = withEntry(s.waitingSince, id, null, sameNumber);
       return {
         ...(sessionActivity ? { sessionActivity } : {}),
         ...(runningSince ? { runningSince } : {}),
         ...(pendingAsk ? { pendingAsk } : {}),
         ...(pendingQuestion ? { pendingQuestion } : {}),
+        ...(waitingSince ? { waitingSince } : {}),
       };
     }),
 });
