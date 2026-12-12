@@ -10,7 +10,7 @@ import type { SessionId, SessionMeta } from '../../../contract/common';
 import type { FleetState } from '../../../contract/orchestrator';
 import { stepDeadDeps, type FleetCard } from '../../lib/fleet-cards';
 import type { StateKind } from '../../ui/state-kind';
-import { cardStateKind, fleetCardTick, queuedWait } from './fleet-card-view';
+import { cardStateKind, queuedWait } from './fleet-card-view';
 import { fleetCounts } from './fleet-view';
 
 export interface FleetTimelineInput {
@@ -210,12 +210,6 @@ export function axisTime(ms: number): string {
   const h = Math.floor(total / 3600);
   const m = Math.floor(total / 60) % 60;
   return h > 0 ? `${h}:${pad(m)}:${pad(total % 60)}` : `${m}:${pad(total % 60)}`;
-}
-
-/** How often the timeline moves, in ms: as the cards under it do. Null once nothing moves. */
-export function timelineTick(cards: readonly FleetCard[]): number | null {
-  if (settled(cards)) return null;
-  return Math.min(30_000, ...cards.map(fleetCardTick).filter((t) => t !== null));
 }
 
 // ---------- the links ----------

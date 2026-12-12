@@ -7,13 +7,13 @@ import { useState, type CSSProperties } from 'react';
 import type { SessionMeta } from '../../../contract/common';
 import type { FleetState } from '../../../contract/orchestrator';
 import type { FleetCard } from '../../lib/fleet-cards';
-import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { useStore } from '../../lib/store';
 import { StateIcon } from '../../ui/StateIcon';
 import { isLargeFleet, liveWindowStart, TIMELINE_ROWS } from './fleet-large';
-import { fleetTimeline, timelineTick, type TimelineLink, type TimelineMark, type TimelineRow } from './fleet-timeline';
+import { fleetTimeline, type TimelineLink, type TimelineMark, type TimelineRow } from './fleet-timeline';
 import { CHIP_WIDTH, linkGutter, linkPath, ROW_HEIGHT, type LinkGutter } from './fleet-timeline-links';
 import type { FleetMotion } from './fleet-motion';
+import { useFleetNow } from './useFleetNow';
 import { useTimelineScroll } from './useTimelineScroll';
 import './fleet-timeline.css';
 
@@ -36,8 +36,7 @@ const between = (from: number, to: number): CSSProperties => ({ ...fromRight(to)
 export function FleetTimeline({ fleet, cards, sessions, onPick, motionOf }: FleetTimelineProps): JSX.Element {
   const runningSince = useStore((s) => s.runningSince);
   const waitingSince = useStore((s) => s.waitingSince);
-  const tick = timelineTick(cards);
-  const now = useElapsedClock(tick !== null, tick ?? undefined);
+  const now = useFleetNow();
   const { rows, ticks, now: nowLabel, links, done, next } = fleetTimeline({ fleet, cards, sessions, runningSince, waitingSince, now });
   const gutter = linkGutter(links, rows.some((r) => r.kind === 'queued'));
   const large = isLargeFleet(cards);

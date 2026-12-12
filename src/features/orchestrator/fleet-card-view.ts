@@ -92,13 +92,15 @@ export function fleetMarkLive(card: FleetCard): boolean {
  */
 export function fleetCardTime(card: FleetCard, now: number, since: number | undefined): string {
   const { kind, child } = card;
+  // FR-14a: when the step ended, as on its bar; the session's last activity on an older fleet.
+  const ended = card.step.endedAt ?? child?.lastActivityAt;
   switch (kind) {
     case 'active':
       return child ? formatElapsed(now - (since ?? child.startedAt)) : 'starting';
     case 'needsYou':
       return waitingWords(since, now);
     case 'done':
-      return child ? `done ${formatRelativeTime(child.lastActivityAt, now)}` : 'done';
+      return ended === undefined ? 'done' : `done ${formatRelativeTime(ended, now)}`;
     default:
       return kind;
   }
@@ -111,9 +113,16 @@ function waitingWords(since: number | undefined, now: number): string {
 }
 
 /** How often that figure moves, in ms; null when it is a word. */
-export function fleetCardTick({ kind, child }: FleetCard): number | null {
-  if (!child || kind === 'queued' || kind === 'failed') return null;
-  return kind === 'done' ? 30_000 : 1000;
+export function fleetCardTick({ kind, child, step }: FleetCard): number | null {
+  if (kind === 'done') return child || step.endedAt !== undefined ? 30_000 : null;
+  return child && (kind === 'active' || kind === 'needsYou') ? 1000 : null;
+}
+
+/** The pane's one cadence: its fastest figure's, or slow while the timeline's axis still runs. */
+export function fleetTick(cards: readonly FleetCard[]): number | null {
+  const ticks = cards.map((c) => fleetCardTick(c) ?? (c.kind === 'failed' || c.kind === 'done' ? null : 30_000));
+  const moving = ticks.filter((t) => t !== null);
+  return moving.length > 0 ? Math.min(...moving) : null;
 }
 
 // ---------- a card's line ----------

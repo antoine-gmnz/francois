@@ -5,7 +5,7 @@ import type { SessionMeta } from '../../../contract/common';
 import type { FleetState, FleetStep } from '../../../contract/orchestrator';
 import { fleetCards } from '../../lib/fleet-cards';
 import { child, fleet, step } from './fleet.testutil';
-import { axisTicks, axisTime, fleetTimeline, timelineTick, type FleetTimeline, type TimelineRow } from './fleet-timeline';
+import { axisTicks, axisTime, fleetTimeline, type FleetTimeline, type TimelineRow } from './fleet-timeline';
 
 const SEC = 1000;
 const MIN = 60 * SEC;
@@ -284,14 +284,3 @@ describe('the head', () => {
   });
 });
 
-describe('the clock', () => {
-  it("is the cards' own: every second while one runs, slower when steps only wait, still once settled", () => {
-    const kids = [child('c1', 'running'), child('c2', 'idle')];
-    const tick = (...steps: FleetStep[]) => timelineTick(fleetCards(fleet(steps), kids));
-    const done = step(2, 'b', 'done', { sessionId: 'c2' });
-    expect(tick(step(1, 'a', 'active', { sessionId: 'c1' }), done)).toBe(1000);
-    expect(tick(done, step(3, 'c', 'queued'))).toBe(30_000);
-    expect(tick(step(3, 'c', 'queued'))).toBe(30_000);
-    expect(tick(done, step(3, 'c', 'failed'))).toBeNull();
-  });
-});

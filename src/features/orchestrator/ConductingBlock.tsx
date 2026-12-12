@@ -16,7 +16,7 @@ import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { useStore } from '../../lib/store';
 import { StateIcon } from '../../ui/StateIcon';
-import { fleetCardDomId, fleetCards, type FleetCard } from '../../lib/fleet-cards';
+import { fleetCards, findFleetCard, type FleetCard } from '../../lib/fleet-cards';
 import { cardStateKind } from './fleet-card-view';
 import { afterLabel, conductorSummary, needsYouNotices, stepWhere, watchingLine } from './fleet-view';
 import { openChild } from './open-child';
@@ -58,9 +58,9 @@ function SpawnRows({ cards }: { cards: FleetCard[] }) {
   );
 }
 
-/** The notice's target: the child's card in the Fleet pane when it is on screen, else the session itself. */
-function jumpToChild(stepKey: string, sessionId: SessionId) {
-  const card = document.getElementById(fleetCardDomId(stepKey));
+/** The notice's target: the child's card in the Fleet beside it when it is on screen, else the session itself. */
+function jumpToChild(from: HTMLElement, stepKey: string, sessionId: SessionId) {
+  const card = findFleetCard(from.closest('.orch-session'), stepKey);
   // A narrow pane hides the Fleet (orchestrator-session.css): its card exists, but has no box.
   if (!card || card.getClientRects().length === 0) return openChild(sessionId);
   card.scrollIntoView({ block: 'nearest' });
@@ -104,7 +104,7 @@ export function ConductingThread({ orchestratorId, showSpawn }: { orchestratorId
             type="button"
             className="toolrow toolrow--expandable conduct-row conduct-row--attention"
             title={n.ask === 'approval' ? 'Answer its approval in the fleet' : 'Answer its question in the fleet'}
-            onClick={() => jumpToChild(n.stepKey, n.sessionId)}
+            onClick={(e) => jumpToChild(e.currentTarget, n.stepKey, n.sessionId)}
           >
             <span className="toolrow__dot" aria-hidden="true" />
             <span className="toolrow__name">{`${n.name} needs you`}</span>

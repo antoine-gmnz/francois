@@ -23,11 +23,16 @@ export interface FleetCard {
 
 /**
  * The DOM id of a step's card in the Fleet pane — the scroll target of the Conductor's *needs you*
- * step and of the timeline. From the step's key: a queued or failed step may have no session. The
- * key holds a `:`, so look it up with `getElementById`, never a selector.
+ * step and of the timeline. From the step's key: a queued or failed step may have no session. Two
+ * panes may show the same orchestrator, with the same ids: look it up with `findFleetCard`.
  */
 export function fleetCardDomId(stepKey: string): string {
   return `fleet-step-${stepKey}`;
+}
+
+/** The step's card under `root`, if it is drawn there. */
+export function findFleetCard(root: ParentNode | null, stepKey: string): HTMLElement | null {
+  return root?.querySelector<HTMLElement>(`#${CSS.escape(fleetCardDomId(stepKey))}`) ?? null;
 }
 
 export function fleetCardKind(step: FleetStep, child: SessionMeta | undefined): { kind: FleetCardKind; ask: FleetAsk | null } {

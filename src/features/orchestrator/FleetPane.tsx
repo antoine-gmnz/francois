@@ -10,7 +10,7 @@ import { useId, useMemo, useRef, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { SessionId, SessionMeta } from '../../../contract/common';
 import type { FleetState } from '../../../contract/orchestrator';
-import { fleetCardDomId, fleetCards, type FleetCard } from '../../lib/fleet-cards';
+import { fleetCardDomId, fleetCards, findFleetCard, type FleetCard } from '../../lib/fleet-cards';
 import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { useStore } from '../../lib/store';
 import { fleetCardGroups, queuedWait } from './fleet-card-view';
@@ -22,6 +22,7 @@ import { FleetCardDone } from './FleetCardDone';
 import { FleetCardFailed } from './FleetCardFailed';
 import { FleetCardNeedsYou } from './FleetCardNeedsYou';
 import { FleetCardQueued } from './FleetCardQueued';
+import { FleetClock } from './FleetClock';
 import { FleetDoneFold } from './FleetDoneFold';
 import { FleetStrip } from './FleetStrip';
 import { FleetTimeline } from './FleetTimeline';
@@ -43,15 +44,17 @@ export function FleetPane({ orchestratorId, compact = false }: FleetPaneProps) {
   const cards = useMemo(() => fleetCards(fleet, sessions), [fleet, sessions]);
   const pane = useRef<HTMLElement>(null);
   const motionOf = useFleetMotion(cards);
-  const folded = useMemo(() => new Set(isLargeFleet(cards) && !doneOpen ? cards.filter((c) => c.kind === 'done').map((c) => fleetCardDomId(c.key)) : []), [cards, doneOpen]);
+  const folded = useMemo(() => {
+    const hidden = isLargeFleet(cards) && !doneOpen ? cards.filter((c) => c.kind === 'done') : [];
+    return new Set(hidden.map((c) => fleetCardDomId(c.key)));
+  }, [cards, doneOpen]);
   useFleetFocus(pane, folded);
 
   const setDoneOpen = (open: boolean) => useOrchestratorStore.getState().setFleetView(orchestratorId, { doneOpen: open });
 
   /** Scrolls to the step's card and lands the keyboard on it, unfolding the finished ones if it is there. */
   const showCard = (stepKey: string) => {
-    // In this pane: the same orchestrator may be open in another one, with the same ids.
-    const find = () => pane.current?.querySelector<HTMLElement>(`#${CSS.escape(fleetCardDomId(stepKey))}`);
+    const find = () => findFleetCard(pane.current, stepKey);
     if (!find()) flushSync(() => setDoneOpen(true));
     const card = find();
     card?.scrollIntoView({ block: 'nearest' });
@@ -65,12 +68,19 @@ export function FleetPane({ orchestratorId, compact = false }: FleetPaneProps) {
   };
 
   return (
-    <section ref={pane} onKeyDown={(e: KeyboardEvent<HTMLElement>) => onFleetKey(e.nativeEvent, e.currentTarget, openStep)} className={compact ? 'fleet fleet--compact' : 'fleet'} aria-label="Fleet">
+    <section
+      ref={pane}
+      className={compact ? 'fleet fleet--compact' : 'fleet'}
+      aria-label="Fleet"
+      onKeyDown={(e: KeyboardEvent<HTMLElement>) => onFleetKey(e.nativeEvent, e.currentTarget, openStep)}
+    >
       {fleet && <FleetStrip fleet={fleet} cards={cards} compact={compact} />}
       <div className="fleet__body scz">
-        {fleet && cards.length > 0 && <FleetTimeline fleet={fleet} cards={cards} sessions={sessions} motionOf={motionOf} onPick={showCard} />}
         {fleet && cards.length > 0 ? (
-          <FleetCards fleet={fleet} cards={cards} sessions={sessions} motionOf={motionOf} doneOpen={doneOpen} onToggleDone={() => setDoneOpen(!doneOpen)} />
+          <FleetClock cards={cards}>
+            <FleetTimeline fleet={fleet} cards={cards} sessions={sessions} motionOf={motionOf} onPick={showCard} />
+            <FleetCards fleet={fleet} cards={cards} sessions={sessions} motionOf={motionOf} doneOpen={doneOpen} onToggleDone={() => setDoneOpen(!doneOpen)} />
+          </FleetClock>
         ) : (
           <div className="fleet__empty">No sessions yet — the orchestrator will propose a plan.</div>
         )}

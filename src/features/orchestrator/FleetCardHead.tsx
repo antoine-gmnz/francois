@@ -4,14 +4,14 @@
 
 import { plannedStepProvider } from '../../lib/account-provider';
 import type { FleetCard } from '../../lib/fleet-cards';
-import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { projectHue, projectMonogram } from '../../lib/project-tile';
 import { useStore } from '../../lib/store';
 import { ProjectTile } from '../../ui/ProjectTile';
 import { ProviderMark } from '../../ui/ProviderMark';
 import { sessionProvider } from '../../ui/provider-mark';
 import { SubagentDots } from '../../ui/SubagentDots';
-import { cardStateKind, cardTitle, fleetCardTick, fleetCardTime, fleetMarkLive } from './fleet-card-view';
+import { cardStateKind, cardTitle, fleetCardTime, fleetMarkLive } from './fleet-card-view';
+import { useFleetNow } from './useFleetNow';
 
 export function FleetCardHead({ card, line }: { card: FleetCard; line?: string }): JSX.Element {
   const { child, kind } = card;
@@ -47,10 +47,9 @@ export function CardProvider({ card }: { card: FleetCard }): JSX.Element {
   return <ProviderMark provider={provider} size={16} live={fleetMarkLive(card)} />;
 }
 
-/** Its own component, and its own interval: a tick re-renders the figure, not the card. */
+/** Its own component: a tick of the pane's clock re-renders the figure, not the card. */
 export function CardClock({ card }: { card: FleetCard }): JSX.Element {
-  const tick = fleetCardTick(card);
-  const now = useElapsedClock(tick !== null, tick ?? undefined);
+  const now = useFleetNow();
   const childId = card.child?.id;
   const since = useStore((s) => (childId ? (card.kind === 'needsYou' ? s.waitingSince : s.runningSince).get(childId) : undefined));
   return <span className={`fleet-card__time fleet-card__time--${card.kind}`}>{fleetCardTime(card, now, since)}</span>;

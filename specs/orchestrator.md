@@ -463,7 +463,8 @@ permission control channel, with a unit test for each forbidden character.
   `SpawnPlan` (FR-23), `FleetMeters` (recomputed from children's `RuntimeMetrics` on every
   `session.meta`/usage change), the scratch `cwd` contents.
 - **Frontend** — an `orchestratorStore` (zustand) keyed by orchestrator id, holding the latest
-  `FleetState` (and the config, fetched once). It hydrates with `orchestrator_fleet` on session switch and is updated by
+  `FleetState` (and the config, fetched once), and what the user did to each Fleet pane
+  (`fleetViews`, §8 *Large plans*; never persisted). It hydrates with `orchestrator_fleet` on session switch and is updated by
   `fleet.update`. The plan editor keeps a local draft and only `editPlan` writes it. Child live
   state (status, diff, context, tool in flight) is read from the sessions store, never
   duplicated into `FleetState`.
@@ -572,15 +573,18 @@ The full brief will be authored to `specs/design/orchestrator.md` on freeze.
       that sent it.
     - A question says *asks you a question*, then its text (two lines at most, *Asked you a
       question.* when it is unknown) and **Answer in session**.
-  - **Done**: the last known line of the session (the first line of its last message, *Finished*
-    when there is none), the diffstat, **Review** (opens the diff).
+  - **Done**: its clock counts from the end of the step (FR-14a), like its bar, or from the session's
+    last activity on a fleet saved before that date existed. Then the last known line of the session
+    (the first line of its last message, *Finished* when there is none), the diffstat, **Review**
+    (opens the diff).
   - **Queued** (dashed outline): each dependency with its live state, **Start now** and ×. A
     failed, dropped or unknown dependency is in red, over *Won't start on its own: … did not
     finish*. A hold that the dependencies do not explain is written out (*Held: fleet paused*,
     *Held: budget reached*, *Waits for a free slot*).
   - **Failed** (danger tint): the core's message, the branch, **Drop**, and **Open** when a session
     had started.
-  - Only needs-you and failed cards are tinted. A child's stream re-renders its own card only.
+  - Only needs-you and failed cards are tinted. A child's stream re-renders its own card only. The
+    timeline and the cards read one clock (`FleetClock`), a single interval for the pane.
   - **Timeline** (FV-4, FRAN-88): one row per step in plan order, with its number, its state glyph
     and its name. A pale bar runs from the session's creation to now, or to the step's end; the
     current turn is solid, a wait on you is violet. A queued step has a dashed *next* chip linked to

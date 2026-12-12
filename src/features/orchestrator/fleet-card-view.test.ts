@@ -15,6 +15,7 @@ import {
   fleetCardTick,
   fleetCardTime,
   fleetMarkLive,
+  fleetTick,
   lastSaid,
   queuedWait,
   sameCard,
@@ -105,6 +106,32 @@ describe("a card's clock", () => {
 
   it('ticks every second while live, slowly once settled, never where it is a word', () => {
     expect([active, needs, done, queued, failed, starting].map(fleetCardTick)).toEqual([1000, 1000, 30_000, null, null, null]);
+  });
+});
+
+describe('when a step ended', () => {
+  it('is its recorded date, which the session going on does not move', () => {
+    const [card] = fleetCards(fleet([step(1, 'a', 'done', { sessionId: 'c1', endedAt: 60_000 })]), [child('c1', 'running', { lastActivityAt: 400_000 })]);
+    expect(fleetCardTime(card, 420_000, undefined)).toBe('done 6m');
+  });
+
+  it('is known even once the session is gone', () => {
+    const [card] = fleetCards(fleet([step(1, 'a', 'done', { sessionId: 'gone', endedAt: 60_000 })]), []);
+    expect(fleetCardTime(card, 420_000, undefined)).toBe('done 6m');
+    expect(fleetCardTick(card)).toBe(30_000);
+  });
+});
+
+describe("the pane's clock", () => {
+  it('ticks every second while a session is live, slowly when there is only an age to keep, then stops', () => {
+    const kids = [child('c1', 'running'), child('c2', 'idle')];
+    const tick = (...steps: Parameters<typeof fleet>[0]) => fleetTick(fleetCards(fleet(steps), kids));
+    const done = step(2, 'b', 'done', { sessionId: 'c2' });
+    expect(tick(step(1, 'a', 'active', { sessionId: 'c1' }), done)).toBe(1000);
+    expect(tick(done, step(3, 'c', 'failed'))).toBe(30_000);
+    expect(tick(step(3, 'c', 'queued'))).toBe(30_000);
+    expect(tick(step(3, 'c', 'failed'))).toBeNull();
+    expect(tick()).toBeNull();
   });
 });
 
