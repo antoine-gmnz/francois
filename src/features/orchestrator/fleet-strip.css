@@ -2,8 +2,7 @@
 .fleet__strip {
   display: flex;
   align-items: center;
-  /* Wrap rather than clip: five counts plus both meters and Limits overrun ~600px of column,
-     and `.fleet__counts` hides its overflow — the meters drop to a second line instead. */
+  /* Wrap rather than clip: the counts, both meters and Limits overrun ~600px of column. */
   flex-wrap: wrap;
   gap: var(--space-8) var(--space-16);
   flex-shrink: 0;
@@ -13,10 +12,10 @@
 }
 .fleet__counts {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-10);
+  gap: var(--space-2) var(--space-10);
   min-width: 0;
-  overflow: hidden;
 }
 .fleet__count {
   display: inline-flex;

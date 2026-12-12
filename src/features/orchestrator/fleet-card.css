@@ -129,6 +129,7 @@
 
 /* Below 840px of window: no diff, no context. */
 .fleet--compact .diff-stat,
-.fleet--compact .fleet-card__context {
+.fleet--compact .fleet-card__context,
+.fleet--compact .fleet-card__foot:not(:has(.btn)) {
   display: none;
 }
