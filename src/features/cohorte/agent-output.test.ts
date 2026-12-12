@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CohorteFeature, CohorteQuestion, CohorteRun, CohorteRunEntry } from '../../../contract/cohorte-native-v4';
-import { defaultRun, isPicked, outputItems, pendingQuestions, runChoices, toolsLine, withPick } from './agent-output';
+import leadPermission from '../../../src-tauri/src/cohorte/fixtures/v4.2.0/run-lead-permission.json';
+import { askedCommand, defaultRun, isPicked, outputItems, pendingApproval, pendingQuestions, runChoices, toolsLine, withPick } from './agent-output';
 
 const surface: CohorteQuestion = {
   question: "Is the 'cohorte menu' the / popup?",
@@ -24,6 +25,33 @@ describe('pendingQuestions', () => {
   it('is null once replied, and with no run', () => {
     expect(pendingQuestions(run([{ kind: 'question', at: 2, questions: [surface] }, { kind: 'reply', at: 3, text: 'ok' }]))).toBeNull();
     expect(pendingQuestions(null)).toBeNull();
+  });
+});
+
+describe('pendingApproval', () => {
+  const ask: CohorteRunEntry = { kind: 'approval', at: 2, tool: 'Bash', summary: 'cohorte --help', decision: null };
+  const stopped = (entries: CohorteRunEntry[]): CohorteRun => ({ ...run(entries), status: 'stopped' });
+
+  it('is the permission a stopped run never got', () => {
+    expect(pendingApproval(stopped([ask]))).toEqual({ tool: 'Bash', command: 'cohorte --help' });
+  });
+
+  it('is null once answered or replied, while running, and with no run', () => {
+    expect(pendingApproval(stopped([{ ...ask, decision: 'allow' }]))).toBeNull();
+    expect(pendingApproval(stopped([ask, { kind: 'reply', at: 3, text: 'skip it' }]))).toBeNull();
+    expect(pendingApproval({ ...run([ask]), status: 'running' })).toBeNull();
+    expect(pendingApproval(null)).toBeNull();
+  });
+
+  it('reads the command out of the JSON Cohorte really records for PowerShell, even cut short', () => {
+    const summary = leadPermission.events.find((e) => e.kind === 'approval')?.summary ?? null;
+    expect(askedCommand(summary)).toMatch(/^git log feat\/multi-provider-v2 --oneline -8; "--- unmerged";.*git ls-remote …$/);
+    expect(askedCommand('npm test')).toBe('npm test');
+    expect(askedCommand(null)).toBeNull();
+  });
+
+  it('is its own item in the transcript', () => {
+    expect(outputItems([ask])).toEqual([{ kind: 'approval', key: '0', at: 2, tool: 'Bash', command: 'cohorte --help', decision: null }]);
   });
 });
 

@@ -15,6 +15,36 @@ export function pendingQuestions(run: CohorteRun | null | undefined): CohorteQue
   return null;
 }
 
+export interface PendingApproval {
+  tool: string;
+  command: string | null;
+}
+
+/**
+ * What a tool ask wanted to run. Cohorte summarises a tool it does not know (PowerShell)
+ * as its raw JSON input, cut at some length: read `command` out of it, else keep it as is.
+ */
+export function askedCommand(summary: string | null): string | null {
+  const m = /^\{"command":"((?:[^"\\]|\\.)*)/.exec(summary ?? '');
+  if (!m) return summary;
+  try {
+    return JSON.parse(`"${m[1]}"`) as string;
+  } catch {
+    return summary;
+  }
+}
+
+/** The permission a run stopped on because nobody could answer it; `null` while it runs or once replied. */
+export function pendingApproval(run: CohorteRun | null | undefined): PendingApproval | null {
+  if (!run || run.status === 'running') return null;
+  for (let i = run.entries.length - 1; i >= 0; i--) {
+    const e = run.entries[i];
+    if (e.kind === 'reply') return null;
+    if (e.kind === 'approval' && e.decision === null) return { tool: e.tool, command: askedCommand(e.summary) };
+  }
+  return null;
+}
+
 /** The label a question goes by in the reply: its header, else its text. */
 export function questionKey(q: CohorteQuestion): string {
   return (q.header ?? q.question).trim();
@@ -65,6 +95,7 @@ export type OutputItem =
   | { kind: 'question'; key: string; at: number; questions: CohorteQuestion[]; answered: boolean }
   | { kind: 'reply'; key: string; at: number; text: string }
   | { kind: 'tools'; key: string; at: number; calls: { name: string; summary: string | null }[] }
+  | { kind: 'approval'; key: string; at: number; tool: string; command: string | null; decision: string | null }
   | { kind: 'result'; key: string; at: number; ok: boolean; costUsd: number | null; asked: boolean };
 
 /** The run as items to read: consecutive tool calls fold into one group. */
@@ -81,6 +112,10 @@ export function outputItems(entries: readonly CohorteRunEntry[]): OutputItem[] {
     if (e.kind === 'question') {
       const answered = entries.slice(i + 1).some((x) => x.kind === 'reply');
       items.push({ kind: 'question', key, at: e.at, questions: e.questions, answered });
+      return;
+    }
+    if (e.kind === 'approval') {
+      items.push({ kind: 'approval', key, at: e.at, tool: e.tool, command: askedCommand(e.summary), decision: e.decision });
       return;
     }
     if (e.kind === 'result') {

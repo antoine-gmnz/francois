@@ -192,12 +192,11 @@ function DriveBlock({ root, state, now }: { root: string; state: CohorteFeatureS
         <>
           {tail.length > 0 ? <DriveOutput tail={tail} now={now} state={state} /> : <p className="cohorte-block__empty">No output yet.</p>}
           <p className="cohorte-side__foot" title={drive.log}>
-            pid {drive.pid}
-            {started && ` · started ${started}`}
+            {[drive.pid > 0 && `pid ${drive.pid}`, started && `started ${started}`].filter(Boolean).join(' · ')}
           </p>
         </>
       ) : (
-        <p className="cohorte-block__empty">Nothing has driven this feature from Francois.</p>
+        <p className="cohorte-block__empty">No background drive has run for this feature.</p>
       )}
     </section>
   );

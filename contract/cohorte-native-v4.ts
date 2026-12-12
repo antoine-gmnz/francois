@@ -137,7 +137,7 @@ export interface CohorteWaiting {
 }
 
 export interface CohorteDrive {
-  pid: number;
+  pid: number;                   // 0 = the drive has ended; read back from its log
   log: string;                   // path of the drive's log, as Cohorte wrote it (a Linux path for a
                                  // WSL project) — display only; open it with cohorte_open({ target: 'log' })
   running: boolean;
@@ -214,6 +214,8 @@ export type CohorteRunEntry =
   | { kind: 'question'; at: number; questions: CohorteQuestion[] }
   | { kind: 'reply'; at: number; text: string }              // what the developer answered
   | { kind: 'tool'; at: number; name: string; summary: string | null }
+  // a tool call that needed the developer's permission; `decision` null = nobody answered it
+  | { kind: 'approval'; at: number; tool: string; summary: string | null; decision: string | null }
   | { kind: 'result'; at: number; ok: boolean; costUsd: number | null };
 export interface CohorteRun {
   id: string;

@@ -18,12 +18,13 @@ import ConfirmStrip from './ConfirmStrip';
 import Cp4FromJira from './Cp4FromJira';
 import { jiraCp4Takes } from './cp4-jira-card';
 import { useHeldCp4 } from './useHeldCp4';
-import { pendingQuestions } from './agent-output';
+import { pendingApproval, pendingQuestions } from './agent-output';
 import { cardKey } from './feature-view';
 import LeadDecisions from './LeadDecisions';
 import { leadDecisions } from './lead-decisions';
 import QuestionChoices from './QuestionChoices';
 import { askedBesideChoices, choicesOf, choicesSignature, noteFor, pickOption, picksFor, readQuestions, type Picks } from './question-choices';
+import PermissionAsk from './PermissionAsk';
 import RunQuestions from './RunQuestions';
 import { useCohorteRun } from './useCohorteRun';
 import { useOpenFile } from './useOpenFile';
@@ -42,6 +43,7 @@ import {
   drivenByLine,
   noteRule,
   orderActions,
+  permissionCommand,
   splitReason,
   takesNote,
   waitedFor,
@@ -52,7 +54,7 @@ import {
 import './cohorte.css';
 import './feature-view.css';
 
-const GENERIC_WAIT = /^the (lead|agent) waits for your (reply|answer)\.?$/i;
+const GENERIC_WAIT = /^(the (lead|agent) waits for your (reply|answer)|The lead stopped before it finished\..*)\.?$/i;
 const AGE_TICK_MS = 30_000;
 
 const placeholderFor = (kind: CardKind): string =>
@@ -104,6 +106,7 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
   });
   // one picker per question: the run's copy of a question already shown as choices goes
   const asked = asksInWords ? askedBesideChoices(pendingQuestions(agentRun), choices) : null;
+  const permission = kind === 'lead' || kind === 'cp1' ? pendingApproval(agentRun) : null;
   const spec = useOpenFile(root, ticket, 'spec');
   const setNote = (v: string) => useCohorteStore.getState().setDraft(key, v);
   // jira-cohorte-bridge FR-20c: the requester answered in Jira — the CP4 card proposes her answer.
@@ -136,13 +139,13 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
 
   // Cohorte's generic "waits for your reply" says nothing once the agent's own questions show.
   const reason = cardReason(state);
-  const shownReason = asked && reason && GENERIC_WAIT.test(reason) ? null : reason;
+  const shownReason = (asked || permission) && reason && GENERIC_WAIT.test(reason) ? null : reason;
   // a failure is not an ask: its message stays plain text rather than a title
   const { title: reasonTitle, context } = kind === 'failed' ? { title: '', context: shownReason } : splitReason(shownReason);
   // CL-2: a choice repeats the reason's question as its own title — say it once.
   const title = choices.some((q) => q.question.trim() === reasonTitle) ? '' : reasonTitle;
   const failure = kind === 'failed' && f.error && f.error !== reason ? f.error : null;
-  const rule = noteRule(kind, { choices: choices.length > 0 && !atTerminal });
+  const rule = noteRule(kind, { choices: choices.length > 0 && !atTerminal, permission: permission !== null });
   const hintBefore = confirmHintBefore(ordered);
   // CL-6: in the panel the context is three lines, and the header or the row already names the ticket
   const clampMore = compact ? (kind === 'lead' || kind === 'cp2' ? 'Show the whole question' : 'Show the whole message') : undefined;
@@ -176,6 +179,7 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
           {line}
         </p>
       ))}
+      {permission && <PermissionAsk ask={permission} command={kind === 'lead' ? permissionCommand(ticket, root) : null} />}
       {asked && (
         <div className="cohorte-card__asked">
           {/* the heading already says "The lead asks" */}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { featureState } from './cohorte.testutil';
-import { actErrorMessage, answeredAtTerminal, askLine, buttonKind, canRun, cardActions, cardHeading, cardKind, confirmHintBefore, decisionFor, drivenByLine, noteRule, orderActions, phaseNote, questionText, splitReason, takesNote, terminalCommand, waitingAge } from './waiting-card';
+import { actErrorMessage, answeredAtTerminal, askLine, buttonKind, canRun, cardActions, cardHeading, cardKind, cardReason, confirmHintBefore, decisionFor, drivenByLine, noteRule, orderActions, permissionCommand, phaseNote, questionText, splitReason, takesNote, terminalCommand, waitingAge } from './waiting-card';
 
 const cp = (kind: 'cp0' | 'cp1' | 'cp2' | 'cp3' | 'cp4', code: 'checkpoint' | 'person' = 'checkpoint') =>
   featureState({ code, word: 'checkpoint' }, { phase: 'checkpoint', checkpoint: { kind, reason: 'why', openedAt: 'x' } });
@@ -57,6 +57,18 @@ describe('labels and body', () => {
   it('names who drives it', () => {
     expect(drivenByLine({ code: 'elsewhere', word: '', reason: null, driver: { by: 'ui', pid: 812 } })).toBe('Driven by cohorte ui (pid 812)');
     expect(drivenByLine({ code: 'elsewhere', word: '', reason: null, driver: { by: 'terminal', pid: 9 } })).toBe('Driven by another terminal (pid 9)');
+  });
+});
+
+describe('a lead that was cut short', () => {
+  it('says so in words, and leaves any other reason alone', () => {
+    expect(cardReason(featureState({ code: 'lead', reason: 'the lead run stopped' }))).toBe('The lead stopped before it finished. Reply to start it again.');
+    expect(cardReason(featureState({ code: 'lead', reason: 'the lead run failed: no credit' }))).toBe('the lead run failed: no credit');
+  });
+
+  it('is restarted by a verb that runs it in the foreground', () => {
+    expect(permissionCommand('T-1', '/r')).toBe('cohorte lead T-1 --note "Try that again" --project /r');
+    expect(noteRule('lead', { permission: true })).toMatch(/cannot give the permission/);
   });
 });
 

@@ -258,13 +258,8 @@ pub fn cohorte_run(
         return e.into();
     }
     let (_, dir) = account(&app, &root, &session_id);
-    let base = match dir {
-        Some(d) => std::path::PathBuf::from(d),
-        None if crate::wsl::is_wsl_unc_path(&root) => return ok(None),
-        None => match dirs::home_dir() {
-            Some(h) => h.join(".claude"),
-            None => return ok(None),
-        },
+    let Some(base) = super::drive_log::state_base(&root, dir.as_deref()) else {
+        return ok(None);
     };
     run_log::read_run(&base, &project_id, &run_id).into()
 }

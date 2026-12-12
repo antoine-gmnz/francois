@@ -610,3 +610,8 @@ have to match Cohorte's wording to know Continue cannot get past it.
 ### 2026-12-11 — cohorte-lisible CL-7 / CL-8 (contract + core, `feat/fran-75-contract-core`)
 
 - `CohorteDecision` gains optional `options` and `source {kind, ref, quote}`; the core keeps the newest 20 decisions / 60 stages and caps string sizes. `CohorteFeature` gains `spec?` (confined to the root or its linked worktree) and a new request `francois:cohorte:open` (`cohorte_open`) opens the spec or the drive log in the IDE. Details: `specs/cohorte-lisible-core.md`.
+
+### 2026-12-12 — a lead stopped on a permission showed no reason (found against the real cohorte 4.2.0)
+
+- The card said only "The lead asks · the lead run stopped". A background drive cannot take a **permission**, so Cohorte stops the run; while framing it opens no checkpoint and keeps no reason. The ask is only in the run record, as an `approval` event, which `cohorte_run` dropped. `CohorteRunEntry` gains `approval {tool, summary, decision}` (`decision` from the matching `resolved` event, `null` = nobody answered). The lead and CP1 cards show what it wanted to run; the lead card adds the terminal verb that can answer it, `cohorte lead <id> --note "Try that again"` (checked against 4.2.0; CP1 offers Correct only). Not `cohorte autopilot <id>`, which Cohorte's log suggests but which starts nothing while framing.
+- "Agent output" was empty as soon as a drive ended: Cohorte deletes `drives/<project>/<id>.json` then, so the status says `drive: null`. The core now reads the drive back from the `.log` beside it (`drive_log.rs`, `running: false`, `pid: 0`), unless another process drives the feature.
