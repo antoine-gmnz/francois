@@ -356,6 +356,10 @@ export function orchestratorSignals(st: OrchestratorDemoState): SessionEvent[] {
     { type: 'session.status', sessionId: ORCH_RELEASE, status: 'running' },
     { type: 'tool.start', sessionId: ORCH_RELEASE, blockId: 'orch-a-live', tool: 'Bash', summary: 'francois session wait --parent release-0.47' },
     { type: 'session.status', sessionId: C_CHANGELOG, status: 'running' },
+    { type: 'tool.start', sessionId: C_CHANGELOG, blockId: 'orch-changelog-1', tool: 'Read', summary: 'docs/api/v0.46.md' },
+    { type: 'tool.done', sessionId: C_CHANGELOG, blockId: 'orch-changelog-1', meta: '176 lines' },
+    { type: 'tool.start', sessionId: C_CHANGELOG, blockId: 'orch-changelog-2', tool: 'Edit', summary: 'docs/api/v0.47.md' },
+    { type: 'tool.done', sessionId: C_CHANGELOG, blockId: 'orch-changelog-2', meta: '+34 −19' },
     { type: 'tool.start', sessionId: C_CHANGELOG, blockId: 'orch-changelog-live', tool: 'Edit', summary: 'CHANGELOG.md' },
   ];
   if (st.askOpen) {

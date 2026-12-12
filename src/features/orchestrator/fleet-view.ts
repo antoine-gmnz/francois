@@ -13,7 +13,6 @@
 import type { AppError, SessionId, SessionMeta } from '../../../contract/common';
 import { formatContextTokens } from '../../../contract/conversation-view';
 import type { FleetMeters, PlanStep } from '../../../contract/orchestrator';
-import type { AskLine } from '../../lib/ask-line';
 import type { FleetAsk, FleetCard } from '../../lib/fleet-cards';
 
 // ---------- the meter strip ----------
@@ -91,12 +90,6 @@ export function startNowRefusal(error: AppError, meters: FleetMeters): string {
     if (limit === 'budget') return 'Token budget reached';
   }
   return error.message;
-}
-
-/** A needs-you card's command block: a shell command gets a `$` prompt (the Overview's reading). */
-export function fleetAskBlock(toolName: string, line: AskLine): string {
-  if (line.code === '') return line.lead;
-  return toolName.trim() === 'Bash' ? `$ ${line.code}` : `${line.lead} ${line.code}`;
 }
 
 /** The child's context bar + figure (`134K`); null with no window to measure against. */

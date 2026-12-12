@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RuntimeToolCall } from '../../../contract/common';
 import { classifyToolStart, type ConversationBlock } from '../../../contract/conversation-view';
-import { compactBlocks, formatStepElapsed, stepVerb } from './tool-runs';
+import { compactBlocks } from './tool-runs';
 import { runtimeToolBlock } from './runtime-tool-blocks';
 
 function runtimeTool(overrides: Partial<RuntimeToolCall> = {}): RuntimeToolCall {
@@ -190,38 +190,5 @@ describe('compactBlocks preserves block identity for untouched blocks (mac-text-
     const out = compactBlocks([user, assistant]);
     expect(out[0]).toBe(user);
     expect(out[1]).toBe(assistant);
-  });
-});
-
-// FRAN-45 (TC-4): the step thread's words — the verb a row leads with and the
-// clock a running step shows on its right edge.
-describe('stepVerb', () => {
-  it('names the tool for every settled step', () => {
-    expect(stepVerb('Read', false)).toBe('Read');
-    expect(stepVerb('Bash', false)).toBe('Bash');
-  });
-
-  it('says Running while a shell command is in flight', () => {
-    expect(stepVerb('Bash', true)).toBe('Running');
-    expect(stepVerb('PowerShell', true)).toBe('Running');
-  });
-
-  it('keeps the tool name for any other step in flight', () => {
-    expect(stepVerb('Edit', true)).toBe('Edit');
-  });
-});
-
-describe('formatStepElapsed', () => {
-  it('reads m:ss under an hour, minutes unpadded', () => {
-    expect(formatStepElapsed(12_400)).toBe('0:12');
-    expect(formatStepElapsed(724_000)).toBe('12:04');
-  });
-
-  it('reads h:mm:ss from an hour', () => {
-    expect(formatStepElapsed(3_723_000)).toBe('1:02:03');
-  });
-
-  it('never goes negative when the clock is behind the block stamp', () => {
-    expect(formatStepElapsed(-5_000)).toBe('0:00');
   });
 });

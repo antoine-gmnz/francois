@@ -8,7 +8,6 @@
 // Runs AFTER compactBlocks (conversation-blocks.ts) and replaces groupToolRuns
 // as the transcript's render-item builder.
 
-import type { ToolResultTone } from '../../../contract/common';
 import type { ConversationBlock } from '../../../contract/conversation-view';
 
 /** The four block kinds that belong INSIDE a turn — everything else is a card. */
@@ -243,63 +242,4 @@ export function formatTurnDuration(ms: number): string {
   if (h > 0) return m === 0 ? `${h}h` : `${h}h ${m}m`;
   if (m > 0) return s === 0 ? `${m}m` : `${m}m ${s}s`;
   return `${s}s`;
-}
-
-// ---------- tool rows (9a: the result is chips, not a trailing sentence) ----------
-
-/** 'reason': the text of a hook refusal — error-coloured, unfilled, truncating. */
-export type ToolChipTone = 'add' | 'del' | 'error' | 'warn' | 'plain' | 'reason';
-
-export interface ToolChip {
-  tone: ToolChipTone;
-  text: string;
-  /** Hover text — the reason chip truncates, so its whole text rides here. */
-  title?: string;
-}
-
-/** The core's edit/multi-edit meta — `+88 −140`, U+2212 minus (tools.rs). */
-const LINE_CHANGE_META = /^\+(\d+)\s+[−-](\d+)$/;
-
-/**
- * Turn a tool block's `meta` into the row's right-hand chips.
- *
- * Only the line-change meta fans out, into a green added chip and a red removed
- * one — that is the shape 9a draws, and the only meta whose two halves mean
- * different things. Everything else stays ONE chip: `7 matches · 3 files` is a
- * single sentence about a single result, and splitting it on the separator
- * would make the row look like two unrelated outcomes.
- */
-export function toolResultChips(meta: string | undefined, resultTone?: ToolResultTone): ToolChip[] {
-  if (meta === undefined || meta === '') return [];
-  // hook-diagnostics: the core says outright when a result failed, and when a
-  // PreToolUse hook refused it (meta = the reason's first line). Those win
-  // over every wording rule below — a refusal reason rarely says "error".
-  if (resultTone === 'hookRefusal') {
-    return [
-      { tone: 'error', text: 'refused by hook', title: 'Refused by a PreToolUse hook' },
-      { tone: 'reason', text: meta, title: meta },
-    ];
-  }
-  if (resultTone === 'error') return [{ tone: 'error', text: meta }];
-  const change = LINE_CHANGE_META.exec(meta);
-  if (change !== null) {
-    return [
-      { tone: 'add', text: `+${change[1]}` },
-      // Normalized to the core's U+2212, so an ASCII minus never renders at a
-      // different width from the added chip beside it.
-      { tone: 'del', text: `−${change[2]}` },
-    ];
-  }
-  // pi-transcript-events: a runtime tool call that never settled cleanly —
-  // 'cancelled' (the user/session stopped it) or 'unknown' (the runtime never
-  // reported a terminal state) — reads as neither a failure nor an ordinary
-  // result: 'error' would overstate it, 'plain' would hide it next to a
-  // genuine success. Matched WHOLE, unlike the error rule above: these are the
-  // two words `runtimeToolStatusLabel` writes and nothing else, while a Claude
-  // meta is free-form (tools.rs gives a Task row the first line of the
-  // subagent's own result) and must not turn amber for mentioning one.
-  let tone: ToolChipTone = 'plain';
-  if (/\b(error|failed|failure)\b/i.test(meta)) tone = 'error';
-  else if (meta === 'cancelled' || meta === 'unknown') tone = 'warn';
-  return [{ tone, text: meta }];
 }

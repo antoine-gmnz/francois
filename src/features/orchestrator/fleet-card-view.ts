@@ -2,14 +2,16 @@
 // are painted in, when one must re-render, its clock, its line, and what a queued one waits on.
 // FleetPane.tsx lays them out; one FleetCard*.tsx file draws each kind.
 
-import type { SessionMeta } from '../../../contract/common';
+import type { PermissionAsk, SessionMeta } from '../../../contract/common';
 import { formatElapsed, type ConversationBlock } from '../../../contract/conversation-view';
 import { formatRelativeTime } from '../../../contract/fleet-board';
 import type { FleetState, FleetStep } from '../../../contract/orchestrator';
-import { splitActivity } from '../../lib/activity-line';
+import { askLine } from '../../lib/ask-line';
 import { deepEqual } from '../../lib/deep-equal';
 import { fleetCardKind, stepDeadDeps, type FleetAsk, type FleetCard, type FleetCardKind } from '../../lib/fleet-cards';
+import type { RunningStep } from '../../lib/session-steps';
 import type { StateKind } from '../../ui/state-kind';
+import { stepWhere } from './fleet-view';
 
 // ---------- order ----------
 
@@ -75,19 +77,28 @@ export function fleetMarkLive(card: FleetCard): boolean {
   return card.kind === 'active' && card.child?.status === 'running';
 }
 
-/** The figure on the right of the head: live elapsed, `3m` since it asked, `done 6m`, `queued`, `failed`. */
+/**
+ * The figure on the right of the head: live elapsed, `waiting 2m`, `done 6m`, `queued`, `failed`.
+ * `since` is the start of the turn for a running card, of the wait for one that needs you.
+ */
 export function fleetCardTime(card: FleetCard, now: number, since: number | undefined): string {
   const { kind, child } = card;
   switch (kind) {
     case 'active':
       return child ? formatElapsed(now - (since ?? child.startedAt)) : 'starting';
     case 'needsYou':
-      return child ? formatRelativeTime(child.lastActivityAt, now) : 'needs you';
+      return waitingWords(since, now);
     case 'done':
       return child ? `done ${formatRelativeTime(child.lastActivityAt, now)}` : 'done';
     default:
       return kind;
   }
+}
+
+/** FR-22a: a start nobody saw is not made up, so the card then says that it waits and no more. */
+function waitingWords(since: number | undefined, now: number): string {
+  const ago = since === undefined ? 'now' : formatRelativeTime(since, now);
+  return ago === 'now' ? 'waiting' : `waiting ${ago}`;
 }
 
 /** How often that figure moves, in ms; null when it is a word. */
@@ -98,10 +109,35 @@ export function fleetCardTick({ kind, child }: FleetCard): number | null {
 
 // ---------- a card's line ----------
 
-/** The step in flight, in two tones. */
-export function activeLine(card: FleetCard, activity: string | undefined): { verb: string; target: string } {
-  if (activity) return splitActivity(activity);
+/** The hover title of a card's head: where the step runs, and its whole task. */
+export function cardTitle({ step: { step } }: FleetCard): string {
+  return `${step.name} · ${stepWhere(step)}\n${step.task}`;
+}
+
+/** The live line of a running card: its tool and target, or what it is at between two tools. */
+export function activeLine(card: FleetCard, step: RunningStep | undefined): { verb: string; target: string } {
+  if (step) return { verb: step.tool, target: step.target };
   return { verb: card.step.sessionId ? 'Working…' : 'Starting…', target: '' };
+}
+
+/**
+ * What an approval wants, after the session's name: `wants to run git push`. The program is the one
+ * its rule covers (`Bash(git push:*)`); a command with no such rule, a chained one included, is
+ * just *a command*, because its first program would not say what it does.
+ */
+export function askTitle(ask: PermissionAsk): string {
+  const { lead, code } = askLine(ask);
+  const verb = lead.charAt(0).toLowerCase() + lead.slice(1);
+  if (ask.toolName.trim() !== 'Bash') return code === '' ? verb : `${verb} ${code}`;
+  const program = /^Bash\((.+):\*\)$/s.exec(ask.pattern)?.[1];
+  return `${verb} ${program ?? 'a command'}`;
+}
+
+/** The whole of what is asked for, uncut: the command, the path, or the tool's input when it has neither. */
+export function askCommand(ask: PermissionAsk): { prefix: string; text: string } {
+  const tool = ask.toolName.trim();
+  const input = ask.inputJson.trim();
+  return { prefix: tool === 'Bash' ? '$' : tool, text: ask.summary.trim() || (input === '{}' ? '' : input) };
 }
 
 export function failedLine(card: FleetCard): string {

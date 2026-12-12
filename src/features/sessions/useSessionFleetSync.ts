@@ -4,6 +4,7 @@ import { countRunning, isBusyStatus, statusNeedsAttention, type SessionDerived }
 import { statusTransitionKind, type ActivityKind } from '../../../contract/overview';
 import { diffGetSummary, getTranscript, onDiffEvent, sessionList } from '../../lib/api';
 import { captureSessionHydration, subscribeSessionEvents } from '../../lib/session-events';
+import { parkSteps, settleStep, startStep, stopSteps } from '../../lib/session-steps';
 import { useStore } from '../../lib/store';
 import { clearDraft } from '../../lib/composer-draft';
 import { clearChips } from '../../lib/context-chips';
@@ -109,6 +110,7 @@ export function useSessionFleetSync(): SessionFleetSync {
   // design 12b: the roster's live per-row signals — activity line, turn clock
   // and the parked ask a WAITING row answers inline.
   const setSessionActivity = useStore((s) => s.setSessionActivity);
+  const updateSessionSteps = useStore((s) => s.updateSessionSteps);
   const markRunningSince = useStore((s) => s.markRunningSince);
   const setPendingAsk = useStore((s) => s.setPendingAsk);
   const setPendingQuestion = useStore((s) => s.setPendingQuestion);
@@ -280,6 +282,7 @@ export function useSessionFleetSync(): SessionFleetSync {
         } else {
           markRunningSince(sessionId, null);
           setSessionActivity(sessionId, null);
+          updateSessionSteps(sessionId, stopSteps);
           // design 12b: a SETTLED row is the only one that shows +/− line totals,
           // and `diff.changed` carries only a count — so the summary is re-read
           // exactly when the row that needs it appears. Re-reading on every
@@ -309,10 +312,11 @@ export function useSessionFleetSync(): SessionFleetSync {
       },
       onRuntimeEvent: (event) => {
         applyRuntimeEvent(event);
-        // `run.state` writes a status with no session.status event; it can only END a wait.
+        // `run.state` writes a status with no session.status event; it can only END a wait — or a turn.
         if (event.event.kind !== 'run.state') return;
         const status = useStore.getState().sessions.find((session) => session.id === event.sessionId)?.status;
         if (status) trackWaiting(event.sessionId, status, status, Date.now());
+        if (status && !isBusyStatus(status)) updateSessionSteps(event.sessionId, stopSteps);
       },
       onAgentUpdate: (agent) => {
         const owner = useStore.getState().sessions.find((session) => session.id === agent.sessionId);
@@ -355,11 +359,16 @@ export function useSessionFleetSync(): SessionFleetSync {
       // for a queued prompt — fires whether or not this session's own SESSION
       // tab happens to be mounted right now.
       onMessageUser: (sessionId, blockId) => drainQueueOnMessageUser(sessionId, blockId),
-      onToolStart: (sessionId, tool, summary) => {
+      onToolStart: (sessionId, blockId, tool, summary) => {
+        updateSessionSteps(sessionId, (steps) => startStep(steps, { blockId, tool, summary }, Date.now()));
         const line = activityLabel(tool, summary);
         setSessionActivity(sessionId, line === '' ? null : line);
       },
+      onToolDone: (sessionId, blockId, meta, tone) => {
+        updateSessionSteps(sessionId, (steps) => settleStep(steps, { blockId, meta, tone }, Date.now()));
+      },
       onPermissionAsked: (sessionId, blockId, ask) => {
+        updateSessionSteps(sessionId, parkSteps);
         setPendingAsk(sessionId, { blockId, ask });
       },
       onPermissionResolved: (sessionId, blockId) => {

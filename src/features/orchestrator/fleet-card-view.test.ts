@@ -2,11 +2,13 @@
 // step line, and what a queued card waits on.
 
 import { describe, expect, it } from 'vitest';
-import type { AppError } from '../../../contract/common';
+import type { AppError, PermissionAsk } from '../../../contract/common';
 import type { ConversationBlock } from '../../../contract/conversation-view';
 import { fleetCards, type FleetCardKind } from '../../lib/fleet-cards';
 import {
   activeLine,
+  askCommand,
+  askTitle,
   cardStateKind,
   failedLine,
   fleetCardGroups,
@@ -88,15 +90,50 @@ describe("a card's clock", () => {
 
   it('labels each kind', () => {
     expect(fleetCardTime(active, 65_000, 5_000)).toBe('01:00');
-    expect(fleetCardTime(needs, 120_000, undefined)).toBe('2m');
+    expect(fleetCardTime(needs, 125_000, 5_000)).toBe('waiting 2m');
     expect(fleetCardTime(done, 360_000, undefined)).toBe('done 6m');
     expect(fleetCardTime(queued, 0, undefined)).toBe('queued');
     expect(fleetCardTime(failed, 0, undefined)).toBe('failed');
     expect(fleetCardTime(starting, 0, undefined)).toBe('starting');
   });
 
+  it('says it waits, with no duration, when the start of the wait is unknown or only just passed (FR-22a)', () => {
+    expect(fleetCardTime(needs, 120_000, undefined)).toBe('waiting');
+    expect(fleetCardTime(needs, 8_000, 5_000)).toBe('waiting');
+    expect(fleetCardTime(needs, 35_000, 5_000)).toBe('waiting 30s');
+  });
+
   it('ticks every second while live, slowly once settled, never where it is a word', () => {
     expect([active, needs, done, queued, failed, starting].map(fleetCardTick)).toEqual([1000, 1000, 30_000, null, null, null]);
+  });
+});
+
+describe('what an approval asks for', () => {
+  const ask = (over: Partial<PermissionAsk>): PermissionAsk => ({ toolName: 'Bash', summary: '', inputJson: '{}', cwd: '/r', pattern: '', patternLabel: '', ...over });
+
+  it('names the program its rule covers', () => {
+    expect(askTitle(ask({ summary: 'git push origin feat/x', pattern: 'Bash(git push:*)' }))).toBe('wants to run git push');
+  });
+
+  it('never names a chained or unparsed command by its first program', () => {
+    expect(askTitle(ask({ summary: 'cd x && rm -rf y', pattern: 'Bash(cd x && rm -rf y)' }))).toBe('wants to run a command');
+    expect(askTitle(ask({ summary: 'npm test', pattern: '' }))).toBe('wants to run a command');
+  });
+
+  it('names the file of an edit, and the tool it has no verb for', () => {
+    expect(askTitle(ask({ toolName: 'Edit', summary: '/r/src/charge.ts' }))).toBe('wants to edit charge.ts');
+    expect(askTitle(ask({ toolName: 'mcp__linear__create' }))).toBe('wants to use mcp__linear__create');
+  });
+
+  it('gives the exact command, however long and on however many lines', () => {
+    const command = `npm run build && \\\n  ${'x'.repeat(300)}`;
+    expect(askCommand(ask({ summary: command }))).toEqual({ prefix: '$', text: command });
+    expect(askCommand(ask({ toolName: 'Edit', summary: '/r/src/charge.ts' }))).toEqual({ prefix: 'Edit', text: '/r/src/charge.ts' });
+  });
+
+  it('shows the input of a tool the core cannot summarise', () => {
+    expect(askCommand(ask({ toolName: 'mcp__linear__create', inputJson: '{ "title": "a" }' }))).toEqual({ prefix: 'mcp__linear__create', text: '{ "title": "a" }' });
+    expect(askCommand(ask({ toolName: 'mcp__linear__list' }))).toEqual({ prefix: 'mcp__linear__list', text: '' });
   });
 });
 
@@ -120,8 +157,8 @@ describe("a card's line", () => {
   ]);
   const [running, reserved, failed, bare] = fleetCards(f, [child('c1', 'running')]);
 
-  it('parts the step in flight into its verb and target', () => {
-    expect(activeLine(running, 'editing api.ts')).toEqual({ verb: 'editing', target: 'api.ts' });
+  it("names the step in flight in the transcript's words", () => {
+    expect(activeLine(running, { blockId: 'b', tool: 'Edit', target: 'src/api.ts', at: 0 })).toEqual({ verb: 'Edit', target: 'src/api.ts' });
   });
 
   it('between two tools it is working; before its session exists it is starting', () => {

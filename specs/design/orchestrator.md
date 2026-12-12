@@ -60,9 +60,11 @@ a minimum window of 720px. There is no mobile layout.
     columns running, failed and queued, done; plan order inside each group. Every card has the same
     head: project tile with the state badge, provider mark, name, subagent dots, clock, and the
     step's task on one line.
-    - **running** (cyan badge and elapsed): the tool in flight in a recessed block behind a caret,
-      then diffstat, context and **Open**;
-    - **needs you** (violet tint and border): the pending command block plus inline **Allow / Deny**;
+    - **running** (cyan badge and elapsed): the last two finished steps in grey, then the tool in
+      flight behind a caret, in a recessed block; then diffstat, context and **Open**;
+    - **needs you** (violet tint and border; `435:46348`, `439:46993`): what it wants beside its
+      name, *waiting 2m*, then the task, the command block, the diffstat and **Open · Deny ·
+      Allow**; or the question and **Answer in session**;
     - **done** (green badge): the last known line in place of the task, diffstat and **Review**
       (opens its DIFF);
     - **failed** (danger tint and border): the error in place of the task, the branch and **Drop**;
