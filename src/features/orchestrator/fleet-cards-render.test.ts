@@ -103,16 +103,10 @@ describe("a running card's steps", () => {
   });
 
   it('keep a target whole, whatever its shape', () => {
-    const rowText = (row: string | undefined) => {
-      const liInner = (row ?? '').match(/^<li[^>]*>([\s\S]*)<\/li>$/)?.[1] ?? '';
-      const textarea = document.createElement('textarea');
-      textarea.innerHTML = liInner;
-      return textarea.value;
-    };
-
+    const texts = (html = '') => [...html.matchAll(/>([^<]+)</g)].map((m) => m[1]).join('');
     for (const target of ['https://docs.rs/tokio/', 'auth/callback.ts', 'npm run a/b', 'C:\\r\\a.ts', '/']) {
       const [row] = rows({ settled: [], live: { verb: 'Read', target } });
-      expect(rowText(row)).toBe(`Read${target}`);
+      expect(texts(row)).toBe(`Read${target}`);
     }
   });
 
