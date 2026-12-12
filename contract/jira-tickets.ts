@@ -138,6 +138,8 @@ export interface JiraListInput {
   jql?: string;        // Settings dry run (never cached)
   countOnly?: boolean;
   refresh?: boolean;   // FR-23 Refresh: bypass the core's short in-memory list cache (JI-2 build note 9)
+  /** FR-16: list only the Jira projects mapped to this Francois project. Omitted = all mapped. Ignored with `jql`. */
+  projectId?: ProjectId;
 }
 export interface JiraListData { tickets: JiraTicketSummary[]; total: number; truncated: boolean }
 export interface JiraKeyInput { key: JiraKey }

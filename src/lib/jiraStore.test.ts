@@ -57,6 +57,7 @@ describe('jira channel binding', () => {
     await api.jiraProjects();
     await api.jiraProjectStatuses();
     await api.jiraList({ jql: 'project = X', countOnly: true });
+    await api.jiraList({ projectId: 'p1' });
     expect(calls.map((c) => c.cmd)).toEqual([
       'jira_status',
       'jira_test',
@@ -65,7 +66,9 @@ describe('jira channel binding', () => {
       'jira_projects',
       'jira_project_statuses',
       'jira_list',
+      'jira_list',
     ]);
+    expect(calls[7].args).toEqual({ projectId: 'p1' });
     expect(calls[3].args).toEqual({ settings });
     expect(calls[6].args).toEqual({ jql: 'project = X', countOnly: true });
     await api.onJiraEvent(() => {});

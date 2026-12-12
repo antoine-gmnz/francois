@@ -200,7 +200,8 @@ pub fn jira_disconnect(
     result.into()
 }
 
-/// francois:jira:list — `JiraListInput { jql?, countOnly?, refresh? }`.
+/// francois:jira:list — `JiraListInput { jql?, countOnly?, refresh?, projectId? }`.
+/// A Settings dry run (`jql` given) covers every mapping, whatever the project scope.
 #[tauri::command(async)]
 pub fn jira_list(
     app: AppHandle,
@@ -208,11 +209,16 @@ pub fn jira_list(
     jql: Option<String>,
     count_only: Option<bool>,
     refresh: Option<bool>,
+    project_id: Option<String>,
 ) -> IpcResult<JiraListData> {
     if refresh == Some(true) {
         state.service.cache.clear();
     }
     let result = settings(&app).and_then(|s| {
+        let s = match &project_id {
+            Some(p) if jql.is_none() => s.scoped_to(p),
+            _ => s,
+        };
         state
             .service
             .list(&s, jql.as_deref(), count_only.unwrap_or(false))

@@ -23,7 +23,7 @@ import { placeTicketSessions } from './ticket-placement';
 import { fleetPulse, type PulseSegment } from './fleet-pulse';
 import { FleetPulse } from './FleetPulse';
 import { foldIdle, loadOpenedFolds, persistOpenedFolds } from './idle-fold';
-import { hydrateTicketWork, useJiraStore } from '../../lib/jiraStore';
+import { hydrateTicketWork, listScope, useJiraStore } from '../../lib/jiraStore';
 import { pickUpCountLabel, rosterTicketMode } from '../jira/ticket-roster';
 import { requestTicketTask } from '../jira/ticket-task-request';
 import type { RosterRowContext } from './roster-context';
@@ -594,7 +594,8 @@ export default function Sidebar({ home }: { home: string }) {
 
 /** jira-tickets FR-25 (Figma 64): opens New task on *From a ticket*; the last list's count at the right. */
 function PickUpTicket() {
-  const count = pickUpCountLabel(useJiraStore((s) => s.lastListCount));
+  const scope = listScope(useStore((s) => s.activeProjectId));
+  const count = pickUpCountLabel(useJiraStore((s) => s.lastListCounts[scope]));
   return (
     <div className="sidebar__pickup">
       <button

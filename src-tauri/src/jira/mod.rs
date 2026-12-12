@@ -236,6 +236,13 @@ impl JiraSettings {
         }
         keys
     }
+
+    /// FR-16: the same settings with only the mappings of one Francois project, so the query, the
+    /// row filter and the list cache key all follow the project scope.
+    pub fn scoped_to(mut self, project_id: &str) -> JiraSettings {
+        self.mappings.retain(|m| m.project_id == project_id);
+        self
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

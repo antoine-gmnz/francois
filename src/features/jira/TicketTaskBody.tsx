@@ -122,6 +122,8 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
   const sessions = useStore((s) => s.sessions);
   const accounts = useStore((s) => s.accounts);
   const mounted = useMounted();
+  // FR-16: the list follows the project switcher; null = All projects, every mapped Jira project.
+  const scopeId = useStore((s) => s.activeProjectId);
 
   // ---- list (FR-23)
   const [list, setList] = useState<ListState>({ phase: 'loading' });
@@ -132,25 +134,31 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
   const filterRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
+  const latestLoad = useRef(0);
+
   const load = (refresh: boolean) => {
+    const me = ++latestLoad.current;
     setList({ phase: 'loading' });
     setShowSkeleton(false);
-    const timer = setTimeout(() => mounted.current && setShowSkeleton(true), SKELETON_MS);
-    void jiraList(refresh ? { refresh: true } : {})
+    const timer = setTimeout(() => mounted.current && latestLoad.current === me && setShowSkeleton(true), SKELETON_MS);
+    void jiraList({ ...(refresh && { refresh: true }), ...(scopeId && { projectId: scopeId }) })
       .catch((e: unknown) => ({ ok: false as const, error: asError(e) }))
       .then((res) => {
         clearTimeout(timer);
-        if (!mounted.current) return;
+        if (!mounted.current || latestLoad.current !== me) return;
         if (!res.ok) {
           if (!isSuperseded(res.error)) setList({ phase: 'error', error: res.error });
           return;
         }
-        useJiraStore.getState().setLastListCount(res.data.tickets.length);
+        useJiraStore.getState().setLastListCount(scopeId, res.data.tickets.length);
         setList({ phase: 'ok', data: res.data });
       });
   };
   useEffect(() => {
     load(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopeId]);
+  useEffect(() => {
     filterRef.current?.focus();
     if (initialKey) fetchDetail(initialKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -365,7 +373,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
               ))}
             {list.phase === 'error' && (
               <div className="ticket-task__notice">
-                <p className="ticket-task__notice-line">{listErrorLine(list.error.code, site)}</p>
+                <p className="ticket-task__notice-line">{listErrorLine(list.error.code, site, scopeId ? (projectName(scopeId) ?? undefined) : undefined)}</p>
                 <p className="ticket-task__notice-detail">{list.error.message}</p>
                 <div className="ticket-task__notice-actions">
                   <Button size="sm" onClick={() => load(true)}>

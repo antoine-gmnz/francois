@@ -21,9 +21,9 @@ export function rosterTicketMode(s: { settings: JiraSettings | null; connection:
   return s.connection === null || s.connection.state === 'connected';
 }
 
-/** `6 for you` — the last list's row count (§10.4); null until the picker was opened once. */
-export function pickUpCountLabel(lastListCount: number | null): string | null {
-  return lastListCount === null ? null : `${lastListCount} for you`;
+/** `6 for you` — the scope's last list row count (§10.4); null until the picker listed that scope. */
+export function pickUpCountLabel(lastListCount: number | undefined): string | null {
+  return lastListCount === undefined ? null : `${lastListCount} for you`;
 }
 
 /** `n / m` over the work record's criteria; null when there are none to count. */
