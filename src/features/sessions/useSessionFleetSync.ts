@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AppError, SessionMeta, SessionStatus } from '../../../contract/common';
-import { countRunning, isBusyStatus, type SessionDerived } from '../../../contract/fleet-board';
+import { countRunning, isBusyStatus, statusNeedsAttention, type SessionDerived } from '../../../contract/fleet-board';
 import { statusTransitionKind, type ActivityKind } from '../../../contract/overview';
 import { diffGetSummary, getTranscript, onDiffEvent, sessionList } from '../../lib/api';
 import { captureSessionHydration, subscribeSessionEvents } from '../../lib/session-events';
@@ -66,6 +66,19 @@ export function nextActiveAfterRemoval(list: readonly SessionMeta[], id: string)
   // Clamped on both ends: an id not in the list (idx === -1) falls back to the
   // first row rather than indexing off the front.
   return remaining[Math.max(0, Math.min(idx, remaining.length - 1))].id;
+}
+
+/**
+ * orchestrator FR-22a: keeps `waitingSince` — the moment a session started waiting on the user.
+ * A wait runs from entering `awaiting_approval` / `awaiting_input` to leaving both, so moving
+ * between the two is one wait. Only the ENTRY is dated: a session seen already waiting
+ * (`prev === next`, which is how hydration calls it) keeps no start rather than a wrong one.
+ * `prev` undefined = a live status event for a session the cache does not hold yet.
+ */
+export function trackWaiting(id: string, prev: SessionStatus | undefined, next: SessionStatus, now: number): void {
+  const { markWaitingSince } = useStore.getState();
+  if (!statusNeedsAttention(next)) markWaitingSince(id, null);
+  else if (prev === undefined || !statusNeedsAttention(prev)) markWaitingSince(id, now);
 }
 
 /**
@@ -216,6 +229,7 @@ export function useSessionFleetSync(): SessionFleetSync {
     }
     if (useStore.getState().activeSessionId === null && data[0]) setActiveSessionId(data[0].id);
     for (const session of data) {
+      trackWaiting(session.id, session.status, session.status, Date.now()); // clears, never dates
       seedDiff(session.id);
       if (session.status === 'awaiting_input') seedQuestion(session.id);
       startedRef.current.add(session.id); // restored, not started — no feed entry (overview FR-28)
@@ -238,6 +252,9 @@ export function useSessionFleetSync(): SessionFleetSync {
 
     const ctx: SessionEventContext = {
       onMeta: (meta) => {
+        // A meta carries the status too; the first one for an id says nothing about when it started.
+        const known = useStore.getState().sessions.find((session) => session.id === meta.id);
+        trackWaiting(meta.id, known?.status ?? meta.status, meta.status, Date.now());
         upsertSession(meta);
         seedDiff(meta.id); // FR-6 — seedDiff dedups, so this fires once even though App upserts first
         // overview: the FIRST meta this run has seen for an id is a new session.
@@ -252,6 +269,7 @@ export function useSessionFleetSync(): SessionFleetSync {
         // finished turn from a session that merely settled.
         const prev = useStore.getState().sessions.find((session) => session.id === sessionId);
         patchStatus(sessionId, status);
+        trackWaiting(sessionId, prev?.status, status, Date.now());
         if (retiresQuestion(prev?.status, status)) setPendingQuestion(sessionId, null);
         // design 12b: the RUNNING row's elapsed runs from the moment the turn
         // went busy and keeps running ACROSS a parked approval — the process is
@@ -289,7 +307,13 @@ export function useSessionFleetSync(): SessionFleetSync {
       onUsage: (sessionId, usedTokens, limitTokens) => {
         patchUsage(sessionId, usedTokens, limitTokens); // keeps the ctx figure live (FR-3)
       },
-      onRuntimeEvent: (event) => applyRuntimeEvent(event),
+      onRuntimeEvent: (event) => {
+        applyRuntimeEvent(event);
+        // `run.state` writes a status with no session.status event; it can only END a wait.
+        if (event.event.kind !== 'run.state') return;
+        const status = useStore.getState().sessions.find((session) => session.id === event.sessionId)?.status;
+        if (status) trackWaiting(event.sessionId, status, status, Date.now());
+      },
       onAgentUpdate: (agent) => {
         const owner = useStore.getState().sessions.find((session) => session.id === agent.sessionId);
         if (!owner) return; // drop post-removal (FR-7)

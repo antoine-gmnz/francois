@@ -160,15 +160,24 @@ pub(crate) fn attach_session(fleet: &mut PersistedFleet, key: &str, session_id: 
     })
 }
 
-fn set_failed(step: &mut FleetStep, error: AppError) {
+/// FR-14a: the step ended, at `now`. The callers only reach an `active` step,
+/// which is what keeps the date from ever moving.
+fn set_done(step: &mut FleetStep, now: u64) {
+    step.state = FleetStepState::Done;
+    step.ended_at = Some(now);
+}
+
+/// The one way a step becomes `failed`: with its error and its date.
+pub(super) fn set_failed(step: &mut FleetStep, error: AppError, now: u64) {
     step.state = FleetStepState::Failed;
     step.error = Some(error);
+    step.ended_at = Some(now);
 }
 
 /// FR-12: creating or starting the child failed — that step only.
-pub(crate) fn fail(fleet: &mut PersistedFleet, key: &str, error: AppError) -> bool {
+pub(crate) fn fail(fleet: &mut PersistedFleet, key: &str, error: AppError, now: u64) -> bool {
     active_by_key(fleet, key).is_some_and(|s| {
-        set_failed(s, error);
+        set_failed(s, error, now);
         true
     })
 }
@@ -182,25 +191,26 @@ fn active_of_child<'a>(fleet: &'a mut PersistedFleet, child: &str) -> Option<&'a
 
 /// FR-14: the child's turn settled. Only an `active` step moves, so every later
 /// turn on the same child is inert. Returns whether the fleet changed.
-pub(crate) fn settle(fleet: &mut PersistedFleet, child: &str, outcome: Outcome) -> bool {
+pub(crate) fn settle(fleet: &mut PersistedFleet, child: &str, outcome: Outcome, now: u64) -> bool {
     let Some(step) = active_of_child(fleet, child) else {
         return false;
     };
     match outcome {
-        Outcome::Done => step.state = FleetStepState::Done,
+        Outcome::Done => set_done(step, now),
         Outcome::Failed(why) => set_failed(
             step,
             AppError::new(
                 ErrorCode::Internal,
                 format!("The session's first turn ended in an error: {why}"),
             ),
+            now,
         ),
     }
     true
 }
 
 /// FR-14/FR-25: the child was removed before its first turn ended.
-pub(crate) fn child_removed(fleet: &mut PersistedFleet, child: &str) -> bool {
+pub(crate) fn child_removed(fleet: &mut PersistedFleet, child: &str, now: u64) -> bool {
     active_of_child(fleet, child).is_some_and(|s| {
         set_failed(
             s,
@@ -208,6 +218,7 @@ pub(crate) fn child_removed(fleet: &mut PersistedFleet, child: &str) -> bool {
                 ErrorCode::Internal,
                 "The session was removed before its first turn ended.",
             ),
+            now,
         );
         true
     })

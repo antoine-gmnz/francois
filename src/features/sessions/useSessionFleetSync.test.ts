@@ -3,14 +3,16 @@
 // one is gone. The store half — that the answer is applied WITHOUT the FR-8
 // pane swap — is covered in src/lib/sessionsStore.test.ts.
 
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { SessionMeta } from '../../../contract/common';
 import { getPending, parkPrompt } from '../../lib/pending-queue';
+import { useStore } from '../../lib/store';
 import {
   clearQueueOnSessionCleared,
   clearQueueOnSessionError,
   drainQueueOnMessageUser,
   nextActiveAfterRemoval,
+  trackWaiting,
 } from './useSessionFleetSync';
 
 function meta(id: string): SessionMeta {
@@ -86,5 +88,56 @@ describe('pending-queue wiring (transcript-perf FR-12/FR-14)', () => {
     parkPrompt('fs3', 'b1', 'a');
     clearQueueOnSessionCleared('fs3');
     expect(getPending('fs3')).toEqual([]);
+  });
+});
+
+// FRAN-89 (orchestrator FR-22a): since when a session waits on the user. Every
+// callback of the hook that can change a status goes through `trackWaiting`.
+describe('trackWaiting (orchestrator FR-22a)', () => {
+  const since = (id = 's1') => useStore.getState().waitingSince.get(id);
+
+  beforeEach(() => useStore.setState({ waitingSince: new Map() }));
+
+  it.each(['awaiting_approval', 'awaiting_input'] as const)('dates the moment a session enters %s', (status) => {
+    trackWaiting('s1', 'running', status, 1_000);
+    expect(since()).toBe(1_000);
+  });
+
+  it.each(['running', 'starting', 'idle', 'done', 'error'] as const)('clears it as soon as the session leaves for %s', (status) => {
+    trackWaiting('s1', 'running', 'awaiting_approval', 1_000);
+    trackWaiting('s1', 'awaiting_approval', status, 2_000);
+    expect(since()).toBeUndefined();
+  });
+
+  it('gives two successive waits two starts', () => {
+    trackWaiting('s1', 'running', 'awaiting_approval', 1_000);
+    trackWaiting('s1', 'awaiting_approval', 'running', 2_000);
+    trackWaiting('s1', 'running', 'awaiting_approval', 3_000);
+    expect(since()).toBe(3_000);
+  });
+
+  it('a repeated status, or a question parked behind the approval, is the same wait', () => {
+    trackWaiting('s1', 'running', 'awaiting_approval', 1_000);
+    trackWaiting('s1', 'awaiting_approval', 'awaiting_approval', 2_000);
+    trackWaiting('s1', 'awaiting_approval', 'awaiting_input', 3_000);
+    expect(since()).toBe(1_000);
+  });
+
+  it('a live status for a session not in the cache yet is dated', () => {
+    trackWaiting('s1', undefined, 'awaiting_input', 1_000);
+    expect(since()).toBe(1_000);
+  });
+
+  it('a session found already waiting has no start: unknown, never invented', () => {
+    trackWaiting('s1', 'awaiting_approval', 'awaiting_approval', 1_000); // how hydration calls it
+    expect(since()).toBeUndefined();
+  });
+
+  it('dates each session on its own', () => {
+    trackWaiting('s1', 'running', 'awaiting_approval', 1_000);
+    trackWaiting('s2', 'running', 'awaiting_input', 2_000);
+    trackWaiting('s1', 'awaiting_approval', 'running', 3_000);
+    expect(since('s1')).toBeUndefined();
+    expect(since('s2')).toBe(2_000);
   });
 });

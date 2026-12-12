@@ -212,8 +212,8 @@ fn the_first_turn_settling_makes_the_step_done_or_failed() {
         step(1, Active, Some("c1")),
         step(2, Active, Some("c2")),
     ]);
-    assert!(settle(&mut f, "c1", Outcome::Done));
-    assert!(settle(&mut f, "c2", Outcome::Failed("boom".into())));
+    assert!(settle(&mut f, "c1", Outcome::Done, 100));
+    assert!(settle(&mut f, "c2", Outcome::Failed("boom".into()), 100));
     assert_eq!(states(&f), [Done, Failed]);
     let e = f.steps[1].error.as_ref().unwrap();
     assert_eq!(e.code, ErrorCode::Internal);
@@ -225,20 +225,20 @@ fn the_first_turn_settling_makes_the_step_done_or_failed() {
 fn later_turns_are_inert() {
     for state in [Done, Failed, Queued, Dropped] {
         let mut f = fleet(vec![step(1, state, Some("c1"))]);
-        assert!(!settle(&mut f, "c1", Outcome::Failed("later".into())));
-        assert!(!settle(&mut f, "c1", Outcome::Done));
+        assert!(!settle(&mut f, "c1", Outcome::Failed("later".into()), 100));
+        assert!(!settle(&mut f, "c1", Outcome::Done, 100));
         assert_eq!(f.steps[0].state, state);
         assert!(f.steps[0].error.is_none());
     }
     let mut f = fleet(vec![step(1, Active, Some("c1"))]);
-    assert!(!settle(&mut f, "stranger", Outcome::Done));
+    assert!(!settle(&mut f, "stranger", Outcome::Done, 100));
     assert_eq!(f.steps[0].state, Active);
 }
 
 #[test]
 fn removing_the_child_of_an_active_step_fails_it() {
     let mut f = fleet(vec![step(1, Active, Some("c1")), step(2, Done, Some("c2"))]);
-    assert!(child_removed(&mut f, "c1"));
+    assert!(child_removed(&mut f, "c1", 100));
     assert_eq!(f.steps[0].state, Failed);
     assert!(f.steps[0]
         .error
@@ -246,7 +246,7 @@ fn removing_the_child_of_an_active_step_fails_it() {
         .unwrap()
         .message
         .contains("removed"));
-    assert!(!child_removed(&mut f, "c2"), "a done step stays done");
+    assert!(!child_removed(&mut f, "c2", 100), "a done step stays done");
     assert_eq!(f.steps[1].state, Done);
 }
 
@@ -254,7 +254,7 @@ fn removing_the_child_of_an_active_step_fails_it() {
 fn a_creation_error_fails_only_that_step() {
     let mut f = fleet(vec![step(1, Active, None), step(2, Active, None)]);
     let err = AppError::new(ErrorCode::WorktreeBranchInUse, "in use");
-    assert!(fail(&mut f, "r1:1", err));
+    assert!(fail(&mut f, "r1:1", err, 100));
     assert_eq!(states(&f), [Failed, Active]);
     assert_eq!(
         f.steps[0].error.as_ref().unwrap().code,
@@ -264,7 +264,8 @@ fn a_creation_error_fails_only_that_step() {
     assert!(!fail(
         &mut f,
         "r1:1",
-        AppError::new(ErrorCode::Internal, "x")
+        AppError::new(ErrorCode::Internal, "x"),
+        200
     ));
 }
 
@@ -289,4 +290,64 @@ fn reverting_reservations_requeues_only_active_steps_with_no_child_yet() {
     assert_eq!(revert_reserved(&mut f), 1);
     assert_eq!(states(&f), [Queued, Active, Queued, Done, Failed]);
     assert_eq!(revert_reserved(&mut f), 0);
+}
+
+// ---- FR-14a: the end date ----
+
+fn ended(f: &PersistedFleet) -> Vec<Option<u64>> {
+    f.steps.iter().map(|s| s.ended_at).collect()
+}
+
+#[test]
+fn a_step_is_dated_when_its_first_turn_ends_well_or_badly() {
+    let mut f = fleet(vec![
+        step(1, Active, Some("c1")),
+        step(2, Active, Some("c2")),
+        step(3, Active, Some("c3")),
+    ]);
+    settle(&mut f, "c1", Outcome::Done, 1_000);
+    settle(&mut f, "c2", Outcome::Failed("boom".into()), 2_000);
+    assert_eq!(ended(&f), [Some(1_000), Some(2_000), None]);
+}
+
+#[test]
+fn a_removed_child_and_a_creation_error_date_their_step() {
+    let mut f = fleet(vec![step(1, Active, Some("c1")), step(2, Active, None)]);
+    child_removed(&mut f, "c1", 3_000);
+    let err = AppError::new(ErrorCode::WorktreeBranchInUse, "in use");
+    fail(&mut f, "r1:2", err, 4_000);
+    assert_eq!(ended(&f), [Some(3_000), Some(4_000)]);
+}
+
+#[test]
+fn the_end_date_never_moves_once_the_session_resumes_or_goes() {
+    let mut f = fleet(vec![
+        step(1, Active, Some("c1")),
+        step(2, Active, Some("c2")),
+    ]);
+    settle(&mut f, "c1", Outcome::Done, 1_000);
+    settle(&mut f, "c2", Outcome::Failed("boom".into()), 1_000);
+    for child in ["c1", "c2"] {
+        assert!(!settle(&mut f, child, Outcome::Done, 9_000));
+        assert!(!settle(&mut f, child, Outcome::Failed("x".into()), 9_000));
+        assert!(!child_removed(&mut f, child, 9_000));
+    }
+    drop_step(&mut f, "r1:2").unwrap(); // clearing a failed step keeps its date
+    assert_eq!(ended(&f), [Some(1_000), Some(1_000)]);
+}
+
+#[test]
+fn a_step_that_has_not_ended_carries_no_date() {
+    let mut f = fleet(vec![
+        step(1, Queued, None),
+        step(2, Queued, None),
+        step(3, Queued, None),
+    ]);
+    f.config.limits.max_parallel = 2;
+    reserve(&mut f, 0);
+    attach_session(&mut f, "r1:1", "c1");
+    revert_reserved(&mut f);
+    drop_step(&mut f, "r1:3").unwrap();
+    assert_eq!(states(&f), [Active, Queued, Dropped]);
+    assert_eq!(ended(&f), [None, None, None]);
 }
