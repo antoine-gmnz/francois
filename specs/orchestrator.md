@@ -551,8 +551,17 @@ The full brief will be authored to `specs/design/orchestrator.md` on freeze.
     the subagent dots, the clock, and one line under them: the step's task, unless noted below. Its
     DOM id comes from the step's key (`fleetCardDomId`), because a queued or failed step may have
     no session; the Conductor's *needs you* line scrolls to it and focuses it.
-  - **Running**: the tool in flight behind a caret; the diffstat (*no changes yet* on a clean
-    tree), the context, **Open**.
+  - **Running**: the steps (FV-3, Figma `435:46418`), the diffstat (*no changes yet* on a clean
+    tree), the context, **Open**. The steps are the last two tools the session finished, in grey,
+    then the one in flight behind a caret, *Working…* between two tools.
+    - A finished step reads as in the transcript (T1): tool, target, result. The result is the lines
+      read, `+34 −19`, or how long a command ran (from one second, and not when an approval
+      interrupted it). A failure is red. A result that is unknown, or only *done*, shows nothing.
+    - The session's own calls only: a subagent's tools, and the call that dispatched it, are not
+      listed.
+    - They live in the roster slice (`sessionSteps`, `src/lib/session-steps.ts`), fed by the single
+      session subscription and cleared with the session or on `/clear`. Nothing is persisted: after
+      a restart or a reload the list starts from what is seen next, without an empty row.
   - **Needs you** (violet tint; FV-2, Figma `435:46348`, question `439:46993`): the name is followed
     by what it wants, and the clock reads *waiting 2m* (FR-22a), or *waiting* when the start is
     unknown.

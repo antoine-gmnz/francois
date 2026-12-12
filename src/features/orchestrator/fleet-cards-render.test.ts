@@ -10,7 +10,7 @@ import { submitRequestReply } from '../../lib/request-replies';
 import { fleetCardDomId, fleetCards, type FleetCard } from '../../lib/fleet-cards';
 import { queuedWait } from './fleet-card-view';
 import { child, fleet, step } from './fleet.testutil';
-import { FleetCardActive } from './FleetCardActive';
+import { FleetCardActive, StepList } from './FleetCardActive';
 import { FleetCardDone } from './FleetCardDone';
 import { FleetCardFailed } from './FleetCardFailed';
 import { ApprovalAsk, FleetCardNeedsYou, QuestionAsk } from './FleetCardNeedsYou';
@@ -73,6 +73,45 @@ describe('the fleet cards', () => {
     expect(html).toMatch(/fleet-wait__dep fleet-wait__dep--gone" title="broken · failed"/);
     expect(html).toMatch(/fleet-wait__dep fleet-wait__dep--gone" title="gone · dropped"/);
     expect(html).toContain('did not finish');
+  });
+});
+
+describe("a running card's steps", () => {
+  const rows = (props: Parameters<typeof StepList>[0]) => renderToStaticMarkup(createElement(StepList, props)).match(/<li.*?<\/li>/g) ?? [];
+  const live = { verb: 'Edit', target: 'billing/src/charge.ts' };
+
+  it('are the last two finished, then the live one behind its caret', () => {
+    const [read, bash, edit, ...rest] = rows({
+      settled: [
+        { blockId: 'a', tool: 'Read', target: 'auth/callback.ts', result: [{ tone: 'plain', text: '176 lines' }] },
+        { blockId: 'b', tool: 'Bash', target: 'npm test', result: [{ tone: 'error', text: 'exit 1' }] },
+      ],
+      live,
+    });
+    expect(rest).toEqual([]);
+    expect(read).toContain('176 lines');
+    expect(read).not.toContain('--failed');
+    expect(bash).toContain('fleet-steps__row--failed');
+    expect(bash).toContain('exit 1');
+    expect(edit).toContain('fleet-steps__row--live');
+    expect(edit).toContain('title="billing/src/charge.ts"');
+    expect(edit).toContain('fr-caret');
+  });
+
+  it('are the live line alone when nothing else is known', () => {
+    expect(rows({ settled: [], live: { verb: 'Working…', target: '' } })).toHaveLength(1);
+  });
+
+  it('keep a target whole, whatever its shape', () => {
+    for (const target of ['https://docs.rs/tokio/', 'auth/callback.ts', 'npm run a/b', 'C:\\r\\a.ts', '/']) {
+      const [row] = rows({ settled: [], live: { verb: 'Read', target } });
+      expect((row ?? '').replace(/<[^>]*>/g, '')).toBe(`Read${target}`);
+    }
+  });
+
+  it('show nothing on the right of a step whose result is unknown', () => {
+    const [done] = rows({ settled: [{ blockId: 'a', tool: 'Read', target: 'a.ts', result: [] }], live });
+    expect(done).not.toContain('fleet-steps__result');
   });
 });
 

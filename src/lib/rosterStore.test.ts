@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { PermissionAsk } from '../../contract/common';
 import type { RosterAsk } from './rosterStore';
+import { settleStep, startStep, stopSteps } from './session-steps';
 import { useStore } from './store';
 
 function ask(pattern: string): RosterAsk {
@@ -130,5 +131,49 @@ describe('roster slice — since when a session waits (FRAN-89)', () => {
     useStore.getState().markWaitingSince('s2', 2_000);
     useStore.getState().clearRosterSignals('s1');
     expect(useStore.getState().waitingSince).toEqual(new Map([['s2', 2_000]]));
+  });
+});
+
+describe('roster slice — the steps of a session (FRAN-87)', () => {
+  const began = (id: string, blockId: string) => useStore.getState().updateSessionSteps(id, (s) => startStep(s, { blockId, tool: 'Read', summary: `${blockId}.ts` }, 0));
+  const ended = (id: string, blockId: string) => useStore.getState().updateSessionSteps(id, (s) => settleStep(s, { blockId, meta: '3 lines' }, 0));
+  const steps = (id: string) => useStore.getState().sessionSteps.get(id);
+
+  beforeEach(() => useStore.setState({ sessionSteps: new Map() }));
+
+  it('keeps the last two finished, in order, per session', () => {
+    for (const block of ['a', 'b', 'c']) {
+      began('s1', block);
+      ended('s1', block);
+    }
+    began('s2', 'z');
+    expect(steps('s1')?.settled.map((s) => s.blockId)).toEqual(['b', 'c']);
+    expect(steps('s2')?.settled).toEqual([]);
+  });
+
+  it("leaves every other session's steps untouched, so only one card redraws", () => {
+    began('s1', 'a');
+    const before = steps('s1');
+    began('s2', 'z');
+    ended('s2', 'z');
+    expect(steps('s1')).toBe(before);
+  });
+
+  it('keeps the same map when nothing changed, and no entry for a session with nothing known', () => {
+    began('s1', 'a');
+    const before = useStore.getState().sessionSteps;
+    ended('s1', 'unknown');
+    ended('s2', 'unknown');
+    expect(useStore.getState().sessionSteps).toBe(before);
+    useStore.getState().updateSessionSteps('s1', stopSteps);
+    expect(useStore.getState().sessionSteps.has('s1')).toBe(false);
+  });
+
+  it('goes with the session', () => {
+    began('s1', 'a');
+    ended('s1', 'a');
+    began('s2', 'z');
+    useStore.getState().clearRosterSignals('s1');
+    expect([...useStore.getState().sessionSteps.keys()]).toEqual(['s2']);
   });
 });

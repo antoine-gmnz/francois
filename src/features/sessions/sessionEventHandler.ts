@@ -9,7 +9,7 @@
 // switch only decides WHICH callback fires for which event, never how the
 // store is touched.
 
-import type { AgentInfo, BlockId, PermissionAsk, RuntimeEventEnvelope, SessionEvent, SessionId, SessionQuestion, SessionStatus } from '../../../contract/common';
+import type { AgentInfo, BlockId, PermissionAsk, RuntimeEventEnvelope, SessionEvent, SessionId, SessionQuestion, SessionStatus, ToolResultTone } from '../../../contract/common';
 
 export interface SessionEventContext {
   onMeta: (meta: Extract<SessionEvent, { type: 'session.meta' }>['meta']) => void;
@@ -29,7 +29,9 @@ export interface SessionEventContext {
    */
   onMessageUser: (sessionId: SessionId, blockId: BlockId) => void;
   /** The tool a RUNNING row names ('editing UsageBar.tsx'). */
-  onToolStart: (sessionId: SessionId, tool: string, summary: string) => void;
+  onToolStart: (sessionId: SessionId, blockId: BlockId, tool: string, summary: string) => void;
+  /** FRAN-87: …and how it ended. */
+  onToolDone: (sessionId: SessionId, blockId: BlockId, meta: string, tone?: ToolResultTone) => void;
   /** A gated call parked the turn — the roster answers it inline (Allow/Deny). */
   onPermissionAsked: (sessionId: SessionId, blockId: BlockId, ask: PermissionAsk) => void;
   /** …and its single resolution, whoever made it (the roster or the transcript). */
@@ -70,7 +72,10 @@ export function handleSessionEvent(e: SessionEvent, ctx: SessionEventContext): v
       ctx.onMessageUser(e.sessionId, e.blockId);
       break;
     case 'tool.start':
-      ctx.onToolStart(e.sessionId, e.tool, e.summary);
+      ctx.onToolStart(e.sessionId, e.blockId, e.tool, e.summary);
+      break;
+    case 'tool.done':
+      ctx.onToolDone(e.sessionId, e.blockId, e.meta, e.tone);
       break;
     case 'permission.asked':
       ctx.onPermissionAsked(e.sessionId, e.blockId, e.ask);
@@ -95,7 +100,6 @@ export function handleSessionEvent(e: SessionEvent, ctx: SessionEventContext): v
     case 'thinking.start':
     case 'thinking.done':
     case 'tool.update':
-    case 'tool.done':
     case 'command.started':
     case 'command.output':
     case 'session.commands':

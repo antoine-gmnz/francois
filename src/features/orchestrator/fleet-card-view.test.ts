@@ -157,8 +157,8 @@ describe("a card's line", () => {
   ]);
   const [running, reserved, failed, bare] = fleetCards(f, [child('c1', 'running')]);
 
-  it('parts the step in flight into its verb and target', () => {
-    expect(activeLine(running, 'editing api.ts')).toEqual({ verb: 'editing', target: 'api.ts' });
+  it("names the step in flight in the transcript's words", () => {
+    expect(activeLine(running, { blockId: 'b', tool: 'Edit', target: 'src/api.ts', at: 0 })).toEqual({ verb: 'Edit', target: 'src/api.ts' });
   });
 
   it('between two tools it is working; before its session exists it is starting', () => {

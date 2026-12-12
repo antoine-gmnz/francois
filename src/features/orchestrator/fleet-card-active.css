@@ -1,5 +1,5 @@
 /* A running card's steps (FleetCardActive.tsx; Figma "Live steps" 435:46418): a recessed block, the
-   live step last, behind the one caret of the card. */
+   finished steps in grey, the live one last, behind the one caret of the card. */
 .fleet-steps {
   display: flex;
   flex-direction: column;
@@ -28,18 +28,53 @@
 .fleet-steps__row--live::before {
   background: var(--state-running);
 }
+.fleet-steps__row--failed::before {
+  background: var(--state-danger);
+}
 .fleet-steps__verb {
   flex-shrink: 0;
-  color: var(--text-primary);
+  max-width: 50%;
+  color: var(--text-muted);
   font: var(--type-small-medium);
 }
-.fleet-steps__verb::first-letter {
-  text-transform: uppercase;
+.fleet-steps__row--live .fleet-steps__verb {
+  color: var(--text-primary);
 }
 .fleet-steps__target {
+  display: flex;
   min-width: 0;
-  color: var(--text-secondary);
+  color: var(--text-faint);
   font: var(--type-mono-small);
+  white-space: pre;
+}
+.fleet-steps__row--live .fleet-steps__target {
+  color: var(--text-secondary);
+}
+/* The folders give way first; the file name only once they are gone. */
+.fleet-steps__folders {
+  min-width: 0;
+}
+.fleet-steps__target > :last-child {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+/* ── the result ── */
+.fleet-steps__result {
+  flex-shrink: 0;
+  max-width: 45%;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+}
+.fleet-steps__result--add {
+  color: var(--state-success-text);
+}
+.fleet-steps__result--del,
+.fleet-steps__result--error {
+  color: var(--state-danger-text);
+}
+.fleet-steps__result--warn {
+  color: var(--warn);
 }
 .fleet-steps__caret {
   flex-shrink: 0;

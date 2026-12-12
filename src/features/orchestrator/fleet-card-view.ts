@@ -6,10 +6,10 @@ import type { PermissionAsk, SessionMeta } from '../../../contract/common';
 import { formatElapsed, type ConversationBlock } from '../../../contract/conversation-view';
 import { formatRelativeTime } from '../../../contract/fleet-board';
 import type { FleetState, FleetStep } from '../../../contract/orchestrator';
-import { splitActivity } from '../../lib/activity-line';
 import { askLine } from '../../lib/ask-line';
 import { deepEqual } from '../../lib/deep-equal';
 import { fleetCardKind, stepDeadDeps, type FleetAsk, type FleetCard, type FleetCardKind } from '../../lib/fleet-cards';
+import type { RunningStep } from '../../lib/session-steps';
 import type { StateKind } from '../../ui/state-kind';
 import { stepWhere } from './fleet-view';
 
@@ -114,9 +114,9 @@ export function cardTitle({ step: { step } }: FleetCard): string {
   return `${step.name} · ${stepWhere(step)}\n${step.task}`;
 }
 
-/** The step in flight, in two tones. */
-export function activeLine(card: FleetCard, activity: string | undefined): { verb: string; target: string } {
-  if (activity) return splitActivity(activity);
+/** The live line of a running card: its tool and target, or what it is at between two tools. */
+export function activeLine(card: FleetCard, step: RunningStep | undefined): { verb: string; target: string } {
+  if (step) return { verb: step.tool, target: step.target };
   return { verb: card.step.sessionId ? 'Working…' : 'Starting…', target: '' };
 }
 

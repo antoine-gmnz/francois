@@ -3,6 +3,7 @@
 // fleet-board `derived` map:
 //
 //   - `sessionActivity` the live one-line "what is it doing" per running session
+//   - `sessionSteps`    the tools in flight and the last two finished (FRAN-87)
 //   - `runningSince`    when the current turn started, for the row's elapsed
 //   - `pendingAsk`      the parked permission ask, so the row can answer it
 //                       inline instead of making you open the session first
@@ -19,6 +20,7 @@
 
 import type { StateCreator } from 'zustand';
 import type { BlockId, PermissionAsk, SessionId } from '../../contract/common';
+import { NO_STEPS, type SessionSteps } from './session-steps';
 import type { AppState } from './store';
 
 /** The parked ask, plus the block it belongs to — `permissions_decide` needs both. */
@@ -38,6 +40,11 @@ export interface RosterSlice {
    *  the session is not mid-tool. */
   sessionActivity: Map<SessionId, string>;
   setSessionActivity: (id: SessionId, line: string | null) => void;
+
+  /** sessionId → its steps, for the fleet's running card. Absent when none is known. `change` is
+   *  one of the functions of session-steps.ts. */
+  sessionSteps: Map<SessionId, SessionSteps>;
+  updateSessionSteps: (id: SessionId, change: (steps: SessionSteps) => SessionSteps) => void;
 
   /** sessionId → epoch ms the current turn began. Absent when not busy. */
   runningSince: Map<SessionId, number>;
@@ -59,11 +66,11 @@ export interface RosterSlice {
   waitingSince: Map<SessionId, number>;
   markWaitingSince: (id: SessionId, at: number | null) => void;
 
-  /** Drops all five for a session that is gone (or was /clear-ed). */
+  /** Drops all six for a session that is gone (or was /clear-ed). */
   clearRosterSignals: (id: SessionId) => void;
 }
 
-/** Shared shape of the five per-session maps: set-or-delete, and bail on a
+/** Shared shape of the six per-session maps: set-or-delete, and bail on a
  *  no-op so an unchanged value never mints a new Map (which would re-render
  *  every row of the roster on every repeated tool.start). */
 function withEntry<V>(map: Map<SessionId, V>, id: SessionId, value: V | null, same: (a: V, b: V) => boolean): Map<SessionId, V> | null {
@@ -81,6 +88,7 @@ function withEntry<V>(map: Map<SessionId, V>, id: SessionId, value: V | null, sa
 }
 
 const sameString = (a: string, b: string) => a === b;
+const sameSteps = (a: SessionSteps, b: SessionSteps) => a === b;
 const sameNumber = (a: number, b: number) => a === b;
 const sameAsk = (a: RosterAsk, b: RosterAsk) => a.blockId === b.blockId;
 const sameQuestion = (a: RosterQuestion, b: RosterQuestion) => a.blockId === b.blockId && a.text === b.text;
@@ -91,6 +99,15 @@ export const createRosterSlice: StateCreator<AppState, [], [], RosterSlice> = (s
     set((s) => {
       const next = withEntry(s.sessionActivity, id, line, sameString);
       return next === null ? {} : { sessionActivity: next };
+    }),
+
+  sessionSteps: new Map(),
+  updateSessionSteps: (id, change) =>
+    set((s) => {
+      const steps = change(s.sessionSteps.get(id) ?? NO_STEPS);
+      const known = steps.running.length + steps.settled.length > 0;
+      const next = withEntry(s.sessionSteps, id, known ? steps : null, sameSteps);
+      return next === null ? {} : { sessionSteps: next };
     }),
 
   runningSince: new Map(),
@@ -124,12 +141,14 @@ export const createRosterSlice: StateCreator<AppState, [], [], RosterSlice> = (s
   clearRosterSignals: (id) =>
     set((s) => {
       const sessionActivity = withEntry(s.sessionActivity, id, null, sameString);
+      const sessionSteps = withEntry(s.sessionSteps, id, null, sameSteps);
       const runningSince = withEntry(s.runningSince, id, null, sameNumber);
       const pendingAsk = withEntry(s.pendingAsk, id, null, sameAsk);
       const pendingQuestion = withEntry(s.pendingQuestion, id, null, sameQuestion);
       const waitingSince = withEntry(s.waitingSince, id, null, sameNumber);
       return {
         ...(sessionActivity ? { sessionActivity } : {}),
+        ...(sessionSteps ? { sessionSteps } : {}),
         ...(runningSince ? { runningSince } : {}),
         ...(pendingAsk ? { pendingAsk } : {}),
         ...(pendingQuestion ? { pendingQuestion } : {}),
