@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AppError, SessionMeta, SessionStatus } from '../../../contract/common';
-import { countRunning, isBusyStatus, type SessionDerived } from '../../../contract/fleet-board';
+import { countRunning, isBusyStatus, statusNeedsAttention, type SessionDerived } from '../../../contract/fleet-board';
 import { statusTransitionKind, type ActivityKind } from '../../../contract/overview';
 import { diffGetSummary, getTranscript, onDiffEvent, sessionList } from '../../lib/api';
 import { captureSessionHydration, subscribeSessionEvents } from '../../lib/session-events';
+import { parkSteps, settleStep, startStep, stopSteps } from '../../lib/session-steps';
 import { useStore } from '../../lib/store';
 import { clearDraft } from '../../lib/composer-draft';
 import { clearChips } from '../../lib/context-chips';
@@ -69,6 +70,19 @@ export function nextActiveAfterRemoval(list: readonly SessionMeta[], id: string)
 }
 
 /**
+ * orchestrator FR-22a: keeps `waitingSince` — the moment a session started waiting on the user.
+ * A wait runs from entering `awaiting_approval` / `awaiting_input` to leaving both, so moving
+ * between the two is one wait. Only the ENTRY is dated: a session seen already waiting
+ * (`prev === next`, which is how hydration calls it) keeps no start rather than a wrong one.
+ * `prev` undefined = a live status event for a session the cache does not hold yet.
+ */
+export function trackWaiting(id: string, prev: SessionStatus | undefined, next: SessionStatus, now: number): void {
+  const { markWaitingSince } = useStore.getState();
+  if (!statusNeedsAttention(next)) markWaitingSince(id, null);
+  else if (prev === undefined || !statusNeedsAttention(prev)) markWaitingSince(id, now);
+}
+
+/**
  * Sidebar pane [1]'s ONLY session/diff event subscription (fleet-board
  * FR-2/3/5/6/7): mount hydration via session_list, the live SessionEvent/
  * DiffEvent streams, and the per-session figures NOT on SessionMeta itself —
@@ -96,6 +110,7 @@ export function useSessionFleetSync(): SessionFleetSync {
   // design 12b: the roster's live per-row signals — activity line, turn clock
   // and the parked ask a WAITING row answers inline.
   const setSessionActivity = useStore((s) => s.setSessionActivity);
+  const updateSessionSteps = useStore((s) => s.updateSessionSteps);
   const markRunningSince = useStore((s) => s.markRunningSince);
   const setPendingAsk = useStore((s) => s.setPendingAsk);
   const setPendingQuestion = useStore((s) => s.setPendingQuestion);
@@ -216,6 +231,7 @@ export function useSessionFleetSync(): SessionFleetSync {
     }
     if (useStore.getState().activeSessionId === null && data[0]) setActiveSessionId(data[0].id);
     for (const session of data) {
+      trackWaiting(session.id, session.status, session.status, Date.now()); // clears, never dates
       seedDiff(session.id);
       if (session.status === 'awaiting_input') seedQuestion(session.id);
       startedRef.current.add(session.id); // restored, not started — no feed entry (overview FR-28)
@@ -238,6 +254,9 @@ export function useSessionFleetSync(): SessionFleetSync {
 
     const ctx: SessionEventContext = {
       onMeta: (meta) => {
+        // A meta carries the status too; the first one for an id says nothing about when it started.
+        const known = useStore.getState().sessions.find((session) => session.id === meta.id);
+        trackWaiting(meta.id, known?.status ?? meta.status, meta.status, Date.now());
         upsertSession(meta);
         seedDiff(meta.id); // FR-6 — seedDiff dedups, so this fires once even though App upserts first
         // overview: the FIRST meta this run has seen for an id is a new session.
@@ -252,6 +271,7 @@ export function useSessionFleetSync(): SessionFleetSync {
         // finished turn from a session that merely settled.
         const prev = useStore.getState().sessions.find((session) => session.id === sessionId);
         patchStatus(sessionId, status);
+        trackWaiting(sessionId, prev?.status, status, Date.now());
         if (retiresQuestion(prev?.status, status)) setPendingQuestion(sessionId, null);
         // design 12b: the RUNNING row's elapsed runs from the moment the turn
         // went busy and keeps running ACROSS a parked approval — the process is
@@ -262,6 +282,7 @@ export function useSessionFleetSync(): SessionFleetSync {
         } else {
           markRunningSince(sessionId, null);
           setSessionActivity(sessionId, null);
+          updateSessionSteps(sessionId, stopSteps);
           // design 12b: a SETTLED row is the only one that shows +/− line totals,
           // and `diff.changed` carries only a count — so the summary is re-read
           // exactly when the row that needs it appears. Re-reading on every
@@ -289,7 +310,14 @@ export function useSessionFleetSync(): SessionFleetSync {
       onUsage: (sessionId, usedTokens, limitTokens) => {
         patchUsage(sessionId, usedTokens, limitTokens); // keeps the ctx figure live (FR-3)
       },
-      onRuntimeEvent: (event) => applyRuntimeEvent(event),
+      onRuntimeEvent: (event) => {
+        applyRuntimeEvent(event);
+        // `run.state` writes a status with no session.status event; it can only END a wait — or a turn.
+        if (event.event.kind !== 'run.state') return;
+        const status = useStore.getState().sessions.find((session) => session.id === event.sessionId)?.status;
+        if (status) trackWaiting(event.sessionId, status, status, Date.now());
+        if (status && !isBusyStatus(status)) updateSessionSteps(event.sessionId, stopSteps);
+      },
       onAgentUpdate: (agent) => {
         const owner = useStore.getState().sessions.find((session) => session.id === agent.sessionId);
         if (!owner) return; // drop post-removal (FR-7)
@@ -331,11 +359,16 @@ export function useSessionFleetSync(): SessionFleetSync {
       // for a queued prompt — fires whether or not this session's own SESSION
       // tab happens to be mounted right now.
       onMessageUser: (sessionId, blockId) => drainQueueOnMessageUser(sessionId, blockId),
-      onToolStart: (sessionId, tool, summary) => {
+      onToolStart: (sessionId, blockId, tool, summary) => {
+        updateSessionSteps(sessionId, (steps) => startStep(steps, { blockId, tool, summary }, Date.now()));
         const line = activityLabel(tool, summary);
         setSessionActivity(sessionId, line === '' ? null : line);
       },
+      onToolDone: (sessionId, blockId, meta, tone) => {
+        updateSessionSteps(sessionId, (steps) => settleStep(steps, { blockId, meta, tone }, Date.now()));
+      },
       onPermissionAsked: (sessionId, blockId, ask) => {
+        updateSessionSteps(sessionId, parkSteps);
         setPendingAsk(sessionId, { blockId, ask });
       },
       onPermissionResolved: (sessionId, blockId) => {

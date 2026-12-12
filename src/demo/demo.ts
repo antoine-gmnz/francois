@@ -12,6 +12,8 @@
 
 import { demoCohorteData, demoCohorteDetection, demoCohorteHealth, demoCohorteMetrics, demoCohorteRun } from './cohorte-fixtures';
 import {
+  orchestratorAgents,
+  orchestratorClocks,
   orchestratorDemoState,
   orchestratorSessions,
   orchestratorSignals,
@@ -131,8 +133,19 @@ const session = (e: SessionEvent) => emit('francois://session/event', e);
 const agents = (e: AgentEvent) => emit('francois://agents/event', e);
 const shell = (e: ShellEvent) => emit('francois://shell/event', e);
 
+let clocksSeeded = false;
 function seedOrchestratorSignals() {
-  if (orch) for (const e of orchestratorSignals(orch)) session(e);
+  if (!orch) return;
+  for (const e of orchestratorSignals(orch)) session(e);
+  if (!clocksSeeded) void seedOrchestratorClocks();
+}
+
+/** The app dates a turn or a wait when it sees it start; the demo's started before it opened. */
+async function seedOrchestratorClocks() {
+  clocksSeeded = true;
+  const { useStore } = await import('../lib/store');
+  const { running, waiting } = orchestratorClocks();
+  useStore.setState((s) => ({ runningSince: new Map([...s.runningSince, ...running]), waitingSince: new Map([...s.waitingSince, ...waiting]) }));
 }
 
 // ---------- mutable demo state ----------
@@ -150,7 +163,7 @@ let liveSteps: Record<string, AgentStep[]> = {};
 // shell_ensure/shell_create so the capture always exercises the real flow.
 let demoShells: Record<string, ShellInfo[]> = {};
 let demoShellSeq = 0;
-// orchestrator: the two demo orchestrators' fleets and configs (orchestrator-fixtures.ts).
+// orchestrator: the demo orchestrators' fleets and configs (orchestrator-fixtures.ts).
 let orch: OrchestratorDemoState | null = null;
 
 const find = (id: string) => sessions.find((s) => s.id === id);
@@ -682,7 +695,7 @@ function start() {
 
   sessions = [...SESSIONS.map((s) => ({ ...s })), ...orchestratorSessions()];
   orch = orchestratorDemoState();
-  liveAgents = AGENTS.map((a) => ({ ...a }));
+  liveAgents = [...AGENTS.map((a) => ({ ...a })), ...orchestratorAgents()];
   liveSteps = Object.fromEntries(Object.entries(AGENT_STEPS).map(([k, v]) => [k, v.map((s) => ({ ...s }))]));
   demoShells = {};
   demoShellSeq = 0;
@@ -844,7 +857,7 @@ function runAgents() {
       }
 
       if (tick % 5 !== 0) return;
-      for (const agent of liveAgents.filter((x) => x.status === 'running')) {
+      for (const agent of liveAgents.filter((x) => x.sessionId === S_API && x.status === 'running')) {
         const trail = (liveSteps[agent.id] ??= []);
         const seq = (trail[trail.length - 1]?.seq ?? 0) + 1;
         const step = nextStep(agent.name, seq);

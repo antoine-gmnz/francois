@@ -4,7 +4,7 @@
 // always loads) above the composer, so the column reads as a T1 transcript:
 //   Spawned N sessions   — the expandable step; it opens onto the per-step table (Figma 63);
 //   <child> needs you    — one violet (--state-attention) step per blocked child, jumping to its
-//                          row in the fleet;
+//                          card in the fleet;
 //   Watching N sessions  — the live step (cyan dot + sweep) while any child runs (331:30923).
 // Answering stays the user's: the notice goes to the child; nothing here decides an approval (FR-22).
 
@@ -16,25 +16,18 @@ import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { useStore } from '../../lib/store';
 import { StateIcon } from '../../ui/StateIcon';
-import type { StateKind } from '../../ui/state-kind';
-import { fleetCards, type FleetCard } from '../../lib/fleet-cards';
+import { fleetCards, findFleetCard, type FleetCard } from '../../lib/fleet-cards';
+import { cardStateKind } from './fleet-card-view';
 import { afterLabel, conductorSummary, needsYouNotices, stepWhere, watchingLine } from './fleet-view';
 import { openChild } from './open-child';
 import './fleet.css';
+import './conducting-thread.css';
 
 function useFleetCards(orchestratorId: SessionId): FleetCard[] {
   const fleet = useOrchestratorStore((s) => s.fleets[orchestratorId]);
   const sessions = useStore((s) => s.sessions);
   return useMemo(() => fleetCards(fleet, sessions), [fleet, sessions]);
 }
-
-const GLYPH: Record<FleetCard['kind'], StateKind> = {
-  active: 'running',
-  needsYou: 'approval',
-  done: 'done',
-  failed: 'failed',
-  queued: 'pending',
-};
 
 /** The per-step table under an open *Spawned* step. */
 function SpawnRows({ cards }: { cards: FleetCard[] }) {
@@ -56,7 +49,7 @@ function SpawnRows({ cards }: { cards: FleetCard[] }) {
             <span className="conducting-log__name truncate">{step.step.name}</span>
             <span className="conducting-log__where truncate">{where}</span>
             <span className="fleet__gap" />
-            <StateIcon kind={kind === 'needsYou' && card.ask === 'question' ? 'question' : GLYPH[kind]} size={12} />
+            <StateIcon kind={cardStateKind(card)} size={12} />
             <span className={`conducting-log__state conducting-log__state--${kind}`}>{state}</span>
           </div>
         );
@@ -65,12 +58,13 @@ function SpawnRows({ cards }: { cards: FleetCard[] }) {
   );
 }
 
-/** The notice's target: the child's row in the Fleet pane when it is on screen, else the session itself. */
-function jumpToChild(sessionId: SessionId) {
-  const row = document.getElementById(`fleet-row-${sessionId}`);
-  if (!row) return openChild(sessionId);
-  row.scrollIntoView({ block: 'nearest' });
-  row.querySelector<HTMLElement>('.fleet-row__toggle')?.focus();
+/** The notice's target: the child's card in the Fleet beside it when it is on screen, else the session itself. */
+function jumpToChild(from: HTMLElement, stepKey: string, sessionId: SessionId) {
+  const card = findFleetCard(from.closest('.orch-session'), stepKey);
+  // A narrow pane hides the Fleet (orchestrator-session.css): its card exists, but has no box.
+  if (!card || card.getClientRects().length === 0) return openChild(sessionId);
+  card.scrollIntoView({ block: 'nearest' });
+  card.focus({ preventScroll: true });
 }
 
 export function ConductingThread({ orchestratorId, showSpawn }: { orchestratorId: SessionId; showSpawn: boolean }) {
@@ -110,7 +104,7 @@ export function ConductingThread({ orchestratorId, showSpawn }: { orchestratorId
             type="button"
             className="toolrow toolrow--expandable conduct-row conduct-row--attention"
             title={n.ask === 'approval' ? 'Answer its approval in the fleet' : 'Answer its question in the fleet'}
-            onClick={() => jumpToChild(n.sessionId)}
+            onClick={(e) => jumpToChild(e.currentTarget, n.stepKey, n.sessionId)}
           >
             <span className="toolrow__dot" aria-hidden="true" />
             <span className="toolrow__name">{`${n.name} needs you`}</span>

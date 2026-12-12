@@ -11,22 +11,24 @@
 import type { SessionMeta } from '../../../contract/common';
 import { formatElapsed } from '../../../contract/conversation-view';
 import { formatRelativeTime } from '../../../contract/fleet-board';
+import { splitActivity } from '../../lib/activity-line';
 import { useInlineDecision } from '../../lib/hooks/useInlineDecision';
 import { useJiraStore } from '../../lib/jiraStore';
 import { askReasonLine } from '../../lib/permission-actions';
 import type { RosterAsk } from '../../lib/rosterStore';
 import { useStore } from '../../lib/store';
 import { Button } from '../../ui/Button';
+import { workLine } from '../../ui/diff-stat';
+import { DiffStat } from '../../ui/DiffStat';
 import { Caret } from '../../ui/Loaders';
 import { ProjectTile } from '../../ui/ProjectTile';
 import { sessionStateLabel, stateKindForStatus } from '../../ui/state-kind';
 import { noTicketLine, ticketSecondLine } from '../jira/ticket-roster';
-import { splitActivity } from './activity';
 import { ConductorCard } from './ConductorCard';
 import { activeRetry, retrySubLine } from './retry-status';
 import { rowClassNames, type RosterRowContext } from './roster-context';
 import type { RosterMotionKind } from './roster-motion';
-import { askPill, attentionNote, diffBlocks, formatLineCount, rowTitle, workLine } from './roster-row';
+import { askPill, attentionNote, rowTitle } from './roster-row';
 import { RowHead } from './RowHead';
 import type { SessionState } from './state-groups';
 
@@ -241,18 +243,7 @@ function SettledRow({ session, ctx, ticket, motion, archived }: BodyProps & { mo
         />
         <ViaLine text={ctx.placement.via.get(session.id)} />
         {line && <div className="roster-row__sub truncate">{line}</div>}
-        {work && (
-          <div className="roster-row__work" title={`+${work.added} −${work.deleted} · ${work.note}, uncommitted`}>
-            <span className="roster-row__diffstat" aria-hidden>
-              {diffBlocks(work.added, work.deleted).map((kind, i) => (
-                <i key={i} className={`roster-row__block roster-row__block--${kind}`} />
-              ))}
-            </span>
-            <span className="roster-row__add">+{formatLineCount(work.added)}</span>
-            <span className="roster-row__del">−{formatLineCount(work.deleted)}</span>
-            <span className="truncate">· {work.note}</span>
-          </div>
-        )}
+        {work && <DiffStat work={work} />}
       </div>
     </>
   );

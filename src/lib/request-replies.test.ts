@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionMeta } from '../../contract/common';
 import { runtimeCapabilities } from '../../contract/multi-provider-seam';
-import { observeRequestEvent, requestReplyAvailable, submitRequestReply } from './request-replies';
+import { observeRequestEvent, requestReplyAvailable, submitRequestReply, subscribeRequestReplies } from './request-replies';
 
 const native = (id: string): SessionMeta => ({ id, agentRuntime: 'codex', status: 'running', runtimeGeneration: 'one', effectiveCapabilities: { ...runtimeCapabilities('codex'), permissions: { available: true } } } as SessionMeta);
 
@@ -47,5 +47,22 @@ describe('live request reply authority', () => {
   });
   it('retains legacy live-card behavior without optional native evidence', () => {
     expect(requestReplyAvailable({ ...native('legacy'), agentRuntime: 'claude-code', runtimeGeneration: undefined }, 'q')).toBe(true);
+  });
+  it('tells every surface when a reply is sent, refused or resolved, and nothing else', async () => {
+    const meta = { ...native('told'), status: 'awaiting_approval' } as SessionMeta;
+    const seen: boolean[] = [];
+    const ask = { type: 'permission.asked', sessionId: meta.id, blockId: 'p', ask: {} as never } as const;
+    observeRequestEvent(ask, meta);
+    const stop = subscribeRequestReplies(() => seen.push(requestReplyAvailable(meta, 'p')));
+    observeRequestEvent(ask, meta); // repeated: nothing changed
+    observeRequestEvent({ type: 'assistant.delta', sessionId: meta.id, blockId: 'a', text: 'x', offset: 0 }, meta);
+    expect(seen).toEqual([]);
+    await submitRequestReply(meta, 'p', () => Promise.resolve({ ok: false, error: { code: 'INTERNAL', message: 'no' } }));
+    expect(seen).toEqual([false, true]);
+    observeRequestEvent({ type: 'permission.resolved', sessionId: meta.id, blockId: 'p', state: 'allowed' }, meta);
+    expect(seen).toEqual([false, true, false]);
+    stop();
+    observeRequestEvent({ ...ask, blockId: 'next' }, meta);
+    expect(seen).toHaveLength(3);
   });
 });

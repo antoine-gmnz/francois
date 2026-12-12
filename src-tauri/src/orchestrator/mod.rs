@@ -165,6 +165,10 @@ pub(crate) struct FleetStep {
     /// `failed` only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<AppError>,
+    /// FR-14a: epoch ms the step became `done` or `failed`; never moves after.
+    /// Absent on every fleet written before the field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<u64>,
 }
 
 /// Memory-only: recomputed from the children's metrics (FR-23).
@@ -321,6 +325,7 @@ pub(crate) mod testutil {
             session_id: session.map(String::from),
             after_keys: vec![],
             error: None,
+            ended_at: None,
         }
     }
 
@@ -459,6 +464,17 @@ mod tests {
         assert_eq!(j["error"]["code"], "INTERNAL");
         let j = round_trip(&step(1, FleetStepState::Queued, None));
         assert!(j.get("sessionId").is_none() && j.get("error").is_none());
+    }
+
+    #[test]
+    fn fleet_step_end_date_round_trips_as_a_number_and_is_omitted_when_absent() {
+        let mut s = step(1, FleetStepState::Done, Some("c1"));
+        s.ended_at = Some(1_700_000_000_000);
+        let j = round_trip(&s);
+        assert_eq!(j["endedAt"], json!(1_700_000_000_000_u64));
+        s.ended_at = None;
+        let j = round_trip(&s);
+        assert!(j.get("endedAt").is_none(), "omitted, never null");
     }
 
     #[test]

@@ -1,7 +1,7 @@
-/* orchestrator §8 "60" — the Fleet pane (Figma "Fleet" 330:31057, light 335:31569) and the
-   Conductor's conducting block (Spawn group 331:30862, Routed to you 331:30913, Waiting
-   331:30923). Colour is state only: cyan = active, violet = needs you, green = done, red =
-   failed, a dashed neutral outline = queued. */
+/* orchestrator §8 "60" — the Fleet pane's frame (FleetPane.tsx; Figma 60c 435:45767, light
+   435:46549) and the few pieces its parts share. The strip, the limits and each card have their own
+   sheet. Colour is state only: cyan = running, violet = needs you, green = done, red = failed, a
+   dashed neutral outline = queued. Only what asks for you — needs you, failed — is tinted. */
 
 .fleet {
   display: flex;
@@ -15,368 +15,51 @@
   flex: 1 1 auto;
   min-width: 0;
 }
-
-/* ── the meter strip (331:30941) ── */
-.fleet__strip {
-  display: flex;
-  align-items: center;
-  /* Wrap rather than clip: five counts plus both meters and Limits overrun ~600px of column,
-     and `.fleet__counts` hides its overflow — the meters drop to a second line instead. */
-  flex-wrap: wrap;
-  gap: var(--space-8) var(--space-16);
-  flex-shrink: 0;
+.fleet__error {
   min-width: 0;
-  padding: var(--space-12) var(--space-24);
-  border-bottom: 1px solid var(--line-subtle);
-}
-.fleet__counts {
-  display: flex;
-  align-items: center;
-  gap: var(--space-10);
-  min-width: 0;
-  overflow: hidden;
-}
-.fleet__count {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-  color: var(--text-muted);
-  font: var(--type-small);
-  white-space: nowrap;
-}
-.fleet__count--running {
-  color: var(--state-running);
-}
-.fleet__count--needsYou {
-  color: var(--state-attention-text);
-}
-.fleet__count--done {
-  color: var(--state-success-text);
-}
-.fleet__count--failed {
   color: var(--state-danger-text);
-}
-.fleet__meter {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  flex-shrink: 0;
-}
-.fleet__meter-label {
-  color: var(--text-muted);
   font: var(--type-small);
-  white-space: nowrap;
 }
-.fleet__meter-value {
-  color: var(--text-secondary);
-  font: var(--type-mono-small);
-  white-space: nowrap;
-}
+/* The thin meters: the token budget, a child's context. */
 .fleet__bar {
   background: var(--bg-strong);
 }
 .fleet__bar .meter__fill {
   background: var(--text-secondary);
 }
-.fleet__bar--running .meter__fill {
-  background: var(--state-running);
-}
 
-/* Limits (FR-27): a small popover with the New task modal's steppers. */
-.fleet__limits {
-  position: relative;
-  flex-shrink: 0;
-}
-.fleet__popover {
-  position: absolute;
-  top: calc(100% + var(--space-6));
-  right: 0;
-  z-index: 20;
+/* ── the cards ── */
+.fleet__body {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-10);
-  width: 420px;
-  padding: var(--space-12);
-  border: 1px solid var(--line-default);
-  border-radius: var(--radius-6);
-  background: var(--bg-raised);
-  box-shadow: var(--shadow-popover);
-}
-.fleet__popover-note {
-  color: var(--text-faint);
-  font: var(--type-small);
-}
-.fleet__popover-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-8);
-}
-.fleet__error {
-  min-width: 0;
-  color: var(--state-danger-text);
-  font: var(--type-small);
-}
-
-/* ── the rows (Figma 63 "Conducting — calm"): one bordered list, one line per child ── */
-.fleet__list {
   flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-12);
   min-height: 0;
-  overflow-y: auto;
   padding: var(--space-20) var(--space-24);
+  overflow-y: auto;
+  container: fleet-body / inline-size;
+}
+/* The column at its narrowest (orchestrator-session.css hides it under 760px of pane). */
+@container (max-width: 860px) {
+  .fleet__body {
+    padding: var(--space-16) var(--space-12);
+  }
+}
+.fleet__body > * {
+  flex-shrink: 0;
 }
 .fleet__empty {
   color: var(--text-faint);
   font: var(--type-small);
 }
-.fleet-rows {
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--radius-8);
-  background: var(--bg-card);
-  overflow: hidden;
+.fleet__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-12);
 }
-.fleet-row + .fleet-row {
-  border-top: 1px solid var(--line-subtle);
-}
-.fleet-row--needsYou {
-  background: var(--tint-attention);
-}
-.fleet-row__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-10);
-  min-width: 0;
-  min-height: 40px;
-  padding: 0 var(--space-14);
-  cursor: pointer;
-}
-.fleet-row:not(.fleet-row--needsYou) .fleet-row__head:hover {
-  background: var(--bg-rail);
-}
-.fleet-row__toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-10);
-  flex: 1 1 0;
-  min-width: 0;
-  height: 40px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.fleet-row__toggle:focus-visible {
-  outline: 1px solid var(--border-focus);
-  outline-offset: 2px;
-}
-.fleet-row__name {
-  flex-shrink: 0;
-  max-width: 40%;
-  color: var(--text-primary);
-  font: 500 13px / 17px var(--font-ui);
-}
-.fleet-row--queued .fleet-row__name {
-  color: var(--text-secondary);
-}
-.fleet-row__where {
-  flex-shrink: 1;
-  min-width: 0;
-  color: var(--text-faint);
-  font: var(--type-mono-small);
-}
-.fleet-row__preview {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--text-muted);
-  font: var(--type-small);
-}
-.fleet-row--needsYou .fleet-row__preview {
-  color: var(--state-attention-text);
-}
-.fleet-row--failed .fleet-row__preview {
-  color: var(--state-danger-text);
-}
-.fleet-row__action {
-  flex-shrink: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-secondary);
-  font: var(--type-small-medium);
-  cursor: pointer;
-}
-.fleet-row__action:hover:not(:disabled) {
-  color: var(--text-primary);
-}
-.fleet-row__action:disabled {
-  cursor: default;
-}
-.fleet-row__time {
-  flex-shrink: 0;
-  color: var(--text-muted);
-  font: var(--type-mono-small);
-  white-space: nowrap;
-}
-.fleet-row__time--active {
-  color: var(--state-running);
-}
-.fleet-row__time--needsYou {
-  color: var(--state-attention-text);
-}
-.fleet-row__time--done {
-  color: var(--state-success-text);
-}
-.fleet-row__time--failed {
-  color: var(--state-danger-text);
-}
-.fleet-row__chevron {
-  flex-shrink: 0;
-  color: var(--text-faint);
-}
-.fleet-row__error {
-  padding: 0 var(--space-14) var(--space-8) 38px;
-}
-/* The open body sits under the name (14 padding + 13 glyph + 10 gap ≈ 38), the trail under a 1px rule. */
-.fleet-row__body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-  padding: 0 var(--space-14) var(--space-12) 38px;
-}
-.fleet-row__trail {
-  padding-left: var(--space-12);
-  border-left: 1px solid var(--line-default);
-  color: var(--text-secondary);
-  font: var(--type-small);
-  overflow-wrap: anywhere;
-}
-.fleet-row__ask {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-width: 0;
-}
-.fleet-row__cmd {
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 7px var(--space-10);
-  border-radius: var(--radius-4);
-  background: var(--bg-input);
-  color: var(--text-primary);
-  font: var(--type-mono);
-}
-.fleet-row__actions {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: var(--space-6);
-  min-width: 0;
-}
-.fleet-row__foot {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-width: 0;
-}
-.fleet-row__meta {
-  min-width: 0;
-  color: var(--text-faint);
-  font: var(--type-mono-small);
-}
-.fleet-row__drop {
-  display: inline-flex;
-  flex-shrink: 0;
-  padding: 3px;
-  border: 0;
-  border-radius: var(--radius-3);
-  background: transparent;
-  color: var(--text-faint);
-  cursor: pointer;
-}
-.fleet-row__drop:hover:not(:disabled) {
-  background: var(--bg-raised);
-  color: var(--text-primary);
-}
-.fleet-row__drop:disabled {
-  cursor: default;
-}
-
-/* Below 840px of window: the rows drop their meta line, the strip keeps the counts. */
-.fleet--compact .fleet-row__meta {
-  display: none;
-}
-
-/* ── the Conductor's conducting thread (FRAN-56) ──
-   The rows ARE FRAN-45 step-thread rows (.toolrail / .toolrow, conversation.css); this only
-   resets the <button> ones and adds the violet needs-you step. */
-.conduct-thread {
-  flex-shrink: 0;
-  padding: var(--space-12) var(--space-20) 0;
-}
-.conduct-row {
-  width: 100%;
-  border: 0;
-  background: none;
-  font: inherit;
-  text-align: left;
-}
-button.conduct-row {
-  cursor: pointer;
-}
-.conduct-row .conduct-row__detail {
-  font: var(--type-small);
-}
-.conduct-row.conduct-row--attention .toolrow__dot::after {
-  background: var(--state-attention);
-}
-.conduct-row.conduct-row--attention .toolrow__name,
-.conduct-row.conduct-row--attention:hover .toolrow__name {
-  color: var(--state-attention-text);
-  font: var(--type-ui-medium);
-}
-/* The open Spawned step's per-step table: indented past the dot column, on the rail surface. */
-.conducting-log {
-  /* Five ~35px rows fit without a scrollbar; a sixth scrolls. */
-  max-height: 180px;
-  overflow-y: auto;
-  margin: 0 0 var(--space-6) 19px;
-  border-radius: var(--radius-6);
-  background: var(--bg-rail);
-}
-.conducting-log__row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-10);
-  min-width: 0;
-  padding: var(--space-8) var(--space-12);
-}
-.conducting-log__verb {
-  flex-shrink: 0;
-  color: var(--text-primary);
-  font: var(--type-small-medium);
-}
-.conducting-log__name {
-  flex-shrink: 0;
-  max-width: 40%;
-  color: var(--text-primary);
-  font: var(--type-mono);
-}
-.conducting-log__where {
-  min-width: 0;
-  color: var(--text-muted);
-  font: var(--type-mono-small);
-}
-.conducting-log__state {
-  flex-shrink: 0;
-  color: var(--text-muted);
-  font: var(--type-mono-small);
-  white-space: nowrap;
-}
-.conducting-log__state--needsYou {
-  color: var(--state-attention-text);
+@container fleet-body (max-width: 520px) {
+  .fleet__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

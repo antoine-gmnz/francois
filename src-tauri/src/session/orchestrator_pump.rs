@@ -11,7 +11,7 @@
 
 use super::orchestrator_gate::{gate_of, ORCHESTRATOR_EVENT_CHANNEL};
 use super::worktree::WorktreeCreateInput;
-use super::{persist, status, uuid, Engine};
+use super::{now_ms, persist, status, uuid, Engine};
 use crate::ipc::{AppError, ErrorCode, IpcResult};
 use crate::orchestrator::persist::PersistedFleet;
 use crate::orchestrator::queue::{self, Outcome};
@@ -128,8 +128,10 @@ impl Engine {
     }
 
     fn fail_step(&self, orchestrator_id: &str, step_key: &str, error: AppError) -> bool {
-        self.fleet_op(orchestrator_id, |f| queue::fail(f, step_key, error))
-            .unwrap_or(false)
+        self.fleet_op(orchestrator_id, |f| {
+            queue::fail(f, step_key, error, now_ms())
+        })
+        .unwrap_or(false)
     }
 
     /// FR-14: a child's turn may have settled. Returns the orchestrator whose
@@ -143,15 +145,17 @@ impl Engine {
         })?;
         let (parent, outcome) = (parent?, outcome?);
         let changed = self
-            .fleet_op(&parent, |f| queue::settle(f, child_id, outcome))
+            .fleet_op(&parent, |f| queue::settle(f, child_id, outcome, now_ms()))
             .ok()?;
         changed.then_some(parent)
     }
 
     /// FR-14/FR-25: removing a child fails its step if it was still active.
     pub(crate) fn child_removed(&self, orchestrator_id: &str, child_id: &str) -> bool {
-        self.fleet_op(orchestrator_id, |f| queue::child_removed(f, child_id))
-            .unwrap_or(false)
+        self.fleet_op(orchestrator_id, |f| {
+            queue::child_removed(f, child_id, now_ms())
+        })
+        .unwrap_or(false)
     }
 
     /// FR-18: take back the reservations that have no child yet.

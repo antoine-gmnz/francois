@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { startElapsedClock } from './useElapsedClock';
+import { joinElapsedClock, startElapsedClock } from './useElapsedClock';
 
 describe('startElapsedClock', () => {
   beforeEach(() => {
@@ -41,5 +41,43 @@ describe('startElapsedClock', () => {
     cleanup?.();
     vi.advanceTimersByTime(5000);
     expect(onTick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('joinElapsedClock', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('runs one timer per cadence, however many listen', () => {
+    const ticks = [vi.fn(), vi.fn(), vi.fn()];
+    const leave = [joinElapsedClock(true, 1000, ticks[0]), joinElapsedClock(true, 1000, ticks[1]), joinElapsedClock(true, 30_000, ticks[2])];
+    expect(vi.getTimerCount()).toBe(2);
+    vi.advanceTimersByTime(3000);
+    expect(ticks.map((t) => t.mock.calls.length)).toEqual([3, 3, 0]);
+    leave.forEach((stop) => stop?.());
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps ticking for those who stay, and starts again after the last one left', () => {
+    const stays = vi.fn();
+    const leaves = vi.fn();
+    const stop = joinElapsedClock(true, 1000, stays);
+    joinElapsedClock(true, 1000, leaves)?.();
+    vi.advanceTimersByTime(1000);
+    expect([stays.mock.calls.length, leaves.mock.calls.length]).toEqual([1, 0]);
+    stop?.();
+    const back = joinElapsedClock(true, 1000, leaves);
+    vi.advanceTimersByTime(1000);
+    expect(leaves).toHaveBeenCalledTimes(1);
+    back?.();
+  });
+
+  it('does not schedule anything when inactive', () => {
+    expect(joinElapsedClock(false, 1000, vi.fn())).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

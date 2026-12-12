@@ -1,0 +1,52 @@
+/* What a queued step waits on (FleetCardQueued.tsx; Figma "Waits on" 435:46530). */
+.fleet-wait__deps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fleet-wait__dep {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+}
+.fleet-wait__dep--gone {
+  color: var(--state-danger-text);
+}
+.fleet-wait__why {
+  flex-shrink: 0;
+}
+.fleet-wait__note {
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.fleet-wait__note--blocked {
+  color: var(--state-danger-text);
+}
+.fleet-wait__drop {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-3);
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.fleet-wait__drop:hover:not(:disabled) {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+.fleet-wait__drop:focus-visible {
+  outline: 1px solid var(--border-focus);
+}
+.fleet-wait__drop:disabled {
+  cursor: default;
+}

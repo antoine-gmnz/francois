@@ -1,0 +1,188 @@
+/* What every fleet card shares (FleetCardFrame / FleetCardHead / FleetCardWork; Figma 60c
+   435:46399, compact 435:46487, failed 439:47048): the box and its surface by kind, the head, the
+   foot. A card's own parts are in its own sheet. */
+.fleet-card {
+  --tile-cut: var(--bg-card);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-12) var(--space-12) var(--space-10);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-8);
+  background: var(--bg-card);
+}
+/* A jump, or the arrows, brings it into view with its ring and some air. */
+.fleet-card,
+.fleet-done {
+  position: relative;
+  scroll-margin: var(--space-12);
+}
+.fleet-card:focus {
+  outline: none;
+}
+.fleet-card:focus-visible {
+  outline: 1px solid var(--border-focus);
+  outline-offset: 2px;
+}
+.fleet-card--active {
+  gap: var(--space-10);
+}
+.fleet-card--needsYou {
+  --tile-cut: var(--bg-rail);
+  flex-direction: row;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-14);
+  border-color: var(--tint-attention-line);
+  background: var(--tint-attention);
+}
+.fleet-card--failed {
+  --tile-cut: var(--bg-rail);
+  border-color: var(--tint-danger-line);
+  background: var(--tint-danger);
+}
+.fleet-card--queued {
+  --tile-cut: var(--bg-rail);
+  border-color: var(--line-default);
+  border-style: dashed;
+  background: none;
+}
+
+/* ── the head ── */
+.fleet-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-width: 0;
+}
+.fleet-card__title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.fleet-card__title-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+}
+.fleet-card__name {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-primary);
+  font: var(--type-ui-medium);
+}
+.fleet-card--queued .fleet-card__name {
+  color: var(--text-secondary);
+}
+.fleet-card__time {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.fleet-card__time--active {
+  color: var(--state-running);
+}
+.fleet-card__time--needsYou {
+  color: var(--state-attention-text);
+}
+.fleet-card__time--done {
+  color: var(--state-success-text);
+}
+.fleet-card__time--failed {
+  color: var(--state-danger-text);
+}
+.fleet-card__line {
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+/* A failure says why on up to three lines; the whole message is in the title. */
+.fleet-card--failed .fleet-card__line {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--state-danger-text);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* ── the foot ── */
+.fleet-card__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  min-height: 26px;
+}
+.fleet-card__foot .btn {
+  flex-shrink: 0;
+}
+/* The number of files is the first to go, whole: it wraps under the line rather than leave `· …`. */
+.fleet-card__foot .diff-stat {
+  flex-wrap: wrap;
+  height: 14px;
+  overflow: hidden;
+}
+.fleet-card__note {
+  min-width: 0;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+}
+.fleet-card__context {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--space-6);
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+
+/* ── motion: what a step just did (fleet-motion.ts) ──
+   One tint in the colour of its new state fades in and out over the card, which also rises into its
+   new place when it waits on you or starts. The global reduced-motion rule (styles.css) cuts both:
+   the card is then simply there. */
+[class*='fleet-card--in-']::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: var(--fleet-card-in);
+  opacity: 0;
+  pointer-events: none;
+  animation: fleet-pulse calc(3 * var(--dur-base)) var(--ease-calm);
+}
+.fleet-card--in-attention {
+  --fleet-card-in: var(--tint-attention-strong);
+  --fleet-card-rise: 12px;
+  animation: fleet-rise var(--dur-base) var(--ease-calm);
+}
+.fleet-card--in-start {
+  --fleet-card-in: var(--tint-running);
+  --fleet-card-rise: 4px;
+  animation: fleet-rise var(--dur-base) var(--ease-calm);
+}
+.fleet-card--in-done {
+  --fleet-card-in: var(--tint-success);
+}
+@keyframes fleet-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--fleet-card-rise));
+  }
+}
+@keyframes fleet-pulse {
+  35% {
+    opacity: 1;
+  }
+}
+
+/* Below 840px of window: no diff, no context. */
+.fleet--compact .diff-stat,
+.fleet--compact .fleet-card__context,
+.fleet--compact .fleet-card__foot:not(:has(.btn)) {
+  display: none;
+}

@@ -1,0 +1,90 @@
+/* ── the meter strip (331:30941) ── */
+.fleet__strip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  /* Wrap rather than clip: the counts, both meters and Limits overrun ~700px of column. */
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-16);
+  flex-shrink: 0;
+  min-width: 0;
+  padding: var(--space-12) var(--space-24);
+  border-bottom: 1px solid var(--line-subtle);
+}
+.fleet__meters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-16);
+  min-width: 0;
+}
+@container (max-width: 860px) {
+  .fleet__strip {
+    padding: var(--space-12);
+  }
+}
+.fleet__counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-10);
+  min-width: 0;
+}
+.fleet__count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font: var(--type-small);
+  white-space: nowrap;
+}
+.fleet__count--running {
+  color: var(--state-running);
+}
+.fleet__count--needsYou {
+  color: var(--state-attention-text);
+}
+.fleet__count--done {
+  color: var(--state-success-text);
+}
+.fleet__count--failed {
+  color: var(--state-danger-text);
+}
+.fleet__meter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex-shrink: 0;
+}
+.fleet__meter-label {
+  color: var(--text-muted);
+  font: var(--type-small);
+  white-space: nowrap;
+}
+.fleet__meter-value {
+  color: var(--text-secondary);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.fleet__bar--running .meter__fill {
+  background: var(--state-running);
+}
+/* One slot per parallel session; narrower past four, so eight still fit the line. */
+.fleet__slots {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: var(--space-3);
+}
+.fleet__slot {
+  width: 12px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-strong);
+}
+.fleet__slots--many .fleet__slot {
+  width: 8px;
+}
+.fleet__slot--busy {
+  background: var(--state-running);
+}

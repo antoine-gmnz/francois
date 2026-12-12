@@ -1,0 +1,41 @@
+/* Limits (FR-27): a small popover with the New task modal's steppers. It hangs from the strip, not
+   from its button, which wraps to the left of a narrow column. */
+.fleet__limits {
+  flex-shrink: 0;
+}
+.fleet__popover {
+  position: absolute;
+  top: calc(100% - var(--space-6));
+  right: var(--space-12);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  box-sizing: border-box;
+  width: min(420px, calc(100% - 2 * var(--space-12)));
+  padding: var(--space-12);
+  border: 1px solid var(--line-default);
+  border-radius: var(--radius-6);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-popover);
+}
+.fleet__popover-note {
+  color: var(--text-faint);
+  font: var(--type-small);
+}
+.fleet__popover-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-8);
+}
+/* Three steppers do not fit side by side at the column's narrowest: one under the other. */
+@container (max-width: 860px) {
+  .fleet__popover .orch-form__limits {
+    flex-direction: column;
+  }
+  .fleet__popover .orch-form__limit {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}

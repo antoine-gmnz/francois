@@ -16,6 +16,7 @@ function makeCtx(): MockContext {
     onTurnStart: vi.fn(),
     onMessageUser: vi.fn(),
     onToolStart: vi.fn(),
+    onToolDone: vi.fn(),
     onPermissionAsked: vi.fn(),
     onPermissionResolved: vi.fn(),
     onQuestionAsked: vi.fn(),
@@ -129,10 +130,17 @@ describe('handleSessionEvent', () => {
     expect(calledCount(ctx)).toBe(2);
   });
 
-  it('routes tool.start to onToolStart with the tool and its summary', () => {
+  it('routes tool.start to onToolStart with its block, the tool and its summary', () => {
     const ctx = makeCtx();
     handleSessionEvent({ type: 'tool.start', sessionId: 's1', blockId: 'b1', tool: 'Edit', summary: 'a/b.ts' }, ctx);
-    expect(ctx.onToolStart).toHaveBeenCalledWith('s1', 'Edit', 'a/b.ts');
+    expect(ctx.onToolStart).toHaveBeenCalledWith('s1', 'b1', 'Edit', 'a/b.ts');
+    expect(calledCount(ctx)).toBe(1);
+  });
+
+  it('routes tool.done to onToolDone with its meta and tone (FRAN-87)', () => {
+    const ctx = makeCtx();
+    handleSessionEvent({ type: 'tool.done', sessionId: 's1', blockId: 'b1', meta: 'error', tone: 'error' }, ctx);
+    expect(ctx.onToolDone).toHaveBeenCalledWith('s1', 'b1', 'error', 'error');
     expect(calledCount(ctx)).toBe(1);
   });
 
@@ -174,10 +182,10 @@ describe('handleSessionEvent', () => {
   const ignored: SessionEvent[] = [
     { type: 'assistant.delta', sessionId: 's1', blockId: 'b1', text: 'hi', offset: 0 },
     { type: 'assistant.done', sessionId: 's1', blockId: 'b1', text: 'hi' },
-    { type: 'tool.done', sessionId: 's1', blockId: 'b1', meta: '1 line' },
     { type: 'command.started', sessionId: 's1', blockId: 'b1', command: '/x' },
     { type: 'command.output', sessionId: 's1', blockId: 'b1', card: { kind: 'notice', text: 'x' } },
     { type: 'session.commands', sessionId: 's1', commands: [] },
+    // FRAN-87: a subagent's tools come this way, so none reaches its parent's steps.
     { type: 'agent.step', sessionId: 's1', agentId: 'a1', step: { seq: 1, kind: 'tool', at: 0, label: 'x' } },
     { type: 'mcp.update', sessionId: 's1', server: { name: 'srv', scope: 'project', status: 'connected' } },
     { type: 'session.resumeFailed', sessionId: 's1' },

@@ -8,18 +8,18 @@
 // The card clears itself on `permission.resolved`; a failure has to say so in place, since the
 // card is the only thing on screen that asked — hence `failed`.
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import type { PermissionDecision, SessionMeta } from '../../../contract/common';
 import { permissionsDecide } from '../api';
 import { inlineDecisionActions, type PermissionAction } from '../permission-actions';
-import { requestReplyPending, submitRequestReply } from '../request-replies';
+import { requestReplyAvailable, submitRequestReply, subscribeRequestReplies } from '../request-replies';
 import type { RosterAsk } from '../rosterStore';
 import { useStore } from '../store';
 
 export interface InlineDecision {
   /** The once-only actions the ask offers, allows first. */
   actions: PermissionAction[];
-  /** False once a reply was sent or the request left pending. */
+  /** False once a reply was sent, from this surface or another, or the request left pending. */
   writable: boolean;
   inFlight: boolean;
   failed: string | null;
@@ -33,7 +33,8 @@ export function useInlineDecision(
 ): InlineDecision {
   const [inFlight, setInFlight] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const writable = requestReplyPending(session, parked.blockId);
+  const available = () => requestReplyAvailable(session, parked.blockId);
+  const writable = useSyncExternalStore(subscribeRequestReplies, available, available);
   const actions = inlineDecisionActions(parked.ask.allowedDecisions).filter(filter);
 
   const decide = (decision: PermissionDecision) => {

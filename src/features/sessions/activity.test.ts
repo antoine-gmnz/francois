@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { activityLabel, splitActivity } from './activity';
+import { splitActivity } from '../../lib/activity-line';
+import { activityLabel } from './activity';
 
 describe('activityLabel', () => {
   it('shortens a file tool to the leaf, the mock\'s "editing UsageBar.tsx"', () => {

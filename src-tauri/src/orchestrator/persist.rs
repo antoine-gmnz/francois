@@ -5,6 +5,7 @@
 //! and the meters are memory-only (FR-23), and a struct without those fields
 //! cannot write them by accident.
 
+use super::queue::set_failed;
 use super::{FleetStep, FleetStepState, OrchestratorConfig, OrchestratorMarker};
 use crate::ipc::{AppError, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -21,10 +22,12 @@ pub(crate) struct PersistedFleet {
 
 /// FR-24. A fleet with queued steps loads paused, and nothing auto-starts; an
 /// `active` step whose child is missing or whose turn did not survive becomes
-/// `failed`. Pure — `child_turn_alive` is the caller's view of the engine.
+/// `failed`, dated `now` — when the failure was found, since nothing recorded
+/// when the turn died. Pure — `child_turn_alive` is the caller's view of the engine.
 pub(crate) fn normalize_on_load(
     mut fleet: PersistedFleet,
     child_turn_alive: impl Fn(&str) -> bool,
+    now: u64,
 ) -> PersistedFleet {
     for step in &mut fleet.steps {
         if step.state != FleetStepState::Active {
@@ -33,11 +36,14 @@ pub(crate) fn normalize_on_load(
         if step.session_id.as_deref().is_some_and(&child_turn_alive) {
             continue;
         }
-        step.state = FleetStepState::Failed;
-        step.error = Some(AppError::new(
-            ErrorCode::Internal,
-            "The session's turn did not survive the restart.",
-        ));
+        set_failed(
+            step,
+            AppError::new(
+                ErrorCode::Internal,
+                "The session's turn did not survive the restart.",
+            ),
+            now,
+        );
     }
     if fleet
         .steps
@@ -103,6 +109,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    const NOW: u64 = 9_000;
+
     fn fleet(steps: Vec<FleetStep>) -> PersistedFleet {
         PersistedFleet {
             config: config(),
@@ -119,6 +127,7 @@ mod tests {
                 step(2, FleetStepState::Queued, None),
             ]),
             |_| true,
+            NOW,
         );
         assert!(f.paused);
         assert_eq!(f.steps[1].state, FleetStepState::Queued);
@@ -129,11 +138,12 @@ mod tests {
         let f = normalize_on_load(
             fleet(vec![step(1, FleetStepState::Done, Some("c"))]),
             |_| true,
+            NOW,
         );
         assert!(!f.paused);
         let mut p = fleet(vec![]);
         p.paused = true;
-        assert!(normalize_on_load(p, |_| true).paused);
+        assert!(normalize_on_load(p, |_| true, NOW).paused);
     }
 
     #[test]
@@ -146,6 +156,7 @@ mod tests {
                 step(4, FleetStepState::Done, Some("d")),
             ]),
             |id| id == "alive",
+            NOW,
         );
         assert_eq!(f.steps[0].state, FleetStepState::Failed);
         let e = f.steps[0].error.as_ref().unwrap();
@@ -156,6 +167,54 @@ mod tests {
         assert_eq!(f.steps[2].state, FleetStepState::Failed);
         assert_eq!(f.steps[3].state, FleetStepState::Done);
         assert!(f.steps[3].error.is_none());
+        // FR-24: dated when found; the steps that did not move are left alone.
+        let dates: Vec<_> = f.steps.iter().map(|s| s.ended_at).collect();
+        assert_eq!(dates, [Some(NOW), None, Some(NOW), None]);
+    }
+
+    #[test]
+    fn a_restart_never_moves_an_end_date_already_recorded() {
+        let mut done = step(1, FleetStepState::Done, Some("c1"));
+        done.ended_at = Some(5);
+        let mut failed = step(2, FleetStepState::Failed, Some("c2"));
+        failed.ended_at = Some(6);
+        let f = normalize_on_load(fleet(vec![done, failed]), |_| false, NOW);
+        let dates: Vec<_> = f.steps.iter().map(|s| s.ended_at).collect();
+        assert_eq!(dates, [Some(5), Some(6)]);
+    }
+
+    /// `parse_field` turns a serde error into a missing fleet, so this asserts
+    /// the steps themselves came back. The JSON is what v0.102.0 wrote.
+    #[test]
+    fn a_fleet_written_before_end_dates_loads_whole_with_none() {
+        let step = |index: u32, state: &str| {
+            json!({
+                "key": format!("r1:{index}"), "requestId": "r1", "index": index,
+                "step": {
+                    "name": "a", "task": "t", "projectId": "p1", "projectName": "orbit",
+                    "modelId": "m", "modelLabel": "M", "permissionMode": "acceptEdits",
+                    "worktree": false, "after": []
+                },
+                "state": state, "sessionId": format!("c{index}"), "afterKeys": []
+            })
+        };
+        let rec = json!({"fleet": {
+            "config": {
+                "goal": "g", "scope": ["p1"],
+                "limits": {"maxParallel": 4, "maxSessions": 8, "tokenBudget": 3_000_000},
+                "childDefaults": {"permissionMode": "acceptEdits", "worktree": true, "allowGit": false},
+                "askBeforeSpawning": true
+            },
+            "paused": false,
+            "steps": [step(1, "done"), step(2, "failed"), step(3, "dropped")]
+        }});
+        let fleet = parse_record(&rec).2.expect("the old fleet still parses");
+        let fleet = normalize_on_load(fleet, |_| false, NOW);
+        assert_eq!(fleet.steps.len(), 3);
+        assert!(fleet.steps.iter().all(|s| s.ended_at.is_none()));
+        let mut back = json!({});
+        write_record(&mut back, None, None, Some(&fleet));
+        assert_eq!(back, rec, "an absent date is omitted on save too");
     }
 
     #[test]
@@ -198,6 +257,8 @@ mod reserved_tests {
     use super::super::testutil::*;
     use super::*;
 
+    const NOW: u64 = 9_000;
+
     #[test]
     fn a_reservation_that_never_became_a_child_fails_on_restart() {
         let f = normalize_on_load(
@@ -207,6 +268,7 @@ mod reserved_tests {
                 steps: vec![step(1, FleetStepState::Active, None)],
             },
             |_| true, // even if every turn "survived", there is no child to ask about
+            NOW,
         );
         assert_eq!(f.steps[0].state, FleetStepState::Failed);
         assert!(f.steps[0].error.is_some());

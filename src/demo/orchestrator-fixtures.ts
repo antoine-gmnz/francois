@@ -1,14 +1,16 @@
-// Demo orchestrators — two Orchestrator sessions for capturing the orchestrator UI (specs/orchestrator.md).
+// Demo orchestrators — three Orchestrator sessions for capturing the orchestrator UI (specs/orchestrator.md).
 //
-//   A `release-0.47`  conducting a fleet of five steps: one running child with a tool in flight,
-//                     one parked on an approval, one done, one failed step, one queued on two others.
+//   A `release-0.47`  conducting a fleet of five steps (Figma 60c 435:45767): two running children,
+//                     one with subagents and one on Codex with a clean tree, one parked on an
+//                     approval, one done, one queued on two others.
 //   B `docs-sweep`    holding a pending plan (four steps, one `after: [1, 2]`), nothing accepted yet.
+//   C `release-0.48`  a large plan of twelve steps (60d 439:46659): orchestrator-large-fixture.ts.
 //
 // Same rules as fixtures.ts: everything at module scope is a literal or a spread — no top-level
 // call — so Rollup can drop the module from a shipped bundle (scripts/capture/no-demo.test.mjs).
 // The mutable state lives in `orchestratorDemoState()`, built by demo.ts's start().
 
-import type { BlockId, PermissionAsk, Result, SessionEvent, SessionId, SessionMeta } from '../../contract/common';
+import type { AgentInfo, BlockId, PermissionAsk, Result, SessionEvent, SessionId, SessionMeta } from '../../contract/common';
 import type { StepDetail } from '../../contract/command-inspect';
 import type { ConversationBlock } from '../../contract/conversation-view';
 import type { DiffSummary } from '../../contract/diff-view';
@@ -21,6 +23,7 @@ import type {
   PlanStep,
   SpawnPlan,
 } from '../../contract/orchestrator';
+import { fleetAgents, largeClocks, largeDiff, largeFleet, largeSaid, largeSessions, largeSignals, LARGE_ASKER, LARGE_ASK_BLOCK, ORCH_LARGE } from './orchestrator-large-fixture';
 import { HAIKU, MODELS, OPUS, PROJECTS, PROJECT_INFRA, PROJECT_LEDGER, PROJECT_ORBIT, SONNET, T0 } from './fixtures';
 
 const MIN = 60_000;
@@ -31,6 +34,10 @@ export const ORCH_DOCS = 'sess-orch-docs';
 const C_CHANGELOG = 'sess-orch-changelog';
 const C_DEPS = 'sess-orch-deps-bump';
 const C_LEDGER = 'sess-orch-ledger-notes';
+const C_INFRA = 'sess-orch-infra-queue';
+
+/** The conductor A started 12:40 ago, like the mock's. */
+const A_AGE = 760_000;
 
 const REQ_RELEASE = 'b5d1c0de-0047-4a11-9e0f-5e1ea5e00047';
 const REQ_DOCS = 'd0c5a7e1-1f2b-4c3d-8e4f-docs5weep001';
@@ -74,7 +81,7 @@ export function orchestratorSessions(): SessionMeta[] {
     cwd: '~/.francois/orchestrators/release-0.47',
     status: 'running',
     contextUsedTokens: 61_400,
-    startedAt: T0 - 46 * MIN,
+    startedAt: T0 - A_AGE,
     lastActivityAt: T0,
     orchestrator: { scope: [PROJECT_ORBIT, PROJECT_LEDGER, PROJECT_INFRA] },
   },
@@ -99,7 +106,7 @@ export function orchestratorSessions(): SessionMeta[] {
     permissionMode: 'acceptEdits',
     status: 'running',
     contextUsedTokens: 142_300,
-    startedAt: T0 - 21 * MIN,
+    startedAt: T0 - A_AGE + 1.2 * MIN,
     lastActivityAt: T0,
     parentId: ORCH_RELEASE,
     worktree: worktree('orbit', 'release/api-changelog'),
@@ -114,7 +121,7 @@ export function orchestratorSessions(): SessionMeta[] {
     permissionMode: 'acceptEdits',
     status: 'awaiting_approval',
     contextUsedTokens: 58_700,
-    startedAt: T0 - 21 * MIN,
+    startedAt: T0 - A_AGE + 1.2 * MIN,
     lastActivityAt: T0 - 3 * MIN,
     parentId: ORCH_RELEASE,
     worktree: worktree('orbit', 'release/deps-bump'),
@@ -130,11 +137,28 @@ export function orchestratorSessions(): SessionMeta[] {
     permissionMode: 'acceptEdits',
     status: 'idle',
     contextUsedTokens: 31_200,
-    startedAt: T0 - 21 * MIN,
-    lastActivityAt: T0 - 8 * MIN,
+    startedAt: T0 - A_AGE + 1.2 * MIN,
+    lastActivityAt: T0 - 6 * MIN,
     parentId: ORCH_RELEASE,
     worktree: worktree('ledger', 'release/ledger-notes'),
   },
+  {
+    ...ORCH_BASE,
+    id: C_INFRA,
+    name: 'infra-queue',
+    cwd: '~/code/infra-worktrees/release-infra-queue',
+    projectId: PROJECT_INFRA,
+    agentRuntime: 'codex',
+    protocol: 'openai',
+    permissionMode: 'acceptEdits',
+    status: 'running',
+    contextUsedTokens: 61_000,
+    startedAt: T0 - 6 * MIN,
+    lastActivityAt: T0,
+    parentId: ORCH_RELEASE,
+    worktree: worktree('infra', 'release/infra-queue'),
+  },
+  ...largeSessions(ORCH_BASE),
 ];
 }
 
@@ -148,6 +172,7 @@ export const ORCH_DIFF: Record<string, DiffSummary> = {
     totalAdd: 182,
     totalDel: 3,
   },
+  [C_INFRA]: { files: [], totalAdd: 0, totalDel: 0 },
   [C_DEPS]: {
     files: [
       { path: 'package.json', dir: '', name: 'package.json', additions: 4, deletions: 4, status: 'modified' },
@@ -187,7 +212,7 @@ function releaseSteps(): PlanStep[] {
   { name: 'api-changelog', task: 'Write the 0.47 API changelog from the merged PRs since v0.46.', projectId: PROJECT_ORBIT, projectName: 'orbit', modelId: SONNET.id, modelLabel: SONNET.label, permissionMode: 'acceptEdits', worktree: true, branch: 'release/api-changelog', baseRef: 'origin/main', after: [] },
   { name: 'deps-bump', task: 'Pin @orbit/sdk to 0.47.0 across the API and fix what breaks.', projectId: PROJECT_ORBIT, projectName: 'orbit', modelId: SONNET.id, modelLabel: SONNET.label, permissionMode: 'acceptEdits', worktree: true, branch: 'release/deps-bump', baseRef: 'origin/main', after: [] },
   { name: 'ledger-notes', task: 'Draft the ledger release notes for the 0.47 consumer changes.', projectId: PROJECT_LEDGER, projectName: 'ledger', modelId: HAIKU.id, modelLabel: HAIKU.label, permissionMode: 'acceptEdits', worktree: true, branch: 'release/ledger-notes', baseRef: 'origin/main', after: [] },
-  { name: 'infra-tag', task: 'Prepare the 0.47 image tags in the infra manifests.', projectId: PROJECT_INFRA, projectName: 'infra', modelId: HAIKU.id, modelLabel: HAIKU.label, permissionMode: 'acceptEdits', worktree: true, branch: 'release/infra-tag', baseRef: 'origin/main', after: [] },
+  { name: 'infra-queue', task: 'Resize the retry queue for the 0.47 traffic.', projectId: PROJECT_INFRA, projectName: 'infra', modelId: HAIKU.id, modelLabel: HAIKU.label, permissionMode: 'acceptEdits', worktree: true, branch: 'release/infra-queue', baseRef: 'origin/main', after: [] },
   { name: 'release-notes', task: 'Assemble the public release notes from the changelog and the dependency bump.', projectId: PROJECT_ORBIT, projectName: 'orbit', modelId: OPUS.id, modelLabel: OPUS.label, permissionMode: 'acceptEdits', worktree: true, branch: 'release/notes', baseRef: 'origin/main', after: [1, 2] },
 ];
 }
@@ -199,16 +224,8 @@ function releaseFleetSteps(): FleetStep[] {
   return [
   { key: key(REQ_RELEASE, 1), requestId: REQ_RELEASE, index: 1, step: RELEASE_STEPS[0], state: 'active', sessionId: C_CHANGELOG, afterKeys: [] },
   { key: key(REQ_RELEASE, 2), requestId: REQ_RELEASE, index: 2, step: RELEASE_STEPS[1], state: 'active', sessionId: C_DEPS, afterKeys: [] },
-  { key: key(REQ_RELEASE, 3), requestId: REQ_RELEASE, index: 3, step: RELEASE_STEPS[2], state: 'done', sessionId: C_LEDGER, afterKeys: [] },
-  {
-    key: key(REQ_RELEASE, 4),
-    requestId: REQ_RELEASE,
-    index: 4,
-    step: RELEASE_STEPS[3],
-    state: 'failed',
-    afterKeys: [],
-    error: { code: 'WORKTREE_CREATE_FAILED', message: "git worktree add failed: 'release/infra-tag' already exists on the remote" },
-  },
+  { key: key(REQ_RELEASE, 3), requestId: REQ_RELEASE, index: 3, step: RELEASE_STEPS[2], state: 'done', sessionId: C_LEDGER, afterKeys: [], endedAt: T0 - 6 * MIN },
+  { key: key(REQ_RELEASE, 4), requestId: REQ_RELEASE, index: 4, step: RELEASE_STEPS[3], state: 'active', sessionId: C_INFRA, afterKeys: [] },
   { key: key(REQ_RELEASE, 5), requestId: REQ_RELEASE, index: 5, step: RELEASE_STEPS[4], state: 'queued', afterKeys: [key(REQ_RELEASE, 1), key(REQ_RELEASE, 2)] },
 ];
 }
@@ -260,11 +277,11 @@ const say = (blockId: string, at: number, text: string): ConversationBlock => ({
 export function orchestratorTranscript(id: SessionId): ConversationBlock[] | null {
   if (id === ORCH_RELEASE) {
     return [
-      { kind: 'user', blockId: 'orch-a-u1', at: T0 - 46 * MIN, isStreaming: false, text: 'Cut release 0.47 across orbit, ledger and infra: changelog, dependency bump, ledger notes, image tags, then the public release notes.' },
-      say('orch-a-a1', T0 - 45 * MIN, 'Five pieces of work, two of them independent of everything else. I will run the changelog and the bump in parallel, the ledger notes and the infra tags beside them, and hold the public notes until the first two land.'),
-      tool('orch-a-t1', T0 - 44 * MIN, 'Bash', 'git log v0.46..main --oneline | wc -l', '87 lines'),
-      tool(SPAWN_ROW_A, T0 - 22 * MIN, 'Bash', 'francois session spawn --parent release-0.47 --worktree ×5', '6 lines', true),
-      say('orch-a-a2', T0 - 21 * MIN, 'Plan accepted. Four sessions started; release-notes waits on api-changelog and deps-bump. infra-tag could not get its worktree — the branch already exists on the remote.'),
+      { kind: 'user', blockId: 'orch-a-u1', at: T0 - A_AGE, isStreaming: false, text: 'Cut release 0.47 across orbit, ledger and infra: changelog, dependency bump, ledger notes, the retry queue, then the public release notes.' },
+      say('orch-a-a1', T0 - 12.5 * MIN, 'Five pieces of work, two of them independent of everything else. I will run the changelog and the bump in parallel, the ledger notes and the queue beside them, and hold the public notes until the first two land.'),
+      tool('orch-a-t1', T0 - 12.2 * MIN, 'Bash', 'git log v0.46..main --oneline | wc -l', '87 lines'),
+      tool(SPAWN_ROW_A, T0 - 12 * MIN, 'Bash', 'francois session spawn --parent release-0.47 --worktree ×5', '6 lines', true),
+      say('orch-a-a2', T0 - 11.5 * MIN, 'Plan accepted. Three sessions started and infra-queue follows; release-notes waits on api-changelog and deps-bump.'),
       tool('orch-a-t2', T0 - 2 * MIN, 'Bash', 'francois session wait --parent release-0.47', '3 lines', true),
     ];
   }
@@ -275,14 +292,22 @@ export function orchestratorTranscript(id: SessionId): ConversationBlock[] | nul
       tool(SPAWN_ROW_B, T0 - 1 * MIN, 'Bash', DOCS_ARGV, '4 lines', true),
     ];
   }
-  return null;
+  if (id === C_LEDGER) {
+    return [
+      { kind: 'user', blockId: 'orch-ledger-u1', at: T0 - 11.4 * MIN, isStreaming: false, text: 'Draft the ledger release notes for the 0.47 consumer changes.' },
+      tool('orch-ledger-t1', T0 - 7 * MIN, 'Write', 'RELEASE_NOTES.md', '+41'),
+      say('orch-ledger-a1', T0 - 6 * MIN, 'Release notes drafted, with a migration note for the renamed consumer.'),
+    ];
+  }
+  const said = largeSaid(id);
+  return said ? [say(`${id}-said`, said.at, said.text)] : null;
 }
 
 export function orchestratorStepDetail(sessionId: SessionId, blockId: BlockId): StepDetail | null {
   const rows: Record<string, { command: string; text: string }> = {
     [SPAWN_ROW_A]: {
       command: 'francois session spawn --parent release-0.47 --worktree --plan release.json',
-      text: `request ${REQ_RELEASE} accepted\n  1 api-changelog  started\n  2 deps-bump      started\n  3 ledger-notes   started\n  4 infra-tag      failed: worktree\n  5 release-notes  queued (after 1, 2)\n`,
+      text: `request ${REQ_RELEASE} accepted\n  1 api-changelog  started\n  2 deps-bump      started\n  3 ledger-notes   started\n  4 infra-queue    queued (parallel)\n  5 release-notes  queued (after 1, 2)\n`,
     },
     'orch-a-t2': { command: 'francois session wait --parent release-0.47', text: 'ledger-notes  done\ndeps-bump     awaiting approval\napi-changelog running\n' },
     [SPAWN_ROW_B]: {
@@ -312,6 +337,8 @@ export interface OrchestratorDemoState {
   configs: Map<SessionId, OrchestratorConfig>;
   /** The deps-bump child's ask, until it is answered. */
   askOpen: boolean;
+  /** Same, for the large plan's billing-retry. */
+  largeAskOpen: boolean;
 }
 
 /** Built by demo.ts's start() — never at module scope. */
@@ -320,7 +347,7 @@ export function orchestratorDemoState(): OrchestratorDemoState {
     orchestratorId: ORCH_RELEASE,
     paused: false,
     steps: releaseFleetSteps(),
-    meters: { active: 2, maxParallel: 4, sessions: 4, maxSessions: 8, tokensUsed: 1_240_000, tokensPartial: true, tokenBudget: 3_000_000 },
+    meters: { active: 3, maxParallel: 4, sessions: 4, maxSessions: 8, tokensUsed: 1_240_000, tokensPartial: true, tokenBudget: 3_000_000 },
   };
   const docsFleet: FleetState = {
     orchestratorId: ORCH_DOCS,
@@ -333,12 +360,15 @@ export function orchestratorDemoState(): OrchestratorDemoState {
     fleets: new Map([
       [ORCH_RELEASE, releaseFleet],
       [ORCH_DOCS, docsFleet],
+      [ORCH_LARGE, largeFleet()],
     ]),
     configs: new Map([
       [ORCH_RELEASE, { ...CONFIG_BASE, goal: 'Cut release 0.47 across orbit, ledger and infra.', scope: [PROJECT_ORBIT, PROJECT_LEDGER, PROJECT_INFRA] }],
+      [ORCH_LARGE, { ...CONFIG_BASE, limits: { maxParallel: 4, maxSessions: 16, tokenBudget: 3_000_000 }, goal: 'Cut release 0.48.', scope: [PROJECT_ORBIT, PROJECT_LEDGER, PROJECT_INFRA] }],
       [ORCH_DOCS, { ...CONFIG_BASE, goal: 'Sweep the docs: API reference, SDK guides, ledger README, index.', scope: [PROJECT_ORBIT, PROJECT_LEDGER] }],
     ]),
     askOpen: true,
+    largeAskOpen: true,
   };
 }
 
@@ -348,13 +378,36 @@ export function orchestratorSignals(st: OrchestratorDemoState): SessionEvent[] {
     { type: 'session.status', sessionId: ORCH_RELEASE, status: 'running' },
     { type: 'tool.start', sessionId: ORCH_RELEASE, blockId: 'orch-a-live', tool: 'Bash', summary: 'francois session wait --parent release-0.47' },
     { type: 'session.status', sessionId: C_CHANGELOG, status: 'running' },
+    { type: 'tool.start', sessionId: C_CHANGELOG, blockId: 'orch-changelog-1', tool: 'Read', summary: 'docs/api/v0.46.md' },
+    { type: 'tool.done', sessionId: C_CHANGELOG, blockId: 'orch-changelog-1', meta: '176 lines' },
+    { type: 'tool.start', sessionId: C_CHANGELOG, blockId: 'orch-changelog-2', tool: 'Edit', summary: 'docs/api/v0.47.md' },
+    { type: 'tool.done', sessionId: C_CHANGELOG, blockId: 'orch-changelog-2', meta: '+34 −19' },
     { type: 'tool.start', sessionId: C_CHANGELOG, blockId: 'orch-changelog-live', tool: 'Edit', summary: 'CHANGELOG.md' },
+    { type: 'session.status', sessionId: C_INFRA, status: 'running' },
+    { type: 'tool.start', sessionId: C_INFRA, blockId: 'orch-infra-1', tool: 'Read', summary: 'queue/main.tf' },
+    { type: 'tool.done', sessionId: C_INFRA, blockId: 'orch-infra-1', meta: '88 lines' },
+    { type: 'tool.start', sessionId: C_INFRA, blockId: 'orch-infra-live', tool: 'Bash', summary: 'terraform plan' },
+    ...largeSignals(st.largeAskOpen),
+    ...orchestratorAgents().map((agent): SessionEvent => ({ type: 'agent.update', agent })),
   ];
   if (st.askOpen) {
     out.push({ type: 'session.status', sessionId: C_DEPS, status: 'awaiting_approval' });
     out.push({ type: 'permission.asked', sessionId: C_DEPS, blockId: ASK_BLOCK, ask: DEPS_ASK });
   }
   return out;
+}
+
+/** When the children's turns and waits started, by the clocks the app keeps (rosterStore). */
+export function orchestratorClocks(): { running: [SessionId, number][]; waiting: [SessionId, number][] } {
+  const large = largeClocks();
+  return {
+    running: [[C_CHANGELOG, T0 - 252_000], [C_INFRA, T0 - 48_000], ...large.running],
+    waiting: [[C_DEPS, T0 - 125_000], ...large.waiting],
+  };
+}
+
+export function orchestratorAgents(): AgentInfo[] {
+  return fleetAgents(C_CHANGELOG);
 }
 
 const err = (code: 'ORCH_NOT_ORCHESTRATOR' | 'ORCH_REQUEST_NOT_PENDING' | 'ORCH_STEP_NOT_QUEUED', message: string): Result<never> => ({
@@ -501,15 +554,18 @@ export function routeOrchestrator(st: OrchestratorDemoState, host: OrchestratorD
       return d ? { ok: true, data: d } : undefined;
     }
     case 'diff_get_summary': {
-      const d = ORCH_DIFF[String(a?.sessionId ?? '')];
+      const d = ORCH_DIFF[String(a?.sessionId ?? '')] ?? largeDiff(String(a?.sessionId ?? ''));
       return d ? { ok: true, data: d } : undefined;
     }
     case 'permissions_decide': {
-      if (a?.sessionId !== C_DEPS || !st.askOpen) return undefined;
-      st.askOpen = false;
+      const large = a?.sessionId === LARGE_ASKER && st.largeAskOpen;
+      if (!large && (a?.sessionId !== C_DEPS || !st.askOpen)) return undefined;
+      if (large) st.largeAskOpen = false;
+      else st.askOpen = false;
+      const asker = large ? LARGE_ASKER : C_DEPS;
       const allowed = a?.decision !== 'deny';
-      host.emitSession({ type: 'permission.resolved', sessionId: C_DEPS, blockId: ASK_BLOCK, state: allowed ? 'allowed' : 'denied' });
-      host.emitSession({ type: 'session.status', sessionId: C_DEPS, status: 'running' });
+      host.emitSession({ type: 'permission.resolved', sessionId: asker, blockId: large ? LARGE_ASK_BLOCK : ASK_BLOCK, state: allowed ? 'allowed' : 'denied' });
+      host.emitSession({ type: 'session.status', sessionId: asker, status: 'running' });
       return { ok: true, data: null };
     }
     default:

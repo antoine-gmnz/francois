@@ -22,6 +22,7 @@ pub(crate) fn queued_steps(plan: &SpawnPlan) -> Vec<FleetStep> {
             session_id: None,
             after_keys: step.after.iter().map(|&a| key(a)).collect(),
             error: None,
+            ended_at: None,
         })
         .collect()
 }

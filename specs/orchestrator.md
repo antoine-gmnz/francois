@@ -204,6 +204,13 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   **done** when that turn settles with the child in `idle` or `done`. It is **failed** when the
   turn settles in `error`, or when the child is removed first. Later turns on the same child, the
   user continuing the conversation, never change the step's state.
+- **FR-14a End date** *(added 2026-12-12, FRAN-89).* A step that becomes `done` or `failed` is
+  dated: `FleetStep.endedAt`, epoch ms, set by the core in the same transition and persisted with
+  the fleet. It covers every way a step ends: the first turn settling, a creation that failed, a
+  child removed, a turn that did not survive a restart. The date never moves afterwards, whatever
+  the child's session does next, and clearing a failed step (FR-16) keeps it. It is absent on a
+  `queued` or `active` step, on a step dropped from the queue, and on a step that ended before
+  this field existed: such a fleet loads unchanged, and no date is made up for it.
 - **FR-15 Queue.** Whenever a step becomes done, the fleet resumes, or a slot frees up, the core
   starts queued steps in plan order. A step starts only when all of its `after` steps are done,
   fewer than `maxParallel` steps are active, the fleet isn't paused, and the budget isn't
@@ -249,6 +256,12 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   session-questions unchanged. The Fleet card and the roster row offer the same inline
   **Allow / Deny** as any NEEDS YOU row. The modal shows this toggle **on and locked**, and no
   field stores it.
+- **FR-22a Waiting since** *(added 2026-12-12, FRAN-89).* For any session, orchestrated or not, the
+  app knows since when it waits on the user: epoch ms, set when it enters `awaiting_approval` or
+  `awaiting_input`, cleared as soon as it is in neither. Going straight from one to the other (an
+  approval answered while a question was already parked behind it) is one wait and keeps its
+  start. Two waits separated by any other status have two starts. When the start is unknown (§6),
+  a surface says that the session waits and shows no duration.
 
 **Persistence & lifecycle**
 
@@ -259,7 +272,8 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   CLI call with the old token gets `CLI_CALLER_INVALID` (cli-companion §7.3). Its next turn
   re-plans.
 - **FR-24 Restart.** A fleet with queued steps loads **paused**, and nothing auto-starts after a
-  restart. Active steps whose child's turn didn't survive the restart become `failed`.
+  restart. Active steps whose child's turn didn't survive the restart become `failed`, with
+  `endedAt` = the time of that load: nothing recorded when the turn died.
 - **FR-25 Removing.** Removing an orchestrator drops its queued steps and denies its pending
   request. Its children are kept, with `parentId` left dangling (FR-20). Removing a child fails
   its step (FR-14).
@@ -353,6 +367,7 @@ export interface FleetStep {
   sessionId?: SessionId; // present once started
   afterKeys: string[];
   error?: AppError; // failed only
+  endedAt?: number; // epoch ms, set once on done / failed (FR-14a)
 }
 
 export interface FleetMeters {
@@ -433,6 +448,8 @@ and `SessionMeta` gains `parentId?: SessionId` and `orchestrator?: OrchestratorM
 and add `detail: { reason: GateDeniedReason, step?: number }`, which is a detail shape and not a
 new code. `SpawnRequestId` and `SpawnRequestState` are imported from `cli-companion.ts`
 unchanged, and `PlanStep` is the gate's *resolved* view of a `SpawnStep`, not a redefinition.
+`FleetStep.endedAt` is `Option<u64>` in the core, omitted (never `null`) when absent. The start of a
+wait (FR-22a) is **not** on the wire: it is frontend state, see §6.
 
 **Core**: `src-tauri/src/orchestrator/` holds `mod.rs` (the config, `FleetState` model and
 persistence), `gate.rs` (`OrchestratorGate: SpawnGate`), `queue.rs` (FR-14–FR-18), `argv.rs`
@@ -446,10 +463,24 @@ permission control channel, with a unit test for each forbidden character.
   `SpawnPlan` (FR-23), `FleetMeters` (recomputed from children's `RuntimeMetrics` on every
   `session.meta`/usage change), the scratch `cwd` contents.
 - **Frontend** — an `orchestratorStore` (zustand) keyed by orchestrator id, holding the latest
-  `FleetState` (and the config, fetched once). It hydrates with `orchestrator_fleet` on session switch and is updated by
+  `FleetState` (and the config, fetched once), and what the user did to each Fleet pane
+  (`fleetViews`, §8 *Large plans*; never persisted). It hydrates with `orchestrator_fleet` on session switch and is updated by
   `fleet.update`. The plan editor keeps a local draft and only `editPlan` writes it. Child live
   state (status, diff, context, tool in flight) is read from the sessions store, never
   duplicated into `FleetState`.
+- **Frontend, the wait clock (FR-22a)** — `waitingSince: Map<SessionId, number>` in the roster
+  slice (`src/lib/rosterStore.ts`), read with `useStore((s) => s.waitingSince.get(id))`. It has one
+  writer, the single session subscription `useSessionFleetSync` (`trackWaiting`), and goes with the
+  session on removal or `/clear`.
+  - *Why derived and not a `SessionMeta` field:* the date would never outlive the process. A
+    restart kills the turn and every session loads `idle`, so there is nothing to persist. The core
+    writes a session's status in about ten places, all of which would have to keep the field
+    right. And `session.status` carries no meta, so the webview would have to patch the field
+    itself anyway. `runningSince`, the turn clock, already works this way.
+  - *After an app restart:* no session is waiting, so there is no date and nothing to show.
+  - *After a reload of the window alone* (the core still runs): a session that was already waiting
+    has no date, so it shows as waiting with no duration until its next wait. `lastActivityAt` is
+    not used as a substitute, since other events move it while the session is parked.
 - **Derived**: roster placement (FR-20) and orchestrator attention (FR-21) are selectors over the
   sessions and orchestrator stores.
 
@@ -506,13 +537,94 @@ The full brief will be authored to `specs/design/orchestrator.md` on freeze.
   plan…*.
 - **60 · Conducting**: the Conductor shows spawn log rows (*Spawn name project · branch* +
   state), the FR-11 argv, an inline *<child> needs you* notice and *Watching N sessions · k of N
-  done*. The Fleet has a meter strip (*N running · N needs you · N done · N queued · Parallel
-  a / b · Tokens used / budget*) and one card per step. Each card shows its state glyph, name,
-  project · branch, elapsed, task, the tool in flight, `+a −d · n files · context`, and *Open /
-  Review / Allow·Deny*. A queued card has a dashed outline with `after 1 · 2`, *Starts when …*
-  and **Start now**.
+  done*. The Fleet is a column of cards, below.
+- **60c · Live fleet** (FRAN-84 / FV-1, 2026-12-12; Figma `435:45767`, light `435:46549`, failure
+  close-up `439:46659`, note `435:46841`). It replaces the single-line rows of the 2026-12-10
+  amendment (Figma 63), in the Fleet only; the Conductor is unchanged.
+  - **Strip**: the counts, which are those of the cards painted under it (*2 running · 1 needs you ·
+    1 done · 1 queued · 1 failed*, *N need you* past one). *Parallel* is one slot per parallel
+    session, the busy ones cyan, with `a / b`; past 8 it is a bar. Then *Tokens used / budget* and
+    **Limits** (FR-27), which the mock leaves out.
+  - **Order**: needs you, running, failed and queued together, then done; plan order inside each.
+    Two columns, one when the pane is narrow (FV-7). A needs-you card takes the full width. The timeline
+    (FV-4) goes above every card.
+  - **Every card** has the project tile with the state badged on it, the provider mark, the name,
+    the subagent dots, the clock, and one line under them: the step's task, unless noted below. Its
+    DOM id comes from the step's key (`fleetCardDomId`), because a queued or failed step may have
+    no session; the Conductor's *needs you* line scrolls to it and focuses it.
+  - **Running**: the steps (FV-3, Figma `435:46418`), the diffstat (*no changes yet* on a clean
+    tree), the context, **Open**. The steps are the last two tools the session finished, in grey,
+    then the one in flight behind a caret, *Working…* between two tools.
+    - A finished step reads as in the transcript (T1): tool, target, result. The result is the lines
+      read, `+34 −19`, or how long a command ran (from one second, and not when an approval
+      interrupted it). A failure is red. A result that is unknown, or only *done*, shows nothing.
+    - The session's own calls only: a subagent's tools, and the call that dispatched it, are not
+      listed.
+    - They live in the roster slice (`sessionSteps`, `src/lib/session-steps.ts`), fed by the single
+      session subscription and cleared with the session or on `/clear`. Nothing is persisted: after
+      a restart or a reload the list starts from what is seen next, without an empty row.
+  - **Needs you** (violet tint; FV-2, Figma `435:46348`, question `439:46993`): the name is followed
+    by what it wants, and the clock reads *waiting 2m* (FR-22a), or *waiting* when the start is
+    unknown.
+    - An approval says *wants to run git push*, the program its rule covers, or *a command* when it
+      has no such rule. Under it: the task, the exact command on one line (a click unfolds all of
+      it), the reason a hook gave, the diffstat, then **Open · Deny · Allow**. A decision sent from
+      any surface disables Deny and Allow on every inline card; a refused one is written on the card
+      that sent it.
+    - A question says *asks you a question*, then its text (two lines at most, *Asked you a
+      question.* when it is unknown) and **Answer in session**.
+  - **Done**: its clock counts from the end of the step (FR-14a), like its bar, or from the session's
+    last activity on a fleet saved before that date existed. Then the last known line of the session
+    (the first line of its last message, *Finished* when there is none), the diffstat, **Review**
+    (opens the diff).
+  - **Queued** (dashed outline): each dependency with its live state, **Start now** and ×. A
+    failed, dropped or unknown dependency is in red, over *Won't start on its own: … did not
+    finish*. A hold that the dependencies do not explain is written out (*Held: fleet paused*,
+    *Held: budget reached*, *Waits for a free slot*).
+  - **Failed** (danger tint): the core's message, the branch, **Drop**, and **Open** when a session
+    had started.
+  - Only needs-you and failed cards are tinted. A child's stream re-renders its own card only. The
+    timeline and the cards read one clock (`FleetClock`), a single interval for the pane.
+  - **Timeline** (FV-4, FRAN-88): one row per step in plan order, with its number, its state glyph
+    and its name. A pale bar runs from the session's creation to now, or to the step's end; the
+    current turn is solid, a wait on you is violet. A queued step has a dashed *next* chip linked to
+    each step it waits on, in red from one that failed. A row with no bar says why (*did not start*).
+    0:00 is the orchestrator's start, so the *now* label is the header's clock; once every step has
+    settled the axis stops at the last end. The head reads *N of M done* and what the next step
+    waits on. A click scrolls to the card. A missing date gives a plainer row, never a guess: a
+    session reloaded after a restart has no known creation, and its row keeps only its end.
+  - **Large plans** (FV-6, FRAN-90; Figma 60d `439:46659`, light `439:47112`): past 8 steps, dropped
+    ones not counted, two things change together. At 8, neither does.
+    - The timeline shows 8 rows and scrolls inside its card. The axis and its lines stay; the links
+      scroll with the rows, so one that leaves the view is cut, never moved. It stands on the live
+      steps: the window that shows the most of them, the first on top; with none, the next queued
+      step. It follows them until the user scrolls it, and holds still under the pointer or the
+      keyboard's focus.
+    - The done cards fold into one line: *N done*, their names, the total `+312 −88` of the diffs
+      that are known (nothing when none is), a chevron. A click unfolds them under it. Needs-you and
+      failed cards never fold, so a done step that asks again leaves the line.
+    - A click in the timeline on a folded step unfolds the line, then goes to the card.
+    - Both choices, unfolded and scrolled, are per orchestrator and last as long as its session is in
+      the list (`orchestratorStore.fleetViews`). Nothing is persisted.
+  - **Finish** (FV-7, FRAN-91):
+    - *Width.* The cards are on one column when the pane's content is under 520px, where two would
+      not fit. Under 400px, what a needs-you card wants goes under its name and its diff above its
+      answers. A label or a file count that does not fit whole is left out, never cut. Below 840px of
+      window: no diff (the fold's total included), no context, counts and Limits only in the strip.
+      The column is hidden under 760px of pane.
+    - *Keyboard.* Two lists, the timeline's rows (one Tab stop) and the cards with the *N done* line.
+      The arrows, Home and End walk them. Enter opens the session; on a step without one it does
+      what a click does. On a row, Space goes to the card, like a click. These keys never reach the
+      roster. A card that moves keeps the focus, the *Allow* just pressed included: it goes to the
+      step's new card, to the *N done* line if it was folded, or to the next card if it was dropped.
+    - *Motion*, on `--dur-base` and `--ease-calm` (`fleet-motion.ts`): a step that starts to wait
+      rises into place under one violet pulse; one that finishes pulses green, on its card or on the
+      *N done* line, and its bar settles from solid green; a queued one that starts rises under a
+      cyan pulse. Nothing plays on mount. With *reduce motion* the same changes happen at once.
+    - *Contrast.* The pale bars keep the mock's 30% fill inside a 1px edge of the same colour, at 3:1
+      or more on the card in both themes: the fill alone is under 2:1.
 - **Colour is state only**: cyan = active, violet = needs you (the plan card included), green =
-  done, dashed neutral = queued. The plan card is anchored in place of the Bash tool row whose
+  done, red = failed, dashed neutral = queued. The plan card is anchored in place of the Bash tool row whose
   output names its `requestId`. If no row matches, it is pinned above the composer.
 - **Corrections to the mocks**: the Conductor composer chip shows the real mode (`default`), not
   `plan` (FR-3/FR-5).
