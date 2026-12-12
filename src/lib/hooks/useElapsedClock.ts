@@ -27,6 +27,29 @@ export function startElapsedClock(active: boolean, intervalMs: number, onTick: (
   return () => clearInterval(id);
 }
 
+// One interval per cadence, whoever listens: a view that ticks beside another adds no timer, and
+// figures that count the same second change together.
+const shared = new Map<number, { listeners: Set<() => void>; stop: (() => void) | undefined }>();
+
+/** `startElapsedClock`, on the interval every other listener of that cadence already uses. */
+export function joinElapsedClock(active: boolean, intervalMs: number, onTick: () => void): (() => void) | undefined {
+  if (!active) return undefined;
+  let clock = shared.get(intervalMs);
+  if (!clock) {
+    const listeners = new Set<() => void>();
+    clock = { listeners, stop: startElapsedClock(true, intervalMs, () => listeners.forEach((tick) => tick())) };
+    shared.set(intervalMs, clock);
+  }
+  const { listeners, stop } = clock;
+  const listener = () => onTick();
+  listeners.add(listener);
+  return () => {
+    if (!listeners.delete(listener) || listeners.size > 0) return;
+    stop?.();
+    shared.delete(intervalMs);
+  };
+}
+
 /**
  * Returns `Date.now()`, refreshed every `intervalMs` (default 1000) while
  * `active` is true; frozen (no re-renders) while `active` is false. Consumers
@@ -35,6 +58,6 @@ export function startElapsedClock(active: boolean, intervalMs: number, onTick: (
  */
 export function useElapsedClock(active: boolean, intervalMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => startElapsedClock(active, intervalMs, () => setNow(Date.now())), [active, intervalMs]);
+  useEffect(() => joinElapsedClock(active, intervalMs, () => setNow(Date.now())), [active, intervalMs]);
   return now;
 }

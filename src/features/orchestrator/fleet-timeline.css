@@ -1,0 +1,227 @@
+/* The Fleet's timeline (FleetTimeline.tsx; Figma 60c 435:46289, light 435:46549). Three columns: the
+   labels, the axis, the links. The component sets the row height, the links' width and the chip's.
+   A bar's colour is the state of its step: solid for what is under way, 30% of it for the rest. */
+.fleet-tl {
+  --fleet-tl-label: 138px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-12) var(--space-14);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-8);
+  background: var(--bg-card);
+}
+.fleet-tl__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-8);
+  min-width: 0;
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.fleet-tl__title {
+  color: var(--text-primary);
+  font: var(--type-small-medium);
+}
+.fleet-tl__done {
+  flex-shrink: 0;
+}
+.fleet-tl__next {
+  min-width: 0;
+  margin-left: auto;
+}
+
+/* ── the axis ── */
+.fleet-tl__axis,
+.fleet-tl__lines {
+  margin: 0 var(--fleet-tl-gutter) 0 var(--fleet-tl-label);
+}
+.fleet-tl__axis {
+  position: relative;
+  height: 18px;
+}
+.fleet-tl__tick {
+  position: absolute;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.fleet-tl__tick--now {
+  left: 100%;
+  color: var(--state-running);
+  transform: translateX(-50%);
+}
+.fleet-tl__body {
+  position: relative;
+}
+.fleet-tl__lines {
+  position: absolute;
+  inset: 0;
+}
+.fleet-tl__line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line-subtle);
+}
+.fleet-tl__line--now {
+  left: 100%;
+  background: var(--state-running);
+}
+
+/* ── the rows ── */
+.fleet-tl__rows {
+  position: relative;
+}
+.fleet-tl__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fleet-tl__row {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--fleet-tl-label) minmax(0, 1fr) var(--fleet-tl-gutter);
+  align-items: center;
+  width: 100%;
+  height: var(--fleet-tl-row);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-4);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.fleet-tl__row:hover {
+  background: var(--line-subtle);
+}
+.fleet-tl__row:focus-visible {
+  outline: 1px solid var(--border-focus);
+}
+.fleet-tl__label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-7);
+  min-width: 0;
+  padding-right: var(--space-8);
+}
+.fleet-tl__number {
+  flex-shrink: 0;
+  min-width: 1ch;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+  text-align: right;
+}
+.fleet-tl__name {
+  min-width: 0;
+  color: var(--text-primary);
+  font: var(--type-small-medium);
+}
+.fleet-tl__row--done .fleet-tl__name,
+.fleet-tl__row--queued .fleet-tl__name {
+  color: var(--text-muted);
+}
+.fleet-tl__track {
+  position: relative;
+  height: 12px;
+}
+/* Placed from its right end: the few pixels a very short bar is given never pass "now". */
+.fleet-tl__bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  border-radius: var(--radius-3);
+  background: var(--state-running);
+}
+.fleet-tl__bar--session,
+.fleet-tl__bar--done,
+.fleet-tl__bar--failed {
+  opacity: 0.3;
+}
+.fleet-tl__bar--session:not(:last-child) {
+  min-width: 0;
+  border-right: 2px solid transparent;
+  background-clip: padding-box;
+}
+.fleet-tl__bar--waiting {
+  background: var(--state-attention);
+}
+.fleet-tl__bar--done {
+  background: var(--state-success);
+}
+.fleet-tl__bar--failed {
+  background: var(--state-danger);
+}
+/* Words where there is no bar: a line at their moment, then the text (Figma 60d "did not start").
+   The box runs from that moment to the far end of the axis, so a long text is cut, not spilled. */
+.fleet-tl__mark {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  padding: 0 var(--space-7);
+  border-left: 1px solid currentColor;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+  line-height: 12px;
+}
+.fleet-tl__mark--late {
+  border-right: 1px solid currentColor;
+  border-left: 0;
+  text-align: right;
+}
+.fleet-tl__mark--undated {
+  border-left: 0;
+}
+.fleet-tl__row--active .fleet-tl__mark {
+  color: var(--state-running);
+}
+.fleet-tl__row--needsYou .fleet-tl__mark {
+  color: var(--state-attention-text);
+}
+.fleet-tl__row--failed .fleet-tl__mark {
+  color: var(--state-danger-text);
+}
+
+/* ── the queue ── */
+.fleet-tl__chip {
+  position: absolute;
+  top: 50%;
+  box-sizing: border-box;
+  width: var(--fleet-tl-chip);
+  padding: var(--space-2) 0;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-4);
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+  text-align: center;
+  transform: translateY(-50%);
+}
+.fleet-tl__links {
+  position: absolute;
+  top: 0;
+  right: 0;
+  pointer-events: none;
+}
+.fleet-tl__link {
+  fill: none;
+  stroke: var(--line-strong);
+}
+.fleet-tl__link--blocked {
+  stroke: var(--state-danger);
+}
+
+/* The column narrows with the window: shorter names, then only the two ends of the axis. */
+@container fleet-body (max-width: 520px) {
+  .fleet-tl {
+    --fleet-tl-label: 104px;
+  }
+}
+@container fleet-body (max-width: 400px) {
+  .fleet-tl__tick:not(:first-child, .fleet-tl__tick--now) {
+    display: none;
+  }
+}

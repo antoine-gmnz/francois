@@ -199,13 +199,14 @@ function releaseFleetSteps(): FleetStep[] {
   return [
   { key: key(REQ_RELEASE, 1), requestId: REQ_RELEASE, index: 1, step: RELEASE_STEPS[0], state: 'active', sessionId: C_CHANGELOG, afterKeys: [] },
   { key: key(REQ_RELEASE, 2), requestId: REQ_RELEASE, index: 2, step: RELEASE_STEPS[1], state: 'active', sessionId: C_DEPS, afterKeys: [] },
-  { key: key(REQ_RELEASE, 3), requestId: REQ_RELEASE, index: 3, step: RELEASE_STEPS[2], state: 'done', sessionId: C_LEDGER, afterKeys: [] },
+  { key: key(REQ_RELEASE, 3), requestId: REQ_RELEASE, index: 3, step: RELEASE_STEPS[2], state: 'done', sessionId: C_LEDGER, afterKeys: [], endedAt: T0 - 8 * MIN },
   {
     key: key(REQ_RELEASE, 4),
     requestId: REQ_RELEASE,
     index: 4,
     step: RELEASE_STEPS[3],
     state: 'failed',
+    endedAt: T0 - 21 * MIN,
     afterKeys: [],
     error: { code: 'WORKTREE_CREATE_FAILED', message: "git worktree add failed: 'release/infra-tag' already exists on the remote" },
   },

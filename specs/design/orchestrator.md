@@ -55,7 +55,8 @@ a minimum window of 720px. There is no mobile layout.
   - **Fleet** (right), frames 60c `435:45767` / `435:46549` and 60d `439:46659` / `439:47112`:
     a meter strip (*N running · N needs you · N done · N queued · N failed*, then *Parallel* as one
     slot per session with `a / b`, a bar past 8; *Tokens* bar `used / budget`, prefixed `~` when
-    partial; **Limits**). Then one card per step: needs you first and full width, then on two
+    partial; **Limits**). Then the timeline (one row per step: session pale, current turn solid,
+    wait violet, queued *next* chips linked to their dependencies). Then one card per step: needs you first and full width, then on two
     columns running, failed and queued, done; plan order inside each group. Every card has the same
     head: project tile with the state badge, provider mark, name, subagent dots, clock, and the
     step's task on one line.

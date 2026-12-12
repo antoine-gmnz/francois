@@ -564,6 +564,14 @@ The full brief will be authored to `specs/design/orchestrator.md` on freeze.
   - **Failed** (danger tint): the core's message, the branch, **Drop**, and **Open** when a session
     had started.
   - Only needs-you and failed cards are tinted. A child's stream re-renders its own card only.
+  - **Timeline** (FV-4, FRAN-88): one row per step in plan order, with its number, its state glyph
+    and its name. A pale bar runs from the session's creation to now, or to the step's end; the
+    current turn is solid, a wait on you is violet. A queued step has a dashed *next* chip linked to
+    each step it waits on, in red from one that failed. A row with no bar says why (*did not start*).
+    0:00 is the orchestrator's start, so the *now* label is the header's clock; once every step has
+    settled the axis stops at the last end. The head reads *N of M done* and what the next step
+    waits on. A click scrolls to the card. A missing date gives a plainer row, never a guess: a
+    session reloaded after a restart has no known creation, and its row keeps only its end.
 - **Colour is state only**: cyan = active, violet = needs you (the plan card included), green =
   done, dashed neutral = queued. The plan card is anchored in place of the Bash tool row whose
   output names its `requestId`. If no row matches, it is pinned above the composer.

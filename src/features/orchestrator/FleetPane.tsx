@@ -1,6 +1,6 @@
 // orchestrator §8 "60" — the Fleet pane (Figma 60c 435:45767, light 435:46549): the meter strip,
-// then one card per fleet step. What waits on you comes first, then what runs, then the compact
-// cards: failed and queued, then done (fleet-card-view.ts owns that order).
+// the timeline, then one card per fleet step. What waits on you comes first, then what runs, then
+// the compact cards: failed and queued, then done (fleet-card-view.ts owns that order).
 //
 // Composition only. Each kind is drawn by its own FleetCard*.tsx, which reads its child's live lines
 // from the sessions store and re-renders for that child alone. Nothing here merges anything.
@@ -18,6 +18,7 @@ import { FleetCardFailed } from './FleetCardFailed';
 import { FleetCardNeedsYou } from './FleetCardNeedsYou';
 import { FleetCardQueued } from './FleetCardQueued';
 import { FleetStrip } from './FleetStrip';
+import { FleetTimeline } from './FleetTimeline';
 import './fleet.css';
 
 export interface FleetPaneProps {
@@ -35,7 +36,7 @@ export function FleetPane({ orchestratorId, compact = false }: FleetPaneProps) {
     <section className={compact ? 'fleet fleet--compact' : 'fleet'} aria-label="Fleet">
       {fleet && <FleetStrip fleet={fleet} cards={cards} compact={compact} />}
       <div className="fleet__body scz">
-        {/* FV-4 (FRAN-84): the timeline goes here, above every card. */}
+        {fleet && cards.length > 0 && <FleetTimeline fleet={fleet} cards={cards} sessions={sessions} />}
         {fleet && cards.length > 0 ? (
           <FleetCards fleet={fleet} cards={cards} sessions={sessions} />
         ) : (
