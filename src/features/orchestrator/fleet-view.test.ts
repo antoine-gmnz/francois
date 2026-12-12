@@ -6,7 +6,6 @@ import type { AppError } from '../../../contract/common';
 import {
   afterLabel,
   conductorSummary,
-  fleetAskBlock,
   fleetContext,
   fleetCountItems,
   fleetCounts,
@@ -210,12 +209,6 @@ describe('watchingLine / needsYouNotices', () => {
 });
 
 describe("a card's live lines", () => {
-  it('prints a Bash ask as a prompt, anything else as lead + thing', () => {
-    expect(fleetAskBlock('Bash', { lead: 'Wants to run', code: 'git push' })).toBe('$ git push');
-    expect(fleetAskBlock('Edit', { lead: 'Wants to edit', code: 'api.ts' })).toBe('Wants to edit api.ts');
-    expect(fleetAskBlock('Bash', { lead: 'Wants to run', code: '' })).toBe('Wants to run');
-  });
-
   it('reads the context as a fraction + figure, nothing without a window', () => {
     expect(fleetContext(child('c', 'running', { contextUsedTokens: 134_000, contextLimitTokens: 1_000_000 }))).toEqual({ fraction: 0.134, label: '134K' });
     expect(fleetContext(child('c', 'running', { contextUsedTokens: 142_300, contextLimitTokens: 1_000_000 }))?.label).toBe('142K');

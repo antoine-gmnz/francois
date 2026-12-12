@@ -553,8 +553,16 @@ The full brief will be authored to `specs/design/orchestrator.md` on freeze.
     no session; the Conductor's *needs you* line scrolls to it and focuses it.
   - **Running**: the tool in flight behind a caret; the diffstat (*no changes yet* on a clean
     tree), the context, **Open**.
-  - **Needs you** (violet tint): the command and Allow / Deny / Open (FR-22), or **Open** for a
-    question.
+  - **Needs you** (violet tint; FV-2, Figma `435:46348`, question `439:46993`): the name is followed
+    by what it wants, and the clock reads *waiting 2m* (FR-22a), or *waiting* when the start is
+    unknown.
+    - An approval says *wants to run git push*, the program its rule covers, or *a command* when it
+      has no such rule. Under it: the task, the exact command on one line (a click unfolds all of
+      it), the reason a hook gave, the diffstat, then **Open · Deny · Allow**. A decision sent from
+      any surface disables Deny and Allow on every inline card; a refused one is written on the card
+      that sent it.
+    - A question says *asks you a question*, then its text (two lines at most, *Asked you a
+      question.* when it is unknown) and **Answer in session**.
   - **Done**: the last known line of the session (the first line of its last message, *Finished*
     when there is none), the diffstat, **Review** (opens the diff).
   - **Queued** (dashed outline): each dependency with its live state, **Start now** and ×. A

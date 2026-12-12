@@ -61,7 +61,9 @@ a minimum window of 720px. There is no mobile layout.
     step's task on one line.
     - **running** (cyan badge and elapsed): the tool in flight in a recessed block behind a caret,
       then diffstat, context and **Open**;
-    - **needs you** (violet tint and border): the pending command block plus inline **Allow / Deny**;
+    - **needs you** (violet tint and border; `435:46348`, `439:46993`): what it wants beside its
+      name, *waiting 2m*, then the task, the command block, the diffstat and **Open · Deny ·
+      Allow**; or the question and **Answer in session**;
     - **done** (green badge): the last known line in place of the task, diffstat and **Review**
       (opens its DIFF);
     - **failed** (danger tint and border): the error in place of the task, the branch and **Drop**;

@@ -25,6 +25,9 @@
 }
 .fleet-card--needsYou {
   --tile-cut: var(--bg-rail);
+  flex-direction: row;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-14);
   border-color: var(--tint-attention-line);
   background: var(--tint-attention);
 }
