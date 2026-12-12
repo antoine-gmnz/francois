@@ -506,11 +506,34 @@ The full brief will be authored to `specs/design/orchestrator.md` on freeze.
   plan…*.
 - **60 · Conducting**: the Conductor shows spawn log rows (*Spawn name project · branch* +
   state), the FR-11 argv, an inline *<child> needs you* notice and *Watching N sessions · k of N
-  done*. The Fleet has a meter strip (*N running · N needs you · N done · N queued · Parallel
-  a / b · Tokens used / budget*) and one card per step. Each card shows its state glyph, name,
-  project · branch, elapsed, task, the tool in flight, `+a −d · n files · context`, and *Open /
-  Review / Allow·Deny*. A queued card has a dashed outline with `after 1 · 2`, *Starts when …*
-  and **Start now**.
+  done*. The Fleet is a column of cards, below.
+- **60c · Live fleet** (FRAN-84 / FV-1, 2026-12-12; Figma `435:45767`, light `435:46549`, failure
+  close-up `439:46659`, note `435:46841`). It replaces the single-line rows of the 2026-12-10
+  amendment (Figma 63), in the Fleet only; the Conductor is unchanged.
+  - **Strip**: the counts, which are those of the cards painted under it (*2 running · 1 needs you ·
+    1 done · 1 queued · 1 failed*, *N need you* past one). *Parallel* is one slot per parallel
+    session, the busy ones cyan, with `a / b`; past 8 it is a bar. Then *Tokens used / budget* and
+    **Limits** (FR-27), which the mock leaves out.
+  - **Order**: needs you, running, failed and queued together, then done; plan order inside each.
+    Two columns, one when the pane is narrow. A needs-you card takes the full width. The timeline
+    (FV-4) goes above every card.
+  - **Every card** has the project tile with the state badged on it, the provider mark, the name,
+    the subagent dots, the clock, and one line under them: the step's task, unless noted below. Its
+    DOM id comes from the step's key (`fleetCardDomId`), because a queued or failed step may have
+    no session; the Conductor's *needs you* line scrolls to it and focuses it.
+  - **Running**: the tool in flight behind a caret; the diffstat (*no changes yet* on a clean
+    tree), the context, **Open**.
+  - **Needs you** (violet tint): the command and Allow / Deny / Open (FR-22), or **Open** for a
+    question.
+  - **Done**: the last known line of the session (the first line of its last message, *Finished*
+    when there is none), the diffstat, **Review** (opens the diff).
+  - **Queued** (dashed outline): each dependency with its live state, **Start now** and ×. A
+    failed, dropped or unknown dependency is in red, over *Won't start on its own: … did not
+    finish*. A hold that the dependencies do not explain is written out (*Held: fleet paused*,
+    *Held: budget reached*, *Waits for a free slot*).
+  - **Failed** (danger tint): the core's message, the branch, **Drop**, and **Open** when a session
+    had started.
+  - Only needs-you and failed cards are tinted. A child's stream re-renders its own card only.
 - **Colour is state only**: cyan = active, violet = needs you (the plan card included), green =
   done, dashed neutral = queued. The plan card is anchored in place of the Bash tool row whose
   output names its `requestId`. If no row matches, it is pinned above the composer.

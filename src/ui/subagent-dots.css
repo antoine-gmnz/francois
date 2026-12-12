@@ -1,0 +1,28 @@
+/* Subagents: a dot each (three at most), then the count. An absent dot has no width. */
+.subagent-dots {
+  display: none;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+}
+.subagent-dots--on {
+  display: inline-flex;
+}
+.subagent-dots__dot {
+  width: 0;
+  height: 6px;
+  margin-right: 0;
+  border-radius: 50%;
+  background: var(--state-running);
+  opacity: 0;
+  transition:
+    opacity 180ms var(--ease-calm),
+    width 180ms var(--ease-calm),
+    margin-right 180ms var(--ease-calm);
+}
+.subagent-dots__dot--on {
+  width: 6px;
+  margin-right: var(--space-4);
+  opacity: 1;
+}

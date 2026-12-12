@@ -52,15 +52,21 @@ a minimum window of 720px. There is no mobile layout.
     elapsed/`done`/`queued`), the argv line, an inline violet *<child> needs you · Open* notice,
     and a live footer *Watching N sessions · k of N done*. Placeholder: *Steer the
     orchestrator…*.
-  - **Fleet** (right): a meter strip (*N running · N needs you · N done · N queued*, then
-    *Parallel* bar `a / b`, *Tokens* bar `used / budget`, prefixed `~` when partial). One card per
-    step, in plan order:
-    - **active** (cyan glyph and elapsed): the tool in flight in a recessed block,
-      `+a −d · n files · context` and **Open**;
-    - **needs you** (violet border): the pending command block plus inline **Allow / Deny**;
-    - **done** (green): the last message line and **Review** (opens its DIFF);
-    - **failed** (red): the error and **Drop**;
-    - **queued** (dashed, neutral): `after i · j`, *Starts when <names> finish* and **Start now**.
+  - **Fleet** (right), frames 60c `435:45767` / `435:46549` and 60d `439:46659` / `439:47112`:
+    a meter strip (*N running · N needs you · N done · N queued · N failed*, then *Parallel* as one
+    slot per session with `a / b`, a bar past 8; *Tokens* bar `used / budget`, prefixed `~` when
+    partial; **Limits**). Then one card per step: needs you first and full width, then on two
+    columns running, failed and queued, done; plan order inside each group. Every card has the same
+    head: project tile with the state badge, provider mark, name, subagent dots, clock, and the
+    step's task on one line.
+    - **running** (cyan badge and elapsed): the tool in flight in a recessed block behind a caret,
+      then diffstat, context and **Open**;
+    - **needs you** (violet tint and border): the pending command block plus inline **Allow / Deny**;
+    - **done** (green badge): the last known line in place of the task, diffstat and **Review**
+      (opens its DIFF);
+    - **failed** (danger tint and border): the error in place of the task, the branch and **Drop**;
+    - **queued** (dashed, neutral): the live state of each dependency, what else holds it,
+      **Start now** and × to drop it.
 - **Roster (60)**: the orchestrator row shows *Conducting N sessions · k needs you*. Children that
   share its state band nest under it with a 1px rail, and queued steps nest as muted dashed rows
   (*Waits on …*). A child in another band shows in that band with a second line `via <name> ·
@@ -76,14 +82,15 @@ Stop all / Start now as needed.
 ## Responsive
 
 The Conductor is fixed at 452px and the Fleet takes the rest. Below 1120px the session panel stays
-closed. Below 840px the Fleet cards drop their diff/context line and the meter strip keeps only
-the counts.
+closed. Below 840px the Fleet cards drop their diff and context figures and the meter strip keeps
+only the counts and Limits. The card columns become one when the pane's content is under 520px.
 
 ## Data shown
 
 From `contract/orchestrator.ts`: `FleetState` (steps, meters, pending `SpawnPlan` with `argv`) and
 `OrchestratorConfig`. A child's live status, tool in flight, diff and context come from its own
-`SessionMeta` in the sessions store.
+`SessionMeta` in the sessions store, its subagents from the same store, and a finished child's last
+line from the tail of its transcript.
 
 ## Notes / constraints
 

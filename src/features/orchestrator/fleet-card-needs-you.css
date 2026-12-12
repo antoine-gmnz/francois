@@ -1,0 +1,27 @@
+/* What a child asks, and the answer (FleetCardNeedsYou.tsx). */
+.fleet-ask {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.fleet-ask__cmd {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-5);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: var(--type-mono);
+}
+.fleet-ask__words {
+  color: var(--text-secondary);
+  font: var(--type-ui);
+}
+.fleet-ask__actions {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--space-6);
+  min-width: 0;
+}

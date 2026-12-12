@@ -1,6 +1,6 @@
 // orchestrator §8 "60" (Figma 330:31057 "Fleet", 331:30862 "Spawn group", 331:30923 "Waiting")
-// — the pure half of the Fleet pane and the Conductor's conducting block. FleetPane.tsx and
-// ConductingBlock.tsx render it.
+// — the pure half of the Fleet's meter strip and the Conductor's conducting block, which
+// FleetStrip.tsx and ConductingBlock.tsx render. The cards' half is fleet-card-view.ts.
 //
 // One card per FleetStep in the store's order (plan order, requests in acceptance order); a
 // `dropped` step paints nothing. The card's kind joins the step's state with its child's live
@@ -11,20 +11,10 @@
 // `via … · step n` reads — not `step.index`, which a second accepted plan restarts at 1.
 
 import type { AppError, SessionId, SessionMeta } from '../../../contract/common';
-import { formatContextTokens, formatElapsed } from '../../../contract/conversation-view';
-import { formatRelativeTime, type SessionDerived } from '../../../contract/fleet-board';
-import type { FleetMeters, FleetState, FleetStep, PlanStep } from '../../../contract/orchestrator';
+import { formatContextTokens } from '../../../contract/conversation-view';
+import type { FleetMeters, PlanStep } from '../../../contract/orchestrator';
 import type { AskLine } from '../../lib/ask-line';
-import { stepDeadDeps, type FleetAsk, type FleetCard } from '../../lib/fleet-cards';
-
-/**
- * FRAN-56 (TC-8): the fleet row's provider mark is alive only while its child is
- * writing — a started child whose session is `running`. A step with no child yet,
- * a child parked on you, idle, done or failed keeps a still mark.
- */
-export function fleetMarkLive(card: FleetCard): boolean {
-  return card.kind === 'active' && card.child?.status === 'running';
-}
+import type { FleetAsk, FleetCard } from '../../lib/fleet-cards';
 
 // ---------- the meter strip ----------
 
@@ -58,7 +48,8 @@ const COUNT_ORDER: readonly FleetCountKey[] = ['running', 'needsYou', 'done', 'q
 
 /** The strip's counts in Figma order; a zero says nothing and is left out. */
 export function fleetCountItems(counts: FleetCounts): { key: FleetCountKey; label: string }[] {
-  return COUNT_ORDER.filter((k) => counts[k] > 0).map((key) => ({ key, label: `${counts[key]} ${COUNT_WORD[key]}` }));
+  const word = (k: FleetCountKey) => (k === 'needsYou' && counts[k] > 1 ? 'need you' : COUNT_WORD[k]);
+  return COUNT_ORDER.filter((k) => counts[k] > 0).map((key) => ({ key, label: `${counts[key]} ${word(key)}` }));
 }
 
 const ratio = (a: number, b: number) => (b > 0 ? Math.min(1, Math.max(0, a / b)) : 0);
@@ -68,7 +59,16 @@ export function parallelMeter(m: FleetMeters): { text: string; fraction: number 
   return { text: `${m.active} / ${m.maxParallel}`, fraction: ratio(m.active, m.maxParallel) };
 }
 
-// ---------- a card's words ----------
+/** Past this many, *Parallel* is a bar rather than one slot per session. */
+export const MAX_SLOTS = 8;
+
+/** One slot per parallel session, true = busy; null ⇒ draw the bar. More may run than a limit just lowered. */
+export function parallelSlots(m: FleetMeters): boolean[] | null {
+  if (m.maxParallel < 1 || m.maxParallel > MAX_SLOTS) return null;
+  return Array.from({ length: m.maxParallel }, (_, i) => i < m.active);
+}
+
+// ---------- a step's words ----------
 
 /** `orbit · feat/auth-retry`, or the project alone in its checkout. */
 export function stepWhere(step: Pick<PlanStep, 'projectName' | 'worktree' | 'branch'>): string {
@@ -81,33 +81,6 @@ export function afterLabel(card: FleetCard, cards: readonly FleetCard[]): string
     .map((k) => cards.find((c) => c.key === k)?.number)
     .filter((n): n is number => n !== undefined);
   return numbers.length > 0 ? `after ${numbers.join(' · ')}` : null;
-}
-
-function joinNames(names: readonly string[]): string {
-  if (names.length <= 1) return names[0] ?? '';
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
-
-export type QueuedTone = 'waits' | 'held' | 'blocked';
-
-/**
- * Why a queued step has not started. A failed, dropped or unknown dependency never finishes
- * (§10.10) — it stays queued until *Start now*, so it is said before the fleet-wide holds.
- * Then the holds (paused, budget), then the unfinished dependencies, then the slots.
- */
-export function queuedLine(step: FleetStep, fleet: FleetState): { tone: QueuedTone; text: string } {
-  const deps = step.afterKeys.map((k) => ({ key: k, step: fleet.steps.find((s) => s.key === k) }));
-  const dead = stepDeadDeps(step, fleet);
-  if (dead.length > 0) {
-    const names = dead.map((d) => d?.step.name ?? 'an unknown step');
-    return { tone: 'blocked', text: `Won't start on its own: ${joinNames(names)} did not finish` };
-  }
-  if (fleet.paused) return { tone: 'held', text: 'Held: fleet paused' };
-  if (fleet.meters.tokensUsed >= fleet.meters.tokenBudget) return { tone: 'held', text: 'Held: budget reached' };
-  const waiting = deps.filter((d) => d.step && d.step.state !== 'done').map((d) => d.step!.step.name);
-  if (waiting.length > 0) return { tone: 'waits', text: `Starts when ${joinNames(waiting)} finish` };
-  if (fleet.meters.active >= fleet.meters.maxParallel) return { tone: 'waits', text: 'Waits for a free slot' };
-  return { tone: 'waits', text: 'Starting…' };
 }
 
 /** *Start now* refused (FR-16): `ORCH_LIMIT_REACHED` says which limit; anything else, the core's words. */
@@ -126,24 +99,13 @@ export function fleetAskBlock(toolName: string, line: AskLine): string {
   return toolName.trim() === 'Bash' ? `$ ${line.code}` : `${line.lead} ${line.code}`;
 }
 
-function compactLines(n: number): string {
-  if (n < 1000) return String(n);
-  const k = n / 1000;
-  return `${k < 10 ? k.toFixed(1) : Math.round(k)}K`;
-}
-
-/** `+97 −31 · 7 files` off the child's working tree; null when unknown or clean. */
-export function fleetDiffLine(derived: SessionDerived | undefined): { added: string; deleted: string; files: string } | null {
-  if (!derived || derived.fileCount === null || derived.fileCount <= 0) return null;
-  if (derived.addedLines === null || derived.deletedLines === null) return null;
-  const n = derived.fileCount;
-  return { added: `+${compactLines(derived.addedLines)}`, deleted: `−${compactLines(derived.deletedLines)}`, files: `${n} ${n === 1 ? 'file' : 'files'}` };
-}
-
 /** The child's context bar + figure (`134K`); null with no window to measure against. */
 export function fleetContext(child: Pick<SessionMeta, 'contextUsedTokens' | 'contextLimitTokens'> | null): { fraction: number; label: string } | null {
   if (!child || child.contextLimitTokens <= 0) return null;
-  return { fraction: ratio(child.contextUsedTokens, child.contextLimitTokens), label: formatContextTokens(child.contextUsedTokens) };
+  const used = child.contextUsedTokens;
+  // Three digits are precise enough for a card, and leave the file count its room.
+  const shown = used >= 100_000 && used < 1_000_000 ? Math.round(used / 1000) * 1000 : used;
+  return { fraction: ratio(used, child.contextLimitTokens), label: formatContextTokens(shown) };
 }
 
 // ---------- the Conductor's conducting block ----------
@@ -160,57 +122,10 @@ export function watchingLine(cards: readonly FleetCard[]): string | null {
 }
 
 /** One inline *<child> needs you · Open* notice per blocked child. */
-export function needsYouNotices(cards: readonly FleetCard[]): { sessionId: SessionId; name: string; ask: FleetAsk }[] {
+export function needsYouNotices(cards: readonly FleetCard[]): { stepKey: string; sessionId: SessionId; name: string; ask: FleetAsk }[] {
   return cards
     .filter((c) => c.kind === 'needsYou' && c.child !== null && c.ask !== null)
-    .map((c) => ({ sessionId: c.child!.id, name: c.step.step.name, ask: c.ask! }));
-}
-
-// ---------- the calm row (Figma 63 "Conducting — calm") ----------
-
-/** A child that needs you is forced open; any other row opens by the user's toggle. */
-export function fleetRowOpen(card: FleetCard, toggled: ReadonlySet<string>): boolean {
-  return card.kind === 'needsYou' || toggled.has(card.key);
-}
-
-/** `wants to run git push` — the parked ask as one lowercase line. */
-export function fleetAskPreview(line: AskLine): string {
-  const lead = line.lead.charAt(0).toLowerCase() + line.lead.slice(1);
-  return line.code === '' ? lead : `${lead} ${line.code}`;
-}
-
-/** The collapsed row's single line: what it is doing, asking, waiting for, or why it failed. */
-export function fleetRowPreview(card: FleetCard, live: { activity?: string; ask?: string; queued?: string }): string {
-  switch (card.kind) {
-    case 'active':
-      return live.activity || 'Working…';
-    case 'needsYou':
-      if (card.ask === 'question') return 'Asked you a question';
-      return live.ask || 'Needs you';
-    case 'done':
-      return 'Finished';
-    case 'failed':
-      return card.step.error?.message ?? 'Failed';
-    case 'queued':
-      return live.queued ?? 'Queued';
-  }
-}
-
-/** The row's right-hand figure: live elapsed, `done 6m`, `queued`, `failed`. */
-export function fleetRowTime(card: FleetCard, now: number, since: number | undefined): string {
-  const { kind, child } = card;
-  if (kind === 'active') return child ? formatElapsed(now - (since ?? child.startedAt)) : 'starting';
-  if (kind === 'needsYou') return child ? formatRelativeTime(child.lastActivityAt, now) : 'needs you';
-  if (kind === 'done') return child ? `done ${formatRelativeTime(child.lastActivityAt, now)}` : 'done';
-  return kind === 'failed' ? 'failed' : 'queued';
-}
-
-/** `+97 −31 · 7 files · 134K tokens`; parts that are unknown are left out. */
-export function fleetMetaLine(derived: SessionDerived | undefined, child: SessionMeta | null): string {
-  const diff = fleetDiffLine(derived);
-  const ctx = fleetContext(child);
-  const parts = [diff ? `${diff.added} ${diff.deleted}` : null, diff?.files ?? null, ctx ? `${ctx.label} tokens` : null];
-  return parts.filter((p): p is string => p !== null).join(' · ');
+    .map((c) => ({ stepKey: c.key, sessionId: c.child!.id, name: c.step.step.name, ask: c.ask! }));
 }
 
 /** The Conductor's one collapsed line: `Spawned 5 sessions` + `3 started · 1 queued · 1 done`. */

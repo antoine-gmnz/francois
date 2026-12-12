@@ -21,6 +21,15 @@ export interface FleetCard {
   child: SessionMeta | null;
 }
 
+/**
+ * The DOM id of a step's card in the Fleet pane — the scroll target of the Conductor's *needs you*
+ * step and of the timeline. From the step's key: a queued or failed step may have no session. The
+ * key holds a `:`, so look it up with `getElementById`, never a selector.
+ */
+export function fleetCardDomId(stepKey: string): string {
+  return `fleet-step-${stepKey}`;
+}
+
 export function fleetCardKind(step: FleetStep, child: SessionMeta | undefined): { kind: FleetCardKind; ask: FleetAsk | null } {
   if (step.state === 'queued') return { kind: 'queued', ask: null };
   if (step.state === 'failed' || step.state === 'dropped') return { kind: 'failed', ask: null };

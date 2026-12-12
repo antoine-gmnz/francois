@@ -1,0 +1,35 @@
+/* Uncommitted work: five blocks in proportion, then the figures. */
+.diff-stat {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+.diff-stat__blocks {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+.diff-stat__block {
+  width: 6px;
+  height: 6px;
+  border-radius: 1.5px;
+}
+.diff-stat__block--add {
+  background: var(--state-success);
+}
+.diff-stat__block--del {
+  background: var(--state-danger);
+}
+.diff-stat__block--none {
+  background: var(--line-strong);
+}
+.diff-stat__add {
+  color: var(--state-success);
+}
+.diff-stat__del {
+  color: var(--state-danger);
+}

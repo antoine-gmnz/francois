@@ -4,6 +4,7 @@ import { GitPullRequest, GitPullRequestDraft } from 'lucide-react';
 import type { SessionMeta } from '../../../contract/common';
 import { useStore } from '../../lib/store';
 import { ProviderMark } from '../../ui/ProviderMark';
+import { SubagentDots } from '../../ui/SubagentDots';
 import { Tag } from '../../ui/Tag';
 import { rosterProviderMark, sessionAccountBadge } from '../accounts/accounts';
 import { TicketKey } from '../jira/TicketKey';
@@ -46,24 +47,6 @@ export function RowHead({
       <SubagentDots count={agents} />
       <span className={live ? 'roster-row__age roster-row__age--live' : 'roster-row__age'}>{clock}</span>
     </div>
-  );
-}
-
-const DOTS = [1, 2, 3];
-
-/** One dot per running subagent, three at most, then the count. The dots stay mounted so each fades in and out. */
-function SubagentDots({ count }: { count: number }) {
-  return (
-    <span
-      className={count > 0 ? 'roster-row__agents roster-row__agents--on' : 'roster-row__agents'}
-      title={count > 0 ? `${count} ${count === 1 ? 'subagent' : 'subagents'} running` : undefined}
-      aria-hidden={count === 0}
-    >
-      {DOTS.map((n) => (
-        <i key={n} className={n <= count ? 'roster-row__agent roster-row__agent--on' : 'roster-row__agent'} />
-      ))}
-      {count > 0 && <span>{count}</span>}
-    </span>
   );
 }
 

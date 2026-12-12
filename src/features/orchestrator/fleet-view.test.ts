@@ -1,66 +1,24 @@
-// orchestrator §8 "60" — the Fleet pane's pure half: card kinds, the meter strip, the queued
-// card's "starts when / held" line, the Start-now refusal, the Conductor's watching footer.
+// orchestrator §8 "60" — the Fleet pane's pure half: card kinds, the meter strip, the Start-now
+// refusal, the Conductor's watching footer.
 
 import { describe, expect, it } from 'vitest';
-import type { AppError, SessionMeta, SessionStatus } from '../../../contract/common';
-import type { FleetState, FleetStep, FleetStepState, PlanStep } from '../../../contract/orchestrator';
+import type { AppError } from '../../../contract/common';
 import {
   afterLabel,
   conductorSummary,
   fleetAskBlock,
-  fleetAskPreview,
-  fleetMetaLine,
-  fleetRowOpen,
-  fleetRowPreview,
-  fleetRowTime,
   fleetContext,
-  fleetDiffLine,
   fleetCountItems,
-  fleetMarkLive,
   fleetCounts,
   needsYouNotices,
   parallelMeter,
-  queuedLine,
+  parallelSlots,
   startNowRefusal,
   stepWhere,
   watchingLine,
 } from './fleet-view';
-import { fleetCardKind, fleetCards, formatTokenCount, tokenMeter } from '../../lib/fleet-cards';
-
-function plan(name: string, over: Partial<PlanStep> = {}): PlanStep {
-  return {
-    name,
-    task: `do ${name}`,
-    projectId: 'p1',
-    projectName: 'orbit',
-    modelId: 'm',
-    modelLabel: 'Opus',
-    permissionMode: 'acceptEdits',
-    worktree: true,
-    branch: `feat/${name}`,
-    baseRef: 'main',
-    after: [],
-    ...over,
-  };
-}
-
-function step(index: number, name: string, state: FleetStepState, over: Partial<FleetStep> = {}): FleetStep {
-  return { key: `r1:${index}`, requestId: 'r1', index, step: plan(name), state, afterKeys: [], ...over };
-}
-
-function child(id: string, status: SessionStatus, over: Partial<SessionMeta> = {}): SessionMeta {
-  return { id, name: id, status, parentId: 'orch', startedAt: 0, lastActivityAt: 0, contextUsedTokens: 0, contextLimitTokens: 0, ...over } as SessionMeta;
-}
-
-function fleet(steps: FleetStep[], over: Partial<FleetState> = {}, meters: Partial<FleetState['meters']> = {}): FleetState {
-  return {
-    orchestratorId: 'orch',
-    paused: false,
-    steps,
-    meters: { active: 0, maxParallel: 4, sessions: steps.length, maxSessions: 8, tokensUsed: 0, tokensPartial: false, tokenBudget: 3_000_000, ...meters },
-    ...over,
-  };
-}
+import { child, fleet, plan, step } from './fleet.testutil';
+import { fleetCardDomId, fleetCardKind, fleetCards, formatTokenCount, tokenMeter } from '../../lib/fleet-cards';
 
 describe('fleetCardKind', () => {
   it('maps each step state onto its card', () => {
@@ -119,6 +77,12 @@ describe('fleetCards', () => {
   });
 });
 
+describe('fleetCardDomId', () => {
+  it("comes from the step's key, so a step with no session has one too", () => {
+    expect(fleetCardDomId('r1:3')).toBe('fleet-step-r1:3');
+  });
+});
+
 describe('fleetCounts / fleetCountItems', () => {
   const f = fleet([
     step(1, 'a', 'active', { sessionId: 'c1' }),
@@ -140,6 +104,7 @@ describe('fleetCounts / fleetCountItems', () => {
       { key: 'queued', label: '1 queued' },
       { key: 'failed', label: '1 failed' },
     ]);
+    expect(fleetCountItems({ running: 0, needsYou: 2, done: 0, queued: 0, failed: 0 })).toEqual([{ key: 'needsYou', label: '2 need you' }]);
     expect(fleetCountItems({ running: 0, needsYou: 0, done: 0, queued: 0, failed: 0 })).toEqual([]);
   });
 });
@@ -166,6 +131,22 @@ describe('meters', () => {
     expect(tokenMeter({ ...m, tokensUsed: 3_000_000 }).reached).toBe(true);
   });
 
+  it('draws one slot per parallel session up to eight, the busy ones filled', () => {
+    const m = fleet([]).meters;
+    expect(parallelSlots({ ...m, active: 3, maxParallel: 4 })).toEqual([true, true, true, false]);
+    expect(parallelSlots({ ...m, active: 0, maxParallel: 1 })).toEqual([false]);
+    expect(parallelSlots({ ...m, active: 8, maxParallel: 8 })).toHaveLength(8);
+  });
+
+  it('fills every slot, no more, when Limits dropped below what already runs', () => {
+    expect(parallelSlots({ ...fleet([]).meters, active: 4, maxParallel: 2 })).toEqual([true, true]);
+  });
+
+  it('keeps the bar past eight, and with no limit to draw', () => {
+    expect(parallelSlots({ ...fleet([]).meters, active: 3, maxParallel: 9 })).toBeNull();
+    expect(parallelSlots({ ...fleet([]).meters, active: 0, maxParallel: 0 })).toBeNull();
+  });
+
   it('reads the parallel meter', () => {
     expect(parallelMeter({ ...fleet([]).meters, active: 3, maxParallel: 4 })).toEqual({ text: '3 / 4', fraction: 0.75 });
     expect(parallelMeter({ ...fleet([]).meters, active: 0, maxParallel: 0 }).fraction).toBe(0);
@@ -188,36 +169,6 @@ describe('stepWhere / afterLabel', () => {
     const steps = [step(1, 'a', 'dropped'), step(2, 'b', 'queued', { afterKeys: ['r1:1'] })];
     const cards = fleetCards(fleet(steps), []);
     expect(afterLabel(cards[0], cards)).toBeNull();
-  });
-});
-
-describe('queuedLine', () => {
-  it('says which unfinished dependencies it waits on', () => {
-    const f = fleet([step(1, 'orbit-api', 'active'), step(2, 'billing', 'active'), step(3, 'e2e', 'queued', { afterKeys: ['r1:1', 'r1:2'] })]);
-    expect(queuedLine(f.steps[2], f)).toEqual({ tone: 'waits', text: 'Starts when orbit-api and billing finish' });
-  });
-
-  it('says it will not start on its own when a dependency failed, was dropped or is unknown', () => {
-    const f = fleet([step(1, 'a', 'failed'), step(2, 'b', 'dropped'), step(3, 'c', 'queued', { afterKeys: ['r1:1', 'r1:2', 'r9:9'] })]);
-    expect(queuedLine(f.steps[2], f)).toEqual({ tone: 'blocked', text: "Won't start on its own: a, b and an unknown step did not finish" });
-  });
-
-  it('is held by a paused fleet, then by a spent budget', () => {
-    const s = step(1, 'a', 'queued');
-    expect(queuedLine(s, fleet([s], { paused: true }))).toEqual({ tone: 'held', text: 'Held: fleet paused' });
-    expect(queuedLine(s, fleet([s], {}, { tokensUsed: 3_000_000, tokenBudget: 3_000_000 }))).toEqual({ tone: 'held', text: 'Held: budget reached' });
-  });
-
-  it('waits for a slot when every dependency is done and the slots are full', () => {
-    const done = step(1, 'a', 'done');
-    const s = step(2, 'b', 'queued', { afterKeys: ['r1:1'] });
-    expect(queuedLine(s, fleet([done, s], {}, { active: 4, maxParallel: 4 }))).toEqual({ tone: 'waits', text: 'Waits for a free slot' });
-    expect(queuedLine(s, fleet([done, s], {}, { active: 1, maxParallel: 4 }))).toEqual({ tone: 'waits', text: 'Starting…' });
-  });
-
-  it('joins three names with commas', () => {
-    const f = fleet([step(1, 'a', 'active'), step(2, 'b', 'queued'), step(3, 'c', 'active'), step(4, 'd', 'queued', { afterKeys: ['r1:1', 'r1:2', 'r1:3'] })]);
-    expect(queuedLine(f.steps[3], f).text).toBe('Starts when a, b and c finish');
   });
 });
 
@@ -254,7 +205,7 @@ describe('watchingLine / needsYouNotices', () => {
   });
 
   it('lists each blocked child with its ask', () => {
-    expect(needsYouNotices(cards)).toEqual([{ sessionId: 'c2', name: 'b', ask: 'question' }]);
+    expect(needsYouNotices(cards)).toEqual([{ stepKey: 'r1:2', sessionId: 'c2', name: 'b', ask: 'question' }]);
   });
 });
 
@@ -265,84 +216,26 @@ describe("a card's live lines", () => {
     expect(fleetAskBlock('Bash', { lead: 'Wants to run', code: '' })).toBe('Wants to run');
   });
 
-  it('reads the working tree as +a −d · n files, nothing when unknown or clean', () => {
-    const d = { fileCount: 7, runningAgentCount: 0, addedLines: 97, deletedLines: 31 };
-    expect(fleetDiffLine(d)).toEqual({ added: '+97', deleted: '−31', files: '7 files' });
-    expect(fleetDiffLine({ ...d, fileCount: 1, addedLines: 1200 })).toEqual({ added: '+1.2K', deleted: '−31', files: '1 file' });
-    expect(fleetDiffLine({ ...d, fileCount: 0 })).toBeNull();
-    expect(fleetDiffLine({ ...d, addedLines: null })).toBeNull();
-    expect(fleetDiffLine(undefined)).toBeNull();
-  });
-
   it('reads the context as a fraction + figure, nothing without a window', () => {
     expect(fleetContext(child('c', 'running', { contextUsedTokens: 134_000, contextLimitTokens: 1_000_000 }))).toEqual({ fraction: 0.134, label: '134K' });
+    expect(fleetContext(child('c', 'running', { contextUsedTokens: 142_300, contextLimitTokens: 1_000_000 }))?.label).toBe('142K');
+    expect(fleetContext(child('c', 'running', { contextUsedTokens: 58_700, contextLimitTokens: 1_000_000 }))?.label).toBe('58.7K');
     expect(fleetContext(child('c', 'running'))).toBeNull();
     expect(fleetContext(null)).toBeNull();
   });
 });
 
-describe('the calm fleet row', () => {
-  const f = fleet([
-    step(1, 'a', 'active', { sessionId: 'c1' }),
-    step(2, 'b', 'active', { sessionId: 'c2' }),
-    step(3, 'c', 'done', { sessionId: 'c3' }),
-    step(4, 'd', 'queued'),
-    step(5, 'e', 'failed', { error: { code: 'INTERNAL', message: 'boom' } as AppError }),
-  ]);
-  const cards = fleetCards(f, [child('c1', 'running'), child('c2', 'awaiting_approval'), child('c3', 'idle', { lastActivityAt: 0 })]);
-  const [active, needs, done, queued, failed] = cards;
-
-  it('opens by itself only when the child needs you', () => {
-    expect(cards.map((c) => fleetRowOpen(c, new Set()))).toEqual([false, true, false, false, false]);
-    expect(fleetRowOpen(active, new Set(['r1:1']))).toBe(true);
-  });
-
-  it('says one line per kind', () => {
-    expect(fleetAskPreview({ lead: 'Wants to run', code: 'git push' })).toBe('wants to run git push');
-    expect(fleetAskPreview({ lead: 'Wants to run', code: '' })).toBe('wants to run');
-    expect(fleetRowPreview(active, { activity: 'Edit api.ts' })).toBe('Edit api.ts');
-    expect(fleetRowPreview(active, {})).toBe('Working…');
-    expect(fleetRowPreview(needs, { ask: 'wants to run git push' })).toBe('wants to run git push');
-    expect(fleetRowPreview(needs, {})).toBe('Needs you');
-    expect(fleetRowPreview(done, {})).toBe('Finished');
-    expect(fleetRowPreview(queued, { queued: 'Waits for a free slot' })).toBe('Waits for a free slot');
-    expect(fleetRowPreview(failed, {})).toBe('boom');
-  });
-
-  it('labels the time column', () => {
-    expect(fleetRowTime(active, 65_000, 5_000)).toBe('01:00');
-    expect(fleetRowTime(done, 360_000, undefined)).toMatch(/^done /);
-    expect(fleetRowTime(queued, 0, undefined)).toBe('queued');
-    expect(fleetRowTime(failed, 0, undefined)).toBe('failed');
-  });
-
-  it('joins diff and tokens into the meta line', () => {
-    const d = { fileCount: 7, runningAgentCount: 0, addedLines: 97, deletedLines: 31 };
-    const c = child('c', 'running', { contextUsedTokens: 134_000, contextLimitTokens: 1_000_000 });
-    expect(fleetMetaLine(d, c)).toBe('+97 −31 · 7 files · 134K tokens');
-    expect(fleetMetaLine(undefined, c)).toBe('134K tokens');
-    expect(fleetMetaLine(undefined, null)).toBe('');
-  });
-
+describe('conductorSummary', () => {
   it('summarises the spawn in one line', () => {
+    const f = fleet([
+      step(1, 'a', 'active', { sessionId: 'c1' }),
+      step(2, 'b', 'active', { sessionId: 'c2' }),
+      step(3, 'c', 'done', { sessionId: 'c3' }),
+      step(4, 'd', 'queued'),
+      step(5, 'e', 'failed'),
+    ]);
+    const cards = fleetCards(f, [child('c1', 'running'), child('c2', 'awaiting_approval'), child('c3', 'idle')]);
     expect(conductorSummary(cards)).toEqual({ title: 'Spawned 5 sessions', detail: '2 started · 1 queued · 1 done · 1 failed' });
     expect(conductorSummary(cards.slice(3, 4))).toEqual({ title: 'Spawned 1 session', detail: '1 queued' });
-  });
-});
-
-describe('fleetMarkLive (FRAN-56 / TC-8)', () => {
-  const f = fleet([
-    step(1, 'a', 'active', { sessionId: 'c1' }),
-    step(2, 'b', 'active', { sessionId: 'c2' }),
-    step(3, 'c', 'active', { sessionId: 'c3' }),
-    step(4, 'd', 'active'),
-    step(5, 'e', 'done', { sessionId: 'c5' }),
-    step(6, 'f', 'queued'),
-    step(7, 'g', 'failed', { sessionId: 'c7' }),
-  ]);
-  const cards = fleetCards(f, [child('c1', 'running'), child('c2', 'awaiting_approval'), child('c3', 'idle'), child('c5', 'running'), child('c7', 'running')]);
-
-  it('animates only a started child that is writing right now', () => {
-    expect(cards.map(fleetMarkLive)).toEqual([true, false, false, false, false, false, false]);
   });
 });

@@ -1,0 +1,50 @@
+/* A running card's steps (FleetCardActive.tsx; Figma "Live steps" 435:46418): a recessed block, the
+   live step last, behind the one caret of the card. */
+.fleet-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-9) var(--space-10);
+  border-radius: var(--radius-5);
+  background: var(--bg-input);
+  list-style: none;
+}
+.fleet-steps__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-7);
+  min-width: 0;
+}
+.fleet-steps__row::before {
+  content: '';
+  flex-shrink: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-disabled);
+}
+.fleet-steps__row--live::before {
+  background: var(--state-running);
+}
+.fleet-steps__verb {
+  flex-shrink: 0;
+  color: var(--text-primary);
+  font: var(--type-small-medium);
+}
+.fleet-steps__verb::first-letter {
+  text-transform: uppercase;
+}
+.fleet-steps__target {
+  min-width: 0;
+  color: var(--text-secondary);
+  font: var(--type-mono-small);
+}
+.fleet-steps__caret {
+  flex-shrink: 0;
+}
+.fleet-steps__caret.fr-caret::before {
+  width: 5px;
+  height: 11px;
+}

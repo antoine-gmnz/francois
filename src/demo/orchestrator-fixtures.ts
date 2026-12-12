@@ -275,6 +275,13 @@ export function orchestratorTranscript(id: SessionId): ConversationBlock[] | nul
       tool(SPAWN_ROW_B, T0 - 1 * MIN, 'Bash', DOCS_ARGV, '4 lines', true),
     ];
   }
+  if (id === C_LEDGER) {
+    return [
+      { kind: 'user', blockId: 'orch-ledger-u1', at: T0 - 21 * MIN, isStreaming: false, text: 'Draft the ledger release notes for the 0.47 consumer changes.' },
+      tool('orch-ledger-t1', T0 - 12 * MIN, 'Write', 'RELEASE_NOTES.md', '+41'),
+      say('orch-ledger-a1', T0 - 8 * MIN, 'Release notes drafted, with a migration note for the renamed consumer.'),
+    ];
+  }
   return null;
 }
 

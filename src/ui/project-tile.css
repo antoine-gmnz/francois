@@ -1,5 +1,6 @@
 /* Project tile (ProjectTile.tsx) — Figma "Roster Live / Tile" 414:42339. The face is the hue at
-   16% with the monogram in the hue itself; the badge is a 14px circle cut out of the rail. */
+   16% with the monogram in the hue itself; the badge is a 14px circle cut out of the surface
+   behind it: the rail, or the `--tile-cut` a card sets. */
 .project-tile {
   position: relative;
   flex-shrink: 0;
@@ -60,7 +61,7 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: var(--bg-rail);
+  background: var(--tile-cut, var(--bg-rail));
 }
 /* FRAN-72: a turn just finished — .6 → 1, once. */
 .project-tile__badge--pop {
