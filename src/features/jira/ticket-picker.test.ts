@@ -309,7 +309,8 @@ describe('listErrorLine (§7)', () => {
     expect(listErrorLine('JIRA_UNREACHABLE', 'acme.atlassian.net')).toBe("Couldn't reach acme.atlassian.net");
     expect(listErrorLine('INTERNAL', undefined)).toBe("Couldn't reach Jira");
     expect(listErrorLine('JIRA_JQL_INVALID', 'x')).toBe('Jira refused the query');
-    expect(listErrorLine('JIRA_NO_MAPPING', 'x')).toMatch(/mapped/);
+    expect(listErrorLine('JIRA_NO_MAPPING', 'x')).toBe('No Jira project is mapped to a Francois project yet');
+    expect(listErrorLine('JIRA_NO_MAPPING', 'x', 'orbit')).toBe('No Jira project is mapped to orbit');
   });
 });
 

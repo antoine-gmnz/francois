@@ -407,7 +407,7 @@ describe('Pick up a ticket (jira-tickets FR-25, JI-6)', () => {
     const { useJiraStore } = await import('../../lib/jiraStore');
     const { takeTicketTaskRequest } = await import('../jira/ticket-task-request');
     const command = byId('jira-pick-up-ticket');
-    useJiraStore.setState({ settings: null, connection: null, lastListCount: null });
+    useJiraStore.setState({ settings: null, connection: null, lastListCounts: {} });
     expect(command.enabled?.(ctx)).toBe(false);
     useJiraStore.setState({
       settings: {
@@ -419,10 +419,12 @@ describe('Pick up a ticket (jira-tickets FR-25, JI-6)', () => {
         criteriaSource: { kind: 'section', heading: 'Acceptance criteria' },
         writes: { startTransition: true, startStatus: null, handBackTransition: true, handBackStatus: null, handBackComment: true, worklog: false },
       },
-      lastListCount: 6,
+      lastListCounts: { '*': 6, p2: 2 },
     });
     expect(command.enabled?.(ctx)).toBe(true);
     expect(command.hint?.()).toBe('6 for you');
+    useStore.setState({ activeProjectId: 'p2' });
+    expect(command.hint?.()).toBe('2 for you');
     useStore.setState({ newSessionOpen: false });
     await command.run(ctx);
     expect(useStore.getState().newSessionOpen).toBe(true);

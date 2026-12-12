@@ -5,6 +5,7 @@
 
 import { create } from 'zustand';
 import type { SessionId } from '../../contract/common';
+import type { ProjectId } from '../../contract/projects';
 import type { JiraConnection, JiraEvent, JiraSettings, JiraWriteResult, TicketWork } from '../../contract/jira-tickets';
 import type { Cp4State, JiraCohorteSettings, StageGroup } from '../../contract/jira-cohorte-bridge';
 import { jiraCohorteSettings, jiraCp4Proposals, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
@@ -24,9 +25,10 @@ export interface JiraStoreState {
   setCohorte: (c: JiraCohorteSettings) => void;
   /**
    * jira-tickets §10.4: the row count of the last list fetched in this app run (New task's
-   * picker), for the roster footer (JI-6). Memory only; null until a list arrived.
+   * picker) per project scope (`listScope`), for the roster footer (JI-6). Memory only; a scope
+   * has no entry until its list arrived.
    */
-  lastListCount: number | null;
+  lastListCounts: Readonly<Record<string, number>>;
   /** FR-20: the ticket work records by issue id — hydrated by `jira_work`, updated by `work.update`. */
   work: Readonly<Record<string, TicketWork>>;
   /** FR-27: the last *Ask for evidence* per session — memory only, for the tab's one-line notice. */
@@ -54,7 +56,7 @@ export interface JiraStoreState {
   setWork: (w: TicketWork) => void;
   markReportPending: (sessionId: string) => void;
   setSettings: (s: JiraSettings) => void;
-  setLastListCount: (n: number) => void;
+  setLastListCount: (projectId: ProjectId | null, n: number) => void;
   applyEvent: (e: JiraEvent) => void;
 }
 
@@ -65,12 +67,15 @@ export interface MirrorState {
 
 export type HandBackDraft = { text: string; at: number } | { failed: 'busy' | 'noBlock' | 'malformed'; at: number };
 
+/** The `lastListCounts` key of a project scope; null = All projects. */
+export const listScope = (projectId: ProjectId | null): string => projectId ?? '*';
+
 export const useJiraStore = create<JiraStoreState>((set) => ({
   connection: null,
   settings: null,
   cohorte: null,
   setCohorte: (cohorte) => set({ cohorte }),
-  lastListCount: null,
+  lastListCounts: {},
   work: {},
   reports: {},
   setWork: (w) => set((s) => ({ work: { ...s.work, [w.ticketId]: w } })),
@@ -90,7 +95,7 @@ export const useJiraStore = create<JiraStoreState>((set) => ({
       return { handBackDrafts: rest };
     }),
   setConnection: (connection) => set({ connection }),
-  setLastListCount: (lastListCount) => set({ lastListCount }),
+  setLastListCount: (projectId, n) => set((s) => ({ lastListCounts: { ...s.lastListCounts, [listScope(projectId)]: n } })),
   setSettings: (settings) => set({ settings }),
   applyEvent: (e) => {
     if (e.type === 'connection') set({ connection: e.connection });

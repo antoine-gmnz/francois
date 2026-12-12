@@ -16,7 +16,7 @@ import { permissionRulesCapability, sessionCapability, sessionIsRetired } from '
 import { filterSessionsInProject } from '../../lib/session-scope';
 import { resolveDensity, useDensityStore } from '../../lib/densityStore';
 import { useStore } from '../../lib/store';
-import { useJiraStore } from '../../lib/jiraStore';
+import { listScope, useJiraStore } from '../../lib/jiraStore';
 import { pickUpCountLabel, rosterTicketMode } from '../jira/ticket-roster';
 import { requestTicketTask } from '../jira/ticket-task-request';
 import { focusedSessionId } from '../../lib/layoutStore';
@@ -169,7 +169,7 @@ export function registerBuiltinCommands(): void {
     id: 'jira-pick-up-ticket',
     glyph: '＋',
     name: 'Pick up a ticket',
-    hint: () => pickUpCountLabel(useJiraStore.getState().lastListCount) ?? 'Jira',
+    hint: () => pickUpCountLabel(useJiraStore.getState().lastListCounts[listScope(useStore.getState().activeProjectId)]) ?? 'Jira',
     enabled: () => rosterTicketMode(useJiraStore.getState()),
     run: () => requestTicketTask(),
   });

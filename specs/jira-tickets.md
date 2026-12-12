@@ -227,7 +227,12 @@ the filter, `⏎` selects, `⌘⏎` starts; `Esc` closes.
   `(<jql>) AND project in (<mapped keys>)` — any `ORDER BY` in the user JQL is moved after the
   wrapper; without one, `ORDER BY updated DESC` — with `maxResults 50`. **Unmapped projects
   never appear** (the clause guarantees it; the core also drops any row whose project is not
-  mapped). No mapping ⇒ `JIRA_NO_MAPPING`, and no call is made. The result is returned and held
+  mapped). No mapping ⇒ `JIRA_NO_MAPPING`, and no call is made. **The list follows the project
+  switcher** (amended 2026-12-12): with a project active, New task sends its `projectId` and only
+  the Jira projects mapped to it are queried — in the core, so the 50-row cap applies to that
+  project alone; none mapped ⇒ `JIRA_NO_MAPPING`, shown as *No Jira project is mapped to
+  <project>*. *All projects* lists every mapped project. The Settings dry run ignores the scope,
+  and the roster footer's count (§10.4) is kept per scope. The result is returned and held
   in memory by the modal only; neither core nor frontend writes it to disk.
 - **FR-17 Detail.** `jira_get { key }` returns `JiraTicketDetail` (FR-13, FR-14 applied, plus
   the issue's current status name and category). It is fetched when a ticket is selected in the
@@ -533,7 +538,7 @@ export interface TicketWork {
 }
 
 // ---- requests ----
-export interface JiraListInput { jql?: string; countOnly?: boolean } // jql = Settings dry run
+export interface JiraListInput { jql?: string; countOnly?: boolean; projectId?: ProjectId } // jql = Settings dry run; projectId = FR-16 scope
 export interface JiraListData { tickets: JiraTicketSummary[]; total: number; truncated: boolean }
 export interface JiraKeyInput { key: JiraKey }
 export interface JiraTicketInput { ticketId: JiraIssueId }

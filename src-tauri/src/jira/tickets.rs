@@ -410,6 +410,42 @@ mod tests {
     }
 
     #[test]
+    fn a_project_scope_lists_only_its_own_jira_projects() {
+        let fake = Arc::new(FakeClient {
+            search: Some(Ok(page(
+                vec![
+                    issue("1", "ORB-412", Value::Null),
+                    issue("2", "DOC-9", Value::Null),
+                    issue("3", "INF-7", Value::Null),
+                ],
+                None,
+                Some(true),
+            ))),
+            ..FakeClient::default()
+        });
+        let svc = Service::new(Box::new(fake.clone()));
+        let all = settings(&[("ORB", "orbit"), ("DOC", "docs"), ("INF", "orbit")]);
+        let keys = |s: &JiraSettings| -> Vec<String> {
+            let data = svc.list(s, None, false).unwrap();
+            data.tickets.into_iter().map(|t| t.key).collect()
+        };
+        assert_eq!(
+            keys(&all.clone().scoped_to("orbit")),
+            vec!["ORB-412", "INF-7"]
+        );
+        // Within the cache's TTL: another project never gets the previous one's rows.
+        assert_eq!(keys(&all.clone().scoped_to("docs")), vec!["DOC-9"]);
+        let calls = fake.calls();
+        assert_eq!(calls.len(), 2);
+        assert!(calls[0].contains("project in (\"ORB\", \"INF\")"));
+        assert!(calls[1].contains("project in (\"DOC\")"));
+        // A project with no mapping is refused without a call.
+        let e = svc.list(&all.scoped_to("other"), None, false).unwrap_err();
+        assert_eq!(e.code, ErrorCode::JiraNoMapping);
+        assert_eq!(fake.calls().len(), 2);
+    }
+
+    #[test]
     fn disabled_means_no_call() {
         let fake = FakeClient::default();
         let mut s = settings(&[("ORB", "orbit")]);

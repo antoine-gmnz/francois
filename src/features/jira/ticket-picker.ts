@@ -64,13 +64,14 @@ function safeStorage(): Storage | null {
   }
 }
 
-/** A list failure's headline (§7): only an unreachable Jira says "Couldn't reach". */
-export function listErrorLine(code: string, site: string | undefined): string {
+/** A list failure's headline (§7): only an unreachable Jira says "Couldn't reach".
+ * `scopeName`: the project the list is scoped to, when there is one. */
+export function listErrorLine(code: string, site: string | undefined, scopeName?: string): string {
   switch (code) {
     case 'JIRA_JQL_INVALID':
       return 'Jira refused the query';
     case 'JIRA_NO_MAPPING':
-      return 'No Jira project is mapped to a Francois project yet';
+      return scopeName ? `No Jira project is mapped to ${scopeName}` : 'No Jira project is mapped to a Francois project yet';
     case 'JIRA_NOT_CONNECTED':
       return 'Jira is not connected';
     default:

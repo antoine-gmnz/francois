@@ -38,7 +38,7 @@ describe('rosterTicketMode — the roster is unchanged until Jira is set up', ()
 
 describe('pickUpCountLabel', () => {
   it('is absent until the picker was opened, then the last count', () => {
-    expect(pickUpCountLabel(null)).toBeNull();
+    expect(pickUpCountLabel(undefined)).toBeNull();
     expect(pickUpCountLabel(6)).toBe('6 for you');
     expect(pickUpCountLabel(0)).toBe('0 for you');
   });
