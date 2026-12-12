@@ -1,5 +1,5 @@
 /* The Fleet's timeline (FleetTimeline.tsx; Figma 60c 435:46289, light 435:46549). Three columns: the
-   labels, the axis, the links. The component sets the row height, the links' width and the chip's.
+   labels, the axis, the links. The component sets the row height, the links' width and the chip's place.
    A bar's colour is the state of its step: solid for what is under way, 30% of it for the rest. */
 .fleet-tl {
   --fleet-tl-label: 138px;
@@ -190,6 +190,7 @@
 .fleet-tl__chip {
   position: absolute;
   top: 50%;
+  left: calc(100% - var(--fleet-tl-gutter) + var(--fleet-tl-chip-at));
   box-sizing: border-box;
   width: var(--fleet-tl-chip);
   padding: var(--space-2) 0;

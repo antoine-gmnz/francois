@@ -20,7 +20,11 @@ export interface FleetTimelineProps {
   sessions: readonly SessionMeta[];
 }
 
+// Places on the axis, the only inline styles here: each is a moment, known at runtime.
 const percent = (n: number) => `${n * 100}%`;
+const fromLeft = (at: number): CSSProperties => ({ left: percent(at) });
+const fromRight = (at: number): CSSProperties => ({ right: percent(1 - at) });
+const between = (from: number, to: number): CSSProperties => ({ ...fromRight(to), width: percent(to - from) });
 
 export function FleetTimeline({ fleet, cards, sessions }: FleetTimelineProps): JSX.Element {
   const runningSince = useStore((s) => s.runningSince);
@@ -29,7 +33,12 @@ export function FleetTimeline({ fleet, cards, sessions }: FleetTimelineProps): J
   const now = useElapsedClock(tick !== null, tick ?? undefined);
   const { rows, ticks, now: nowLabel, links, done, next } = fleetTimeline({ fleet, cards, sessions, runningSince, waitingSince, now });
   const gutter = linkGutter(links, rows.some((r) => r.kind === 'queued'));
-  const size = { '--fleet-tl-row': `${ROW_HEIGHT}px`, '--fleet-tl-gutter': `${gutter.width}px`, '--fleet-tl-chip': `${CHIP_WIDTH}px` } as CSSProperties;
+  const size = {
+    '--fleet-tl-row': `${ROW_HEIGHT}px`,
+    '--fleet-tl-gutter': `${gutter.width}px`,
+    '--fleet-tl-chip': `${CHIP_WIDTH}px`,
+    '--fleet-tl-chip-at': `${gutter.chip}px`,
+  } as CSSProperties;
 
   return (
     <section className="fleet-tl" aria-label="Timeline" style={size}>
@@ -45,7 +54,7 @@ export function FleetTimeline({ fleet, cards, sessions }: FleetTimelineProps): J
       <div className="fleet-tl__chart">
         <div className="fleet-tl__axis" aria-hidden="true">
           {ticks.map((t) => (
-            <span key={t.at} className="fleet-tl__tick" style={{ left: percent(t.at) }}>
+            <span key={t.at} className="fleet-tl__tick" style={fromLeft(t.at)}>
               {t.label}
             </span>
           ))}
@@ -54,14 +63,14 @@ export function FleetTimeline({ fleet, cards, sessions }: FleetTimelineProps): J
         <div className="fleet-tl__body">
           <div className="fleet-tl__lines" aria-hidden="true">
             {ticks.map((t) => (
-              <i key={t.at} className="fleet-tl__line" style={{ left: percent(t.at) }} />
+              <i key={t.at} className="fleet-tl__line" style={fromLeft(t.at)} />
             ))}
             {nowLabel && <i className="fleet-tl__line fleet-tl__line--now" />}
           </div>
           <div className="fleet-tl__rows">
             <ol className="fleet-tl__list">
               {rows.map((row) => (
-                <Row key={row.key} row={row} gutter={gutter} />
+                <Row key={row.key} row={row} />
               ))}
             </ol>
             {links.length > 0 && <Links links={links} gutter={gutter} rows={rows.length} />}
@@ -72,7 +81,7 @@ export function FleetTimeline({ fleet, cards, sessions }: FleetTimelineProps): J
   );
 }
 
-function Row({ row, gutter }: { row: TimelineRow; gutter: LinkGutter }) {
+function Row({ row }: { row: TimelineRow }) {
   return (
     <li>
       <button type="button" className={`fleet-tl__row fleet-tl__row--${row.kind}`} aria-label={row.label} title={row.label} onClick={() => showCard(row.key)}>
@@ -83,15 +92,11 @@ function Row({ row, gutter }: { row: TimelineRow; gutter: LinkGutter }) {
         </span>
         <span className="fleet-tl__track">
           {row.bars.map((b) => (
-            <i key={b.tone} className={`fleet-tl__bar fleet-tl__bar--${b.tone}`} style={{ right: percent(1 - b.to), width: percent(b.to - b.from) }} />
+            <i key={b.tone} className={`fleet-tl__bar fleet-tl__bar--${b.tone}`} style={between(b.from, b.to)} />
           ))}
           {row.mark && <Mark mark={row.mark} />}
         </span>
-        {row.kind === 'queued' && (
-          <span className="fleet-tl__chip" style={{ right: gutter.width - gutter.chip - CHIP_WIDTH }}>
-            next
-          </span>
-        )}
+        {row.kind === 'queued' && <span className="fleet-tl__chip">next</span>}
       </button>
     </li>
   );
@@ -102,7 +107,7 @@ function Mark({ mark: { at, text } }: { mark: TimelineMark }) {
   if (at === null) return <span className="fleet-tl__mark fleet-tl__mark--undated truncate">{text}</span>;
   const late = at > 0.6;
   return (
-    <span className={late ? 'fleet-tl__mark fleet-tl__mark--late truncate' : 'fleet-tl__mark truncate'} style={late ? { right: percent(1 - at) } : { left: percent(at) }}>
+    <span className={late ? 'fleet-tl__mark fleet-tl__mark--late truncate' : 'fleet-tl__mark truncate'} style={late ? fromRight(at) : fromLeft(at)}>
       {text}
     </span>
   );
