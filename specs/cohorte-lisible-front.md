@@ -71,17 +71,19 @@ lists what the lead decided (CL-7). The drive's full log and the spec open in th
 - **FR-9** `withStages(lines, rows)` is a separate pass after `parseDriveTail`, whose "no line lost" rule
   stands. Cohorte prints two lines per stage — `▶ build · sonnet`, then `✓ build · done ($0.50)` or
   `✗ fix · stopped · …` — which become one row where the stage started (or where it ended, when the
-  start scrolled out): state icon, name, model, then the duration (done, live), `stopped`, or `failed · 3m 05s` + its note.
+  start scrolled out — this amends cohorte-readable FR-2 for matched stages; the end line's cost stays in the tooltip
+  and in Runs): state icon, name, model, then the duration (done, live), `stopped`, or `failed · 3m 05s` + its note.
 - **FR-10** Lines match stages by name and order (longest common subsequence, the latest stage winning a
   tie), among the stages this drive started (`startedAt` ≥ the drive's, 5s slack). An unmatched line
   renders exactly as in the first wave; so does everything when `stages` is absent or empty.
 - **FR-11** `stageRows` reads a `stopped` / `cancelled` stage as stopped — it read as Done.
 - **FR-12** `leadDecisions(feature)`: the decisions taken while the ticket was framed — not a checkpoint
   answer (`cp0`–`cp4`) and not one of a later run (a stage named in `stages[]`, other than the lead's).
-  Cohorte writes an empty `stage` for the lead.
+  Cohorte writes an empty `stage` for the lead (read in the 4.2.0 CLI source, `ui/dist-server/server/flow.js`
+  `decide` / `onAnswered`; no captured document holds one).
 - **FR-13** The CP1 card shows **What the lead decided · N**: question → answer, source as a tag, its
   quote / rationale as tooltip. The tag (`sourceTag`): `spec §5` from `kind` + `ref`; `you, 17:05` when a person
-  took it; else who decided. Kind `none` is no source. More than that scrolls inside the block.
+  took it (`by` `human`, `remote` or `ui` — a relayed answer is still theirs); else who decided. Kind `none` is no source. More than that scrolls inside the block.
 - **FR-14** Compact: `3 decisions taken by the lead` and **Read them** (opens the feature) instead of the list.
 - **FR-15** Each thing once: decisions listed on the CP1 card leave the **Decisions** block; **Runs** folds to
   its heading (`Runs · 3`, click to open) while the readable output already draws a stage — it keeps the costs
@@ -113,7 +115,8 @@ The open row, the unclamped text and the unfolded Runs are component state. Noth
 
 C1–C4 (pending validation). Deviations: C4's left column is a short header (`Channel`) the contract does
 not carry — the question is shown; C3's explanatory sentence under the rows is a note, not copy; DriveControls is not drawn;
-the compact card keeps the note rule and the `yes` hint the mock leaves out.
+the linked compact card of a lead's question shows no
+age (CL-1 FR-6 dates a card by its checkpoint only) where C1 draws `6m`; the compact card keeps the note rule and the `yes` hint the mock leaves out.
 
 ## 9. Acceptance criteria
 

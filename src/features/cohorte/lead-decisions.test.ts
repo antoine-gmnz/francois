@@ -30,7 +30,8 @@ describe('sourceTag (FR-13)', () => {
   });
 
   it('says you, and when, for a person', () => {
-    expect(sourceTag(d({ by: 'human' }), NOW)).toMatch(/^you, .*05/);
+    // `remote` is the person too: an answer given from another process (the page, a relay)
+    for (const by of ['human', 'remote', 'ui']) expect(sourceTag(d({ by }), NOW)).toMatch(/^you, .*05/);
     expect(sourceTag(d({ source: { kind: 'human', ref: null, quote: null } }), NOW)).toMatch(/^you, /);
     expect(sourceTag(d({ by: 'human', at: '' }), NOW)).toBe('you');
   });

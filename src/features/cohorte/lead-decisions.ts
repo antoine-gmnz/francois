@@ -5,7 +5,8 @@ import type { CohorteDecision, CohorteFeature } from '../../../contract/cohorte-
 import { clock, decidedBy } from './feature-detail';
 
 const CHECKPOINT = /^cp\d$/i;
-const PERSON = new Set(['human', 'you']);
+/** Who a person answers as: at the terminal, or through a relay (`remote`) or cohorte's page (`ui`). */
+const PERSON = new Set(['human', 'remote', 'ui']);
 
 /**
  * The decisions taken while the ticket was framed. Cohorte writes the run's stage on each one —
