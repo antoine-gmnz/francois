@@ -1,0 +1,79 @@
+/* cohorte-lisible-front (FRAN-82, CL-7) — "What the lead decided" on the CP1 card (Figma C4 427:45526). */
+
+.lead-decisions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.lead-decisions__title {
+  margin: 0;
+  font: var(--type-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.lead-decisions__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.lead-decisions__row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-12);
+  flex-shrink: 0;
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+}
+.lead-decisions__row .tag {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lead-decisions__text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lead-decisions__q {
+  color: var(--text-muted);
+}
+.lead-decisions__arrow {
+  margin: 0 var(--space-6);
+  color: var(--text-faint);
+}
+.lead-decisions__a {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.lead-decisions__count {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-8);
+  margin: 0;
+  font: var(--type-small);
+  color: var(--text-muted);
+}
+.lead-decisions__read {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: var(--type-small-medium);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.lead-decisions__read:hover {
+  color: var(--text-primary);
+}
+.lead-decisions__read:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--line-strong);
+}

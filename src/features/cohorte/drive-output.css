@@ -68,6 +68,31 @@
   font-weight: 500;
 }
 
+/* stage: state icon · name · model … duration (CL-7, C2 421:45062) */
+.drive-out__line--stage {
+  align-items: center;
+}
+.drive-out__state {
+  flex-shrink: 0;
+}
+.drive-out__note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.drive-out__line--stage .drive-out__at {
+  font: var(--type-mono-small);
+}
+.drive-out__line--live .drive-out__at {
+  color: var(--state-running);
+}
+.drive-out__line--failed .drive-out__at {
+  color: var(--state-danger-text);
+}
+
 /* speaker: a 64px name column, a stable hue per name */
 .drive-out__who {
   flex: 0 0 64px;

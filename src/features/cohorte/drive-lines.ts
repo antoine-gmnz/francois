@@ -86,7 +86,7 @@ export function parseDriveTail(tail: readonly string[]): DriveLine[] {
 export const COMPACT_LINES = 3;
 
 /** The session panel's compact form (CL-6): the last three readable lines. The header is the section's caption there. */
-export function compactLines(lines: readonly DriveLine[], n = COMPACT_LINES): DriveLine[] {
+export function compactLines<L extends { kind: string }>(lines: readonly L[], n = COMPACT_LINES): L[] {
   return lines.filter((l) => l.kind !== 'header').slice(-n);
 }
 

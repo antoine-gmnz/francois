@@ -87,6 +87,20 @@
   text-transform: uppercase;
   color: var(--text-faint);
 }
+.cohorte-block__fold {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.cohorte-block__fold:hover {
+  color: var(--text-secondary);
+}
+.cohorte-block__fold:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
 .cohorte-block__meta {
   margin-left: auto;
   font: var(--type-mono-small);

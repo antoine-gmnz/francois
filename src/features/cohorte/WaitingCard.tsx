@@ -12,7 +12,7 @@ import { githubOpenUrl } from '../../lib/api';
 import { draftKey, useCohorteStore } from '../../lib/cohorteStore';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { Button } from '../../ui/Button';
-import { runRelay, startConfirm } from './actions';
+import { openFeature, runRelay, startConfirm } from './actions';
 import ClampedText from './ClampedText';
 import ConfirmStrip from './ConfirmStrip';
 import Cp4FromJira from './Cp4FromJira';
@@ -20,6 +20,8 @@ import { jiraCp4Takes } from './cp4-jira-card';
 import { useHeldCp4 } from './useHeldCp4';
 import { pendingQuestions } from './agent-output';
 import { cardKey } from './feature-view';
+import LeadDecisions from './LeadDecisions';
+import { leadDecisions } from './lead-decisions';
 import QuestionChoices from './QuestionChoices';
 import { askedBesideChoices, choicesOf, choicesSignature, noteFor, pickOption, picksFor, readQuestions, type Picks } from './question-choices';
 import RunQuestions from './RunQuestions';
@@ -186,6 +188,7 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
           {state.feature.pr}
         </button>
       )}
+      {kind === 'cp1' && <LeadDecisions decisions={leadDecisions(f)} now={now} onRead={compact ? () => openFeature(root, ticket) : undefined} />}
       {takesNote(actions) ? (
         <div className="cohorte-card__answer">
           <textarea

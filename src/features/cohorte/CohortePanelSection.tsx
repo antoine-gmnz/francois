@@ -118,7 +118,7 @@ function LinkedFeature({ root, state, sessionId, now }: { root: string; state: C
               Agent output
               {caption && <span className="cohorte-panel__caption">{caption}</span>}
             </h3>
-            <DriveOutput tail={tail} now={now} compact />
+            <DriveOutput tail={tail} now={now} state={state} compact />
           </section>
         )}
       </SidePanelBody>
