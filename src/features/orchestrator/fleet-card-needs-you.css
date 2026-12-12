@@ -57,6 +57,35 @@
 .fleet-ask .fleet-card__foot {
   padding-top: var(--space-4);
 }
+/* Too narrow for one line: what it wants goes under its name, the diff above the answers. */
+@container fleet-body (max-width: 400px) {
+  .fleet-ask__head,
+  .fleet-ask .fleet-card__foot {
+    flex-wrap: wrap;
+  }
+  .fleet-ask__head .fleet-ask__name {
+    flex: 1;
+  }
+  .fleet-ask__head .fleet__gap {
+    display: none;
+  }
+  .fleet-ask__head .fleet-ask__wants {
+    flex: 1 0 100%;
+    order: 1;
+  }
+  .fleet-ask .diff-stat,
+  .fleet-ask .fleet-card__foot > .fleet-card__note {
+    flex: 1 0 100%;
+  }
+  .fleet-ask .fleet-ask__question {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-8);
+  }
+  .fleet-ask .fleet-ask__question .btn {
+    align-self: flex-end;
+  }
+}
 
 /* ── a question ── */
 .fleet-ask__question {

@@ -9,11 +9,11 @@ import { CardDiff } from './FleetCardWork';
 import { openChild } from './open-child';
 import { useLastSaid } from './useLastSaid';
 
-export const FleetCardDone = memo(function FleetCardDone({ card }: FleetCardProps): JSX.Element {
+export const FleetCardDone = memo(function FleetCardDone({ card, motion }: FleetCardProps): JSX.Element {
   const { child } = card;
   const said = useLastSaid(child);
   return (
-    <FleetCardFrame card={card}>
+    <FleetCardFrame card={card} motion={motion}>
       <FleetCardHead card={card} line={said ?? 'Finished'} />
       {child && (
         <footer className="fleet-card__foot">

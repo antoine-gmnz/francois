@@ -16,11 +16,11 @@ import './fleet-card-active.css';
 
 const NONE: readonly SettledStep[] = [];
 
-export const FleetCardActive = memo(function FleetCardActive({ card }: FleetCardProps): JSX.Element {
+export const FleetCardActive = memo(function FleetCardActive({ card, motion }: FleetCardProps): JSX.Element {
   const { child } = card;
   const steps = useStore((s) => (child ? s.sessionSteps.get(child.id) : undefined));
   return (
-    <FleetCardFrame card={card}>
+    <FleetCardFrame card={card} motion={motion}>
       <FleetCardHead card={card} />
       <StepList settled={steps?.settled ?? NONE} live={activeLine(card, liveStep(steps))} />
       {child && (

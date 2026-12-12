@@ -35,29 +35,31 @@ export function FleetStrip({ fleet, cards, compact }: { fleet: FleetState; cards
         {fleet.paused && <span className="fleet__count fleet__count--paused">paused</span>}
       </div>
       <span className="fleet__gap" />
-      {!compact && (
-        <>
-          <span className="fleet__meter">
-            <span className="fleet__meter-label">Parallel</span>
-            {slots ? (
-              <span className={slots.length > 4 ? 'fleet__slots fleet__slots--many' : 'fleet__slots'} aria-hidden>
-                {slots.map((busy, i) => (
-                  <i key={i} className={busy ? 'fleet__slot fleet__slot--busy' : 'fleet__slot'} />
-                ))}
-              </span>
-            ) : (
-              <Meter fraction={parallel.fraction} width={36} className="fleet__bar fleet__bar--running" />
-            )}
-            <span className="fleet__meter-value">{parallel.text}</span>
-          </span>
-          <span className="fleet__meter" title={tokens.title ?? undefined}>
-            <span className="fleet__meter-label">Tokens</span>
-            <Meter fraction={tokens.fraction} width={36} className="fleet__bar" />
-            <span className="fleet__meter-value">{tokens.text}</span>
-          </span>
-        </>
-      )}
-      <FleetLimits fleet={fleet} />
+      <div className="fleet__meters">
+        {!compact && (
+          <>
+            <span className="fleet__meter">
+              <span className="fleet__meter-label">Parallel</span>
+              {slots ? (
+                <span className={slots.length > 4 ? 'fleet__slots fleet__slots--many' : 'fleet__slots'} aria-hidden>
+                  {slots.map((busy, i) => (
+                    <i key={i} className={busy ? 'fleet__slot fleet__slot--busy' : 'fleet__slot'} />
+                  ))}
+                </span>
+              ) : (
+                <Meter fraction={parallel.fraction} width={36} className="fleet__bar fleet__bar--running" />
+              )}
+              <span className="fleet__meter-value">{parallel.text}</span>
+            </span>
+            <span className="fleet__meter" title={tokens.title ?? undefined}>
+              <span className="fleet__meter-label">Tokens</span>
+              <Meter fraction={tokens.fraction} width={36} className="fleet__bar" />
+              <span className="fleet__meter-value">{tokens.text}</span>
+            </span>
+          </>
+        )}
+        <FleetLimits fleet={fleet} />
+      </div>
     </div>
   );
 }

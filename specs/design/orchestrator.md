@@ -89,7 +89,9 @@ Stop all / Start now as needed.
 
 The Conductor is fixed at 452px and the Fleet takes the rest. Below 1120px the session panel stays
 closed. Below 840px the Fleet cards drop their diff and context figures and the meter strip keeps
-only the counts and Limits. The card columns become one when the pane's content is under 520px.
+only the counts and Limits. The card columns become one when the pane's content is under 520px; under 400px a
+needs-you card stacks what it wants, its diff and its answers. Nothing is cut mid-word or overflows
+from 760px of pane up.
 
 ## Data shown
 
@@ -105,5 +107,10 @@ line from the tail of its transcript.
   orchestrator** (62); in 61 the strong action is the violet **Approve & spawn**.
 - The mocks' step 5 (`orbit-web`, outside scope) and the `plan` mode chip are illustrative
   errors. The gate refuses the first, and the chip shows `default`.
+- Fleet motion: a step that starts to wait rises under a violet pulse, one that finishes pulses
+  green, a queued one that starts rises under a cyan one; `--dur-base`, `--ease-calm`, and nothing
+  moves under *reduce motion*.
+- Fleet keys: the arrows, Home and End walk the timeline's rows and the cards, Enter opens the
+  session, and a card that moves keeps the focus.
 - Copy is in English. Font weight is capped at 600. Every control is keyboard-reachable, and
   Approve is `⌘⏎` when the card or plan has focus.

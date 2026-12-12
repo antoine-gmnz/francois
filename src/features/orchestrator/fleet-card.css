@@ -12,7 +12,12 @@
   border-radius: var(--radius-8);
   background: var(--bg-card);
 }
-/* Focused by a jump from the Conductor or the timeline. */
+/* A jump, or the arrows, brings it into view with its ring and some air. */
+.fleet-card,
+.fleet-done {
+  position: relative;
+  scroll-margin: var(--space-12);
+}
 .fleet-card:focus {
   outline: none;
 }
@@ -115,6 +120,12 @@
 .fleet-card__foot .btn {
   flex-shrink: 0;
 }
+/* The number of files is the first to go, whole: it wraps under the line rather than leave `· …`. */
+.fleet-card__foot .diff-stat {
+  flex-wrap: wrap;
+  height: 14px;
+  overflow: hidden;
+}
 .fleet-card__note {
   min-width: 0;
   color: var(--text-faint);
@@ -128,6 +139,45 @@
   color: var(--text-faint);
   font: var(--type-mono-small);
   white-space: nowrap;
+}
+
+/* ── motion: what a step just did (fleet-motion.ts) ──
+   One tint in the colour of its new state fades in and out over the card, which also rises into its
+   new place when it waits on you or starts. The global reduced-motion rule (styles.css) cuts both:
+   the card is then simply there. */
+[class*='fleet-card--in-']::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: var(--fleet-card-in);
+  opacity: 0;
+  pointer-events: none;
+  animation: fleet-pulse calc(3 * var(--dur-base)) var(--ease-calm);
+}
+.fleet-card--in-attention {
+  --fleet-card-in: var(--tint-attention-strong);
+  --fleet-card-rise: 12px;
+  animation: fleet-rise var(--dur-base) var(--ease-calm);
+}
+.fleet-card--in-start {
+  --fleet-card-in: var(--tint-running);
+  --fleet-card-rise: 4px;
+  animation: fleet-rise var(--dur-base) var(--ease-calm);
+}
+.fleet-card--in-done {
+  --fleet-card-in: var(--tint-success);
+}
+@keyframes fleet-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--fleet-card-rise));
+  }
+}
+@keyframes fleet-pulse {
+  35% {
+    opacity: 1;
+  }
 }
 
 /* Below 840px of window: no diff, no context. */

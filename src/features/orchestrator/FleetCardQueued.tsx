@@ -19,11 +19,11 @@ export interface FleetCardQueuedProps extends FleetCardProps {
 }
 
 export const FleetCardQueued = memo(
-  function FleetCardQueued({ card, orchestratorId, wait }: FleetCardQueuedProps): JSX.Element {
+  function FleetCardQueued({ card, motion, orchestratorId, wait }: FleetCardQueuedProps): JSX.Element {
     const { pending, error, run } = useStepCommand(orchestratorId, card.key);
     const waits = wait.deps.length > 0;
     return (
-      <FleetCardFrame card={card}>
+      <FleetCardFrame card={card} motion={motion}>
         <FleetCardHead card={card} />
         {wait.note && waits && <div className={wait.blocked ? 'fleet-wait__note fleet-wait__note--blocked' : 'fleet-wait__note'}>{wait.note}</div>}
         {error && <div className="fleet__error">{error}</div>}

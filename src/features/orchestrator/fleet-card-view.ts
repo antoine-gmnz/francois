@@ -10,6 +10,7 @@ import { askLine } from '../../lib/ask-line';
 import { deepEqual } from '../../lib/deep-equal';
 import { fleetCardKind, stepDeadDeps, type FleetAsk, type FleetCard, type FleetCardKind } from '../../lib/fleet-cards';
 import type { RunningStep } from '../../lib/session-steps';
+import type { FleetMotion } from './fleet-motion';
 import type { StateKind } from '../../ui/state-kind';
 import { stepWhere } from './fleet-view';
 
@@ -46,11 +47,13 @@ export function sameCard(a: FleetCard, b: FleetCard): boolean {
 
 export interface FleetCardProps {
   card: FleetCard;
+  /** What the step just did, while its animation plays. */
+  motion?: FleetMotion | null;
 }
 
 /** `memo`'s comparison for a card: one session's stream re-renders that session's card only. */
 export function sameCardProps(a: FleetCardProps, b: FleetCardProps): boolean {
-  return sameCard(a.card, b.card);
+  return sameCard(a.card, b.card) && (a.motion ?? null) === (b.motion ?? null);
 }
 
 // ---------- state and clock ----------
@@ -66,6 +69,12 @@ const STATE: Record<FleetCardKind, StateKind> = {
 /** The state glyph of a card, badged on its tile. */
 export function cardStateKind(card: { kind: FleetCardKind; ask: FleetAsk | null }): StateKind {
   return card.kind === 'needsYou' && card.ask === 'question' ? 'question' : STATE[card.kind];
+}
+
+/** The same, in the words of the strip, for a reader that sees no glyph. */
+export function cardStateWords(card: { kind: FleetCardKind }): string {
+  if (card.kind === 'needsYou') return 'needs you';
+  return card.kind === 'active' ? 'running' : card.kind;
 }
 
 /**

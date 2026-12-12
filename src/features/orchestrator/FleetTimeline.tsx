@@ -3,7 +3,7 @@
 // all of it; this paints it. The axis and its lines are drawn apart from the rows, which alone scroll
 // past 8 steps (60d 439:46659): the links are in there with them, so each stays on its rows.
 
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import type { SessionMeta } from '../../../contract/common';
 import type { FleetState } from '../../../contract/orchestrator';
 import type { FleetCard } from '../../lib/fleet-cards';
@@ -13,6 +13,7 @@ import { StateIcon } from '../../ui/StateIcon';
 import { isLargeFleet, liveWindowStart, TIMELINE_ROWS } from './fleet-large';
 import { fleetTimeline, timelineTick, type TimelineLink, type TimelineMark, type TimelineRow } from './fleet-timeline';
 import { CHIP_WIDTH, linkGutter, linkPath, ROW_HEIGHT, type LinkGutter } from './fleet-timeline-links';
+import type { FleetMotion } from './fleet-motion';
 import { useTimelineScroll } from './useTimelineScroll';
 import './fleet-timeline.css';
 
@@ -22,6 +23,8 @@ export interface FleetTimelineProps {
   sessions: readonly SessionMeta[];
   /** A click on a step's row. */
   onPick: (stepKey: string) => void;
+  /** What a step just did, while its animation plays. */
+  motionOf?: (stepKey: string) => FleetMotion | null;
 }
 
 // Places on the axis, the only inline styles here: each is a moment, known at runtime.
@@ -30,7 +33,7 @@ const fromLeft = (at: number): CSSProperties => ({ left: percent(at) });
 const fromRight = (at: number): CSSProperties => ({ right: percent(1 - at) });
 const between = (from: number, to: number): CSSProperties => ({ ...fromRight(to), width: percent(to - from) });
 
-export function FleetTimeline({ fleet, cards, sessions, onPick }: FleetTimelineProps): JSX.Element {
+export function FleetTimeline({ fleet, cards, sessions, onPick, motionOf }: FleetTimelineProps): JSX.Element {
   const runningSince = useStore((s) => s.runningSince);
   const waitingSince = useStore((s) => s.waitingSince);
   const tick = timelineTick(cards);
@@ -38,6 +41,9 @@ export function FleetTimeline({ fleet, cards, sessions, onPick }: FleetTimelineP
   const { rows, ticks, now: nowLabel, links, done, next } = fleetTimeline({ fleet, cards, sessions, runningSince, waitingSince, now });
   const gutter = linkGutter(links, rows.some((r) => r.kind === 'queued'));
   const large = isLargeFleet(cards);
+  // One stop for Tab, the arrows do the rest: the last row they were on, else the first live one.
+  const [visited, setVisited] = useState<string | null>(null);
+  const stop = rows.find((r) => r.key === visited) ?? rows[liveWindowStart(cards) ?? 0];
   const scroll = useTimelineScroll(fleet.orchestratorId, large ? liveWindowStart(cards) : 0);
   const size = {
     '--fleet-tl-row': `${ROW_HEIGHT}px`,
@@ -62,7 +68,7 @@ export function FleetTimeline({ fleet, cards, sessions, onPick }: FleetTimelineP
         <div className="fleet-tl__axis" aria-hidden="true">
           {ticks.map((t) => (
             <span key={t.at} className="fleet-tl__tick" style={fromLeft(t.at)}>
-              {t.label}
+              {t.label && <span>{t.label}</span>}
             </span>
           ))}
           {nowLabel && <span className="fleet-tl__tick fleet-tl__tick--now">{nowLabel}</span>}
@@ -78,7 +84,7 @@ export function FleetTimeline({ fleet, cards, sessions, onPick }: FleetTimelineP
             <div className="fleet-tl__sheet">
               <ol className="fleet-tl__list">
                 {rows.map((row) => (
-                  <Row key={row.key} row={row} onPick={onPick} />
+                  <Row key={row.key} row={row} landed={motionOf?.(row.key) === 'done'} tabStop={row === stop} onPick={onPick} onVisit={setVisited} />
                 ))}
               </ol>
               {links.length > 0 && <Links links={links} gutter={gutter} rows={rows.length} />}
@@ -90,10 +96,29 @@ export function FleetTimeline({ fleet, cards, sessions, onPick }: FleetTimelineP
   );
 }
 
-function Row({ row, onPick }: { row: TimelineRow; onPick: (stepKey: string) => void }) {
+interface RowProps {
+  row: TimelineRow;
+  /** It has just finished: its bar settles from solid green. */
+  landed: boolean;
+  tabStop: boolean;
+  onPick: (stepKey: string) => void;
+  onVisit: (stepKey: string) => void;
+}
+
+function Row({ row, landed, tabStop, onPick, onVisit }: RowProps) {
+  const name = `fleet-tl__row fleet-tl__row--${row.kind}`;
   return (
     <li>
-      <button type="button" className={`fleet-tl__row fleet-tl__row--${row.kind}`} aria-label={row.label} title={row.label} onClick={() => onPick(row.key)}>
+      <button
+        type="button"
+        data-step={row.key}
+        className={landed ? `${name} fleet-tl__row--landed` : name}
+        tabIndex={tabStop ? 0 : -1}
+        aria-label={row.label}
+        title={row.label}
+        onClick={() => onPick(row.key)}
+        onFocus={() => onVisit(row.key)}
+      >
         <span className="fleet-tl__label">
           <span className="fleet-tl__number">{row.number}</span>
           <StateIcon kind={row.icon} size={13} />

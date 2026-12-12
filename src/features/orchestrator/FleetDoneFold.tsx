@@ -18,12 +18,14 @@ export interface FleetDoneFoldProps {
   onToggle: () => void;
   /** The DOM id of what it unfolds. */
   controls: string;
+  /** One of its steps has just finished. */
+  landed?: boolean;
 }
 
-export function FleetDoneFold({ cards, open, onToggle, controls }: FleetDoneFoldProps): JSX.Element {
+export function FleetDoneFold({ cards, open, onToggle, controls, landed = false }: FleetDoneFoldProps): JSX.Element {
   const names = cards.map((c) => c.step.step.name).join(' · ');
   return (
-    <button type="button" className={open ? 'fleet-done fleet-done--open' : 'fleet-done'} aria-expanded={open} aria-controls={open ? controls : undefined} onClick={onToggle}>
+    <button type="button" className={`fleet-done${open ? ' fleet-done--open' : ''}${landed ? ' fleet-card--in-done' : ''}`} aria-expanded={open} aria-controls={open ? controls : undefined} onClick={onToggle}>
       <StateIcon kind="done" size={14} />
       <span className="fleet-done__count">{cards.length} done</span>
       <span className="fleet-done__names truncate" title={names}>

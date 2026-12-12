@@ -39,6 +39,12 @@
   overflow-y: auto;
   container: fleet-body / inline-size;
 }
+/* The column at its narrowest (orchestrator-session.css hides it under 760px of pane). */
+@container (max-width: 860px) {
+  .fleet__body {
+    padding: var(--space-16) var(--space-12);
+  }
+}
 .fleet__body > * {
   flex-shrink: 0;
 }

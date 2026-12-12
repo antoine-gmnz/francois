@@ -18,7 +18,7 @@ import { CardDiff } from './FleetCardWork';
 import { openChild } from './open-child';
 import './fleet-card-needs-you.css';
 
-export const FleetCardNeedsYou = memo(function FleetCardNeedsYou({ card }: FleetCardProps): JSX.Element {
+export const FleetCardNeedsYou = memo(function FleetCardNeedsYou({ card, motion }: FleetCardProps): JSX.Element {
   const { child, ask } = card;
   const { name, task } = card.step.step;
   const parked = useStore((s) => (child && ask === 'approval' ? s.pendingAsk.get(child.id) : undefined));
@@ -26,7 +26,7 @@ export const FleetCardNeedsYou = memo(function FleetCardNeedsYou({ card }: Fleet
   const agents = useStore((s) => (child ? (s.derived.get(child.id)?.runningAgentCount ?? 0) : 0));
   const wants = ask === 'question' ? 'asks you a question' : parked ? askTitle(parked.ask) : 'waits on an approval';
   return (
-    <FleetCardFrame card={card}>
+    <FleetCardFrame card={card} motion={motion}>
       <CardTile card={card} />
       <div className="fleet-ask">
         <header className="fleet-ask__head" title={cardTitle(card)}>

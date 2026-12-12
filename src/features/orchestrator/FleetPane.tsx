@@ -6,7 +6,7 @@
 // Composition only. Each kind is drawn by its own FleetCard*.tsx, which reads its child's live lines
 // from the sessions store and re-renders for that child alone. Nothing here merges anything.
 
-import { useId, useMemo, useRef } from 'react';
+import { useId, useMemo, useRef, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { SessionId, SessionMeta } from '../../../contract/common';
 import type { FleetState } from '../../../contract/orchestrator';
@@ -14,7 +14,9 @@ import { fleetCardDomId, fleetCards, type FleetCard } from '../../lib/fleet-card
 import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { useStore } from '../../lib/store';
 import { fleetCardGroups, queuedWait } from './fleet-card-view';
+import { onFleetKey } from './fleet-keys';
 import { isLargeFleet } from './fleet-large';
+import type { FleetMotion } from './fleet-motion';
 import { FleetCardActive } from './FleetCardActive';
 import { FleetCardDone } from './FleetCardDone';
 import { FleetCardFailed } from './FleetCardFailed';
@@ -23,6 +25,9 @@ import { FleetCardQueued } from './FleetCardQueued';
 import { FleetDoneFold } from './FleetDoneFold';
 import { FleetStrip } from './FleetStrip';
 import { FleetTimeline } from './FleetTimeline';
+import { openChild } from './open-child';
+import { useFleetFocus } from './useFleetFocus';
+import { useFleetMotion } from './useFleetMotion';
 import './fleet.css';
 
 export interface FleetPaneProps {
@@ -37,6 +42,9 @@ export function FleetPane({ orchestratorId, compact = false }: FleetPaneProps) {
   const doneOpen = useOrchestratorStore((s) => s.fleetViews[orchestratorId]?.doneOpen ?? false);
   const cards = useMemo(() => fleetCards(fleet, sessions), [fleet, sessions]);
   const pane = useRef<HTMLElement>(null);
+  const motionOf = useFleetMotion(cards);
+  const folded = useMemo(() => new Set(isLargeFleet(cards) && !doneOpen ? cards.filter((c) => c.kind === 'done').map((c) => fleetCardDomId(c.key)) : []), [cards, doneOpen]);
+  useFleetFocus(pane, folded);
 
   const setDoneOpen = (open: boolean) => useOrchestratorStore.getState().setFleetView(orchestratorId, { doneOpen: open });
 
@@ -50,13 +58,19 @@ export function FleetPane({ orchestratorId, compact = false }: FleetPaneProps) {
     card?.focus({ preventScroll: true });
   };
 
+  const openStep = (stepKey: string): boolean => {
+    const child = cards.find((c) => c.key === stepKey)?.child;
+    if (child) openChild(child.id);
+    return !!child;
+  };
+
   return (
-    <section ref={pane} className={compact ? 'fleet fleet--compact' : 'fleet'} aria-label="Fleet">
+    <section ref={pane} onKeyDown={(e: KeyboardEvent<HTMLElement>) => onFleetKey(e.nativeEvent, e.currentTarget, openStep)} className={compact ? 'fleet fleet--compact' : 'fleet'} aria-label="Fleet">
       {fleet && <FleetStrip fleet={fleet} cards={cards} compact={compact} />}
       <div className="fleet__body scz">
-        {fleet && cards.length > 0 && <FleetTimeline fleet={fleet} cards={cards} sessions={sessions} onPick={showCard} />}
+        {fleet && cards.length > 0 && <FleetTimeline fleet={fleet} cards={cards} sessions={sessions} motionOf={motionOf} onPick={showCard} />}
         {fleet && cards.length > 0 ? (
-          <FleetCards fleet={fleet} cards={cards} sessions={sessions} doneOpen={doneOpen} onToggleDone={() => setDoneOpen(!doneOpen)} />
+          <FleetCards fleet={fleet} cards={cards} sessions={sessions} motionOf={motionOf} doneOpen={doneOpen} onToggleDone={() => setDoneOpen(!doneOpen)} />
         ) : (
           <div className="fleet__empty">No sessions yet — the orchestrator will propose a plan.</div>
         )}
@@ -72,9 +86,13 @@ export interface FleetCardsProps {
   /** Past 8 steps: the finished cards are shown under their line. */
   doneOpen: boolean;
   onToggleDone: () => void;
+  /** What a step just did, while its animation plays. */
+  motionOf?: (stepKey: string) => FleetMotion | null;
 }
 
-export function FleetCards({ fleet, cards, sessions, doneOpen, onToggleDone }: FleetCardsProps): JSX.Element {
+const still = () => null;
+
+export function FleetCards({ fleet, cards, sessions, doneOpen, onToggleDone, motionOf = still }: FleetCardsProps): JSX.Element {
   const { needsYou, active, pending, done } = fleetCardGroups(cards);
   const folds = isLargeFleet(cards) && done.length > 0;
   const doneId = useId();
@@ -82,15 +100,15 @@ export function FleetCards({ fleet, cards, sessions, doneOpen, onToggleDone }: F
   const draw = (card: FleetCard): JSX.Element => {
     switch (card.kind) {
       case 'needsYou':
-        return <FleetCardNeedsYou key={card.key} card={card} />;
+        return <FleetCardNeedsYou key={card.key} card={card} motion={motionOf(card.key)} />;
       case 'active':
-        return <FleetCardActive key={card.key} card={card} />;
+        return <FleetCardActive key={card.key} card={card} motion={motionOf(card.key)} />;
       case 'failed':
-        return <FleetCardFailed key={card.key} card={card} orchestratorId={fleet.orchestratorId} />;
+        return <FleetCardFailed key={card.key} card={card} motion={motionOf(card.key)} orchestratorId={fleet.orchestratorId} />;
       case 'queued':
-        return <FleetCardQueued key={card.key} card={card} orchestratorId={fleet.orchestratorId} wait={queuedWait(card.step, fleet, sessions)} />;
+        return <FleetCardQueued key={card.key} card={card} motion={motionOf(card.key)} orchestratorId={fleet.orchestratorId} wait={queuedWait(card.step, fleet, sessions)} />;
       case 'done':
-        return <FleetCardDone key={card.key} card={card} />;
+        return <FleetCardDone key={card.key} card={card} motion={motionOf(card.key)} />;
     }
   };
   return (
@@ -103,7 +121,7 @@ export function FleetCards({ fleet, cards, sessions, doneOpen, onToggleDone }: F
           {!folds && done.map(draw)}
         </div>
       )}
-      {folds && <FleetDoneFold cards={done} open={doneOpen} onToggle={onToggleDone} controls={doneId} />}
+      {folds && <FleetDoneFold cards={done} open={doneOpen} onToggle={onToggleDone} controls={doneId} landed={done.some((c) => motionOf(c.key) === 'done')} />}
       {folds && doneOpen && (
         <div id={doneId} className="fleet__grid">
           {done.map(draw)}

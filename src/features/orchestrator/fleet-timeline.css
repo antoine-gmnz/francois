@@ -1,7 +1,9 @@
 /* The Fleet's timeline (FleetTimeline.tsx; Figma 60c 435:46289, light 435:46549). Three columns: the
    labels, the axis, the links. The component sets the row height, the links' width and the chip's place.
-   A bar's colour is the state of its step: solid for what is under way, 30% of it for the rest. */
+   A bar's colour is the state of its step: solid for what is under way; for the rest 30% of it, as in
+   the mock, inside an edge strong enough to tell the bar from the card (3:1 at least, both themes). */
 .fleet-tl {
+  --fleet-tl-edge: 62%;
   --fleet-tl-label: 138px;
   display: flex;
   flex-direction: column;
@@ -11,6 +13,9 @@
   border: 1px solid var(--line-subtle);
   border-radius: var(--radius-8);
   background: var(--bg-card);
+}
+:root[data-theme='light'] .fleet-tl {
+  --fleet-tl-edge: 80%;
 }
 .fleet-tl__head {
   display: flex;
@@ -46,6 +51,19 @@
   color: var(--text-faint);
   font: var(--type-mono-small);
   white-space: nowrap;
+}
+/* A label runs up to the one of "now", which is centred on the end of the axis. One that does not fit
+   whole wraps under the line and is not seen: never cut, never covered. */
+.fleet-tl__tick:not(.fleet-tl__tick--now) {
+  right: 4ch;
+  display: flex;
+  flex-wrap: wrap;
+  height: 14px;
+  overflow: hidden;
+}
+.fleet-tl__tick:not(.fleet-tl__tick--now)::before {
+  content: '';
+  height: 14px;
 }
 .fleet-tl__tick--now {
   left: 100%;
@@ -146,12 +164,14 @@
   bottom: 0;
   min-width: 3px;
   border-radius: var(--radius-3);
-  background: var(--state-running);
+  --fleet-tl-tone: var(--state-running);
+  background: var(--fleet-tl-tone);
 }
 .fleet-tl__bar--session,
 .fleet-tl__bar--done,
 .fleet-tl__bar--failed {
-  opacity: 0.3;
+  background: color-mix(in srgb, var(--fleet-tl-tone) 30%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fleet-tl-tone) var(--fleet-tl-edge), transparent);
 }
 .fleet-tl__bar--session:not(:last-child) {
   min-width: 0;
@@ -159,13 +179,28 @@
   background-clip: padding-box;
 }
 .fleet-tl__bar--waiting {
-  background: var(--state-attention);
+  --fleet-tl-tone: var(--state-attention);
 }
 .fleet-tl__bar--done {
-  background: var(--state-success);
+  --fleet-tl-tone: var(--state-success);
 }
 .fleet-tl__bar--failed {
-  background: var(--state-danger);
+  --fleet-tl-tone: var(--state-danger);
+}
+/* It has just finished: solid green, then pale like the others. */
+.fleet-tl__row--landed .fleet-tl__bar--done::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--fleet-tl-tone);
+  opacity: 0;
+  animation: fleet-tl-land calc(3 * var(--dur-base)) var(--ease-calm);
+}
+@keyframes fleet-tl-land {
+  from {
+    opacity: 1;
+  }
 }
 /* Words where there is no bar: a line at their moment, then the text (Figma 60d "did not start").
    The box runs from that moment to the far end of the axis, so a long text is cut, not spilled. */
@@ -234,7 +269,19 @@
   }
 }
 @container fleet-body (max-width: 400px) {
+  .fleet-tl {
+    padding: var(--space-10);
+  }
   .fleet-tl__tick:not(:first-child, .fleet-tl__tick--now) {
     display: none;
+  }
+  /* No room right of most moments: the words alone, from the start of the axis. */
+  .fleet-tl__mark {
+    right: auto !important;
+    left: 0 !important;
+    max-width: calc(100% + 19px);
+    padding: 0 var(--space-3) 0 0;
+    border: 0;
+    background: var(--bg-card);
   }
 }

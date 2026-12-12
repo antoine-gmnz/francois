@@ -14,12 +14,12 @@ export interface FleetCardFailedProps extends FleetCardProps {
 }
 
 export const FleetCardFailed = memo(
-  function FleetCardFailed({ card, orchestratorId }: FleetCardFailedProps): JSX.Element {
+  function FleetCardFailed({ card, motion, orchestratorId }: FleetCardFailedProps): JSX.Element {
     const { pending, error, run } = useStepCommand(orchestratorId, card.key);
     const { child } = card;
     const { branch, projectName } = card.step.step;
     return (
-      <FleetCardFrame card={card}>
+      <FleetCardFrame card={card} motion={motion}>
         <FleetCardHead card={card} line={failedLine(card)} />
         {error && <div className="fleet__error">{error}</div>}
         <footer className="fleet-card__foot">

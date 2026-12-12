@@ -1,14 +1,27 @@
 /* ── the meter strip (331:30941) ── */
 .fleet__strip {
+  position: relative;
   display: flex;
   align-items: center;
-  /* Wrap rather than clip: the counts, both meters and Limits overrun ~600px of column. */
+  /* Wrap rather than clip: the counts, both meters and Limits overrun ~700px of column. */
   flex-wrap: wrap;
   gap: var(--space-8) var(--space-16);
   flex-shrink: 0;
   min-width: 0;
   padding: var(--space-12) var(--space-24);
   border-bottom: 1px solid var(--line-subtle);
+}
+.fleet__meters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-16);
+  min-width: 0;
+}
+@container (max-width: 860px) {
+  .fleet__strip {
+    padding: var(--space-12);
+  }
 }
 .fleet__counts {
   display: flex;

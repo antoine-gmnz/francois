@@ -545,7 +545,7 @@ The full brief will be authored to `specs/design/orchestrator.md` on freeze.
     session, the busy ones cyan, with `a / b`; past 8 it is a bar. Then *Tokens used / budget* and
     **Limits** (FR-27), which the mock leaves out.
   - **Order**: needs you, running, failed and queued together, then done; plan order inside each.
-    Two columns, one when the pane is narrow. A needs-you card takes the full width. The timeline
+    Two columns, one when the pane is narrow (FV-7). A needs-you card takes the full width. The timeline
     (FV-4) goes above every card.
   - **Every card** has the project tile with the state badged on it, the provider mark, the name,
     the subagent dots, the clock, and one line under them: the step's task, unless noted below. Its
@@ -602,6 +602,23 @@ The full brief will be authored to `specs/design/orchestrator.md` on freeze.
     - A click in the timeline on a folded step unfolds the line, then goes to the card.
     - Both choices, unfolded and scrolled, are per orchestrator and last as long as its session is in
       the list (`orchestratorStore.fleetViews`). Nothing is persisted.
+  - **Finish** (FV-7, FRAN-91):
+    - *Width.* The cards are on one column when the pane's content is under 520px, where two would
+      not fit. Under 400px, what a needs-you card wants goes under its name and its diff above its
+      answers. A label or a file count that does not fit whole is left out, never cut. Below 840px of
+      window: no diff (the fold's total included), no context, counts and Limits only in the strip.
+      The column is hidden under 760px of pane.
+    - *Keyboard.* Two lists, the timeline's rows (one Tab stop) and the cards with the *N done* line.
+      The arrows, Home and End walk them. Enter opens the session; on a step without one it does
+      what a click does. On a row, Space goes to the card, like a click. These keys never reach the
+      roster. A card that moves keeps the focus, the *Allow* just pressed included: it goes to the
+      step's new card, to the *N done* line if it was folded, or to the next card if it was dropped.
+    - *Motion*, on `--dur-base` and `--ease-calm` (`fleet-motion.ts`): a step that starts to wait
+      rises into place under one violet pulse; one that finishes pulses green, on its card or on the
+      *N done* line, and its bar settles from solid green; a queued one that starts rises under a
+      cyan pulse. Nothing plays on mount. With *reduce motion* the same changes happen at once.
+    - *Contrast.* The pale bars keep the mock's 30% fill inside a 1px edge of the same colour, at 3:1
+      or more on the card in both themes: the fill alone is under 2:1.
 - **Colour is state only**: cyan = active, violet = needs you (the plan card included), green =
   done, dashed neutral = queued. The plan card is anchored in place of the Bash tool row whose
   output names its `requestId`. If no row matches, it is pinned above the composer.
