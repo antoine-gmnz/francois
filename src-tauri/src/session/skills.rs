@@ -301,13 +301,10 @@ pub fn skills_list(
     engine: State<'_, Engine>,
     session_id: String,
 ) -> IpcResult<Vec<SkillInfo>> {
-    if engine.with_session(&session_id, |s| s.agent_runtime == AgentRuntime::Codex) == Some(true) {
-        return match crate::session::codex_resources::dispatch(
-            &app,
-            &engine,
-            &session_id,
-            ResourceRequest::SkillsList,
-        ) {
+    if let Some(native) = adapter::session_adapter(&engine, &session_id)
+        .and_then(|a| a.resource(&app, &engine, &session_id, ResourceRequest::SkillsList))
+    {
+        return match native {
             Ok(value) => match serde_json::from_value(value) {
                 Ok(rows) => ok(rows),
                 Err(_) => err(
@@ -342,13 +339,15 @@ pub fn skills_install(
     session_id: String,
     name: String,
 ) -> IpcResult<Option<()>> {
-    if engine.with_session(&session_id, |s| s.agent_runtime == AgentRuntime::Codex) == Some(true) {
-        return match crate::session::codex_resources::dispatch(
+    if let Some(native) = adapter::session_adapter(&engine, &session_id).and_then(|a| {
+        a.resource(
             &app,
             &engine,
             &session_id,
-            ResourceRequest::SkillEnable(name),
-        ) {
+            ResourceRequest::SkillEnable(name.clone()),
+        )
+    }) {
+        return match native {
             Ok(_) => {
                 let _ = app.emit(
                     "francois://skills/event",
@@ -474,13 +473,14 @@ pub fn skills_run(
     let Some(cwd) = engine.with_session(&session_id, |s| s.cwd.clone()) else {
         return err(ErrorCode::SessionNotFound, "no such session");
     };
-    let text = if agent_runtime == AgentRuntime::Codex {
-        let rows = match crate::session::codex_resources::dispatch(
-            &app,
-            &engine,
-            &session_id,
-            ResourceRequest::SkillsList,
-        ) {
+    let native = adapter::adapter_for(agent_runtime).resource(
+        &app,
+        &engine,
+        &session_id,
+        ResourceRequest::SkillsList,
+    );
+    let text = if let Some(native) = native {
+        let rows = match native {
             Ok(value) => value.as_array().cloned().unwrap_or_default(),
             Err(error) => return error.into(),
         };

@@ -512,17 +512,10 @@ pub fn resolve_model_display_from_catalog(catalog: &[ModelInfo], model_id: &str)
 pub fn resolve_model_display(app: &AppHandle, account_id: &str, model_id: &str) -> (String, u64) {
     let kind = crate::account::kind_of(app, account_id);
     let (runtime, _protocol) = AgentRuntime::from_account_kind(kind);
-    if runtime == AgentRuntime::ClaudeCode {
-        return (fallback_label(model_id), fallback_context(model_id));
+    match adapter_for(runtime).display_models(app, account_id) {
+        Some(catalog) => resolve_model_display_from_catalog(&catalog, model_id),
+        None => (fallback_label(model_id), fallback_context(model_id)),
     }
-    let catalog = if runtime == AgentRuntime::Codex {
-        catalog_for_account(app, Some(account_id), false)
-            .map(|catalog| catalog.models)
-            .unwrap_or_default()
-    } else {
-        adapter_for(runtime).models(app, account_id)
-    };
-    resolve_model_display_from_catalog(&catalog, model_id)
 }
 
 pub fn humanize(id: &str) -> String {
@@ -588,6 +581,25 @@ pub struct ModelCatalog {
 
 pub(crate) use super::adapter::codex::models::valid_effort as valid_catalog_effort;
 
+/// `SessionAdapter::model_catalog`'s default: the adapter's `models()` list,
+/// unverified.
+pub(crate) fn unverified_catalog(
+    runtime: AgentRuntime,
+    account_id: &str,
+    models: Vec<ModelInfo>,
+) -> ModelCatalog {
+    ModelCatalog {
+        account_id: account_id.to_owned(),
+        agent_runtime: runtime,
+        default_model_id: models.first().map(|m| m.id.clone()),
+        models,
+        source: "legacy-adapter".into(),
+        freshness: "unverified".into(),
+        fetched_at: None,
+        warning: None,
+    }
+}
+
 fn resolve_catalog_account<'a>(
     account_id: Option<&'a str>,
     known: &std::collections::HashSet<String>,
@@ -620,20 +632,7 @@ pub(crate) fn catalog_for_account(
     // retired error rather than an empty "unverified" catalogue.
     let (kind, _) = crate::account::execution_account(app, id)?;
     let runtime = AgentRuntime::from_account_kind(kind).0;
-    if runtime == AgentRuntime::Codex {
-        return super::adapter::codex::model_catalog(app, id, refresh);
-    }
-    let models = adapter_for(runtime).models(app, id);
-    Ok(ModelCatalog {
-        account_id: id.to_owned(),
-        agent_runtime: runtime,
-        default_model_id: models.first().map(|m| m.id.clone()),
-        models,
-        source: "legacy-adapter".into(),
-        freshness: "unverified".into(),
-        fetched_at: None,
-        warning: None,
-    })
+    adapter_for(runtime).model_catalog(app, id, refresh)
 }
 
 /// Capture the complete JSON object so malformed optional values reach the

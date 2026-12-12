@@ -741,10 +741,10 @@ pub fn agents_dispatch(
         return err(ErrorCode::InvalidInput, "task is empty");
     }
     let agent_id = uuid();
-    if engine.with_session(&session_id, |s| s.agent_runtime) == Some(AgentRuntime::Codex) {
-        // Admission runs a real native turn. Only Codex's spawn observation
-        // creates a roster row; queuing never invents a running agent.
-        let prompt = format!("Delegate this task to a new Codex subagent using the native spawn_agent tool, then wait for its actual result.\n\nTask: {task}");
+    // MP-3: a runtime that spawns subagents itself gets the task as a prompt.
+    if let Some(prompt) = adapter::session_adapter(&engine, &session_id)
+        .and_then(|a| a.subagent_dispatch_prompt(&task))
+    {
         return match crate::session::commands::do_send(
             &app,
             &session_id,
@@ -804,7 +804,7 @@ pub fn agents_kill(
     if let Err((code, msg)) = engine.require_capability(&session_id, "subagents") {
         return err(code, msg);
     }
-    if engine.with_session(&session_id, |s| s.agent_runtime) == Some(AgentRuntime::Codex) {
+    if adapter::session_adapter(&engine, &session_id).is_some_and(|a| a.owns_subagent_lifecycle()) {
         let resource = engine
             .with_session(&session_id, |s| {
                 s.session_runtime

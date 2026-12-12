@@ -65,7 +65,7 @@ pub fn do_send(
     }
     if source == SendSource::Typed
         && text.trim() == "/compact"
-        && engine.with_session(session_id, |s| s.agent_runtime) == Some(AgentRuntime::Codex)
+        && adapter::session_adapter(&engine, session_id).is_some_and(|a| a.compacts_as_turn())
     {
         return match session_compact(app.clone(), engine, session_id.into()) {
             crate::ipc::IpcResult::Ok { .. } => ok(SendOutput {
@@ -287,7 +287,7 @@ pub fn session_compact(
     if let Err((code, msg)) = engine.require_capability(&session_id, "compaction") {
         return err(code, msg);
     }
-    if engine.with_session(&session_id, |s| s.agent_runtime) == Some(AgentRuntime::Codex) {
+    if adapter::session_adapter(&engine, &session_id).is_some_and(|a| a.compacts_as_turn()) {
         let readiness = engine.with_session_mut(&session_id, |s| {
             if status::is_busy(&s.status) {
                 return Err((

@@ -47,7 +47,7 @@ test('no adapter writes the session; the projection is the only writer (MP-1)', 
   assert.equal(at('src-tauri/src/session/adapter/codex/native/x.rs', 'fn f() { emit(app, ev); }').length > 0, true);
   assert.deepEqual(at('src-tauri/src/session/turn.rs', 'fn f() { emit(app, ev); with_session_mut(); }'), []);
 });
-test('AgentRuntime is matched on only in descriptor(), adapter_for() and runtime_port() (MP-2)', () => {
+test('AgentRuntime is matched on only in descriptor() and adapter_for() (MP-2/MP-3)', () => {
   const at = (path, source) => nativeBoundaryFindings([{ path, source }]).filter(f => f.rule === 'runtime-dispatch');
   const any = 'src-tauri/src/session/models.rs';
   // A match arm, a multi-line or-pattern, a guarded arm and a matches! all count.
@@ -69,6 +69,32 @@ test('AgentRuntime is matched on only in descriptor(), adapter_for() and runtime
   const arm = 'match r { AgentRuntime::Codex => 1, _ => 0 }';
   assert.deepEqual(at('src-tauri/src/session/adapter/descriptor.rs', `fn descriptor(r: AgentRuntime) -> u8 { ${arm} }`), []);
   assert.deepEqual(at('src-tauri/src/session/adapter/mod.rs', `fn adapter_for(r: AgentRuntime) -> u8 { ${arm} }`), []);
-  assert.deepEqual(at('src-tauri/src/session/runtime_bridge.rs', `fn runtime_port(r: AgentRuntime) -> u8 { ${arm} }`), []);
+  // MP-3: runtime_port moved behind the trait — no longer an exception.
+  assert.equal(at('src-tauri/src/session/runtime_bridge.rs', `fn runtime_port(r: AgentRuntime) -> u8 { ${arm} }`).length, 1);
   assert.equal(at('src-tauri/src/session/adapter/mod.rs', `fn resolve_capability(r: AgentRuntime) -> u8 { ${arm} }`).length, 1);
+});
+test('a vendor runtime is named only under session/adapter/, persistence and tests (MP-3)', () => {
+  const at = (path, source) => nativeBoundaryFindings([{ path, source }]).filter(f => f.rule === 'runtime-name');
+  const any = 'src-tauri/src/session/mcp.rs';
+  // ==, !=, a binding, a call argument — every spelling of the three vendor runtimes.
+  assert.equal(at(any, 'fn f(r: AgentRuntime) -> bool { r == AgentRuntime::Codex }').length, 1);
+  assert.equal(at(any, 'fn f(r: AgentRuntime) -> bool { r != AgentRuntime :: Grok }').length, 1);
+  assert.equal(at(any, 'fn f() { let r = crate::session::AgentRuntime::Francois; }').length, 1);
+  assert.equal(at('src-tauri/src/project/commands.rs', 'fn f() { g(AgentRuntime::Codex); }').length, 1);
+  // Importing the variants by name would let a bare `Codex` through.
+  assert.equal(at(any, 'use crate::session::AgentRuntime::{ClaudeCode, Codex};').length, 1);
+  assert.equal(at(any, 'use crate::session::AgentRuntime::*;').length, 1);
+  assert.deepEqual(at(any, 'use crate::session::AgentRuntime::{ClaudeCode, Pi};'), []);
+  // Claude Code and the retired Pi are out of the criterion's scope.
+  assert.deepEqual(at(any, 'fn f(r: AgentRuntime) -> bool { r == AgentRuntime::ClaudeCode || r == AgentRuntime::Pi }'), []);
+  // Comments, strings and test modules do not count.
+  assert.deepEqual(at(any, 'fn f() {} // AgentRuntime::Codex'), []);
+  assert.deepEqual(at(any, 'const S: &str = "AgentRuntime::Codex";'), []);
+  assert.deepEqual(at(any, '#[cfg(test)]\nmod tests { fn t() { let _ = AgentRuntime::Codex; } }'), []);
+  assert.deepEqual(at('src-tauri/src/session/commands/lifecycle_tests.rs', 'fn t() { let _ = AgentRuntime::Codex; }'), []);
+  // The adapter layer owns the names; persistence reads saved records by them.
+  assert.deepEqual(at('src-tauri/src/session/adapter/codex_session.rs', 'fn f() -> AgentRuntime { AgentRuntime::Codex }'), []);
+  assert.deepEqual(at('src-tauri/src/session/persistence.rs', 'fn f(r: AgentRuntime) -> bool { r == AgentRuntime::Codex }'), []);
+  assert.deepEqual(at('src-tauri/src/session/persistence/migrate.rs', 'fn f(r: AgentRuntime) -> bool { r == AgentRuntime::Codex }'), []);
+  assert.equal(at('src-tauri/src/session/runtime_bridge.rs', 'fn f() -> AgentRuntime { AgentRuntime::Codex }').length, 1);
 });

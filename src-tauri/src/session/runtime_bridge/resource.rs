@@ -1,7 +1,7 @@
 use super::*;
 
 impl EngineState<'_> {
-    pub(super) fn session_runtime(
+    pub(crate) fn session_runtime(
         &self,
         id: &str,
         identity: &ExecutionIdentity,

@@ -141,6 +141,20 @@ impl SessionAdapter for GrokAdapter {
         let config_dir = crate::account::config_dir_of(app, account_id);
         models::catalog_for_home(config_dir.as_deref().map(std::path::Path::new))
     }
+
+    fn port(
+        &self,
+        app: &tauri::AppHandle,
+        state: &crate::session::runtime_bridge::EngineState,
+        ctx: &TurnContext,
+    ) -> Result<std::sync::Arc<dyn crate::session::application::RuntimePort>, AppError> {
+        Ok(std::sync::Arc::new(runner::GrokPort {
+            app: app.clone(),
+            // FR-27: once per session, Windows only. The claim mutates the
+            // session, so the bridge makes it and hands the port a flag.
+            sandbox_notice: cfg!(windows) && state.claim_sandbox_notice(&ctx.session_id),
+        }))
+    }
 }
 
 #[cfg(test)]

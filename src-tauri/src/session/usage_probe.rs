@@ -67,10 +67,10 @@ pub fn start_usage_probe(app: &AppHandle, session_id: &str, command: &str) {
     );
     // multi-account FR-21: the side-probe reports THIS session's account's usage,
     // so it spawns under that account's config dir.
-    let account_config_dir = if agent_runtime == AgentRuntime::Codex {
-        crate::account::config_dir_of(app, &account_id)
-    } else {
-        crate::account::claude_config_dir_of(app, &account_id)
+    let probe = adapter::adapter_for(agent_runtime).usage_probe();
+    let account_config_dir = match probe {
+        UsageProbe::AppServerRateLimits => crate::account::config_dir_of(app, &account_id),
+        UsageProbe::ClaudePrint => crate::account::claude_config_dir_of(app, &account_id),
     };
     let app = app.clone();
     let sid = session_id.to_string();
@@ -86,10 +86,20 @@ pub fn start_usage_probe(app: &AppHandle, session_id: &str, command: &str) {
             runtime,
             worktree_distro,
             account_config_dir,
-            agent_runtime,
+            probe,
             slot,
         )
     });
+}
+
+/// MP-3 (`SessionAdapter::usage_probe`): how a runtime is asked for its plan
+/// limits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UsageProbe {
+    /// `claude -p /<command>` under the account's Claude config dir.
+    ClaudePrint,
+    /// A Codex `app-server` over stdio, answering `account/rateLimits/read`.
+    AppServerRateLimits,
 }
 
 /// FR-7/8/9/10: the detached probe body. Same invocation machinery as turns
@@ -108,11 +118,11 @@ pub fn run_probe(
     runtime: String,
     worktree_distro: Option<String>,
     account_config_dir: Option<String>,
-    agent_runtime: AgentRuntime,
+    probe: UsageProbe,
     slot: Arc<Mutex<Option<Child>>>,
 ) {
-    let is_codex = agent_runtime == AgentRuntime::Codex;
-    let (program, argv) = if is_codex {
+    let is_app_server = probe == UsageProbe::AppServerRateLimits;
+    let (program, argv) = if is_app_server {
         (
             crate::vendor_cli::CODEX.program(),
             vec!["app-server".into(), "--listen".into(), "stdio://".into()],
@@ -130,7 +140,7 @@ pub fn run_probe(
         claude_invocation(&runtime, &cwd, args, worktree_distro.as_deref())
     };
     // multi-account FR-21/FR-24.
-    let env = if is_codex {
+    let env = if is_app_server {
         account_env_for_kind(
             account_config_dir.as_deref(),
             crate::account::AccountKind::CodexCli,
@@ -143,7 +153,7 @@ pub fn run_probe(
     let mut cmd = crate::process_util::spawn(program)
         .args(argv)
         .envs(env)
-        .stdin(if is_codex {
+        .stdin(if is_app_server {
             Stdio::piped()
         } else {
             Stdio::null()
@@ -158,7 +168,7 @@ pub fn run_probe(
             // FR-10 with session-engine FR-45's actionable wording where determinable.
             let text = if runtime == "wsl" {
                 "couldn't fetch usage \u{2014} WSL not found. Install it (wsl --install) or use the native runtime."
-            } else if is_codex {
+            } else if is_app_server {
                 "couldn't fetch usage \u{2014} Codex CLI not found. Install it and ensure `codex` is on PATH."
             } else {
                 "couldn't fetch usage \u{2014} Claude Code CLI not found. Install it and ensure `claude` is on PATH."
@@ -196,7 +206,7 @@ pub fn run_probe(
         return;
     }
 
-    if is_codex {
+    if is_app_server {
         // Keep stdin alive while reading: app-server processes requests
         // asynchronously, and closing it here can make it exit after only the
         // initialize response before account/rateLimits/read is handled.
@@ -254,7 +264,7 @@ pub fn run_probe(
         for line in BufReader::new(out).lines() {
             match line {
                 Ok(l) => {
-                    let done = is_codex && is_codex_rate_limits_response(&l);
+                    let done = is_app_server && is_codex_rate_limits_response(&l);
                     lines.push(l);
                     if done {
                         break;
@@ -266,7 +276,7 @@ pub fn run_probe(
     }
     drop(stdin);
     if let Some(mut c) = slot.lock().unwrap().take() {
-        if is_codex {
+        if is_app_server {
             let _ = c.kill();
         }
         let _ = c.wait();
@@ -275,7 +285,7 @@ pub fn run_probe(
 
     // Remediation R1: prefer a fully-parsed answer over the timeout notice —
     // an answer read just before the 30s kill must not be discarded (probe_card).
-    let card = if is_codex {
+    let card = if is_app_server {
         codex_probe_card(&command, &lines, timed_out.load(Ordering::SeqCst))
     } else {
         probe_card(&command, &lines, timed_out.load(Ordering::SeqCst))

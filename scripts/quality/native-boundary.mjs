@@ -206,12 +206,11 @@ function outerAdapterFindings(path, code) {
 
 /** MP-2: a provider's identity lives in ONE table. `AgentRuntime::` may be
  *  matched on (a `match` arm or a `matches!`) only inside the functions named
- *  here — `==` comparisons are MP-3's, not this rule's. Each exception says why
+ *  here — `==` comparisons are `runtime-name`'s (MP-3), not this rule's. Each exception says why
  *  it is not a descriptor field. */
 const RUNTIME_DISPATCH = [
   [`${PREFIX}adapter/descriptor.rs`, 'descriptor', 'the one exhaustive table'],
   [`${PREFIX}adapter/mod.rs`, 'adapter_for', 'static adapter dispatch'],
-  [`${PREFIX}runtime_bridge.rs`, 'runtime_port', 'builds each port from session/account state an adapter may not touch; moves behind the trait in MP-3'],
 ];
 // An arm whose pattern names a variant — bare or nested (`Some(AgentRuntime::Pi)`,
 // `(AgentRuntime::Codex, _)`), or-ed, or guarded — and `if let` / `let … else`.
@@ -231,10 +230,24 @@ function runtimeDispatchFindings(path, code) {
     for (const match of code.matchAll(pattern)) {
       const fn = enclosingFn(code, match.index);
       if (RUNTIME_DISPATCH.some(([p, f]) => p === path && f === fn)) continue;
-      out.push(finding('runtime-dispatch', path, code, match, `\`${fn ?? '?'}\` matches on AgentRuntime; read the provider's ProviderDescriptor (adapter/descriptor.rs) instead — only descriptor(), adapter_for() and runtime_port() may match on it`));
+      out.push(finding('runtime-dispatch', path, code, match, `\`${fn ?? '?'}\` matches on AgentRuntime; read the provider's ProviderDescriptor (adapter/descriptor.rs) instead — only descriptor() and adapter_for() may match on it`));
     }
   }
   return out;
+}
+
+/** MP-3: a vendor runtime's behaviour lives behind `SessionAdapter`, so its
+ *  NAME appears only under session/adapter/. Persistence is the one outside
+ *  reader: it decodes saved records by runtime. Claude Code (the default every
+ *  trait method implements) and the retired Pi are out of scope. */
+// Also catches a variant imported by name (`use …AgentRuntime::{Codex, …}` or
+// `AgentRuntime::*`), after which a bare `Codex` would slip past.
+const RUNTIME_NAME = /\bAgentRuntime\s*::\s*(?:(?:Codex|Grok|Francois)\b|\*|\{[^}]*\b(?:Codex|Grok|Francois)\b)/g;
+const RUNTIME_NAME_HOMES = [ADAPTERS, `${PREFIX}persistence.rs`, `${PREFIX}persistence/`];
+
+function runtimeNameFindings(path, code) {
+  if (RUNTIME_NAME_HOMES.some(home => (home.endsWith('/') ? path.startsWith(home) : path === home))) return [];
+  return [...code.matchAll(RUNTIME_NAME)].map(match => finding('runtime-name', path, code, match, `\`${match[0].replace(/\s+/g, '')}\` outside session/adapter/: route through adapter_for(runtime) — a SessionAdapter method or a ProviderDescriptor field — or refuse via check_capability, never on the runtime's name`));
 }
 
 /** FR-2: one session registry, one event model, one native turn-start port. */
@@ -244,9 +257,10 @@ const HOMES = [
   [/\btrait\s+(?:RuntimePort|RuntimeEventSink)\b/, [`${PREFIX}application/mod.rs`], 'the native turn-start port and sink live in session/application/mod.rs only'],
   [/\btrait\s+TurnControl\b/, [`${PREFIX}application/values.rs`], 'TurnControl lives in session/application/values.rs only'],
   [/\btrait\s+SessionAdapter\b/, [`${PREFIX}adapter/mod.rs`], 'SessionAdapter is the outer dispatch trait in session/adapter/mod.rs only'],
-  // The outer catalog/preflight face — Tauri-aware dispatch for the migrated
-  // runtimes, the Grok/Francois adapters and the retired Pi stub — by file name.
-  [/\bimpl\s+(?:\w+\s*::\s*)*SessionAdapter\s+for\b/, [`${PREFIX}runtime_bridge.rs`, `${PREFIX}adapter/mod.rs`, `${PREFIX}adapter/grok/mod.rs`, `${OPENAI}adapter.rs`], 'native adapters implement RuntimePort; only the named outer bridge implements SessionAdapter'],
+  // The outer face — Tauri-aware dispatch for the migrated runtimes (Codex's
+  // in adapter/codex_session.rs, MP-3), the Grok/Francois adapters and the
+  // retired Pi stub — by file name.
+  [/\bimpl\s+(?:\w+\s*::\s*)*SessionAdapter\s+for\b/, [`${PREFIX}runtime_bridge.rs`, `${PREFIX}adapter/mod.rs`, `${PREFIX}adapter/codex_session.rs`, `${PREFIX}adapter/grok/mod.rs`, `${OPENAI}adapter.rs`], 'native adapters implement RuntimePort; only the named outer bridge implements SessionAdapter'],
   [/\bimpl\s+(?:\w+\s*::\s*)*RuntimePort\s+for\b/, [`${PREFIX}adapter/claude_code.rs`, `${PREFIX}adapter/codex/mod.rs`, `${PREFIX}adapter/codex/native/runtime.rs`, `${PREFIX}adapter/grok/runner.rs`, `${OPENAI}runner.rs`], 'RuntimePort is implemented by the Claude, Codex, Grok and Francois runtimes only'],
   [/\bEventBus\b|\bbroadcast\s*::\s*channel\b/, [], 'no event bus: runtime events flow through RuntimeEventSink into the reducer'],
 ];
@@ -297,6 +311,7 @@ export function nativeBoundaryFindings(files) {
       ...(scope ? scopedFindings(path, source, code, scope) : []),
       ...outerAdapterFindings(path, code),
       ...runtimeDispatchFindings(path, code),
+      ...runtimeNameFindings(path, code),
       ...toolExecutorFindings(path, code),
       ...seamFindings(path, code),
     ];

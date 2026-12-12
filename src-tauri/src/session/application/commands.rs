@@ -185,7 +185,7 @@ pub(crate) fn decide_permission(
     let snapshot = state.snapshot(session_id)?;
     let allow = decision == PermissionDecision::Allow;
     if decision == PermissionDecision::Cancel
-        && (snapshot.runtime != AgentRuntime::Codex || remember)
+        && (!snapshot.runtime.cancels_turn_via_permission() || remember)
     {
         return Err(AppError::new(
             ErrorCode::RuntimeUnsupported,

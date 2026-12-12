@@ -16,6 +16,9 @@
 pub(crate) mod capabilities;
 mod claude_code;
 pub(crate) mod codex;
+/// MP-3: Codex's outer, Tauri-aware face — everything Codex does differently
+/// from the Claude-shaped default, behind `SessionAdapter`.
+mod codex_session;
 pub(crate) mod descriptor;
 mod grok;
 mod openai;
@@ -31,7 +34,6 @@ pub(crate) use claude_code::run_compact;
 /// multi-provider-codex FR-3: the `AgentRuntime::Codex` adapter.
 pub(crate) use codex::CodexAdapter;
 /// multi-provider-grok FR-3: the `AgentRuntime::Grok` adapter.
-pub(crate) use grok::runner::GrokPort;
 pub(crate) use grok::GrokAdapter;
 /// display-openai-model-name FR-5: the OpenAI-shaped context-window table is
 /// also the non-Anthropic id fallback `session::models::fallback_context`
@@ -40,11 +42,11 @@ pub(crate) use grok::GrokAdapter;
 pub(crate) use openai::wire::context_tokens_for as openai_context_tokens_for;
 /// multi-provider-openai FR-1: the real `AgentRuntime::Francois` adapter —
 /// `UnavailableAdapter` is gone, not kept alongside it.
-pub(crate) use openai::{OpenAiAdapter, OpenAiPort};
+pub(crate) use openai::OpenAiAdapter;
 
 use super::*;
 
-use crate::ipc::AppError;
+use crate::ipc::{AppError, IpcResult};
 use serde::{Deserialize, Serialize};
 
 pub(crate) use crate::session::application::{
@@ -145,6 +147,13 @@ impl AgentRuntime {
         let d = descriptor::descriptor_for_kind(kind);
         (d.runtime, d.protocol)
     }
+
+    /// MP-3: a permission decision of `Cancel` ends the turn (the runtime's
+    /// approval protocol carries a cancel). Read by the application layer,
+    /// which may not reach for an adapter.
+    pub(crate) fn cancels_turn_via_permission(self) -> bool {
+        descriptor::descriptor(self).cancel_via_permission
+    }
 }
 
 /// FR-1: what a turn spawn/connect reads off its session — snapshotted BEFORE
@@ -187,6 +196,137 @@ pub(crate) trait SessionAdapter: Send + Sync {
     /// Refuse a turn before any I/O.
     fn preflight(&self, app: &AppHandle, ctx: &TurnContext) -> Result<(), AppError>;
     fn models(&self, app: &AppHandle, account_id: &str) -> Vec<ModelInfo>;
+
+    // ---- MP-3: runtime-specific behaviour --------------------------------
+    // Every method below defaults to what a Claude Code session does (or to
+    // "not handled here", which sends the caller down its Claude-shaped path).
+    // A runtime that behaves differently overrides it; commands call
+    // `adapter_for(runtime).x()` and never test the runtime's name.
+
+    /// The port that starts this runtime's turn, after resolving whatever it
+    /// needs from session or account state an adapter may not touch itself
+    /// (`state` is the outer bridge that makes those writes).
+    fn port(
+        &self,
+        app: &AppHandle,
+        state: &crate::session::runtime_bridge::EngineState,
+        ctx: &TurnContext,
+    ) -> Result<std::sync::Arc<dyn crate::session::application::RuntimePort>, AppError>;
+
+    /// A resource request (MCP inventory and actions, skills) the runtime's
+    /// own process answers. `None`: Francois's Claude-shaped inventory does.
+    fn resource(
+        &self,
+        _app: &AppHandle,
+        _engine: &Engine,
+        _session_id: &str,
+        _request: crate::session::application::ResourceRequest,
+    ) -> Option<Result<serde_json::Value, AppError>> {
+        None
+    }
+
+    /// When the runtime manages MCP authentication and project trust in its
+    /// own configuration: why Francois's approvals do not apply. `None`:
+    /// Claude Code's project approvals are Francois's to read and write.
+    fn native_mcp_trust(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Remote control through the runtime's own process instead of a Claude
+    /// Code host PTY. `None`: the Claude host path answers.
+    fn remote_control(
+        &self,
+        _engine: &Engine,
+        _session_id: &str,
+        _request: crate::session::application::ResourceRequest,
+    ) -> Option<IpcResult<crate::session::remote::RemoteStatus>> {
+        None
+    }
+
+    /// The `/help` card.
+    fn help_entries(&self) -> Vec<crate::session::interactive::HelpEntry> {
+        crate::session::interactive::help_entries()
+    }
+
+    /// When the composer's `/` menu is the runtime's own commands only (no
+    /// Claude CLI commands, no skills): those commands.
+    fn own_slash_menu(&self) -> Option<Vec<crate::session::interactive::HelpEntry>> {
+        None
+    }
+
+    /// The account's model catalog. Default: the adapter's `models()` list,
+    /// unverified.
+    fn model_catalog(
+        &self,
+        app: &AppHandle,
+        account_id: &str,
+        _refresh: bool,
+    ) -> Result<crate::session::models::ModelCatalog, AppError> {
+        Ok(crate::session::models::unverified_catalog(
+            self.agent_runtime(),
+            account_id,
+            self.models(app, account_id),
+        ))
+    }
+
+    /// The catalog a model id's label and window are resolved against.
+    /// `None`: resolve from the id alone (the cached fallback tables).
+    fn display_models(&self, app: &AppHandle, account_id: &str) -> Option<Vec<ModelInfo>> {
+        Some(self.models(app, account_id))
+    }
+
+    /// The models the `/model` card lists, when the runtime discovers its own.
+    /// `None`: the shared catalog snapshot.
+    fn model_command_catalog(
+        &self,
+        _app: &AppHandle,
+        _account_id: &str,
+    ) -> Option<Result<Vec<ModelInfo>, AppError>> {
+        None
+    }
+
+    /// A settings patch the runtime applies itself (model, effort, permission
+    /// mode — its run key). `None`: the shared settings path applies it.
+    fn apply_settings(
+        &self,
+        _app: &AppHandle,
+        _engine: &Engine,
+        _session_id: &str,
+        _patch: &crate::session::commands::SessionSettingsPatch,
+    ) -> Option<Result<SessionMeta, AppError>> {
+        None
+    }
+
+    /// Compaction runs as a turn of the runtime's own thread (`/compact`
+    /// typed in the composer included) rather than as a Claude side-run.
+    fn compacts_as_turn(&self) -> bool {
+        false
+    }
+
+    /// The prompt a dispatched subagent task becomes, when the runtime spawns
+    /// subagents itself. `None`: Francois queues the agent on its roster.
+    fn subagent_dispatch_prompt(&self, _task: &str) -> Option<String> {
+        None
+    }
+
+    /// The runtime's process owns its subagents' lifecycle: stopping one goes
+    /// through the live runtime, and a turn's end does not settle the roster.
+    fn owns_subagent_lifecycle(&self) -> bool {
+        false
+    }
+
+    /// How a `/usage`-style side probe asks the runtime for plan limits.
+    fn usage_probe(&self) -> crate::session::usage_probe::UsageProbe {
+        crate::session::usage_probe::UsageProbe::ClaudePrint
+    }
+}
+
+/// The adapter of a session's runtime; `None` when there is no such session.
+pub(crate) fn session_adapter(
+    engine: &Engine,
+    session_id: &str,
+) -> Option<&'static dyn SessionAdapter> {
+    engine.with_session(session_id, |s| adapter_for(s.agent_runtime))
 }
 
 impl SessionAdapter for PiAdapter {
@@ -198,6 +338,14 @@ impl SessionAdapter for PiAdapter {
     }
     fn models(&self, _app: &AppHandle, _account_id: &str) -> Vec<ModelInfo> {
         Vec::new()
+    }
+    fn port(
+        &self,
+        _app: &AppHandle,
+        _state: &crate::session::runtime_bridge::EngineState,
+        _ctx: &TurnContext,
+    ) -> Result<std::sync::Arc<dyn crate::session::application::RuntimePort>, AppError> {
+        Err(crate::ipc::retired_pi_error())
     }
 }
 
@@ -319,6 +467,48 @@ mod tests {
             adapter_for(AgentRuntime::Pi).agent_runtime(),
             AgentRuntime::Pi
         );
+    }
+
+    /// MP-3: the pure behaviour hooks keep every runtime but Codex on the
+    /// Claude-shaped default, so the commands' fall-through tails are unchanged.
+    #[test]
+    fn only_codex_overrides_the_behaviour_hooks() {
+        use crate::session::usage_probe::UsageProbe;
+        for runtime in [
+            AgentRuntime::ClaudeCode,
+            AgentRuntime::Francois,
+            AgentRuntime::Codex,
+            AgentRuntime::Grok,
+            AgentRuntime::Pi,
+        ] {
+            let a = adapter_for(runtime);
+            let codex = runtime == AgentRuntime::Codex;
+            assert_eq!(a.native_mcp_trust().is_some(), codex, "{runtime:?}");
+            assert_eq!(a.compacts_as_turn(), codex, "{runtime:?}");
+            assert_eq!(a.owns_subagent_lifecycle(), codex, "{runtime:?}");
+            assert_eq!(
+                a.subagent_dispatch_prompt("t").is_some(),
+                codex,
+                "{runtime:?}"
+            );
+            assert_eq!(a.own_slash_menu().is_some(), codex, "{runtime:?}");
+            assert_eq!(
+                a.usage_probe() == UsageProbe::AppServerRateLimits,
+                codex,
+                "{runtime:?}"
+            );
+            assert_eq!(runtime.cancels_turn_via_permission(), codex, "{runtime:?}");
+            let help: Vec<_> = a.help_entries().iter().map(|e| e.command).collect();
+            if codex {
+                assert!(help.contains(&"compact") && !help.contains(&"context"));
+            } else {
+                let default: Vec<_> = crate::session::interactive::help_entries()
+                    .iter()
+                    .map(|e| e.command)
+                    .collect();
+                assert_eq!(help, default, "{runtime:?}");
+            }
+        }
     }
 
     #[test]

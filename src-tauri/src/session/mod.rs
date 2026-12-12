@@ -1,5 +1,4 @@
 mod child_env;
-mod codex_resources;
 // session.rs — the Francois session engine (specs/session-engine.md).
 //
 // Owns the registry of Claude Code sessions, spawns `claude -p --output-format
