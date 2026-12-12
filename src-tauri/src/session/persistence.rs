@@ -3051,9 +3051,11 @@ fn load_session_records(
     // fails and a fleet with queued steps loads paused.
     for s in map.values_mut() {
         if let Some(f) = s.fleet.take() {
-            s.fleet = Some(crate::orchestrator::persist::normalize_on_load(f, |_| {
-                false
-            }));
+            s.fleet = Some(crate::orchestrator::persist::normalize_on_load(
+                f,
+                |_| false,
+                now_ms(),
+            ));
         }
     }
     drop(map);

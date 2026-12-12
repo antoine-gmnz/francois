@@ -147,6 +147,34 @@ fn a_settled_child_completes_its_step_only_while_it_is_active() {
 }
 
 #[test]
+fn the_engine_dates_a_settled_step_once_and_a_resumed_child_leaves_it() {
+    let e = engine(
+        vec![step(1, Active, Some("c1")), step(2, Active, Some("c2"))],
+        vec![child("c1", "idle"), child("c2", "running")],
+    );
+    let ended = |i: usize| {
+        e.with_session("o", |s| s.fleet.as_ref().unwrap().steps[i].ended_at)
+            .unwrap()
+    };
+    let before = now_ms();
+    e.settle_child("c1");
+    e.child_removed("o", "c2");
+    for i in [0, 1] {
+        let at = ended(i).expect("dated");
+        assert!((before..=now_ms()).contains(&at), "epoch ms, now");
+    }
+    // Backdated, so a second stamp could not pass for the first.
+    e.with_session_mut("o", |s| {
+        s.fleet.as_mut().unwrap().steps[0].ended_at = Some(7)
+    });
+    e.with_session_mut("c1", |s| s.status = "running".into());
+    e.settle_child("c1");
+    e.with_session_mut("c1", |s| s.status = "idle".into());
+    e.settle_child("c1");
+    assert_eq!(ended(0), Some(7));
+}
+
+#[test]
 fn a_child_still_in_flight_has_not_settled() {
     for busy in ["starting", "running", "awaiting_approval", "awaiting_input"] {
         let e = engine(vec![step(1, Active, Some("c1"))], vec![child("c1", busy)]);

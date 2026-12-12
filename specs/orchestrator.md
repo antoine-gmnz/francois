@@ -204,6 +204,13 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   **done** when that turn settles with the child in `idle` or `done`. It is **failed** when the
   turn settles in `error`, or when the child is removed first. Later turns on the same child, the
   user continuing the conversation, never change the step's state.
+- **FR-14a End date** *(added 2026-12-12, FRAN-89).* A step that becomes `done` or `failed` is
+  dated: `FleetStep.endedAt`, epoch ms, set by the core in the same transition and persisted with
+  the fleet. It covers every way a step ends: the first turn settling, a creation that failed, a
+  child removed, a turn that did not survive a restart. The date never moves afterwards, whatever
+  the child's session does next, and clearing a failed step (FR-16) keeps it. It is absent on a
+  `queued` or `active` step, on a step dropped from the queue, and on a step that ended before
+  this field existed: such a fleet loads unchanged, and no date is made up for it.
 - **FR-15 Queue.** Whenever a step becomes done, the fleet resumes, or a slot frees up, the core
   starts queued steps in plan order. A step starts only when all of its `after` steps are done,
   fewer than `maxParallel` steps are active, the fleet isn't paused, and the budget isn't
@@ -249,6 +256,12 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   session-questions unchanged. The Fleet card and the roster row offer the same inline
   **Allow / Deny** as any NEEDS YOU row. The modal shows this toggle **on and locked**, and no
   field stores it.
+- **FR-22a Waiting since** *(added 2026-12-12, FRAN-89).* For any session, orchestrated or not, the
+  app knows since when it waits on the user: epoch ms, set when it enters `awaiting_approval` or
+  `awaiting_input`, cleared as soon as it is in neither. Going straight from one to the other (an
+  approval answered while a question was already parked behind it) is one wait and keeps its
+  start. Two waits separated by any other status have two starts. When the start is unknown (§6),
+  a surface says that the session waits and shows no duration.
 
 **Persistence & lifecycle**
 
@@ -259,7 +272,8 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   CLI call with the old token gets `CLI_CALLER_INVALID` (cli-companion §7.3). Its next turn
   re-plans.
 - **FR-24 Restart.** A fleet with queued steps loads **paused**, and nothing auto-starts after a
-  restart. Active steps whose child's turn didn't survive the restart become `failed`.
+  restart. Active steps whose child's turn didn't survive the restart become `failed`, with
+  `endedAt` = the time of that load: nothing recorded when the turn died.
 - **FR-25 Removing.** Removing an orchestrator drops its queued steps and denies its pending
   request. Its children are kept, with `parentId` left dangling (FR-20). Removing a child fails
   its step (FR-14).
@@ -353,6 +367,7 @@ export interface FleetStep {
   sessionId?: SessionId; // present once started
   afterKeys: string[];
   error?: AppError; // failed only
+  endedAt?: number; // epoch ms, set once on done / failed (FR-14a)
 }
 
 export interface FleetMeters {
@@ -433,6 +448,8 @@ and `SessionMeta` gains `parentId?: SessionId` and `orchestrator?: OrchestratorM
 and add `detail: { reason: GateDeniedReason, step?: number }`, which is a detail shape and not a
 new code. `SpawnRequestId` and `SpawnRequestState` are imported from `cli-companion.ts`
 unchanged, and `PlanStep` is the gate's *resolved* view of a `SpawnStep`, not a redefinition.
+`FleetStep.endedAt` is `Option<u64>` in the core, omitted (never `null`) when absent. The start of a
+wait (FR-22a) is **not** on the wire: it is frontend state, see §6.
 
 **Core**: `src-tauri/src/orchestrator/` holds `mod.rs` (the config, `FleetState` model and
 persistence), `gate.rs` (`OrchestratorGate: SpawnGate`), `queue.rs` (FR-14–FR-18), `argv.rs`
@@ -450,6 +467,19 @@ permission control channel, with a unit test for each forbidden character.
   `fleet.update`. The plan editor keeps a local draft and only `editPlan` writes it. Child live
   state (status, diff, context, tool in flight) is read from the sessions store, never
   duplicated into `FleetState`.
+- **Frontend, the wait clock (FR-22a)** — `waitingSince: Map<SessionId, number>` in the roster
+  slice (`src/lib/rosterStore.ts`), read with `useStore((s) => s.waitingSince.get(id))`. It has one
+  writer, the single session subscription `useSessionFleetSync` (`trackWaiting`), and goes with the
+  session on removal or `/clear`.
+  - *Why derived and not a `SessionMeta` field:* the date would never outlive the process. A
+    restart kills the turn and every session loads `idle`, so there is nothing to persist. The core
+    writes a session's status in about ten places, all of which would have to keep the field
+    right. And `session.status` carries no meta, so the webview would have to patch the field
+    itself anyway. `runningSince`, the turn clock, already works this way.
+  - *After an app restart:* no session is waiting, so there is no date and nothing to show.
+  - *After a reload of the window alone* (the core still runs): a session that was already waiting
+    has no date, so it shows as waiting with no duration until its next wait. `lastActivityAt` is
+    not used as a substitute, since other events move it while the session is parked.
 - **Derived**: roster placement (FR-20) and orchestrator attention (FR-21) are selectors over the
   sessions and orchestrator stores.
 

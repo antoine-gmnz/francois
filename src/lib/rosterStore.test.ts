@@ -24,6 +24,7 @@ beforeEach(() => {
     runningSince: new Map(),
     pendingAsk: new Map(),
     pendingQuestion: new Map(),
+    waitingSince: new Map(),
   });
 });
 
@@ -105,5 +106,29 @@ describe('roster slice — the pending question (FRAN-73)', () => {
     useStore.getState().setPendingQuestion('s1', q);
     useStore.getState().clearRosterSignals('s1');
     expect(useStore.getState().pendingQuestion.has('s1')).toBe(false);
+  });
+});
+
+describe('roster slice — since when a session waits (FRAN-89)', () => {
+  it('holds one start per session and clears it', () => {
+    useStore.getState().markWaitingSince('s1', 1_000);
+    useStore.getState().markWaitingSince('s2', 2_000);
+    useStore.getState().markWaitingSince('s1', null);
+    expect(useStore.getState().waitingSince).toEqual(new Map([['s2', 2_000]]));
+  });
+
+  it('keeps the same map when nothing changed', () => {
+    useStore.getState().markWaitingSince('s1', 1_000);
+    const before = useStore.getState().waitingSince;
+    useStore.getState().markWaitingSince('s1', 1_000);
+    useStore.getState().markWaitingSince('s2', null);
+    expect(useStore.getState().waitingSince).toBe(before);
+  });
+
+  it('goes with the session', () => {
+    useStore.getState().markWaitingSince('s1', 1_000);
+    useStore.getState().markWaitingSince('s2', 2_000);
+    useStore.getState().clearRosterSignals('s1');
+    expect(useStore.getState().waitingSince).toEqual(new Map([['s2', 2_000]]));
   });
 });
