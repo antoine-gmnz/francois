@@ -624,7 +624,7 @@ The full brief will be authored to `specs/design/orchestrator.md` on freeze.
     - *Contrast.* The pale bars keep the mock's 30% fill inside a 1px edge of the same colour, at 3:1
       or more on the card in both themes: the fill alone is under 2:1.
 - **Colour is state only**: cyan = active, violet = needs you (the plan card included), green =
-  done, dashed neutral = queued. The plan card is anchored in place of the Bash tool row whose
+  done, red = failed, dashed neutral = queued. The plan card is anchored in place of the Bash tool row whose
   output names its `requestId`. If no row matches, it is pinned above the composer.
 - **Corrections to the mocks**: the Conductor composer chip shows the real mode (`default`), not
   `plan` (FR-3/FR-5).
