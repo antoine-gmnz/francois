@@ -112,7 +112,8 @@ export default function DriveOutput({ tail, now, compact = false }: DriveOutputP
   const mode = useTailModeStore((s) => s.mode);
   const last = tail.slice(-DRIVE_TAIL_MAX);
   if (!compact && mode === 'raw') return <pre className="cohorte-tail">{last.join('\n')}</pre>;
-  const lines = compact ? compactLines(last) : parseDriveTail(last);
+  const all = parseDriveTail(last);
+  const lines = compact ? compactLines(all) : all;
   return (
     <ol className={`drive-out${compact ? ' drive-out--compact' : ''}`} aria-label="Drive output">
       {lines.map((l, i) => (

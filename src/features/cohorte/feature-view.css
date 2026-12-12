@@ -67,8 +67,7 @@
   color: var(--text-primary);
 }
 
-.cohorte-block,
-.cohorte-side {
+.cohorte-block {
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
@@ -78,8 +77,7 @@
   background: var(--bg-card);
   min-width: 0;
 }
-.cohorte-block__title,
-.cohorte-side__title {
+.cohorte-block__title {
   display: flex;
   align-items: baseline;
   gap: var(--space-8);

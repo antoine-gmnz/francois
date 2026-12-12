@@ -16,31 +16,32 @@
   padding: 0;
   list-style: none;
 }
-/* a 3px bar on a 9px hit area, so each phase's name can be hovered */
+/* a 3px bar on a 9px hit area, so each phase's name can be hovered
+   (background-color, not the shorthand: that resets the clip and draws all 9px) */
 .cohorte-phases__seg {
   height: 9px;
   padding: 3px 0;
   border-radius: var(--radius-xs);
-  background: var(--bg-strong);
+  background-color: var(--bg-strong);
   background-clip: content-box;
 }
 .cohorte-phases__seg--done {
-  background: var(--state-success);
+  background-color: var(--state-success);
 }
 .cohorte-phases__seg--live {
-  background: var(--text-faint);
+  background-color: var(--text-faint);
 }
 .cohorte-phases__seg--failed {
-  background: var(--state-danger);
+  background-color: var(--state-danger);
 }
 .cohorte-phases__seg--abandoned {
-  background: var(--text-faint);
+  background-color: var(--text-faint);
 }
 .cohorte-phases--running .cohorte-phases__seg--live {
-  background: var(--state-running);
+  background-color: var(--state-running);
 }
 .cohorte-phases--attention .cohorte-phases__seg--live {
-  background: var(--state-attention);
+  background-color: var(--state-attention);
 }
 .cohorte-phases__line {
   display: flex;

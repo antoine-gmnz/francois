@@ -409,24 +409,8 @@
   border: 1px solid var(--state-attention);
 }
 
-/* ---------- phase strip (session panel), drive tail ---------- */
+/* ---------- drive tail, Raw ---------- */
 
-.cohorte-strip {
-  display: flex;
-  gap: var(--space-2);
-  height: 4px;
-}
-.cohorte-strip__seg {
-  flex: 1;
-  border-radius: var(--radius-xs);
-  background: var(--bg-strong);
-}
-.cohorte-strip__seg--done {
-  background: var(--text-faint);
-}
-.cohorte-strip__seg--live {
-  background: var(--state-running);
-}
 .cohorte-tail {
   margin: 0;
   padding: var(--space-10) var(--space-12);
@@ -438,31 +422,6 @@
   font: var(--type-mono-small);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-/* ---------- session panel section (FR-30) ---------- */
-
-.cohorte-panel__title {
-  padding: 0 var(--space-14);
-  font: var(--type-ui-medium);
-  color: var(--text-primary);
-}
-.cohorte-panel__meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  padding: var(--space-6) var(--space-14);
-}
-.cohorte-panel__quiet {
-  margin: 0;
-  padding: var(--space-6) var(--space-14);
-  font: var(--type-small);
-  color: var(--text-faint);
-}
-.side-panel__body > .cohorte-card,
-.side-panel__body > .cohorte-strip,
-.side-panel__body > .cohorte-tail {
-  margin: var(--space-4) var(--space-14);
 }
 
 /* ---------- tickets list + feature view (FR-33/FR-34) ---------- */
@@ -521,21 +480,6 @@
   letter-spacing: var(--tracking-label);
   text-transform: uppercase;
   color: var(--text-faint);
-}
-.cohorte-facts {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--space-4) var(--space-14);
-  margin: 0;
-  font: var(--type-small);
-}
-.cohorte-facts dt {
-  color: var(--text-faint);
-}
-.cohorte-facts dd {
-  margin: 0;
-  color: var(--text-secondary);
-  overflow-wrap: anywhere;
 }
 .cohorte-new {
   display: flex;
@@ -709,9 +653,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-}
-.side-panel__body > .cohorte-drive-controls {
-  margin: var(--space-4) var(--space-14);
 }
 .cohorte-drive-controls__buttons {
   display: flex;

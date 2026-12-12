@@ -15,7 +15,7 @@ import type { StateKind } from '../../ui/state-kind';
 import { Tag } from '../../ui/Tag';
 import { openTickets } from './actions';
 import { clock, decisionRows, headline, stageRows, type RunState, type Tone } from './feature-detail';
-import { phaseLine, phaseSegments } from './feature-layout';
+import { phaseLine, phaseTone } from './feature-layout';
 import { DRIVE_TAIL_MAX, driveTail } from './feature-view';
 import { isWaitingOnYou } from './linkage';
 import { costLabel } from './settings';
@@ -24,6 +24,7 @@ import DriveControls from './DriveControls';
 import DriveOutput, { TailModeSwitch } from './DriveOutput';
 import AgentOutput from './AgentOutput';
 import { RunBox, TicketCard } from './FeatureAside';
+import PhaseSegments from './PhaseSegments';
 import { useHeldCp4 } from './useHeldCp4';
 import WaitingCard from './WaitingCard';
 import './cohorte.css';
@@ -131,16 +132,10 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
 /** Ten segments, one per Cohorte phase (named on hover), and one line saying where it stands. */
 function PhaseBar({ state, tone, now }: { state: CohorteFeatureState; tone: Tone; now: number }) {
   const f = state.feature;
-  const segments = phaseSegments(f);
   const line = phaseLine(state, now);
-  const terminal = f.phase === 'failed' || f.phase === 'abandoned' ? f.phase : null;
   return (
-    <div className={`cohorte-phases cohorte-phases--${terminal ?? tone}`}>
-      <ol className="cohorte-phases__bar" aria-label={`Phase ${f.phase}`}>
-        {segments.map((s) => (
-          <li key={s.id} className={`cohorte-phases__seg cohorte-phases__seg--${s.state}`} title={s.id} aria-current={s.state === 'live' ? 'step' : undefined} />
-        ))}
-      </ol>
+    <div className={phaseTone(f, tone)}>
+      <PhaseSegments feature={f} />
       <p className="cohorte-phases__line">
         <span className="cohorte-phases__phase">{line.phase}</span>
         <span className="cohorte-phases__what">

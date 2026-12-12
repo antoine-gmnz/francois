@@ -69,9 +69,9 @@ describe('parseDriveLine — each prefix', () => {
 
 describe('compactLines', () => {
   it('keeps the last three readable lines (blanks already gone)', () => {
-    const lines = compactLines(noControl.drive.tail);
+    const lines = compactLines(parseDriveTail(noControl.drive.tail));
     expect(lines.map((l) => l.kind)).toEqual(['speaker', 'step', 'speaker']);
-    expect(compactLines(['a'])).toHaveLength(1);
+    expect(compactLines(parseDriveTail(['# cohorte lead T-1', 'a']))).toHaveLength(1); // the header is the caption
   });
 });
 

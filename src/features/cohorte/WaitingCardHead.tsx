@@ -5,6 +5,7 @@
 import type { ReactNode } from 'react';
 import { StateIcon } from '../../ui/StateIcon';
 import { Tag } from '../../ui/Tag';
+import ClampedText from './ClampedText';
 import { cardHeading, phaseNote, type CardKind } from './waiting-card';
 import './cohorte.css';
 
@@ -18,11 +19,13 @@ export interface WaitingCardHeadProps {
   /** the reason's title (`splitReason`); nothing renders when empty */
   title?: string;
   context?: string | null;
+  /** the session panel: the context cut to three lines, behind a button with this text (CL-6) */
+  clampMore?: string;
   /** extra content under the context (e.g. who drives the feature) */
   children?: ReactNode;
 }
 
-export default function WaitingCardHead({ kind, phase, age, ticket, title, context, children }: WaitingCardHeadProps): JSX.Element {
+export default function WaitingCardHead({ kind, phase, age, ticket, title, context, clampMore, children }: WaitingCardHeadProps): JSX.Element {
   const { label, icon } = cardHeading(kind);
   const note = phaseNote(phase);
   return (
@@ -37,7 +40,7 @@ export default function WaitingCardHead({ kind, phase, age, ticket, title, conte
         </span>
       </header>
       {title && <p className="cohorte-card__title">{title}</p>}
-      {context && <p className="cohorte-card__context">{context}</p>}
+      {context && (clampMore ? <ClampedText text={context} className="cohorte-card__context" more={clampMore} /> : <p className="cohorte-card__context">{context}</p>)}
       {children}
     </>
   );

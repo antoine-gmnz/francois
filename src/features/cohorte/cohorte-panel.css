@@ -1,0 +1,170 @@
+/* cohorte-lisible-front (FRAN-81, CL-6) — the session panel's Cohorte tab: the linked feature
+   (Figma C1 421:44610) or one row per wait (C3 421:45514), and the compact card's clamp. */
+
+.cohorte-panel {
+  gap: var(--space-10);
+  padding-bottom: var(--space-14);
+}
+/* the header row keeps the panel's own label padding; everything under it shares one inset */
+.cohorte-panel > :not(.side-panel__label) {
+  margin-left: var(--space-14);
+  margin-right: var(--space-14);
+}
+.cohorte-panel__facts {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  text-transform: none;
+}
+.cohorte-panel__facts .tag {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cohorte-panel__waiting {
+  text-transform: none;
+  font: var(--type-small);
+  color: var(--state-attention-text);
+}
+.cohorte-panel__title {
+  margin-top: 0;
+  margin-bottom: 0;
+  font: var(--type-ui-medium);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.cohorte-panel__quiet {
+  margin-top: 0;
+  margin-bottom: 0;
+  font: var(--type-small);
+  color: var(--text-muted);
+}
+.cohorte-panel__label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  margin-top: 0;
+  margin-bottom: 0;
+  font: var(--type-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.cohorte-panel__caption {
+  margin-left: auto;
+  font: var(--type-mono-small);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.cohorte-panel__output {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding-top: var(--space-6);
+}
+.cohorte-panel__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+/* ---------- one row per wait (FR-6) ---------- */
+
+.cohorte-waits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin-top: 0;
+  margin-bottom: 0;
+  padding: 0;
+  list-style: none;
+}
+.cohorte-wait {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.cohorte-wait__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  padding: var(--space-8) var(--space-10);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.cohorte-wait__row:hover {
+  border-color: var(--line-default);
+}
+.cohorte-wait__row:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+.cohorte-wait__caret {
+  flex-shrink: 0;
+  width: 8px;
+  font: var(--type-small);
+  color: var(--text-faint);
+}
+.cohorte-wait__what {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+}
+.cohorte-wait__id {
+  font: var(--type-mono-small);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cohorte-wait__ask {
+  font: var(--type-small);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.cohorte-wait__row--attention .cohorte-wait__ask {
+  color: var(--state-attention-text);
+}
+.cohorte-wait__row--failed .cohorte-wait__ask {
+  color: var(--state-danger-text);
+}
+.cohorte-wait__since {
+  flex-shrink: 0;
+  font: var(--type-mono-small);
+  color: var(--text-muted);
+}
+
+/* ---------- the compact card's context (FR-3) ---------- */
+
+.cohorte-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.cohorte-clamped__more {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: var(--type-small-medium);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.cohorte-clamped__more:hover {
+  color: var(--text-primary);
+}
+.cohorte-clamped__more:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--line-strong);
+}

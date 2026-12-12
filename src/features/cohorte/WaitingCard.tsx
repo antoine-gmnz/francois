@@ -13,6 +13,7 @@ import { draftKey, useCohorteStore } from '../../lib/cohorteStore';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { Button } from '../../ui/Button';
 import { runRelay, startConfirm } from './actions';
+import ClampedText from './ClampedText';
 import ConfirmStrip from './ConfirmStrip';
 import Cp4FromJira from './Cp4FromJira';
 import { jiraCp4Takes } from './cp4-jira-card';
@@ -40,6 +41,7 @@ import {
   orderActions,
   splitReason,
   takesNote,
+  waitedFor,
   waitingAge,
   type CardAction,
   type CardKind,
@@ -83,7 +85,8 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
   const picks = picksFor(heldPicks, sig);
   const pick = (q: number, label: string, multi: boolean) => setHeldPicks((h) => ({ sig, picks: pickOption(picksFor(h, sig), q, label, multi) }));
   const hasDate = Boolean(state.feature.checkpoint?.openedAt);
-  const age = waitingAge(state, useElapsedClock(hasDate, AGE_TICK_MS));
+  const now = useElapsedClock(hasDate, AGE_TICK_MS);
+  const age = compact ? waitedFor(state.feature.checkpoint?.openedAt, now) : waitingAge(state, now);
   // The agent's own questions live only in its run record (AskUserQuestion): read it
   // for the kinds that answer in words, so the reply box never comes without the ask.
   const asksInWords = kind === 'lead' || kind === 'cp1' || kind === 'cp2';
@@ -137,6 +140,8 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
   const failure = kind === 'failed' && f.error && f.error !== reason ? f.error : null;
   const rule = noteRule(kind, { choices: choices.length > 0 && !atTerminal });
   const hintBefore = confirmHintBefore(ordered);
+  // CL-6: in the panel the context is three lines, and the header or the row already names the ticket
+  const clampMore = compact ? (kind === 'lead' || kind === 'cp2' ? 'Show the whole question' : 'Show the whole message') : undefined;
   const cls = `cohorte-card cohorte-card--${kind}${compact ? ' cohorte-card--compact' : ''}`;
   const buttons = ordered.map((a) => (
     <Fragment key={a.id}>
@@ -155,9 +160,9 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
   ));
   return (
     <section className={cls} tabIndex={0} aria-label={`Cohorte · ${ticket}`} aria-busy={busy} onKeyDown={onKeyDown}>
-      <WaitingCardHead kind={kind} phase={f.phase} age={age} ticket={ticket} title={title} context={context}>
+      <WaitingCardHead kind={kind} phase={f.phase} age={age} ticket={compact ? undefined : ticket} title={title} context={context} clampMore={clampMore}>
         {kind === 'elsewhere' && <p className="cohorte-card__driven">{drivenByLine(state.waiting)}</p>}
-        {failure && <p className="cohorte-card__context">{failure}</p>}
+        {failure && (clampMore ? <ClampedText text={failure} className="cohorte-card__context" more={clampMore} /> : <p className="cohorte-card__context">{failure}</p>)}
       </WaitingCardHead>
       {choices.length > 0 && (
         <QuestionChoices questions={choices} picks={picks} onPick={pick} disabled={busy || stripOpen} readOnly={atTerminal} />
