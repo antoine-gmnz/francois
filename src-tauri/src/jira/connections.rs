@@ -784,6 +784,31 @@ mod tests {
         assert_eq!(s.sites.requests(), seen);
     }
 
+    /// jira-multi-account FR-26: *Turn off* is for every connection, and no re-probe follows.
+    #[test]
+    fn off_makes_no_request() {
+        use crate::jira::connection::should_reprobe;
+        use crate::jira::list::{plan, ListInput};
+        let s = setup();
+        let (a, b, mut settings) = mapped_both(&s);
+        settings.enabled = false;
+        let seen = s.sites.requests();
+        let all = s.all.all(s.path()).unwrap();
+        let mut said = vec![plan(&settings, &all, &ListInput::default()).err().unwrap()];
+        for id in [&a.id, &b.id] {
+            let own = settings.for_connection(id);
+            let service = &s.all.find(s.path(), id).unwrap().service;
+            said.push(service.projects(&own).unwrap_err());
+            said.push(service.statuses(&own).unwrap_err());
+        }
+        for e in said {
+            assert_eq!(e.code, ErrorCode::JiraNotConnected);
+            assert!(!should_reprobe(&e));
+            assert_eq!(e.detail.unwrap()["disabled"], true);
+        }
+        assert_eq!(s.sites.requests(), seen);
+    }
+
     #[test]
     fn without_any_account_the_first_answers_not_connected() {
         let s = setup();
