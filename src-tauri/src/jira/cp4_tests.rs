@@ -11,6 +11,7 @@ use std::collections::HashMap;
 
 const KEY: &str = "ORB-412";
 const ID: &str = "10042";
+const SITE: &str = "acme.atlassian.net";
 const SINCE: i64 = 1_000_000;
 
 fn user(id: &str, name: &str) -> UserRef {
@@ -72,6 +73,7 @@ fn comment(at: i64, by: &UserRef, text: &str) -> Comment {
 
 fn watched() -> Watched {
     Watched {
+        site: SITE.into(),
         key: KEY.into(),
         cohorte_id: "orb-412-oauth-state-retry".into(),
         root: "/w/orbit".into(),
@@ -424,21 +426,21 @@ fn the_event_and_the_state_match_the_contract() {
     let s = read(&c);
     let v = serde_json::to_value(crate::jira::JiraEvent::Cp4Proposal {
         proposal: s.proposal.clone(),
-        ticket_id: ID.into(),
+        ticket: crate::jira::TicketIdentity::new(Some(SITE), ID),
         key: KEY.into(),
         other_move: None,
     })
     .unwrap();
     assert_eq!(
         v,
-        json!({"type":"cp4.proposal","ticketId":ID,"key":KEY,"proposal":{
-            "ticketId":ID,"key":KEY,"cohorteId":"orb-412-oauth-state-retry","root":"/w/orbit",
+        json!({"type":"cp4.proposal","site":SITE,"ticketId":ID,"key":KEY,"proposal":{
+            "site":SITE,"ticketId":ID,"key":KEY,"cohorteId":"orb-412-oauth-state-retry","root":"/w/orbit",
             "verdict":"ok","movedTo":"Done","by":{"accountId":"acc-lea","displayName":"Léa M."},
             "at":SINCE + 50,"comment":{"body":"Works","at":SINCE + 49}}})
     );
     let withdrawn = serde_json::to_value(crate::jira::JiraEvent::Cp4Proposal {
         proposal: None,
-        ticket_id: ID.into(),
+        ticket: crate::jira::TicketIdentity::new(Some(SITE), ID),
         key: KEY.into(),
         other_move: Some(Cp4OtherMove {
             moved_to: "Done".into(),
@@ -451,6 +453,7 @@ fn the_event_and_the_state_match_the_contract() {
     assert_eq!(withdrawn["otherMove"]["movedTo"], "Done");
     let state = serde_json::to_value(&s).unwrap();
     assert_eq!(state["ticketId"], ID);
+    assert_eq!(state["site"], SITE);
     assert_eq!(state["key"], KEY);
     assert!(state.get("otherMove").is_none());
     assert_eq!(
@@ -495,7 +498,7 @@ fn only_linked_tickets_in_acceptance_are_watched_from_when_acceptance_began() {
         // a project that is not mapped is never tested
         ticket("abc-1-y", "ABC-1 Y", "acceptance", Value::Null),
     ]);
-    let got = watched_in(&v, &["ORB".to_string()]);
+    let got = watched_in(&v, &["ORB".to_string()], SITE);
     let keys: Vec<(&str, i64)> = got.iter().map(|w| (w.key.as_str(), w.since)).collect();
     let at = |s: &str| crate::jira::json::parse_time(s).unwrap();
     assert_eq!(
@@ -507,5 +510,5 @@ fn only_linked_tickets_in_acceptance_are_watched_from_when_acceptance_began() {
     );
     assert_eq!(got[0].cohorte_id, "orb-412-oauth-state-retry");
     assert_eq!(got[0].root, "/w/orbit");
-    assert!(watched_in(&v, &[]).is_empty());
+    assert!(watched_in(&v, &[], SITE).is_empty());
 }

@@ -11,6 +11,7 @@ import { isBusyStatus } from '../../../contract/fleet-board';
 import type { JiraTicketDetail } from '../../../contract/jira-tickets';
 import { diffGetSummary, githubListPulls, jiraGet, jiraHandBack, jiraRequestReport } from '../../lib/api';
 import { useJiraStore } from '../../lib/jiraStore';
+import { identityOf, refUid } from '../../lib/ticket-uid';
 import { useStore } from '../../lib/store';
 import { Button } from '../../ui/Button';
 import { Modal } from '../../ui/Modal';
@@ -83,12 +84,15 @@ function HandBackDialog({ session, onClose }: { session: SessionMeta; onClose: (
   // Reads only — none of these writes to Jira.
   useEffect(() => {
     let live = true;
-    void jiraGet(ticket.key)
-      .then((r) => {
-        if (!live) return;
-        if (r.ok) setDetail(r.data);
-        else setDetailError(r.error.code);
-      })
+    const readTicket = async () => {
+      // A ticket whose site is unknown is on no account: the core would refuse it too.
+      if (!ticket.site) return setDetailError('JIRA_PROJECT_NOT_MAPPED');
+      const r = await jiraGet({ site: ticket.site, key: ticket.key });
+      if (!live) return;
+      if (r.ok) setDetail(r.data);
+      else setDetailError(r.error.code);
+    };
+    void readTicket()
       .catch(() => live && setDetailError('JIRA_UNREACHABLE'))
       .finally(() => live && setReadsLeft((n) => n - 1));
     void githubListPulls({ cwd: session.cwd, state: 'all', limit: 50 })
@@ -142,7 +146,7 @@ function HandBackDialog({ session, onClose }: { session: SessionMeta; onClose: (
     if (plan && !started) setTicks((t) => mergeTicks(plan, t, touched.current));
   }, [plan, started]);
 
-  const ticketSessions = sessions.filter((s) => s.ticket?.id === ticket.id).length;
+  const ticketSessions = sessions.filter((s) => s.ticket && refUid(s.ticket) === refUid(ticket)).length;
   const summary = summaryLine({ sessions: Math.max(ticketSessions, 1), files });
   const livePr = existingPr && existingPr.state !== 'closed' ? existingPr : null;
   const prUrl = foundPr?.url ?? livePr?.url ?? null;
@@ -165,7 +169,7 @@ function HandBackDialog({ session, onClose }: { session: SessionMeta; onClose: (
   const settled = started && allSettled(plan, ticks, outcomes);
   const running = started && !settled;
 
-  const ids = { ticketId: ticket.id, sessionId: session.id };
+  const ids = { ...identityOf(ticket), sessionId: session.id };
   const ctx = { to: plan.transition.to, key: ticket.key };
 
   async function runPr(): Promise<KnownPr | null> {

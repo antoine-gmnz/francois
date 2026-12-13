@@ -108,12 +108,6 @@ fn main() {
             // jira-multi-account FR-1/FR-10: the saved Jira connections, an older version's single
             // one imported first (a few small files; no request is made until a Jira command runs).
             francois::jira::load_connections(app.handle());
-            // jira-cohorte-bridge FR-11 (JI-10): the stage → status mirror listens to cohorte's
-            // documents in-process, on its own thread (no spawn, no request until a stage moves).
-            francois::jira::mirror::start(app.handle());
-            // jira-cohorte-bridge FR-20 (JI-11): the CP4 watch — reads Jira only for linked
-            // tickets in cohorte's `acceptance` stage, on its own thread.
-            francois::jira::cp4::start(app.handle());
             // session-profiles: no ordering dependency on session load — a
             // session's profile ref is snapshotted verbatim and never
             // re-resolved (FR-16) — loaded here alongside its registry peers.
@@ -132,6 +126,15 @@ fn main() {
             // available synchronously, before the first session exists.
             session::load_model_cache(app.handle());
             session::load_persisted(app.handle());
+            // jira-multi-account FR-18: the ticket work records of an older version take their
+            // site — from the sessions, so after they load, and before the threads below write.
+            session::migrate_ticket_work(app.handle());
+            // jira-cohorte-bridge FR-11 (JI-10): the stage → status mirror listens to cohorte's
+            // documents in-process, on its own thread (no spawn, no request until a stage moves).
+            francois::jira::mirror::start(app.handle());
+            // jira-cohorte-bridge FR-20 (JI-11): the CP4 watch — reads Jira only for linked
+            // tickets in cohorte's `acceptance` stage, on its own thread.
+            francois::jira::cp4::start(app.handle());
             // FR-9: transcripts hydrate off the main thread, one session at a
             // time, each landing via its own `session.meta` — `.setup()`
             // itself performs no transcript read, so the window paints first.

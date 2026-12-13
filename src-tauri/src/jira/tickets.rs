@@ -10,6 +10,7 @@
 
 use super::brief::{self, BriefParts};
 use super::client::{Issue, JiraClient};
+use super::identity::covers;
 use super::{
     criteria, is_issue_key, jql, mapping_index, project_of, status, DetailTransitions, JiraComment,
     JiraListData, JiraSettings, JiraStatus, JiraTicketDetail, JiraTicketSummary, COMMENTS_MAX,
@@ -69,9 +70,10 @@ fn no_mapping() -> AppError {
     )
 }
 
-fn summary_of(issue: &Issue, project_id: String) -> JiraTicketSummary {
+fn summary_of(issue: &Issue, site: &str, project_id: String) -> JiraTicketSummary {
     JiraTicketSummary {
         id: issue.id.clone(),
+        site: site.to_string(),
         key: issue.key.clone(),
         url: issue.url.clone(),
         summary: issue.summary.clone(),
@@ -99,8 +101,10 @@ pub fn query(settings: &JiraSettings, jql_override: Option<&str>) -> Result<Stri
     jql::wrap(jql_override.unwrap_or(&settings.jql), &keys)
 }
 
+/// `site` is the one `client` reads: every ticket is stamped with it (jira-multi-account FR-14).
 pub fn list(
     client: &dyn JiraClient,
+    site: &str,
     settings: &JiraSettings,
     jql_override: Option<&str>,
     count_only: bool,
@@ -112,7 +116,11 @@ pub fn list(
     let tickets: Vec<JiraTicketSummary> = page
         .issues
         .iter()
-        .filter_map(|i| mapped.get(&i.project_key).map(|p| summary_of(i, p.clone())))
+        .filter_map(|i| {
+            mapped
+                .get(&i.project_key)
+                .map(|p| summary_of(i, site, p.clone()))
+        })
         .take(LIST_MAX as usize)
         .collect();
     let dropped = fetched - tickets.len();
@@ -180,9 +188,13 @@ impl ListCache {
 
 // ---------- detail ----------
 
+/// `site` is the one `client` reads, `asked` the ticket's: a ticket of another site is *not
+/// mapped*, with no request (jira-multi-account FR-15).
 pub fn get(
     client: &dyn JiraClient,
+    site: &str,
     settings: &JiraSettings,
+    asked: &str,
     key: &str,
 ) -> Result<JiraTicketDetail, AppError> {
     if !is_issue_key(key) {
@@ -195,11 +207,14 @@ pub fn get(
     if !settings.enabled {
         return Err(not_enabled());
     }
-    let requested = settings.project_for(project_of(key)).ok_or_else(|| {
+    let mapping = settings
+        .project_for(project_of(key))
+        .filter(|_| covers(site, Some(asked)));
+    let requested = mapping.ok_or_else(|| {
         AppError::with_detail(
             ErrorCode::JiraProjectNotMapped,
             "This Jira project is not mapped in Settings › Jira.",
-            json!({ "projectKey": project_of(key) }),
+            json!({ "projectKey": project_of(key), "site": asked }),
         )
     })?;
     let issue = client.issue(key)?;
@@ -249,7 +264,7 @@ pub fn get(
         comments: &comments,
     });
     Ok(JiraTicketDetail {
-        summary: summary_of(&issue, project_id),
+        summary: summary_of(&issue, site, project_id),
         reporter: issue.reporter.clone(),
         created_at: issue
             .created_at
@@ -267,6 +282,8 @@ pub fn get(
 /// What each connection holds: its client, one gate per verb kind, and its list cache.
 pub struct Service {
     pub client: Box<dyn JiraClient>,
+    /// The site `client` reads; empty without a connection.
+    site: String,
     list_gate: Gate,
     get_gate: Gate,
     /// Settings › Jira's two reads (JI-3, `settings.rs`), one gate per verb kind (FR-5).
@@ -276,9 +293,10 @@ pub struct Service {
 }
 
 impl Service {
-    pub fn new(client: Box<dyn JiraClient>) -> Self {
+    pub fn new(client: Box<dyn JiraClient>, site: &str) -> Self {
         Service {
             client,
+            site: site.to_string(),
             list_gate: Gate::default(),
             get_gate: Gate::default(),
             projects_gate: Gate::default(),
@@ -311,7 +329,13 @@ impl Service {
         }
         self.list_gate.run(|| {
             let generation = self.cache.generation();
-            let full = list(self.client.as_ref(), settings, jql_override, false)?;
+            let full = list(
+                self.client.as_ref(),
+                &self.site,
+                settings,
+                jql_override,
+                false,
+            )?;
             if let Some(k) = key {
                 self.cache.put(k, Instant::now(), &full, generation);
             }
@@ -326,9 +350,14 @@ impl Service {
         })
     }
 
-    pub fn get(&self, settings: &JiraSettings, key: &str) -> Result<JiraTicketDetail, AppError> {
+    pub fn get(
+        &self,
+        settings: &JiraSettings,
+        site: &str,
+        key: &str,
+    ) -> Result<JiraTicketDetail, AppError> {
         self.get_gate
-            .run(|| get(self.client.as_ref(), settings, key))
+            .run(|| get(self.client.as_ref(), &self.site, settings, site, key))
     }
 }
 
@@ -337,10 +366,14 @@ mod tests {
     use super::*;
     use crate::jira::client::fake::FakeClient;
     use crate::jira::client::{Comment, SearchPage, Status, Transition};
-    use crate::jira::{CriteriaSource, JiraProjectMapping, PreviewReason, StatusCategory};
+    use crate::jira::{
+        CriteriaSource, JiraProjectMapping, PreviewReason, StatusCategory, TicketIdentity,
+    };
     use serde_json::{json, Map, Value};
     use std::collections::HashMap;
     use std::sync::Arc;
+
+    const SITE: &str = "acme.atlassian.net";
 
     fn mapping(key: &str, project: &str) -> JiraProjectMapping {
         JiraProjectMapping {
@@ -419,10 +452,11 @@ mod tests {
             ..FakeClient::default()
         };
         let s = settings(&[("ORB", "orbit"), ("A_1", "a1")]);
-        let got = list(&fake, &s, None, false).unwrap();
+        let got = list(&fake, SITE, &s, None, false).unwrap();
         let keys: Vec<&str> = got.tickets.iter().map(|t| t.key.as_str()).collect();
         assert_eq!(keys, vec!["ORB-412", "A_1-7"]);
         assert_eq!(got.tickets[0].project_id, "orbit");
+        assert!(got.tickets.iter().all(|t| t.site == SITE));
         assert_eq!(got.total, 2);
         assert!(!got.truncated);
         let calls = fake.calls();
@@ -434,7 +468,7 @@ mod tests {
     #[test]
     fn no_mapping_means_no_call() {
         let fake = FakeClient::default();
-        let e = list(&fake, &settings(&[]), None, false).unwrap_err();
+        let e = list(&fake, SITE, &settings(&[]), None, false).unwrap_err();
         assert_eq!(e.code, ErrorCode::JiraNoMapping);
         assert!(fake.calls().is_empty());
     }
@@ -453,7 +487,7 @@ mod tests {
             ))),
             ..FakeClient::default()
         });
-        let svc = Service::new(Box::new(fake.clone()));
+        let svc = Service::new(Box::new(fake.clone()), SITE);
         let all = settings(&[("ORB", "orbit"), ("DOC", "docs"), ("INF", "orbit")]);
         let keys = |s: &JiraSettings| -> Vec<String> {
             let data = svc.list(s, None, false).unwrap();
@@ -481,11 +515,11 @@ mod tests {
         let mut s = settings(&[("ORB", "orbit")]);
         s.enabled = false;
         assert_eq!(
-            list(&fake, &s, None, false).unwrap_err().code,
+            list(&fake, SITE, &s, None, false).unwrap_err().code,
             ErrorCode::JiraNotConnected
         );
         assert_eq!(
-            get(&fake, &s, "ORB-1").unwrap_err().code,
+            get(&fake, SITE, &s, SITE, "ORB-1").unwrap_err().code,
             ErrorCode::JiraNotConnected
         );
         assert!(fake.calls().is_empty());
@@ -500,12 +534,12 @@ mod tests {
             search: Some(Ok(page(issues, Some(132), Some(false)))),
             ..FakeClient::default()
         };
-        let got = list(&fake, &settings(&[("ORB", "o")]), None, false).unwrap();
+        let got = list(&fake, SITE, &settings(&[("ORB", "o")]), None, false).unwrap();
         assert_eq!(
             (got.tickets.len(), got.total, got.truncated),
             (50, 132, true)
         );
-        let count = list(&fake, &settings(&[("ORB", "o")]), None, true).unwrap();
+        let count = list(&fake, SITE, &settings(&[("ORB", "o")]), None, true).unwrap();
         assert!(count.tickets.is_empty());
         assert_eq!(count.total, 132);
     }
@@ -518,7 +552,7 @@ mod tests {
                 ..FakeClient::default()
             };
             assert_eq!(
-                list(&fake, &settings(&[("ORB", "o")]), None, false)
+                list(&fake, SITE, &settings(&[("ORB", "o")]), None, false)
                     .unwrap_err()
                     .code,
                 code
@@ -529,7 +563,14 @@ mod tests {
     #[test]
     fn an_invalid_dry_run_jql_never_reaches_jira() {
         let fake = FakeClient::default();
-        let e = list(&fake, &settings(&[("ORB", "o")]), Some("a) OR (b"), true).unwrap_err();
+        let e = list(
+            &fake,
+            SITE,
+            &settings(&[("ORB", "o")]),
+            Some("a) OR (b"),
+            true,
+        )
+        .unwrap_err();
         assert_eq!(e.code, ErrorCode::JiraJqlInvalid);
         assert!(fake.calls().is_empty());
     }
@@ -565,7 +606,7 @@ mod tests {
     #[test]
     fn get_composes_criteria_comments_and_brief() {
         let fake = detail_fake(json!(DESC));
-        let d = get(&fake, &settings(&[("ORB", "orbit")]), "ORB-412").unwrap();
+        let d = get(&fake, SITE, &settings(&[("ORB", "orbit")]), SITE, "ORB-412").unwrap();
         assert_eq!(
             d.criteria,
             vec!["state survives", "retry reuses it", "errors typed"]
@@ -613,7 +654,7 @@ mod tests {
         let mut s = settings(&[("ORB", "orbit")]);
         s.writes.start_status = Some("In Progress".into());
         s.writes.hand_back_status = Some("In Review".into());
-        let d = get(&fake, &s, "ORB-412").unwrap();
+        let d = get(&fake, SITE, &s, SITE, "ORB-412").unwrap();
         assert!(d.transitions.start.available);
         assert_eq!(d.transitions.start.from, "To Do");
         assert_eq!(
@@ -625,12 +666,86 @@ mod tests {
     #[test]
     fn an_unmapped_project_is_refused_before_any_call() {
         let fake = detail_fake(Value::Null);
-        let e = get(&fake, &settings(&[("DOC", "docs")]), "ORB-412").unwrap_err();
+        let e = get(&fake, SITE, &settings(&[("DOC", "docs")]), SITE, "ORB-412").unwrap_err();
         assert_eq!(e.code, ErrorCode::JiraProjectNotMapped);
-        assert_eq!(e.detail.unwrap()["projectKey"], "ORB");
+        assert_eq!(
+            e.detail.unwrap(),
+            json!({ "projectKey": "ORB", "site": SITE })
+        );
         assert!(fake.calls().is_empty());
-        let e = get(&fake, &settings(&[("ORB", "o")]), "ORB-412 OR 1=1").unwrap_err();
+        let e = get(
+            &fake,
+            SITE,
+            &settings(&[("ORB", "o")]),
+            SITE,
+            "ORB-412 OR 1=1",
+        )
+        .unwrap_err();
         assert_eq!(e.code, ErrorCode::InvalidInput);
+    }
+
+    /// jira-multi-account FR-14: the site is the connection's, whatever address Jira gives.
+    #[test]
+    fn a_new_ref_takes_the_connections_site() {
+        let mut fake = detail_fake(Value::Null);
+        fake.issues.get_mut("ORB-412").unwrap().url = "https://elsewhere.example.com/x".into();
+        let svc = Service::new(Box::new(fake), SITE);
+        let d = svc
+            .get(&settings(&[("ORB", "orbit")]), SITE, "ORB-412")
+            .unwrap();
+        assert_eq!(d.summary.site, SITE);
+    }
+
+    /// jira-multi-account FR-13: the account that reads a ticket is no part of its identity.
+    #[test]
+    fn two_accounts_of_one_site_see_one_ticket() {
+        use crate::jira::connection::Connection;
+        use crate::jira::credentials::SavedConnection;
+        use crate::jira::testutil::{Sites, Tmp};
+        use crate::jira::work::WorkStore;
+        let account = |email: &str| {
+            let saved = SavedConnection {
+                id: email.into(),
+                label: email.into(),
+                site: SITE.into(),
+                email: email.into(),
+                token_saved_at: None,
+            };
+            Connection::new(Arc::new(Sites::default()), saved, None)
+        };
+        let (dir, store) = (Tmp::new(), WorkStore::default());
+        let s = settings(&[("ORB", "orbit")]);
+        let mut seen = Vec::new();
+        for email in ["me@example.com", "other@example.com"] {
+            let svc = Service::new(Box::new(detail_fake(json!(DESC))), &account(email).site());
+            let d = svc.get(&s, SITE, "ORB-412").unwrap();
+            let ticket = TicketIdentity::new(Some(&d.summary.site), &d.summary.id);
+            let of = email.to_string();
+            store
+                .ensure(dir.path(), &ticket, &d.summary.key, &[of])
+                .unwrap();
+            store.align(dir.path(), &ticket, &d.criteria);
+            seen.push(ticket);
+        }
+        assert_eq!(seen[0], seen[1]);
+        store.set_criterion(dir.path(), &seen[0], 1, true).unwrap();
+        assert!(store.get(dir.path(), &seen[1]).unwrap().criteria[1].checked);
+        assert_eq!(crate::jira::work::load_work(dir.path()).len(), 1);
+    }
+
+    #[test]
+    fn a_ticket_of_another_site_is_not_mapped_and_makes_no_request() {
+        let fake = detail_fake(Value::Null);
+        let s = settings(&[("ORB", "orbit")]);
+        for (connected, asked) in [(SITE, "client-b.atlassian.net"), (SITE, ""), ("", "")] {
+            let e = get(&fake, connected, &s, asked, "ORB-412").unwrap_err();
+            assert_eq!(e.code, ErrorCode::JiraProjectNotMapped);
+            assert_eq!(
+                e.detail.unwrap(),
+                json!({ "projectKey": "ORB", "site": asked })
+            );
+        }
+        assert!(fake.calls().is_empty());
     }
 
     #[test]
@@ -640,7 +755,7 @@ mod tests {
                 issue_error: Some(AppError::new(code, "x")),
                 ..FakeClient::default()
             };
-            let e = get(&fake, &settings(&[("ORB", "o")]), "ORB-412").unwrap_err();
+            let e = get(&fake, SITE, &settings(&[("ORB", "o")]), SITE, "ORB-412").unwrap_err();
             assert_eq!(e.code, code);
             assert_eq!(fake.calls(), vec!["issue ORB-412"], "nothing else is tried");
         }
@@ -649,7 +764,7 @@ mod tests {
     #[test]
     fn a_deleted_ticket_is_not_found() {
         let fake = FakeClient::default();
-        let e = get(&fake, &settings(&[("ORB", "o")]), "ORB-999").unwrap_err();
+        let e = get(&fake, SITE, &settings(&[("ORB", "o")]), SITE, "ORB-999").unwrap_err();
         assert_eq!(e.code, ErrorCode::JiraTicketNotFound);
     }
 
@@ -658,12 +773,14 @@ mod tests {
         let mut fake = detail_fake(Value::Null);
         let moved = issue("10042", "NEW-9", Value::Null);
         fake.issues.insert("ORB-412".into(), moved);
-        let d = get(&fake, &settings(&[("ORB", "orbit")]), "ORB-412").unwrap();
+        let d = get(&fake, SITE, &settings(&[("ORB", "orbit")]), SITE, "ORB-412").unwrap();
         assert_eq!(d.moved_to.as_deref(), Some("NEW-9"));
         assert_eq!(d.summary.project_id, "orbit", "the new project is unmapped");
         let d = get(
             &fake,
+            SITE,
             &settings(&[("ORB", "orbit"), ("NEW", "new")]),
+            SITE,
             "ORB-412",
         )
         .unwrap();
@@ -675,7 +792,7 @@ mod tests {
         let mut fake = FakeClient::default();
         fake.issues
             .insert("A_1-7".into(), issue("77", "A_1-7", Value::Null));
-        let d = get(&fake, &settings(&[("A_1", "a1")]), "A_1-7").unwrap();
+        let d = get(&fake, SITE, &settings(&[("A_1", "a1")]), SITE, "A_1-7").unwrap();
         assert_eq!(d.summary.key, "A_1-7");
         assert!(d.brief.starts_with("Jira A_1-7 · "));
     }
@@ -692,7 +809,7 @@ mod tests {
         s.criteria_source = CriteriaSource::Field {
             field_id: "customfield_10042".into(),
         };
-        let d = get(&fake, &s, "ORB-412").unwrap();
+        let d = get(&fake, SITE, &s, SITE, "ORB-412").unwrap();
         assert_eq!(d.criteria, vec!["from the field"]);
         assert!(
             d.brief.contains("## Acceptance criteria"),
@@ -710,7 +827,7 @@ mod tests {
             ))),
             ..FakeClient::default()
         });
-        let svc = Service::new(Box::new(fake.clone()));
+        let svc = Service::new(Box::new(fake.clone()), SITE);
         let s = settings(&[("ORB", "o")]);
         assert_eq!(svc.list(&s, None, false).unwrap().tickets.len(), 1);
         assert_eq!(svc.list(&s, None, true).unwrap().tickets.len(), 0);

@@ -2,12 +2,12 @@
 // Authored from specs/jira-tickets.md §5 (frozen 2026-12-10); implementers import read-only.
 // `Result<T>` (from ./common) wraps every invoke(). The JiraErrorCode members below are also
 // declared in contract/error-code.ts, which is the union the core is compile-checked against.
-import type { AppError, JiraIssueId, JiraKey, ProjectId, SessionId, SessionMeta, TicketRef } from './common';
+import type { AppError, JiraIssueId, JiraKey, JiraSite, ProjectId, SessionId, SessionMeta, TicketIdentity, TicketRef } from './common';
 import type { Cp4OtherMove, Cp4Proposal, StageGroup } from './jira-cohorte-bridge';
 
-// JiraIssueId, JiraKey and TicketRef live in common.ts (below), next to the SessionMeta that
-// carries TicketRef; this file imports them and never redefines them.
-export type { JiraIssueId, JiraKey, TicketRef };
+// The ticket's own vocabulary lives in common.ts (below), next to the SessionMeta that carries
+// TicketRef; this file imports it and never redefines it.
+export type { JiraIssueId, JiraKey, JiraSite, TicketIdentity, TicketRef };
 
 export type JiraConnectionId = string;            // uuid-v4, minted by the core, never reused
 
@@ -20,7 +20,7 @@ export interface JiraConnection {
   label: string;                                  // 1..60, one line, unique ignoring case; only ever shown
   state: JiraConnectionState;
   transport: 'rest';
-  site: string;                                   // 'acme.atlassian.net' — connected or not
+  site: JiraSite;                                 // 'acme.atlassian.net' — connected or not
   email: string;                                  // the account email (not a secret)
   tokenSavedAt?: number;                          // present ⇔ a token is saved; the token itself never crosses IPC
   user?: { accountId: string; displayName: string };
@@ -77,6 +77,7 @@ export interface JiraStatus { name: string; category: 'todo' | 'inProgress' | 'd
 
 export interface JiraTicketSummary {
   id: JiraIssueId;
+  site: JiraSite;                                 // of the connection that read it (jira-multi-account FR-14)
   key: JiraKey;
   url: string;
   summary: string;
@@ -135,6 +136,7 @@ export interface CriterionState {
 
 export interface TicketWork {
   ticketId: JiraIssueId;
+  site?: JiraSite;                                // as TicketRef.site
   key: JiraKey;
   sessionIds: SessionId[];                        // oldest first
   criteria: CriterionState[];
@@ -152,13 +154,13 @@ export interface JiraListInput {
   projectId?: ProjectId;
 }
 export interface JiraListData { tickets: JiraTicketSummary[]; total: number; truncated: boolean }
-export interface JiraKeyInput { key: JiraKey }
-export interface JiraTicketInput { ticketId: JiraIssueId }
+export interface JiraKeyInput { site: JiraSite; key: JiraKey }
+export type JiraTicketInput = TicketIdentity;
 // JI-4 (FRAN-31) build note 5: `jira_ticket_sessions` takes `JiraTicketInput` and returns
-// `SessionMeta[]` — every session whose `ticket.id` matches, oldest first (additive verb).
+// `SessionMeta[]` — every session on that ticket (site + id), oldest first (additive verb).
 
 export interface JiraStartInput {
-  ticket: TicketRef;                              // from the modal's jira_get — no Jira call at create (FR-18)
+  ticket: TicketRef;                              // from the modal's jira_get, `site` required — no Jira call at create (FR-18)
   brief: string;                                  // 1 B..64 KiB, as edited
   branch: string;
   sessionName: string;                            // 1..60 chars, the modal's short name
@@ -167,11 +169,10 @@ export interface JiraStartInput {
 }
 export interface JiraStartData { session: SessionMeta; writes: JiraWriteResult[] }
 
-export interface SetCriterionInput { ticketId: JiraIssueId; index: number; checked: boolean }
+export interface SetCriterionInput extends TicketIdentity { index: number; checked: boolean }
 export interface RequestReportInput { sessionId: SessionId; handBack: boolean }
 
-export interface JiraHandBackInput {
-  ticketId: JiraIssueId;
+export interface JiraHandBackInput extends TicketIdentity {
   sessionId: SessionId;
   transition?: true;
   comment?: { body: string };
@@ -179,28 +180,28 @@ export interface JiraHandBackInput {
 }
 export interface JiraHandBackData { writes: JiraWriteResult[] }
 
-// ---- events ----
+// ---- events ---- (`site` with `ticketId` = the ticket's identity, as in TicketIdentity)
 export type JiraEvent =
   | { type: 'connection'; connection: JiraConnection }              // one connection, by id (jira-multi-account FR-6)
   | { type: 'connection.removed'; connectionId: JiraConnectionId }  // jira-multi-account FR-8
   | { type: 'work.update'; work: TicketWork }
-  | { type: 'report'; sessionId: SessionId; ticketId: JiraIssueId;
+  | { type: 'report'; sessionId: SessionId; site?: JiraSite; ticketId: JiraIssueId;
       proposals: { index: number; met: boolean; evidence: string }[];
       handBackDraft?: string }
-  | { type: 'report.failed'; sessionId: SessionId; ticketId: JiraIssueId; reason: 'busy' | 'noBlock' | 'malformed' }
+  | { type: 'report.failed'; sessionId: SessionId; site?: JiraSite; ticketId: JiraIssueId; reason: 'busy' | 'noBlock' | 'malformed' }
   // jira-cohorte-bridge FR-14 (JI-10): the mirror acted on a stage-group change (each write done /
   // skipped / failed). Same results land in the ticket's `TicketWork.lastWrites` (+ `work.update`).
-  | { type: 'mirror'; ticketId: JiraIssueId; group: StageGroup; writes: JiraWriteResult[] }
+  | { type: 'mirror'; site?: JiraSite; ticketId: JiraIssueId; group: StageGroup; writes: JiraWriteResult[] }
   // jira-cohorte-bridge FR-20 (JI-11): the CP4 watch read a change — emitted once per change, never
   // per poll. `proposal: null` withdraws one (stage left acceptance, switch off, move undone).
-  | { type: 'cp4.proposal'; proposal: Cp4Proposal | null; ticketId: JiraIssueId; key?: JiraKey; otherMove?: Cp4OtherMove };
+  | { type: 'cp4.proposal'; proposal: Cp4Proposal | null; site?: JiraSite; ticketId: JiraIssueId; key?: JiraKey; otherMove?: Cp4OtherMove };
 
 export type JiraErrorCode =
   | 'JIRA_NOT_CONNECTED'      // no API token saved, or Jira refused it (401)
   | 'JIRA_UNREACHABLE'        // network / site down / timeout / 429 / 5xx
   | 'JIRA_JQL_INVALID'        // detail: { message }
   | 'JIRA_NO_MAPPING'         // list with zero mappings
-  | 'JIRA_PROJECT_NOT_MAPPED' // detail: { projectKey }
+  | 'JIRA_PROJECT_NOT_MAPPED' // detail: { projectKey, site? }
   | 'JIRA_TICKET_NOT_FOUND'   // deleted, or no permission
   | 'JIRA_WRITE_FAILED'       // detail: { kind, message }
   | 'JIRA_OUTPUT_INVALID'

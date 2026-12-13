@@ -18,6 +18,7 @@ import type { SessionPanelSectionProps } from '../../app/session-panel/sections'
 import { jiraGet, jiraRequestReport, jiraSetCriterion, jiraWork } from '../../lib/api';
 import { useMounted } from '../../lib/hooks/useMounted';
 import { jiraEnabled, useJiraStore } from '../../lib/jiraStore';
+import { identityOf, refUid } from '../../lib/ticket-uid';
 import { useStore } from '../../lib/store';
 import { showToast } from '../../lib/toast';
 import { Button } from '../../ui/Button';
@@ -44,6 +45,7 @@ import {
   pullRequestLine,
   refreshErrorLine,
   reportNotice,
+  UNKNOWN_SITE_LINE,
 } from './ticket-tab';
 import './ticket-tab.css';
 
@@ -52,7 +54,7 @@ type Read = { state: 'loading' } | { state: 'ok'; detail: JiraTicketDetail } | {
 export default function TicketSection({ session }: SessionPanelSectionProps): JSX.Element | null {
   const ticket = session.ticket;
   const mounted = useMounted();
-  const work = useJiraStore((s) => (ticket ? s.work[ticket.id] : undefined));
+  const work = useJiraStore((s) => (ticket ? s.work[refUid(ticket)] : undefined));
   const report = useJiraStore((s) => s.reports[session.id]);
   const sessions = useStore((s) => s.sessions);
   const [read, setRead] = useState<Read>({ state: 'loading' });
@@ -72,17 +74,19 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
   // every `session.meta`, which must not re-read Jira.
   const ticketId = ticket?.id;
   const ticketKey = ticket?.key;
+  const site = ticket?.site;
   const refresh = useCallback(async () => {
     if (!ticketId || !ticketKey) return;
     setRead((r) => (r.state === 'ok' ? r : { state: 'loading' }));
-    const w = await jiraWork(ticketId);
+    const w = await jiraWork({ site, ticketId });
     if (!mounted.current) return;
     if (w.ok) useJiraStore.getState().setWork(w.data);
-    const d = await jiraGet(ticketKey);
+    if (!site) return setRead({ state: 'error', error: { code: 'JIRA_PROJECT_NOT_MAPPED', message: UNKNOWN_SITE_LINE } });
+    const d = await jiraGet({ site, key: ticketKey });
     if (!mounted.current) return;
     if (d.ok) setRead({ state: 'ok', detail: d.data });
     else if (!isSuperseded(d.error)) setRead({ state: 'error', error: d.error });
-  }, [ticketId, ticketKey, mounted]);
+  }, [site, ticketId, ticketKey, mounted]);
 
   // FR-29: fetched when the tab opens (this body mounts per tab + session) and on refresh.
   useEffect(() => {
@@ -91,12 +95,13 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
 
   if (!ticket) return null;
   const detail = read.state === 'ok' ? read.detail : null;
-  const linked = linkedSessions(sessions, ticket.id, session.id);
+  const linked = linkedSessions(sessions, ticket, session.id);
   const suggested = handBackSuggested(work);
+  const staleLine = (e: AppError) => (site ? refreshErrorLine(e, ticket.key) : UNKNOWN_SITE_LINE);
 
   const setCriterion = async (index: number, checked: boolean) => {
     setPending(index);
-    const r = await jiraSetCriterion({ ticketId: ticket.id, index, checked });
+    const r = await jiraSetCriterion({ ...identityOf(ticket), index, checked });
     if (!mounted.current) return;
     setPending(null);
     if (r.ok) useJiraStore.getState().setWork(r.data);
@@ -109,7 +114,7 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
     const r = await jiraRequestReport({ sessionId: session.id, handBack: false });
     if (r.ok) return;
     if (r.error.code === 'SESSION_BUSY') {
-      store.applyEvent({ type: 'report.failed', sessionId: session.id, ticketId: ticket.id, reason: 'busy' });
+      store.applyEvent({ type: 'report.failed', sessionId: session.id, ...identityOf(ticket), reason: 'busy' });
     } else {
       useJiraStore.setState((s) => {
         const reports = { ...s.reports };
@@ -121,7 +126,7 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
   };
 
   const handBack = () => {
-    requestHandBack({ ticketId: ticket.id, key: ticket.key, sessionId: session.id });
+    requestHandBack({ ...identityOf(ticket), key: ticket.key, sessionId: session.id });
   };
 
   const notice = reportNotice(report, session.name);
@@ -137,7 +142,7 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
             summary={detail?.summary ?? ticket.summary}
             jiraCriteria={work?.criteria.length ? work.criteria.map((c) => c.text) : (detail?.criteria ?? [])}
             onRefresh={() => void refresh()}
-            stale={read.state === 'error' ? refreshErrorLine(read.error, ticket.key) : null}
+            stale={read.state === 'error' ? staleLine(read.error) : null}
           />
         ) : (
           <>
@@ -155,7 +160,7 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
               </div>
               {detail?.movedTo && <div className="ticket-tab__note">Moved to {detail.movedTo}</div>}
               <div className="ticket-tab__summary">{detail?.summary ?? ticket.summary}</div>
-              {read.state === 'error' && <div className="ticket-tab__stale">{refreshErrorLine(read.error, ticket.key)}</div>}
+              {read.state === 'error' && <div className="ticket-tab__stale">{staleLine(read.error)}</div>}
             </div>
 
             <SidePanelLabel count={criteriaCounter(work)}>Acceptance criteria</SidePanelLabel>
@@ -199,7 +204,7 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
               <span className="ticket-tab__link-state">{l.label}</span>
             </div>
           ))}
-          <button type="button" className="ticket-tab__link ticket-tab__link--action" onClick={() => requestTicketTask(ticket.key)}>
+          <button type="button" className="ticket-tab__link ticket-tab__link--action" onClick={() => requestTicketTask(ticket)}>
             <Icon name="plus" size={12} />
             <span className="truncate">Add a session to {ticket.key}</span>
           </button>
@@ -324,8 +329,8 @@ function Comments({ read }: { read: Read }) {
 
 /** The folded tab's compact figure: `n/m` criteria ticked, nothing when none are known. */
 export function TicketBadge({ session }: { session: SessionMeta }): JSX.Element | null {
-  const ticketId = session.ticket?.id;
-  const work = useJiraStore((s) => (ticketId ? s.work[ticketId] : undefined));
+  const uid = session.ticket ? refUid(session.ticket) : undefined;
+  const work = useJiraStore((s) => (uid ? s.work[uid] : undefined));
   if (!work || work.criteria.length === 0) return null;
   return <>{criteriaCounter(work).replace(/ /g, '')}</>;
 }

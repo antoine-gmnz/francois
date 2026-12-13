@@ -26,8 +26,10 @@
 //!    so this module never reaches into `session` (no `jira <-> session` module cycle).
 //!  * `writes`     — the only caller of a `JiraClient` write method (FR-30); JI-4 adds the start
 //!    transition (FR-31, FR-33).
+//!  * `identity`   — which ticket is which: site + issue id (jira-multi-account FR-12–FR-15).
 //!  * `work`       — the ticket work record, `jira-work.json` (JI-7, FR-20/FR-26/FR-27): criteria
 //!    checks aligned by text, set only by the user; session proposals in memory.
+//!  * `work_migration` — the records saved before a ticket's site was part of its identity (its FR-18).
 //!  * `report`     — FR-27's core-authored report prompt and the pure ```francois-criteria parser.
 //!  * `link`       — jira-cohorte-bridge FR-2–FR-5 (JI-9): the key-prefix join, pure.
 //!  * `bridge_settings` — jira-cohorte-bridge JI-12: Settings › With cohorte — the model, its
@@ -56,6 +58,7 @@ mod connections;
 pub mod cp4;
 mod credentials;
 mod criteria;
+mod identity;
 mod import;
 mod jql;
 mod json;
@@ -72,10 +75,12 @@ mod status;
 mod testutil;
 mod tickets;
 pub mod work;
+pub mod work_migration;
 pub mod writes;
 
 pub use commands::*;
 pub use connection_commands::*;
+pub use identity::{ticket_uid, TicketIdentity, TicketRef};
 
 use crate::ipc::{AppError, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -306,6 +311,8 @@ pub struct JiraStatusesData {
 #[serde(rename_all = "camelCase")]
 pub struct JiraTicketSummary {
     pub id: String,
+    /// The site of the connection that read it (jira-multi-account FR-14).
+    pub site: String,
     pub key: String,
     pub url: String,
     pub summary: String,
@@ -369,17 +376,6 @@ pub struct JiraTicketDetail {
     pub transitions: DetailTransitions,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved_to: Option<String>,
-}
-
-/// `TicketRef` (contract/ticket-ref.ts, re-exported by common.ts) — `SessionMeta.ticket` (FR-19).
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct TicketRef {
-    pub id: String,
-    pub key: String,
-    pub url: String,
-    pub summary: String,
-    #[serde(rename = "type")]
-    pub kind: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -464,7 +460,8 @@ pub enum JiraEvent {
     #[serde(rename = "report", rename_all = "camelCase")]
     Report {
         session_id: String,
-        ticket_id: String,
+        #[serde(flatten)]
+        ticket: TicketIdentity,
         proposals: Vec<work::ProposalInput>,
         #[serde(skip_serializing_if = "Option::is_none")]
         hand_back_draft: Option<String>,
@@ -472,14 +469,16 @@ pub enum JiraEvent {
     #[serde(rename = "report.failed", rename_all = "camelCase")]
     ReportFailed {
         session_id: String,
-        ticket_id: String,
+        #[serde(flatten)]
+        ticket: TicketIdentity,
         reason: ReportFailedReason,
     },
     /// jira-cohorte-bridge FR-14 (JI-10): the mirror acted on a stage-group change — each
     /// write `done` / `skipped` / `failed`.
     #[serde(rename = "mirror", rename_all = "camelCase")]
     Mirror {
-        ticket_id: String,
+        #[serde(flatten)]
+        ticket: TicketIdentity,
         group: bridge::StageGroup,
         writes: Vec<JiraWriteResult>,
     },
@@ -488,7 +487,8 @@ pub enum JiraEvent {
     #[serde(rename = "cp4.proposal", rename_all = "camelCase")]
     Cp4Proposal {
         proposal: Option<cp4::Cp4Proposal>,
-        ticket_id: String,
+        #[serde(flatten)]
+        ticket: TicketIdentity,
         /// Additive: the Jira key, so a withdrawal names it too.
         key: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -820,6 +820,7 @@ mod tests {
         let d = JiraTicketDetail {
             summary: JiraTicketSummary {
                 id: "10087".into(),
+                site: "x.atlassian.net".into(),
                 key: "FRAN-27".into(),
                 url: "https://x.atlassian.net/browse/FRAN-27".into(),
                 summary: "Spike".into(),
@@ -864,6 +865,7 @@ mod tests {
         let v = serde_json::to_value(&d).unwrap();
         assert_eq!(v["type"], "Task");
         assert_eq!(v["projectId"], "p1");
+        assert_eq!(v["site"], "x.atlassian.net");
         assert_eq!(v["status"]["category"], "todo");
         assert_eq!(v["transitions"]["handBack"]["reason"], "notInWorkflow");
         assert!(v.get("movedTo").is_none());
@@ -872,20 +874,7 @@ mod tests {
     }
 
     #[test]
-    fn ticket_ref_and_list_data_round_trip() {
-        let r = TicketRef {
-            id: "1".into(),
-            key: "A_1-7".into(),
-            url: "u".into(),
-            summary: "s".into(),
-            kind: "Bug".into(),
-        };
-        let v = serde_json::to_value(&r).unwrap();
-        assert_eq!(
-            v,
-            json!({"id":"1","key":"A_1-7","url":"u","summary":"s","type":"Bug"})
-        );
-        assert_eq!(serde_json::from_value::<TicketRef>(v).unwrap(), r);
+    fn list_data_matches_the_contract() {
         let l = JiraListData {
             tickets: vec![],
             total: 0,
@@ -897,13 +886,15 @@ mod tests {
 
     #[test]
     fn work_and_report_events_match_the_contract() {
-        let w = work::TicketWork::new("10042", "ORB-412");
+        let ticket = TicketIdentity::new(Some("acme.atlassian.net"), "10042");
+        let w = work::TicketWork::new(&ticket, "ORB-412");
         let v = serde_json::to_value(JiraEvent::WorkUpdate { work: w }).unwrap();
         assert_eq!(v["type"], "work.update");
         assert_eq!(v["work"]["ticketId"], "10042");
+        assert_eq!(v["work"]["site"], "acme.atlassian.net");
         let v = serde_json::to_value(JiraEvent::Report {
             session_id: "s".into(),
-            ticket_id: "1".into(),
+            ticket: ticket.clone(),
             proposals: vec![work::ProposalInput {
                 index: 0,
                 met: true,
@@ -914,17 +905,17 @@ mod tests {
         .unwrap();
         assert_eq!(
             v,
-            json!({"type":"report","sessionId":"s","ticketId":"1","proposals":[{"index":0,"met":true,"evidence":"e"}]})
+            json!({"type":"report","sessionId":"s","site":"acme.atlassian.net","ticketId":"10042","proposals":[{"index":0,"met":true,"evidence":"e"}]})
         );
         let v = serde_json::to_value(JiraEvent::ReportFailed {
             session_id: "s".into(),
-            ticket_id: "1".into(),
+            ticket,
             reason: ReportFailedReason::NoBlock,
         })
         .unwrap();
         assert_eq!(
             v,
-            json!({"type":"report.failed","sessionId":"s","ticketId":"1","reason":"noBlock"})
+            json!({"type":"report.failed","sessionId":"s","site":"acme.atlassian.net","ticketId":"10042","reason":"noBlock"})
         );
     }
 

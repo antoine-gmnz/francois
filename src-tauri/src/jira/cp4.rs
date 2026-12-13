@@ -56,6 +56,7 @@ pub struct Cp4Comment {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Cp4Proposal {
+    pub site: String,
     pub ticket_id: String,
     pub key: String,
     pub cohorte_id: String,
@@ -81,6 +82,7 @@ pub struct Cp4OtherMove {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Cp4State {
+    pub site: String,
     pub ticket_id: String,
     pub key: String,
     pub proposal: Option<Cp4Proposal>,
@@ -95,6 +97,7 @@ impl Cp4State {
 
     fn withdrawn(&self) -> Cp4State {
         Cp4State {
+            site: self.site.clone(),
             ticket_id: self.ticket_id.clone(),
             key: self.key.clone(),
             proposal: None,
@@ -108,6 +111,8 @@ impl Cp4State {
 /// A linked ticket in `acceptance`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Watched {
+    /// The site of the connection that reads it (jira-multi-account FR-14).
+    pub site: String,
     pub key: String,
     pub cohorte_id: String,
     pub root: String,
@@ -116,8 +121,8 @@ pub struct Watched {
 }
 
 /// The linked tickets of one root (FR-4, tested only against `mapped`) whose stage is
-/// `acceptance`, each with the moment acceptance began.
-pub fn watched_in(view: &crate::cohorte::RootView, mapped: &[String]) -> Vec<Watched> {
+/// `acceptance`, each with the moment acceptance began. They are read on `site`.
+pub fn watched_in(view: &crate::cohorte::RootView, mapped: &[String], site: &str) -> Vec<Watched> {
     super::mirror::linked_tickets(view, mapped)
         .into_iter()
         .filter(|l| l.group == StageGroup::Acceptance)
@@ -129,6 +134,7 @@ pub fn watched_in(view: &crate::cohorte::RootView, mapped: &[String]) -> Vec<Wat
                 .and_then(super::json::parse_time)
                 .or_else(|| super::json::parse_time(&ticket.updated))?;
             Some(Watched {
+                site: site.to_string(),
                 key: l.key,
                 cohorte_id: l.cohorte_id,
                 root: view.root.clone(),
@@ -154,6 +160,7 @@ pub fn derive(
     acceptance_status: Option<&str>,
 ) -> Cp4State {
     let mut state = Cp4State {
+        site: w.site.clone(),
         ticket_id: issue.id.clone(),
         key: w.key.clone(),
         proposal: None,
@@ -189,6 +196,7 @@ pub fn derive(
             })
             .filter(|c| !c.body.is_empty());
         state.proposal = Some(Cp4Proposal {
+            site: w.site.clone(),
             ticket_id: issue.id.clone(),
             key: w.key.clone(),
             cohorte_id: w.cohorte_id.clone(),

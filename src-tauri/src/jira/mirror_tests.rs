@@ -617,14 +617,14 @@ fn only_document_events_name_a_root_to_mirror() {
 #[test]
 fn the_mirror_event_is_tagged_mirror() {
     let v = serde_json::to_value(crate::jira::JiraEvent::Mirror {
-        ticket_id: ID.into(),
+        ticket: crate::jira::TicketIdentity::new(Some("acme.atlassian.net"), ID),
         group: StageGroup::Review,
         writes: vec![],
     })
     .unwrap();
     assert_eq!(
         v,
-        json!({"type": "mirror", "ticketId": ID, "group": "review", "writes": []})
+        json!({"type": "mirror", "site": "acme.atlassian.net", "ticketId": ID, "group": "review", "writes": []})
     );
 }
 

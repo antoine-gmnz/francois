@@ -4,12 +4,13 @@
 // last list's count. Memory only — `jira.json` in the core is the one persisted copy (FR-7).
 
 import { create } from 'zustand';
-import type { AppError, Result, SessionId } from '../../contract/common';
+import type { AppError, Result, SessionId, TicketIdentity, TicketRef } from '../../contract/common';
 import type { ProjectId } from '../../contract/projects';
 import type { JiraConnectInput, JiraConnection, JiraConnectionId, JiraEvent, JiraSettings, JiraWriteResult, TicketWork } from '../../contract/jira-tickets';
 import type { Cp4State, JiraCohorteSettings, StageGroup } from '../../contract/jira-cohorte-bridge';
 import { jiraCohorteSettings, jiraConnect, jiraCp4Proposals, jiraRemoveConnection, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
 import { withReading, withStatus } from './jira-connections';
+import { identityOf, identityUid, refUid } from './ticket-uid';
 
 /** FR-27: where a session's last report request stands. */
 export type ReportState =
@@ -35,7 +36,7 @@ export interface JiraStoreState {
    * has no entry until its list arrived.
    */
   lastListCounts: Readonly<Record<string, number>>;
-  /** FR-20: the ticket work records by issue id — hydrated by `jira_work`, updated by `work.update`. */
+  /** FR-20: the ticket work records by `ticketUid` — hydrated by `jira_work`, updated by `work.update`. */
   work: Readonly<Record<string, TicketWork>>;
   /** FR-27: the last *Ask for evidence* per session — memory only, for the tab's one-line notice. */
   reports: Readonly<Record<string, ReportState>>;
@@ -45,12 +46,12 @@ export interface JiraStoreState {
    */
   handBackDrafts: Record<SessionId, HandBackDraft>;
   /**
-   * jira-cohorte-bridge FR-14 (JI-10): the mirror's last action per Jira issue id (`mirror` event) —
+   * jira-cohorte-bridge FR-14 (JI-10): the mirror's last action per `ticketUid` (`mirror` event) —
    * the stage group it acted on and each write done / skipped / failed. Memory only.
    */
   mirror: Readonly<Record<string, MirrorState>>;
   /**
-   * jira-cohorte-bridge FR-20 (JI-11): the CP4 watch's reading per Jira issue id — a held proposal,
+   * jira-cohorte-bridge FR-20 (JI-11): the CP4 watch's reading per `ticketUid` — a held proposal,
    * or a move by someone else (`otherMove`). Filled by `jira_cp4_proposals` once, then kept by the
    * `cp4.proposal` event. Memory only (the core re-derives it after a restart).
    */
@@ -88,7 +89,7 @@ export const useJiraStore = create<JiraStoreState>((set, get) => ({
   lastListCounts: {},
   work: {},
   reports: {},
-  setWork: (w) => set((s) => ({ work: { ...s.work, [w.ticketId]: w } })),
+  setWork: (w) => set((s) => ({ work: { ...s.work, [identityUid(w)]: w } })),
   markReportPending: (sessionId) => set((s) => ({ reports: { ...s.reports, [sessionId]: { state: 'pending' } } })),
   handBackDrafts: {},
   mirror: {},
@@ -96,7 +97,7 @@ export const useJiraStore = create<JiraStoreState>((set, get) => ({
   hydrateCp4: (list) =>
     set((s) => {
       const fetched: Record<string, Cp4State> = {};
-      for (const c of Array.isArray(list) ? list : []) if (c.proposal || c.otherMove) fetched[c.ticketId] = c;
+      for (const c of Array.isArray(list) ? list : []) if (c.proposal || c.otherMove) fetched[identityUid(c)] = c;
       return { cp4: { ...fetched, ...s.cp4 } };
     }),
   clearHandBackDraft: (sessionId) =>
@@ -113,7 +114,7 @@ export const useJiraStore = create<JiraStoreState>((set, get) => ({
   applyEvent: (e) => {
     if (e.type === 'connection') get().setConnection(e.connection);
     else if (e.type === 'connection.removed') get().removeConnection(e.connectionId);
-    else if (e.type === 'work.update') set((s) => ({ work: { ...s.work, [e.work.ticketId]: e.work } }));
+    else if (e.type === 'work.update') get().setWork(e.work);
     else if (e.type === 'report') {
       set((s) => ({ reports: { ...s.reports, [e.sessionId]: { state: 'done', count: e.proposals.length } } }));
       if (e.handBackDraft !== undefined) {
@@ -122,15 +123,16 @@ export const useJiraStore = create<JiraStoreState>((set, get) => ({
       }
     } else if (e.type === 'mirror') {
       const m: MirrorState = { group: e.group, writes: e.writes };
-      set((s) => ({ mirror: { ...s.mirror, [e.ticketId]: m } }));
+      set((s) => ({ mirror: { ...s.mirror, [identityUid(e)]: m } }));
     } else if (e.type === 'cp4.proposal') {
+      const uid = identityUid(e);
       set((s) => {
-        const { [e.ticketId]: prev, ...rest } = s.cp4;
+        const { [uid]: prev, ...rest } = s.cp4;
         if (!e.proposal && !e.otherMove) return { cp4: rest };
         // `key` is additive on the event (JI-11): fall back to the one already known for the ticket.
-        const key = e.proposal?.key ?? e.key ?? prev?.key ?? s.work[e.ticketId]?.key ?? '';
-        const next: Cp4State = { ticketId: e.ticketId, key, proposal: e.proposal, ...(e.otherMove ? { otherMove: e.otherMove } : {}) };
-        return { cp4: { ...rest, [e.ticketId]: next } };
+        const key = e.proposal?.key ?? e.key ?? prev?.key ?? s.work[uid]?.key ?? '';
+        const next: Cp4State = { site: e.site ?? '', ticketId: e.ticketId, key, proposal: e.proposal, ...(e.otherMove ? { otherMove: e.otherMove } : {}) };
+        return { cp4: { ...rest, [uid]: next } };
       });
     } else if (e.type === 'report.failed') {
       const draft: HandBackDraft = { failed: e.reason, at: Date.now() };
@@ -143,21 +145,22 @@ export const useJiraStore = create<JiraStoreState>((set, get) => ({
 }));
 
 /**
- * §6: the ticket ids whose work record should be read — every distinct `ticket.id` among the
+ * §6: the tickets whose work record should be read — every distinct `ticketUid` among the
  * sessions that is neither in the store nor already asked for. Records the ask (memory only), so
  * each ticket is read once per app run; later changes arrive as `work.update`.
  */
-export function ticketIdsToHydrate(
-  sessions: readonly { ticket?: { id: string } }[],
+export function ticketsToHydrate(
+  sessions: readonly { ticket?: Pick<TicketRef, 'site' | 'id'> }[],
   work: Readonly<Record<string, unknown>>,
   asked: Set<string>,
-): string[] {
-  const out: string[] = [];
-  for (const s of sessions) {
-    const id = s.ticket?.id;
-    if (!id || id in work || asked.has(id)) continue;
-    asked.add(id);
-    out.push(id);
+): TicketIdentity[] {
+  const out: TicketIdentity[] = [];
+  for (const { ticket } of sessions) {
+    if (!ticket) continue;
+    const uid = refUid(ticket);
+    if (uid in work || asked.has(uid)) continue;
+    asked.add(uid);
+    out.push(identityOf(ticket));
   }
   return out;
 }
@@ -165,9 +168,9 @@ export function ticketIdsToHydrate(
 const askedWork = new Set<string>();
 
 /** Reads the work records the roster / header / tab badge need (`jira_work` is local: no Jira call). */
-export function hydrateTicketWork(sessions: readonly { ticket?: { id: string } }[]): void {
-  for (const id of ticketIdsToHydrate(sessions, useJiraStore.getState().work, askedWork)) {
-    void jiraWork(id)
+export function hydrateTicketWork(sessions: readonly { ticket?: Pick<TicketRef, 'site' | 'id'> }[]): void {
+  for (const ticket of ticketsToHydrate(sessions, useJiraStore.getState().work, askedWork)) {
+    void jiraWork(ticket)
       .then((r) => {
         if (r.ok) useJiraStore.getState().setWork(r.data);
       })

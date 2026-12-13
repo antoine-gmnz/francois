@@ -749,7 +749,9 @@ pub fn parse_session_record(rec: &Value, now: u64) -> Option<PersistedMeta> {
         ticket: rec
             .get("ticket")
             .filter(|v| !v.is_null())
-            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            // jira-multi-account FR-17: a ref saved before it carried its site.
+            .map(crate::jira::TicketRef::fill_site),
         metrics: rec
             .get("metrics")
             .filter(|v| !v.is_null())

@@ -76,6 +76,12 @@ pub fn validate(input: JiraStartInput, settings: &JiraSettings) -> Result<StartP
     if !is_issue_key(&t.key) {
         return Err(field("ticket.key", "Not a Jira issue key."));
     }
+    if t.site.as_deref().is_none_or(|s| s.trim().is_empty()) {
+        return Err(field(
+            "ticket.site",
+            "The Jira site of this ticket is unknown.",
+        ));
+    }
     for (name, value) in [
         ("ticket.url", &t.url),
         ("ticket.summary", &t.summary),
@@ -160,6 +166,7 @@ mod tests {
             url: "https://acme.atlassian.net/browse/ORB-412".into(),
             summary: "OAuth state lost when the callback is retried".into(),
             kind: "Bug".into(),
+            site: Some("acme.atlassian.net".into()),
         }
     }
 
@@ -227,6 +234,8 @@ mod tests {
         let cases: Vec<(&str, Box<dyn Fn(&mut JiraStartInput)>)> = vec![
             ("ticket.id", Box::new(|i| i.ticket.id = "ORB-412".into())),
             ("ticket.key", Box::new(|i| i.ticket.key = "orb-412".into())),
+            ("ticket.site", Box::new(|i| i.ticket.site = None)),
+            ("ticket.site", Box::new(|i| i.ticket.site = Some("".into()))),
             (
                 "ticket.summary",
                 Box::new(|i| i.ticket.summary = " ".into()),

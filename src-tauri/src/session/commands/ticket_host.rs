@@ -75,15 +75,15 @@ pub fn jira_cohorte_host(
             "sessionName": session_name,
         }))
         .map_err(|e| AppError::new(ErrorCode::InvalidInput, e.to_string()))?;
-        let settings = crate::jira::current_settings(&app)?;
+        let settings = crate::jira::settings_for_ticket(&app, input.ticket.site.as_deref())?;
         let plan = validate_host_in_app(&app, input, &settings)?;
         let session = create(&app, &engine, &plan)?;
         // FR-20 (jira-tickets): the ticket's work record, created with its host.
         let _ = crate::jira::work_ensure(
             &app,
-            &plan.ticket.id,
+            &plan.ticket.identity(),
             &plan.ticket.key,
-            &ticket_session_ids(&engine, &plan.ticket.id),
+            &ticket_session_ids(&engine, &plan.ticket.identity()),
         );
         Ok(session)
     };

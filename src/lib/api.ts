@@ -25,6 +25,7 @@ import type {
   JiraEvent,
   JiraHandBackData,
   JiraHandBackInput,
+  JiraKeyInput,
   JiraListData,
   JiraListInput,
   JiraProjectRef,
@@ -34,6 +35,7 @@ import type {
   JiraStartInput,
   JiraStatusesData,
   JiraTicketDetail,
+  JiraTicketInput,
   RequestReportInput,
   SetCriterionInput,
   TicketWork,
@@ -852,15 +854,15 @@ export const jiraProjects = () => ipc<Result<JiraProjectRef[]>>('jira_projects')
 export const jiraProjectStatuses = () => ipc<Result<JiraStatusesData>>('jira_project_statuses');
 export const jiraList = (input: JiraListInput = {}) => ipc<Result<JiraListData>>('jira_list', input);
 /** FR-17: one ticket's detail and the core's brief draft (fetched when a picker row is selected). */
-export const jiraGet = (key: string) => ipc<Result<JiraTicketDetail>>('jira_get', { key });
+export const jiraGet = (input: JiraKeyInput) => ipc<Result<JiraTicketDetail>>('jira_get', input);
 /** FR-18 (JI-4): create the worktree session with `ticket`, send the brief as its first turn, then the start write. */
 export const jiraStart = (input: JiraStartInput) => ipc<Result<JiraStartData>>('jira_start', input);
-/** JI-4: the sessions working one ticket, matched on Jira's issue id, oldest first. */
-export const jiraTicketSessions = (ticketId: string) =>
-  ipc<Result<SessionMeta[]>>('jira_ticket_sessions', { ticketId });
+/** JI-4: the sessions working one ticket (site + issue id), oldest first. */
+export const jiraTicketSessions = (ticket: JiraTicketInput) =>
+  ipc<Result<SessionMeta[]>>('jira_ticket_sessions', ticket);
 
 /** FR-20: the ticket's work record (criteria checks, sessions). */
-export const jiraWork = (ticketId: string) => ipc<Result<TicketWork>>('jira_work', { ticketId });
+export const jiraWork = (ticket: JiraTicketInput) => ipc<Result<TicketWork>>('jira_work', ticket);
 /** FR-26: the only way a criterion is ticked — a user click. */
 export const jiraSetCriterion = (input: SetCriterionInput) => ipc<Result<TicketWork>>('jira_set_criterion', input);
 /** FR-27: ask the session for evidence; its reply arrives as a `report` event. */

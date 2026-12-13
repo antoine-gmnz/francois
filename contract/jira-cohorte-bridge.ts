@@ -8,7 +8,7 @@
 // (JI-10), the CP4 watch (JI-11) and Settings › With cohorte (JI-12) add `jira_links`,
 // `jira_cp4_proposals`, `jira_save_cohorte_settings` and the `link.update` / `mirror` /
 // `cp4.proposal` events on `francois://jira/event`.
-import type { JiraIssueId, JiraKey, TicketRef } from './common';
+import type { JiraIssueId, JiraKey, JiraSite, TicketRef } from './common';
 import type { CohorteAction, CohorteTicketStatus } from './cohorte-native-v4';
 
 export type StageGroup = 'intake' | 'backlog' | 'working' | 'review' | 'acceptance' | 'done' | 'rejected';
@@ -34,6 +34,7 @@ export interface JiraCohorteSettings {
 }
 
 export interface JiraCohorteLink {
+  site: JiraSite; // with ticketId, the ticket's identity
   ticketId: JiraIssueId;
   key: JiraKey;
   root: string; // cohorte root
@@ -45,6 +46,7 @@ export interface JiraCohorteLink {
 }
 
 export interface Cp4Proposal {
+  site: JiraSite; // with ticketId, the ticket's identity
   ticketId: JiraIssueId;
   key: JiraKey;
   cohorteId: string;
@@ -68,6 +70,7 @@ export interface Cp4OtherMove {
 
 /** `jira_cp4_proposals` row: the watch's current reading of one linked ticket in `acceptance`. */
 export interface Cp4State {
+  site: JiraSite; // with ticketId, the ticket's identity
   ticketId: JiraIssueId;
   key: JiraKey;
   proposal: Cp4Proposal | null;
@@ -94,7 +97,7 @@ export interface LinksInput {
   root?: string; // omit = every root
 }
 export interface CohorteHostInput {
-  ticket: TicketRef; // from the modal's jira_get
+  ticket: TicketRef; // from the modal's jira_get, `site` required
   root: string;
   cohorteId: string; // must satisfy FR-3 for ticket.key
   sessionName: string; // the short name, 1..60

@@ -13,10 +13,11 @@ use super::connection_commands::{after, all, check_connections, first, reprobe_a
 use super::connections::Connections;
 use super::settings as store;
 use super::work::{ProposalInput, TicketWork, WorkStore};
+use super::work_migration::SessionTicket;
 use super::ReportFailedReason;
 use super::{
     load_settings, JiraEvent, JiraListData, JiraProjectRef, JiraSettings, JiraStatusesData,
-    JiraTicketDetail, EVENT_CHANNEL,
+    JiraTicketDetail, TicketIdentity, TicketRef, EVENT_CHANNEL,
 };
 use crate::ipc::{AppError, ErrorCode, IpcResult};
 use std::sync::Arc;
@@ -100,11 +101,12 @@ pub fn jira_list(
     result.into()
 }
 
-/// francois:jira:get — `JiraKeyInput { key }`.
+/// francois:jira:get — `JiraKeyInput { site, key }`.
 #[tauri::command(async)]
 pub fn jira_get(
     app: AppHandle,
     state: State<'_, Arc<JiraState>>,
+    site: String,
     key: String,
 ) -> IpcResult<JiraTicketDetail> {
     let conn = match first(&app) {
@@ -112,7 +114,7 @@ pub fn jira_get(
         Err(e) => return e.into(),
     };
     let result = settings(&app)
-        .and_then(|s| conn.service.get(&s, key.trim()))
+        .and_then(|s| conn.service.get(&s, &site, key.trim()))
         .map_err(|e| match e.code {
             // What Jira sent lacks a field the detail needs: this account's answer too (FR-9).
             ErrorCode::JiraOutputInvalid => conn.named(e),
@@ -122,26 +124,29 @@ pub fn jira_get(
     // FR-26: Jira's current criteria re-align a recorded ticket's checks (by text). This is the
     // only way the criteria reach the record — `jira_start` makes no Jira call (FR-18).
     if let (Ok(detail), Ok(dir)) = (&result, data_dir(&app)) {
-        if let Some(work) = state.work.align(&dir, &detail.summary.id, &detail.criteria) {
+        let ticket = TicketIdentity::new(Some(&detail.summary.site), &detail.summary.id);
+        if let Some(work) = state.work.align(&dir, &ticket, &detail.criteria) {
             emit_work(&app, work);
         }
     }
     result.into()
 }
 
-/// francois:jira:setCriterion — `SetCriterionInput { ticketId, index, checked }`. The only way a
-/// criterion is ticked (FR-26): a user click.
+/// francois:jira:setCriterion — `SetCriterionInput { site?, ticketId, index, checked }`. The only
+/// way a criterion is ticked (FR-26): a user click.
 #[tauri::command(async)]
 pub fn jira_set_criterion(
     app: AppHandle,
     state: State<'_, Arc<JiraState>>,
+    site: Option<String>,
     ticket_id: String,
     index: usize,
     checked: bool,
 ) -> IpcResult<TicketWork> {
+    let ticket = TicketIdentity { site, ticket_id };
     let result = check_connections(&app)
         .and_then(|()| data_dir(&app))
-        .and_then(|dir| state.work.set_criterion(&dir, &ticket_id, index, checked));
+        .and_then(|dir| state.work.set_criterion(&dir, &ticket, index, checked));
     if let Ok(work) = &result {
         emit_work(&app, work.clone());
     }
@@ -303,9 +308,12 @@ pub fn jira_cohorte_draft(
 }
 
 /// JI-4 (FRAN-31): the saved settings (orphans swept) for `jira_start`, which lives on the
-/// session side (`session::commands::ticket`) so `jira` never names `session`.
-pub fn current_settings(app: &AppHandle) -> Result<JiraSettings, AppError> {
-    settings(app)
+/// session side (`session::commands::ticket`) so `jira` never names `session`. As they apply to
+/// a ticket of `site`: nothing is mapped on another site than the connection's
+/// (jira-multi-account FR-15).
+pub fn settings_for_ticket(app: &AppHandle, site: Option<&str>) -> Result<JiraSettings, AppError> {
+    let conn = first(app)?;
+    Ok(settings(app)?.for_ticket(&conn.site(), site))
 }
 
 /// FR-18 step 3 / FR-31: the start write, through the app's one client (`writes.rs`).
@@ -314,25 +322,32 @@ pub fn current_settings(app: &AppHandle) -> Result<JiraSettings, AppError> {
 pub fn start_write(
     app: &AppHandle,
     settings: &JiraSettings,
-    issue_id: &str,
-    issue_key: &str,
+    ticket: &TicketRef,
     ticked: bool,
 ) -> super::JiraWriteResult {
+    let conn = match first(app) {
+        Ok(c) => c,
+        Err(e) => return super::writes::start_failed(e, now_ms()),
+    };
+    // Asked again of the connection that writes: it may not be the one `settings` was read for.
+    let settings = settings
+        .clone()
+        .for_ticket(&conn.site(), ticket.site.as_deref());
     if ticked {
-        match super::bridge::driven_by_cohorte(app, settings, issue_key) {
+        match super::bridge::driven_by_cohorte(app, &settings, &ticket.key) {
             Ok(Some(_)) => return super::writes::start_skipped_for_cohorte(now_ms()),
             Ok(None) => {}
             Err(e) => return super::writes::start_failed(e, now_ms()),
         }
     }
-    let conn = match first(app) {
-        Ok(c) => c,
-        Err(e) => return super::writes::start_failed(e, now_ms()),
+    let target = super::writes::Target {
+        issue_id: &ticket.id,
+        issue_key: &ticket.key,
     };
     let r = super::writes::start_transition(
         conn.service.client.as_ref(),
-        settings,
-        issue_id,
+        &settings,
+        &target,
         ticked,
         now_ms(),
     );
@@ -351,17 +366,27 @@ fn work_store(app: &AppHandle) -> Result<(Arc<JiraState>, std::path::PathBuf), A
     ))
 }
 
-/// FR-20: the record for `ticket_id`, created if needed, its sessions set to `session_ids`
+/// jira-multi-account FR-18, once at startup, after the sessions are loaded: `sessions` says
+/// which site each ticket is on, oldest first. A failure leaves the file for the next start.
+pub fn migrate_work(app: &AppHandle, sessions: &[SessionTicket]) {
+    let (Ok((state, dir)), Ok(config)) = (work_store(app), config_dir(app)) else {
+        return;
+    };
+    let old_site = super::import::old_site(&config);
+    let _ = state.work.migrate(&dir, sessions, old_site.as_deref());
+}
+
+/// FR-20: the record for `ticket`, created if needed, its sessions set to `session_ids`
 /// (oldest first). Emits `work.update` when it changed.
 pub fn work_ensure(
     app: &AppHandle,
-    ticket_id: &str,
+    ticket: &TicketIdentity,
     key: &str,
     session_ids: &[String],
 ) -> Result<TicketWork, AppError> {
     let (state, dir) = work_store(app)?;
-    let before = state.work.get(&dir, ticket_id);
-    let work = state.work.ensure(&dir, ticket_id, key, session_ids)?;
+    let before = state.work.get(&dir, ticket);
+    let work = state.work.ensure(&dir, ticket, key, session_ids)?;
     if before.as_ref() != Some(&work) {
         emit_work(app, work.clone());
     }
@@ -369,9 +394,9 @@ pub fn work_ensure(
 }
 
 /// FR-20: a session was removed; the record goes with its last session.
-pub fn work_session_removed(app: &AppHandle, ticket_id: &str, session_id: &str) {
+pub fn work_session_removed(app: &AppHandle, ticket: &TicketIdentity, session_id: &str) {
     if let Ok((state, dir)) = work_store(app) {
-        if let Some(work) = state.work.session_removed(&dir, ticket_id, session_id) {
+        if let Some(work) = state.work.session_removed(&dir, ticket, session_id) {
             emit_work(app, work);
         }
     }
@@ -380,9 +405,13 @@ pub fn work_session_removed(app: &AppHandle, ticket_id: &str, session_id: &str) 
 /// FR-27: the report turn for a recorded ticket, and how many criteria it numbers. `None` when
 /// there is no record, or no known criteria (they arrive with the Ticket tab's `jira_get`) and
 /// the turn is not a hand-back draft (FR-37 asks for the draft alone then).
-pub fn report_prompt(app: &AppHandle, ticket_id: &str, hand_back: bool) -> Option<(String, usize)> {
+pub fn report_prompt(
+    app: &AppHandle,
+    ticket: &TicketIdentity,
+    hand_back: bool,
+) -> Option<(String, usize)> {
     let (state, dir) = work_store(app).ok()?;
-    let work = state.work.get(&dir, ticket_id)?;
+    let work = state.work.get(&dir, ticket)?;
     let texts: Vec<String> = work.criteria.iter().map(|c| c.text.clone()).collect();
     if hand_back {
         return Some((
@@ -401,7 +430,7 @@ pub fn report_prompt(app: &AppHandle, ticket_id: &str, hand_back: bool) -> Optio
 /// (FR-37) also carries the draft on `report.handBackDraft`.
 pub fn report_arrived(
     app: &AppHandle,
-    ticket_id: &str,
+    ticket: &TicketIdentity,
     session_id: &str,
     text: Option<&str>,
     hand_back: bool,
@@ -414,12 +443,12 @@ pub fn report_arrived(
             EVENT_CHANNEL,
             JiraEvent::ReportFailed {
                 session_id: session_id.to_string(),
-                ticket_id: ticket_id.to_string(),
+                ticket: ticket.clone(),
                 reason,
             },
         );
     };
-    let Some(len) = state.work.get(&dir, ticket_id).map(|w| w.criteria.len()) else {
+    let Some(len) = state.work.get(&dir, ticket).map(|w| w.criteria.len()) else {
         return failed(ReportFailedReason::NoBlock);
     };
     let (proposals, hand_back_draft): (Vec<ProposalInput>, Option<String>) =
@@ -434,7 +463,7 @@ pub fn report_arrived(
         };
     let Ok(work) = state
         .work
-        .propose(&dir, ticket_id, session_id, &proposals, now_ms())
+        .propose(&dir, ticket, session_id, &proposals, now_ms())
     else {
         return failed(ReportFailedReason::NoBlock);
     };
@@ -442,7 +471,7 @@ pub fn report_arrived(
         EVENT_CHANNEL,
         JiraEvent::Report {
             session_id: session_id.to_string(),
-            ticket_id: ticket_id.to_string(),
+            ticket: ticket.clone(),
             proposals,
             hand_back_draft,
         },
@@ -454,24 +483,23 @@ pub fn report_arrived(
 /// Validated first — a bad line is `INVALID_INPUT { field }` and nothing is written.
 pub fn hand_back_writes(
     app: &AppHandle,
-    issue_id: &str,
-    issue_key: &str,
+    ticket: &TicketRef,
     lines: &super::writes::HandBackLines,
 ) -> Result<Vec<super::JiraWriteResult>, AppError> {
     super::writes::validate(lines)?;
-    let settings = settings(app)?;
+    let conn = first(app)?;
+    let settings = settings(app)?.for_ticket(&conn.site(), ticket.site.as_deref());
     // jira-cohorte-bridge FR-10: while cohorte drives the ticket, Francois's own hand-back writes
     // are off (the mirror, JI-10, is its only Jira writer).
-    if super::bridge::driven_by_cohorte(app, &settings, issue_key)?.is_some() {
+    if super::bridge::driven_by_cohorte(app, &settings, &ticket.key)?.is_some() {
         return Ok(super::writes::hand_back_skipped_for_cohorte(
             lines,
             now_ms(),
         ));
     }
-    let conn = first(app)?;
     let target = super::writes::Target {
-        issue_id,
-        issue_key,
+        issue_id: &ticket.id,
+        issue_key: &ticket.key,
     };
     let out = super::writes::hand_back(
         conn.service.client.as_ref(),
@@ -486,7 +514,7 @@ pub fn hand_back_writes(
     // FR-20: the results join the ticket's record (`lastWrites`), which the roster's
     // *Handed back* line reads.
     if let Ok((state, dir)) = work_store(app) {
-        if let Some(work) = state.work.record_writes(&dir, issue_id, &out) {
+        if let Some(work) = state.work.record_writes(&dir, &ticket.identity(), &out) {
             emit_work(app, work);
         }
     }
@@ -555,25 +583,31 @@ pub(super) fn mirror_root(app: &AppHandle, root: &str) -> bool {
             now_ms(),
         )
     });
+    let site = conn.site();
     let mut pending = false;
     for o in outcomes {
         pending |= o.pending;
         if let Some(e) = o.writes.iter().find_map(|r| r.error.as_ref()) {
             after::<()>(app, &conn, &Err(e.clone()));
         }
-        let Some(ticket_id) = o.ticket_id.or_else(|| state.work.id_for_key(&dir, &o.key)) else {
+        if site.is_empty() {
+            continue; // no account: nothing says whose ticket it is
+        }
+        let known = || state.work.id_for_key(&dir, &site, &o.key);
+        let Some(ticket_id) = o.ticket_id.or_else(known) else {
             continue; // Jira never answered for it and no session carries it: nothing to show
         };
+        let ticket = TicketIdentity::new(Some(&site), &ticket_id);
         if let Some(work) = state
             .work
-            .record_mirror_writes(&dir, &ticket_id, &o.key, &o.writes)
+            .record_mirror_writes(&dir, &ticket, &o.key, &o.writes)
         {
             emit_work(app, work);
         }
         let _ = app.emit(
             EVENT_CHANNEL,
             JiraEvent::Mirror {
-                ticket_id,
+                ticket,
                 group: o.group,
                 writes: o.writes,
             },
@@ -586,7 +620,7 @@ pub(super) fn mirror_root(app: &AppHandle, root: &str) -> bool {
 
 /// Every linked ticket in `acceptance` across the mapped projects whose cohorte root is detected
 /// and kept (FR-1 / FR-4: unmapped projects are never tested). Reads cohorte's kept documents only.
-fn cp4_watched(app: &AppHandle, settings: &JiraSettings) -> Vec<super::cp4::Watched> {
+fn cp4_watched(app: &AppHandle, settings: &JiraSettings, site: &str) -> Vec<super::cp4::Watched> {
     let Some(state) = app.try_state::<crate::cohorte::CohorteState>() else {
         return Vec::new();
     };
@@ -609,7 +643,7 @@ fn cp4_watched(app: &AppHandle, settings: &JiraSettings) -> Vec<super::cp4::Watc
     }
     let mut out: Vec<super::cp4::Watched> = Vec::new();
     for (view, keys) in &roots {
-        for w in super::cp4::watched_in(view, keys) {
+        for w in super::cp4::watched_in(view, keys, site) {
             if !out.iter().any(|o| o.key == w.key) {
                 out.push(w);
             }
@@ -627,7 +661,7 @@ pub(super) fn cp4_tick(app: &AppHandle, hidden: bool) {
     let bridge = cohorte_settings(app);
     let on = super::cp4::watch_on(settings.enabled, &bridge);
     let watched = if on {
-        cp4_watched(app, &settings)
+        cp4_watched(app, &settings, &conn.site())
     } else {
         Vec::new()
     };
@@ -651,7 +685,7 @@ pub(super) fn cp4_tick(app: &AppHandle, hidden: bool) {
             EVENT_CHANNEL,
             JiraEvent::Cp4Proposal {
                 proposal: s.proposal,
-                ticket_id: s.ticket_id,
+                ticket: TicketIdentity::new(Some(&s.site), &s.ticket_id),
                 key: s.key,
                 other_move: s.other_move,
             },

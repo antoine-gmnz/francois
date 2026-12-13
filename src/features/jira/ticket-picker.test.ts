@@ -26,6 +26,7 @@ import {
 
 const t = (over: Partial<JiraTicketSummary>): JiraTicketSummary => ({
   id: '10001',
+  site: 'acme.atlassian.net',
   key: 'ORB-412',
   url: 'https://acme.atlassian.net/browse/ORB-412',
   summary: 'OAuth state lost when the callback is retried',
@@ -112,19 +113,24 @@ describe('ticketMetaLine (FR-23 line 3)', () => {
 describe('workedLine (FR-23: the "already worked" status line)', () => {
   const s = (over: Partial<SessionMeta>): SessionMeta =>
     ({ id: 's1', name: 'worker-max-attempts', status: 'running', startedAt: 0, lastActivityAt: 0, ...over }) as SessionMeta;
-  const ref = { id: '10002', key: 'ORB-398', url: '', summary: '', type: 'Story' };
+  const ref = { id: '10002', site: 'acme.atlassian.net', key: 'ORB-398', url: '', summary: '', type: 'Story' };
   it('is null when no live session works the ticket', () => {
-    expect(workedLine('10002', [], 0)).toBeNull();
-    expect(workedLine('10002', [s({ ticket: { ...ref, id: '99' } })], 0)).toBeNull();
-    expect(workedLine('10002', [s({ ticket: ref, status: 'done' })], 0)).toBeNull();
+    expect(workedLine(ref, [], 0)).toBeNull();
+    expect(workedLine(ref, [s({ ticket: { ...ref, id: '99' } })], 0)).toBeNull();
+    expect(workedLine(ref, [s({ ticket: ref, status: 'done' })], 0)).toBeNull();
   });
-  it('matches on ticket.id (a moved ticket keeps matching) and reads the session state', () => {
-    const line = workedLine('10002', [s({ ticket: { ...ref, key: 'NEW-9' }, startedAt: 0 })], 12 * 60_000);
+  it('matches on the site and the id (a moved ticket keeps matching) and reads the session state', () => {
+    const line = workedLine(ref, [s({ ticket: { ...ref, key: 'NEW-9' }, startedAt: 0 })], 12 * 60_000);
     expect(line).toEqual({ text: 'worker-max-attempts · running 12m', kind: 'running', sessionId: 's1' });
   });
+  it('a session on the same id and key of another site does not work this ticket', () => {
+    const b = s({ ticket: { ...ref, site: 'client-b.atlassian.net' } });
+    expect(workedLine(ref, [b], 0)).toBeNull();
+    expect(workedLine(ref, [s({ ticket: { ...ref, site: undefined } })], 0)).toBeNull();
+    expect(workedLine({ ...ref, site: 'client-b.atlassian.net' }, [b], 0)?.sessionId).toBe('s1');
+  });
   it('prefers a session waiting on you over a running one', () => {
-    const line = workedLine(
-      '10002',
+    const line = workedLine(ref,
       [s({ ticket: ref }), s({ id: 's2', name: 'b', ticket: ref, status: 'awaiting_approval', lastActivityAt: 0 })],
       60_000,
     );
@@ -214,7 +220,7 @@ describe('ticketDraft + withSessionName (FR-10 / FR-24 short name)', () => {
     expect(d.branch).toBe('fix/ORB-412-oauth-state-retry');
   });
   it('FR-21: a worked ticket defaults to the first session branch + -2, -3…', () => {
-    const ref = { id: '10001', key: 'ORB-412', url: '', summary: '', type: 'Bug' };
+    const ref = { id: '10001', site: 'acme.atlassian.net', key: 'ORB-412', url: '', summary: '', type: 'Bug' };
     const sess = (id: string, startedAt: number, branch: string, ticket = ref) =>
       ({ id, startedAt, ticket, worktree: { branch, baseRef: 'main' } }) as unknown as SessionMeta;
     const first = sess('a', 1, 'fix/ORB-412-oauth');
@@ -222,6 +228,9 @@ describe('ticketDraft + withSessionName (FR-10 / FR-24 short name)', () => {
     expect(d.branch).toBe('fix/ORB-412-oauth-3');
     expect(d.branchTouched).toBe(true);
     expect(withSessionName(d, detail(), settings(), 'renamed').branch).toBe('fix/ORB-412-oauth-3');
+    // The same id and key on another site: this ticket is not worked yet.
+    const homonym = sess('h', 1, 'fix/ORB-412-oauth', { ...ref, site: 'client-b.atlassian.net' });
+    expect(ticketDraft(detail(), settings(), [homonym]).branchTouched).toBe(false);
   });
   it('a hand-edited branch is kept', () => {
     const d0 = { ...ticketDraft(detail(), settings()), branch: 'fix/mine', branchTouched: true };
@@ -251,6 +260,7 @@ describe('ticketRef + startInput (the ticket → JiraStartInput mapping)', () =>
       url: 'https://acme.atlassian.net/browse/ORB-412',
       summary: 'OAuth state lost when the callback is retried',
       type: 'Bug',
+      site: 'acme.atlassian.net',
     });
   });
   const draft = { brief: 'edited brief', branch: ' fix/ORB-412-x ', sessionName: ' x ', branchTouched: false };

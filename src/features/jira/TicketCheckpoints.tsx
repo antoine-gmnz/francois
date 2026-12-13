@@ -5,6 +5,7 @@
 
 import type { SessionMeta } from '../../../contract/common';
 import { useJiraStore } from '../../lib/jiraStore';
+import { refUid } from '../../lib/ticket-uid';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { SidePanelLabel } from '../../ui/SidePanel';
@@ -26,7 +27,7 @@ export interface TicketCheckpointsProps {
 
 export default function TicketCheckpoints({ ticket, linked, summary, jiraCriteria, onRefresh, stale }: TicketCheckpointsProps): JSX.Element {
   const settings = useJiraStore((s) => s.cohorte);
-  const cp4 = useJiraStore((s) => s.cp4[ticket.id]);
+  const cp4 = useJiraStore((s) => s.cp4[refUid(ticket)]);
   const v = checkpointsView({ key: ticket.key, cohorte: linked, settings, cp4, jiraCriteria });
   return (
     <>

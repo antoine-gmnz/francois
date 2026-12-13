@@ -70,9 +70,9 @@ describe('checkpointsView — rows (frame 68)', () => {
   it('an open checkpoint is waiting on you (violet); a held CP4 proposal outlines the row', () => {
     const cp3 = featureState({ code: 'checkpoint', word: 'cp3' }, { phase: 'checkpoint', checkpoint: { kind: 'cp3', reason: null, openedAt: 'x' } });
     expect(checkpointsView(input('checkpoint', cp3)).rows.find((r) => r.id === 'cp3')?.glyph).toBe('approval');
-    const proposal: Cp4Proposal = { ticketId: '1', key: 'ORB-412', cohorteId: 'orb-412-oauth', root: '/r', verdict: 'ok', movedTo: 'Done', by: { accountId: 'a', displayName: 'Léa M.' }, at: 1 };
+    const proposal: Cp4Proposal = { site: 'acme.atlassian.net', ticketId: '1', key: 'ORB-412', cohorteId: 'orb-412-oauth', root: '/r', verdict: 'ok', movedTo: 'Done', by: { accountId: 'a', displayName: 'Léa M.' }, at: 1 };
     const accept = featureState({ code: 'person', word: 'accept' }, { phase: 'closing', pr: 'https://github.com/o/r/pull/131' });
-    const v = checkpointsView(input('acceptance', accept, { cp4: { ticketId: '1', key: 'ORB-412', proposal } }));
+    const v = checkpointsView(input('acceptance', accept, { cp4: { site: 'acme.atlassian.net', ticketId: '1', key: 'ORB-412', proposal } }));
     const cp4 = v.rows.find((r) => r.id === 'cp4');
     expect(cp4).toMatchObject({ glyph: 'approval', held: true, sub: 'Léa moved it to Done in Jira — confirm' });
     expect(v.rows.find((r) => r.id === 'cp3')?.sub).toBe('Shipped · PR #131');
@@ -97,7 +97,7 @@ describe('checkpointsView — text', () => {
   it('notes a move by someone else, and the other filings', () => {
     const v = checkpointsView(
       input('acceptance', reviewing, {
-        cp4: { ticketId: '1', key: 'ORB-412', proposal: null, otherMove: { movedTo: 'Done', by: { accountId: 'b', displayName: 'Sam K.' }, at: 1 } },
+        cp4: { site: 'acme.atlassian.net', ticketId: '1', key: 'ORB-412', proposal: null, otherMove: { movedTo: 'Done', by: { accountId: 'b', displayName: 'Sam K.' }, at: 1 } },
         cohorte: { ticket: ticket({ id: 'orb-412-oauth', status: 'acceptance' }), state: reviewing, others: ['orb-412-oauth-2'], active: true },
       }),
     );

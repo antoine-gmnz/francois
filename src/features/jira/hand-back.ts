@@ -7,7 +7,7 @@
 // turn (create-pr.ts), the other three are one `jira_hand_back` call the core runs in that order.
 // A failed line never stops the next; Retry re-sends that line alone.
 
-import type { AppError, Result } from '../../../contract/common';
+import type { AppError, Result, TicketIdentity } from '../../../contract/common';
 import type {
   JiraHandBackData,
   JiraHandBackInput,
@@ -76,7 +76,8 @@ export function handBackPlan(
   // §7 *moved*: the writes target the issue id, so the project that counts is where it lives now.
   const project = projectOf(detail?.movedTo ?? key);
   const blocked =
-    !settings.mappings.some((m) => m.jiraProjectKey === project)
+    // The core answers for the ticket's site too, which a key alone does not say.
+    detailError === 'JIRA_PROJECT_NOT_MAPPED' || !settings.mappings.some((m) => m.jiraProjectKey === project)
       ? `${project} is no longer mapped — Settings › Jira`
       : detailError === 'JIRA_TICKET_NOT_FOUND'
         ? `${key} no longer exists in Jira (or you lost access)`
@@ -208,7 +209,7 @@ export interface LineValues {
  * caller shows exactly this body.
  */
 export function handBackInput(
-  ids: { ticketId: string; sessionId: string },
+  ids: TicketIdentity & { sessionId: string },
   plan: HandBackPlan,
   ticks: Ticks,
   values: LineValues,
@@ -216,7 +217,7 @@ export function handBackInput(
   only?: Exclude<HandBackLineId, 'pr'>,
 ): JiraHandBackInput | null {
   const runs = (id: Exclude<HandBackLineId, 'pr'>) => (only === undefined || only === id) && willRun(plan, ticks, id);
-  const input: JiraHandBackInput = { ticketId: ids.ticketId, sessionId: ids.sessionId };
+  const input: JiraHandBackInput = { site: ids.site, ticketId: ids.ticketId, sessionId: ids.sessionId };
   if (runs('transition')) input.transition = true;
   if (runs('comment')) input.comment = { body: composeComment(values.comment, prUrl) };
   if (runs('worklog')) {

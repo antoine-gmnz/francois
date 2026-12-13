@@ -111,6 +111,16 @@ fn run_with(dir: &Path, wrote: &mut dyn FnMut() -> Result<(), AppError>) -> Resu
     credentials::remove_file(&old_token)
 }
 
+/// The old connection's site (FR-10, FR-18): what `connection.json` names, when the registry has
+/// that account.
+pub fn old_site(dir: &Path) -> Option<String> {
+    let old = old_connection(dir)?;
+    let list = credentials::read_registry(dir).ok()??;
+    list.iter()
+        .any(|c| c.is_account(&old.site, &old.email))
+        .then_some(old.site)
+}
+
 /// FR-7 / FR-8: the `<site>.token` the import could not delete, if it is this account's — left
 /// there, it would bring the token back at the next start.
 pub fn forget_token(dir: &Path, c: &SavedConnection) -> Result<(), AppError> {
@@ -167,6 +177,7 @@ mod tests {
         assert_eq!(credentials::read_registry(dir.path()).unwrap(), None);
 
         old_files(dir.path(), SITE, 42, Some("tok-old\n"));
+        assert_eq!(old_site(dir.path()), None, "not in the registry yet");
         let before = std::fs::read(old_path(dir.path())).unwrap();
         run(dir.path()).unwrap();
         let got = credentials::load(dir.path()).unwrap();
@@ -180,6 +191,7 @@ mod tests {
         assert_eq!(token.as_deref(), Some("tok-old"));
         assert!(!has_old_token(dir.path()));
         assert_eq!(std::fs::read(old_path(dir.path())).unwrap(), before);
+        assert_eq!(old_site(dir.path()).as_deref(), Some(SITE));
 
         // Once imported, another start changes nothing.
         run(dir.path()).unwrap();

@@ -10,6 +10,7 @@ import type { CohortePersonDecision } from '../../../contract/cohorte-native-v4'
 import type { SessionMeta } from '../../../contract/common';
 import type { Cp4Proposal, Cp4State } from '../../../contract/jira-cohorte-bridge';
 import { pathKey } from '../../lib/path';
+import { refUid } from '../../lib/ticket-uid';
 
 export type Cp4Verdict = Cp4Proposal['verdict'];
 
@@ -58,7 +59,7 @@ export function cp4Asks(
   const out = new Map<string, { root: string; ticket: string; line: string }>();
   if (!bridgeOn) return out;
   for (const s of sessions) {
-    const p = s.ticket ? cp4[s.ticket.id]?.proposal : null;
+    const p = s.ticket ? cp4[refUid(s.ticket)]?.proposal : null;
     if (p) out.set(s.id, { root: p.root, ticket: p.cohorteId, line: cp4RosterLine(p) });
   }
   return out;

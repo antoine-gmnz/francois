@@ -25,6 +25,7 @@ import { useMounted } from '../../lib/hooks/useMounted';
 import { useCohorteStore } from '../../lib/cohorteStore';
 import { firstConnection } from '../../lib/jira-connections';
 import { useJiraStore } from '../../lib/jiraStore';
+import { refUid } from '../../lib/ticket-uid';
 import { useStore } from '../../lib/store';
 import { showToast } from '../../lib/toast';
 import { Button } from '../../ui/Button';
@@ -37,6 +38,7 @@ import ModelPicker from '../sessions/ModelPicker';
 import { isStartChord } from '../sessions/new-task';
 import { isValidBranchName } from '../sessions/worktree';
 import { requestJiraSettings } from './settings-request';
+import type { PickedTicket } from './ticket-task-request';
 import { TicketKey } from './TicketKey';
 import { TicketRow } from './TicketRow';
 import { ThroughCohorte } from './ThroughCohorte';
@@ -82,16 +84,16 @@ export interface TicketTaskBodyProps {
   onCreated: (meta: SessionMeta) => void;
   onSubmittingChange: (busy: boolean) => void;
   /** A ticket to select on open (ticket-task-request.ts — FR-21 / FR-25d). */
-  initialKey?: string;
+  initial?: PickedTicket;
 }
 
-export function TicketTaskBody({ state, onClose, onCreated, onSubmittingChange, initialKey }: TicketTaskBodyProps): JSX.Element {
+export function TicketTaskBody({ state, onClose, onCreated, onSubmittingChange, initial }: TicketTaskBodyProps): JSX.Element {
   const settings = useJiraStore((s) => s.settings);
   const site = useJiraStore((s) => firstConnection(s)?.site);
   if (state !== 'ready' || !settings) {
     return <SegmentState state={state} site={site} onClose={onClose} />;
   }
-  return <TicketPicker onClose={onClose} onCreated={onCreated} onSubmittingChange={onSubmittingChange} initialKey={initialKey} />;
+  return <TicketPicker onClose={onClose} onCreated={onCreated} onSubmittingChange={onSubmittingChange} initial={initial} />;
 }
 
 /** FR-22: not connected / no mapping — the state and **Set up Jira**, nothing else. */
@@ -116,7 +118,7 @@ function SegmentState({ state, site, onClose }: { state: JiraSegmentState; site?
   );
 }
 
-function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Omit<TicketTaskBodyProps, 'state'>): JSX.Element {
+function TicketPicker({ onClose, onCreated, onSubmittingChange, initial }: Omit<TicketTaskBodyProps, 'state'>): JSX.Element {
   const settings = useJiraStore((s) => s.settings)!;
   const site = useJiraStore((s) => firstConnection(s)?.site);
   const projects = useStore((s) => s.projects);
@@ -131,7 +133,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
   const [showSkeleton, setShowSkeleton] = useState(false);
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selected, setSelected] = useState<PickedTicket | null>(null);
   const filterRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -161,7 +163,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
   }, [scopeId]);
   useEffect(() => {
     filterRef.current?.focus();
-    if (initialKey) fetchDetail(initialKey);
+    if (initial) fetchDetail(initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -189,21 +191,22 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
   const [editingBrief, setEditingBrief] = useState(false);
   const [startTicked, setStartTicked] = useState(true);
   const [modelTouched, setModelTouched] = useState(false);
-  const latestKey = useRef<string | null>(null);
+  const latestUid = useRef<string | null>(null);
 
-  const fetchDetail = (key: string) => {
+  const fetchDetail = (t: PickedTicket) => {
+    const uid = refUid(t);
     // Re-selecting the loaded ticket keeps its edited draft.
-    if (latestKey.current === key && detail?.phase !== 'error') return;
-    latestKey.current = key;
+    if (latestUid.current === uid && detail?.phase !== 'error') return;
+    latestUid.current = uid;
     setModelTouched(false);
-    setSelectedKey(key);
+    setSelected(t);
     setDetail({ phase: 'loading' });
     setDraft(null);
     setEditingBrief(false);
-    void jiraGet(key)
+    void jiraGet({ site: t.site, key: t.key })
       .catch((e: unknown) => ({ ok: false as const, error: asError(e) }))
       .then((res) => {
-        if (!mounted.current || latestKey.current !== key) return;
+        if (!mounted.current || latestUid.current !== uid) return;
         if (!res.ok) {
           if (!isSuperseded(res.error)) setDetail({ phase: 'error', error: res.error });
           return;
@@ -274,7 +277,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
     };
     // The session exists before `jira_start` returns (the brief, then the write, follow).
     const unsubscribe = useStore.subscribe((st) => {
-      const meta = st.sessions.find((s) => s.ticket?.id === ticket.id && !before.has(s.id));
+      const meta = st.sessions.find((s) => s.ticket && refUid(s.ticket) === refUid(ticket) && !before.has(s.id));
       if (meta) hand(meta);
     });
     const res = await jiraStart(input).catch((e: unknown) => ({ ok: false as const, error: asError(e) }));
@@ -314,7 +317,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
       e.preventDefault();
       if (action === 'filter') filterRef.current?.focus();
       else if (action === 'up' || action === 'down') setCursor((c) => moveCursor(c, action === 'up' ? -1 : 1, visible.length));
-      else if (cursor >= 0 && visible[cursor]) fetchDetail(visible[cursor].key);
+      else if (cursor >= 0 && visible[cursor]) fetchDetail(visible[cursor]);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
@@ -396,16 +399,16 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
             )}
             {visible.map((t, i) => (
               <TicketRow
-                key={t.id}
+                key={refUid(t)}
                 id={`ticket-row-${i}`}
                 ticket={t}
                 meta={ticketMetaLine(t, projectName(t.projectId))}
-                worked={cohorteRowLine(t.key, cohorteRootOf(t.projectId), cohorteRoots) ?? workedLine(t.id, sessions, now)}
-                selected={t.key === selectedKey}
+                worked={cohorteRowLine(t.key, cohorteRootOf(t.projectId), cohorteRoots) ?? workedLine(t, sessions, now)}
+                selected={selected !== null && refUid(t) === refUid(selected)}
                 cursor={i === cursor}
                 onSelect={() => {
                   setCursor(i);
-                  fetchDetail(t.key);
+                  fetchDetail(t);
                 }}
               />
             ))}
@@ -433,17 +436,17 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
             <div className="ticket-task__notice">
               <p className="ticket-task__notice-line">
                 {detail.error.code === 'JIRA_TICKET_NOT_FOUND'
-                  ? `${selectedKey} no longer exists in Jira (or you lost access)`
+                  ? `${selected?.key} no longer exists in Jira (or you lost access)`
                   : detail.error.code === 'JIRA_PROJECT_NOT_MAPPED'
-                    ? `${selectedKey?.split('-')[0]} is not mapped to a project — Settings › Jira`
+                    ? `${selected?.key.split('-')[0]} is not mapped to a project — Settings › Jira`
                     : site
                       ? `Couldn't reach ${site}`
                       : "Couldn't reach Jira"}
               </p>
               <p className="ticket-task__notice-detail">{detail.error.message}</p>
               <div className="ticket-task__notice-actions">
-                {selectedKey && (
-                  <Button size="sm" onClick={() => fetchDetail(selectedKey)}>
+                {selected && (
+                  <Button size="sm" onClick={() => fetchDetail(selected)}>
                     Retry
                   </Button>
                 )}

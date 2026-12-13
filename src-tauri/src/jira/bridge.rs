@@ -291,7 +291,7 @@ fn field(name: &str, message: &str) -> AppError {
     )
 }
 
-/// FR-9b's checks, in order: the short name (1..60), the ticket key, the mapping, the id (FR-3:
+/// FR-9b's checks, in order: the short name (1..60), the ticket key and its site, the mapping, the id (FR-3:
 /// it must carry the key's prefix — and, when cohorte's kept documents already list it, its title
 /// must carry the key too), the root (the mapped project's detected cohorte root).
 pub fn validate_host(
@@ -310,6 +310,17 @@ pub fn validate_host(
     let key = input.ticket.key.trim();
     if !super::is_issue_key(key) || input.ticket.id.trim().is_empty() {
         return Err(field("ticket", "That is not a Jira ticket."));
+    }
+    if input
+        .ticket
+        .site
+        .as_deref()
+        .is_none_or(|s| s.trim().is_empty())
+    {
+        return Err(field(
+            "ticket.site",
+            "The Jira site of this ticket is unknown.",
+        ));
     }
     let mapping = settings.project_for(project_of(key)).ok_or_else(|| {
         AppError::with_detail(
@@ -589,6 +600,7 @@ mod tests {
                 url: "https://acme.atlassian.net/browse/ORB-412".into(),
                 summary: "OAuth state lost".into(),
                 kind: "Bug".into(),
+                site: Some("acme.atlassian.net".into()),
             },
             root: "/orbit/".into(),
             cohorte_id: "orb-412-oauth-state-retry-2".into(),
@@ -652,6 +664,12 @@ mod tests {
         assert_eq!(
             field_of(validate_host(i, &settings(), Some(&v)).unwrap_err()),
             "sessionName"
+        );
+        let mut i = host_input();
+        i.ticket.site = None;
+        assert_eq!(
+            field_of(validate_host(i, &settings(), Some(&v)).unwrap_err()),
+            "ticket.site"
         );
         let mut i = host_input();
         i.root = "/elsewhere".into();

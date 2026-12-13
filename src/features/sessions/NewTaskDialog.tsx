@@ -404,7 +404,7 @@ export function NewTaskDialog({
         </div>
 
         {kind === 'ticket' ? (
-          <TicketTaskBody state={jiraState} onClose={onClose} onCreated={onCreated} onSubmittingChange={setTicketSubmitting} initialKey={ticketRequest?.key} />
+          <TicketTaskBody state={jiraState} onClose={onClose} onCreated={onCreated} onSubmittingChange={setTicketSubmitting} initial={ticketRequest?.ticket} />
         ) : kind === 'orchestrator' ? (
           <OrchestratorBody
             preferredAccountId={accountId}

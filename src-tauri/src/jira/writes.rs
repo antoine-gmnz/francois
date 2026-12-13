@@ -177,26 +177,27 @@ fn picked(status: Option<&str>) -> Option<&str> {
 }
 
 /// FR-18 step 3 / FR-31. `ticked` is the modal's per-ticket switch. Disabled (Jira turned off,
-/// the Settings switch off, or unticked) and no status picked are decided before any call.
-/// `jira_start` validated the key's mapping; the issue the id names is checked again here.
+/// the Settings switch off, or unticked), not mapped and no status picked are decided before any
+/// call. The issue the id names is checked again here.
 pub fn start_transition(
     client: &dyn JiraClient,
     settings: &JiraSettings,
-    issue_id: &str,
+    target: &Target,
     ticked: bool,
     now: i64,
 ) -> JiraWriteResult {
     let kind = JiraWriteKind::StartTransition;
-    if !settings.enabled || !settings.writes.start_transition || !ticked {
-        return skipped(kind, WriteReason::Disabled, now);
+    let on = settings.writes.start_transition && ticked;
+    if let Some(r) = gate(kind, settings, target.issue_key, on, now) {
+        return r;
     }
-    let Some(target) = picked(settings.writes.start_status.as_deref()) else {
+    let Some(status) = picked(settings.writes.start_status.as_deref()) else {
         return skipped(kind, WriteReason::NoStatus, now);
     };
-    transition_to(kind, client, settings, issue_id, target, now)
+    transition_to(kind, client, settings, target.issue_id, status, now)
 }
 
-/// The ticket a hand back writes to: Jira's stable id (every write targets it, FR-19) and the
+/// The ticket a write goes to: Jira's stable id (every write targets it, FR-19) and the
 /// key the session carries (its project prefix decides `notMapped`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Target<'a> {
@@ -505,7 +506,7 @@ mod tests {
             (&settings(None), true, WriteReason::NoStatus),
             (&settings(Some("  ")), true, WriteReason::NoStatus),
         ] {
-            let r = start_transition(&f, s, "10042", ticked, 7);
+            let r = start_transition(&f, s, &T, ticked, 7);
             assert_eq!(r.outcome, WriteOutcome::Skipped);
             assert_eq!(r.reason, Some(reason));
             assert_eq!(r.at, 7);
@@ -516,7 +517,7 @@ mod tests {
     #[test]
     fn the_saved_status_is_matched_by_name_and_written_to_the_issue_id() {
         let f = fake("To Do", Some(&["Done", "in progress"]));
-        let r = start_transition(&f, &settings(Some("In Progress")), "10042", true, 1);
+        let r = start_transition(&f, &settings(Some("In Progress")), &T, true, 1);
         assert_eq!(r.outcome, WriteOutcome::Done);
         assert_eq!(r.kind, JiraWriteKind::StartTransition);
         assert_eq!(
@@ -528,7 +529,7 @@ mod tests {
     #[test]
     fn a_status_the_workflow_lacks_is_skipped_never_substituted() {
         let f = fake("To Do", Some(&["Done", "In Review"]));
-        let r = start_transition(&f, &settings(Some("In Progress")), "10042", true, 1);
+        let r = start_transition(&f, &settings(Some("In Progress")), &T, true, 1);
         assert_eq!(r.reason, Some(WriteReason::NotInWorkflow));
         assert!(writes(&f).is_empty());
     }
@@ -536,7 +537,7 @@ mod tests {
     #[test]
     fn already_in_the_target_status_is_skipped() {
         let f = fake("IN PROGRESS", Some(&["Done"]));
-        let r = start_transition(&f, &settings(Some("In Progress")), "10042", true, 1);
+        let r = start_transition(&f, &settings(Some("In Progress")), &T, true, 1);
         assert_eq!(r.reason, Some(WriteReason::Already));
         assert!(writes(&f).is_empty());
     }
@@ -544,7 +545,7 @@ mod tests {
     #[test]
     fn an_unreadable_transitions_list_fails_the_write_and_never_guesses() {
         let f = fake("To Do", None);
-        let r = start_transition(&f, &settings(Some("En cours")), "10042", true, 1);
+        let r = start_transition(&f, &settings(Some("En cours")), &T, true, 1);
         assert_eq!(r.outcome, WriteOutcome::Failed);
         assert!(writes(&f).is_empty());
     }
@@ -559,7 +560,7 @@ mod tests {
             )),
             ..fake("To Do", Some(&["En cours"]))
         };
-        let r = start_transition(&f, &settings(Some("En cours")), "10042", true, 1);
+        let r = start_transition(&f, &settings(Some("En cours")), &T, true, 1);
         let e = r.error.unwrap();
         assert_eq!(e.code, ErrorCode::JiraWriteFailed);
         assert_eq!(
@@ -620,7 +621,11 @@ mod tests {
         // The fixture issue lives in FRAN: the write is gated on the live issue's project.
         let mut s = settings(Some("en cours"));
         s.mappings[0].jira_project_key = "FRAN".into();
-        let r = start_transition(&client, &s, "10087", true, 1);
+        let target = Target {
+            issue_id: "10087",
+            issue_key: "FRAN-27",
+        };
+        let r = start_transition(&client, &s, &target, true, 1);
         assert_eq!(r.outcome, WriteOutcome::Done, "{r:?}");
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 3);
@@ -640,7 +645,7 @@ mod tests {
             issue_error: Some(AppError::new(ErrorCode::JiraUnreachable, "offline")),
             ..FakeClient::default()
         };
-        let r = start_transition(&f, &settings(Some("In Progress")), "10042", true, 1);
+        let r = start_transition(&f, &settings(Some("In Progress")), &T, true, 1);
         assert_eq!(r.outcome, WriteOutcome::Failed);
         assert_eq!(r.error.unwrap().code, ErrorCode::JiraUnreachable);
     }
@@ -725,7 +730,7 @@ mod tests {
     fn a_start_on_an_issue_of_an_unmapped_project_is_not_mapped() {
         // jira_start trusts the webview's id/key pair: the id is checked against Jira here.
         let f = moved_to_sec("To Do", Some(&["In Progress"]));
-        let r = start_transition(&f, &settings(Some("In Progress")), "10042", true, 1);
+        let r = start_transition(&f, &settings(Some("In Progress")), &T, true, 1);
         assert_eq!(r.outcome, WriteOutcome::Skipped);
         assert_eq!(r.reason, Some(WriteReason::NotMapped));
         assert!(writes(&f).is_empty(), "{:?}", f.calls());

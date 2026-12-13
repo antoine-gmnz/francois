@@ -340,7 +340,7 @@ mod tests {
         use super::super::client::fake::FakeClient;
         use std::sync::Arc;
         let fake = Arc::new(FakeClient::default());
-        let svc = Service::new(Box::new(fake.clone()));
+        let svc = Service::new(Box::new(fake.clone()), "acme.atlassian.net");
         let mut s = base();
         s.enabled = false;
         s.mappings = vec![mapping("ORB", "p-orbit")];

@@ -45,7 +45,7 @@ function detail(reason?: 'notInWorkflow' | 'already', available = true): Pick<Ji
   return { transitions: { start: { from: 'To Do', to: 'In Progress', available: true }, handBack } };
 }
 
-const ids = { ticketId: '10042', sessionId: 's1' };
+const ids = { site: 'acme.atlassian.net', ticketId: '10042', sessionId: 's1' };
 const values = { comment: 'Fixed in the PR linked above.', worklog: '1h 05m' };
 const allOn: Ticks = { pr: true, transition: true, comment: true, worklog: true };
 
@@ -88,6 +88,8 @@ describe('handBackPlan', () => {
     for (const plan of [
       handBackPlan(settings({}, { mappings: [] }), 'ORB-412', detail(), null),
       handBackPlan(settings(), 'ORB-412', null, null, 'JIRA_TICKET_NOT_FOUND'),
+      // The key is mapped, but for another site than this ticket's.
+      handBackPlan(settings(), 'ORB-412', null, null, 'JIRA_PROJECT_NOT_MAPPED'),
     ]) {
       expect([plan.transition.disabled, plan.comment.disabled, plan.worklog.disabled]).toEqual([true, true, true]);
     }
@@ -128,7 +130,7 @@ describe('handBackInput', () => {
 
   it('never sends an unticked line (the key is absent)', () => {
     const input = handBackInput(ids, plan, { ...allOn, transition: false, worklog: false }, values, null)!;
-    expect(Object.keys(input).sort()).toEqual(['comment', 'sessionId', 'ticketId']);
+    expect(Object.keys(input).sort()).toEqual(['comment', 'sessionId', 'site', 'ticketId']);
   });
 
   it('never sends a disabled or hidden line even if ticked', () => {

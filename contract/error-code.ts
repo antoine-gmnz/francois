@@ -153,7 +153,7 @@ export type ErrorCode =
   | 'JIRA_UNREACHABLE' // jira-tickets: network / site down / timeout / 429 / 5xx
   | 'JIRA_JQL_INVALID' // jira-tickets: detail: { message }
   | 'JIRA_NO_MAPPING' // jira-tickets: list with zero mappings
-  | 'JIRA_PROJECT_NOT_MAPPED' // jira-tickets: detail: { projectKey }
+  | 'JIRA_PROJECT_NOT_MAPPED' // jira-tickets: detail: { projectKey, site? }
   | 'JIRA_TICKET_NOT_FOUND' // jira-tickets: deleted, or no permission
   | 'JIRA_WRITE_FAILED' // jira-tickets: detail: { kind, message }
   | 'JIRA_OUTPUT_INVALID' // jira-tickets: a response over 4 MiB, or missing a required field

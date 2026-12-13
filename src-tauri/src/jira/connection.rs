@@ -135,15 +135,17 @@ impl Connection {
         if slot.get().is_none() {
             live.record(Err(signed_out())); // nothing to ask Jira
         }
+        let site = live.saved.site.clone();
         let live = Arc::new(Mutex::new(live));
+        let client = NamedClient {
+            inner: RestClient::new(Box::new(http), slot.clone()),
+            name: Box::new({
+                let live = live.clone();
+                move |e| named(&lock(&live).saved, e)
+            }),
+        };
         Connection {
-            service: Service::new(Box::new(NamedClient {
-                inner: RestClient::new(Box::new(http), slot.clone()),
-                name: Box::new({
-                    let live = live.clone();
-                    move |e| named(&lock(&live).saved, e)
-                }),
-            })),
+            service: Service::new(Box::new(client), &site),
             live,
             slot,
             probing: Mutex::new(()),
@@ -173,6 +175,11 @@ impl Connection {
 
     pub fn id(&self) -> String {
         self.live().saved.id.clone()
+    }
+
+    /// The site its requests go to, for good; empty when there is no account ([`Self::nobody`]).
+    pub fn site(&self) -> String {
+        self.live().saved.site.clone()
     }
 
     /// The contract's `JiraConnection`, as of the last reading.
