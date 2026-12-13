@@ -116,7 +116,7 @@ as one list, and `/`, `⏎`, `⌘⏎` are unchanged (JT §3).
 - **FR-8 Remove.** `jira_removeConnection { connectionId }` forgets the connection. In this order, stopping
   with `INTERNAL` at the first failure: its mappings and options (from MJ-4, FR-22) and stage table (from MJ-9,
   FR-52), the token file, the registry entry,
-  then `connection.json` if it names the same (site, email) (FR-10). Then the slot is emptied, the caches
+  then `connection.json` if it names the same (site, email) (FR-10), with a leftover `<site>.token`. Then the slot is emptied, the caches
   dropped, and `connection.removed` emitted. An interrupted Remove leaves a connection without mappings, which
   can be removed again. No session, no `TicketWork`, no mirror memory and nothing in Jira is touched. Adding
   the same account again gives a **new id**: the mappings are to be made again, and the old sessions then find
@@ -227,7 +227,7 @@ as one list, and `/`, `⏎`, `⌘⏎` are unchanged (JT §3).
   mirror (`src/lib/jira-resolve.ts`) names the account a surface will use; it decides nothing.
 - **FR-25 Guard for paths not converted yet.** MJ-5, MJ-8 and MJ-9 convert their paths after MJ-4, in any order.
   Until then each such path gets the settings **of the first connection only** (its mappings, options and
-  client), through one helper the last of the three removes. So no merge order can send a ticket of B to A.
+  client), through one helper. Each of the three removes its own calls to it. So no merge order can send a ticket of B to A.
 - **FR-26 Turn off** stays global (JT FR-11b): no Jira request for any connection, no probe included. All is kept.
 - **FR-27 `jira.json` on disk.** The new data sits under new keys, `associations` (the mappings) and `connections`
   (FR-22's rows). The old keys are **still written, as a projection of the old connection alone** (FR-10):
@@ -284,14 +284,19 @@ as one list, and `/`, `⏎`, `⌘⏎` are unchanged (JT §3).
   account that is not mapped on its **site**, then the Francois project. Each row shows its account when there are
   several, and opens on its query: the field, the live count (dry run), Jira's message under it, **Use default
   query**. Leaving the field runs the dry run, then saves. `JIRA_JQL_INVALID` saves nothing and marks **that
-  row**. Any other failure saves and says *Saved, not checked: <label> could not be reached*. The row's account
+  row**. Any other failure saves and says *Saved, not checked: <label> could not be reached*. The default
+  query runs on several accounts, and one may refuse what another accepts (`sprint` on a site without Jira
+  Software): it is saved, and each row whose project refuses it is marked, *acme refuses the default query. Give
+  this project its own*. Only when **every** one of them refuses it is nothing saved, as today with one account. The row's account
   menu offers the other connections **of the same site** only.
 - **FR-38 Options.** The criteria source and the two statuses sit under their account. Templates, the default query
   and the write switches stay once on the page.
 - **FR-39 One account** ⇒ the page reads as it does today, plus *Add a Jira account* and *Remove*: no account
   column, menu or heading. The nav count stays the number of mappings.
 - **FR-40 The second account appears last.** *Add a Jira account* is offered only once MJ-5, MJ-7, MJ-8 and MJ-9
-  are on `main`. MJ-6 may merge earlier with it hidden by one constant, which the last of them turns on.
+  are on `main`. MJ-6 may merge earlier, with it hidden by one constant. Whichever of the five merges with the
+  other four already on `main` turns the constant on, and checks that FR-25's helper has no caller left and
+  deletes it: each of them carries that acceptance line (§9).
 
 ### 4.6 New task — MJ-7 (FRAN-100)
 
@@ -679,6 +684,8 @@ neutral text, never by a hue. With one account no label appears anywhere.
 - [ ] With two connections each write goes out with the client and the status of the ticket's own; a connection removed during a session gives `notMapped` and no request, and the session is intact. (FR-46, FR-47) — MJ-8
 - [ ] Two roots linked to `WEB-12` on two sites each update their own ticket; an ambiguous key writes nothing, with the mirror and with Hand back. (FR-49) — MJ-9
 - [ ] Migrating `jira-bridge.json` writes nothing in Jira; an unreachable site does not stop the other's mirror. (FR-50, FR-51) — MJ-9
+- [ ] If the other four of MJ-5 to MJ-9 are on `main`, *Add a Jira account* is on and FR-25's helper is gone; if not, both are left as they are. (FR-25, FR-40) — MJ-5, MJ-6, MJ-7, MJ-8, MJ-9, each
+- [ ] A default query one account refuses is saved and marks that account's rows; refused by all, it is not saved. (FR-37) — MJ-6
 - [ ] Two real accounts at the same time: a ticket of each is picked up, worked and handed back; disconnecting one leaves the other working. — after MJ-6 to MJ-9 · runtime
 - [ ] A profile of the version before, updated, has its connection, mappings, query, ticked criteria and sessions with nothing to redo. — after MJ-9 · runtime
 
@@ -710,7 +717,9 @@ Settled here:
 12. **A save never calls Jira** (FR-21): the dry run does, before it. A disconnected account's query can be edited.
 13. **No fallback between accounts**, even on one site: a comment would be signed by someone the user did not choose.
 14. **The second account is offered last** (FR-40), and paths not converted see the first connection only (FR-25),
-    because every merge on `main` is a release.
+    because every merge on `main` is a release. MJ-6's button can thus wait for the other tickets.
+15. **At most 10 connections** (FR-1), so that the threads and probes they own stay bounded.
+16. **`connectionId` can be absent on an old mapping** (FR-20, FR-28), rather than attaching it by a guess.
 
 ## 11. Traceability — FR → ticket → test
 
@@ -748,8 +757,17 @@ Settled here:
 | FR-50, FR-51 | 68, 69 | MJ-9 FRAN-102 | core `memory_migration_writes_nothing`, `an_unreachable_site_does_not_stop_the_other`, `cp4_is_kept_per_site` |
 | FR-52, FR-53 | 70 | MJ-9 FRAN-102 | core `tables_are_per_connection_and_migrate`; front `the_table_shown_and_saved_is_the_accounts` |
 
-Order: MJ-2 → MJ-3 → MJ-4 → (MJ-5 ∥ MJ-8 ∥ MJ-9) → MJ-7 (after MJ-5) → MJ-6's second account (FR-40). MJ-6's
-other work may start after MJ-4.
+Order: MJ-2 → MJ-3 → MJ-4 → (MJ-5 ∥ MJ-6 ∥ MJ-8 ∥ MJ-9), and MJ-7 after MJ-5, as in the epic. The button
+*Add a Jira account* goes on with the last of MJ-5 to MJ-9, whichever it is (FR-40).
+
+Some tickets also owe a part named in another ticket's section:
+
+| Ticket | Also owes |
+|---|---|
+| MJ-3 | the `site` fields of `jira-cohorte-bridge.ts` (§5.3); the epic refs of §7.1, if EP-3 is on `main` |
+| MJ-4 | in `jira_removeConnection`, the mappings and options (FR-8); on today's page, saving them again under the new connection (FR-11) |
+| MJ-5, MJ-8, MJ-9 | removing their own calls to FR-25's helper |
+| MJ-9 | in `jira_removeConnection`, the stage table (FR-8); the `cohorte` part of the old keys (FR-27) |
 
 ## 12. Amended specs
 
@@ -781,6 +799,13 @@ None blocks a ticket.
    keychain follow-up more useful, but do not change it.
 3. **FRAN-94 draws in parallel**: a frame that contradicts an FR here is settled in MJ-6, MJ-7 or MJ-9 by amending
    this spec.
+4. **FR-17 takes for granted that a ticket's URL and its connection have the same host.** That is what Jira Cloud
+   returned in the captured fixtures. If a site answers under another host, its old sessions read as *notMapped*
+   (never as another site's); new ones are right, since their site comes from the connection.
+5. **`_decisions.md` holds a live line this spec changes**: *one query, ≤ 50 rows* (2026-12-10, scope). It is not
+   touched here, because FRAN-104 appends at the same place. To append once that branch is merged: `- 2026-12-13 ·
+   scope · One tracker query per mapped project, ≤ 50 rows each, still on open and never on disk — because each
+   account and project has its own idea of "my tickets" · amends 2026-12-10 scope · jira-multi-account`.
 
 ## Rollback
 
