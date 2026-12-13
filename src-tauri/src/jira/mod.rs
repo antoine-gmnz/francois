@@ -15,8 +15,11 @@
 //!  * `slug`       — `{slug}` (FR-15).
 //!  * `jql`        — the `(<jql>) AND project in (…)` wrapper (FR-16).
 //!  * `status`     — the transition preview, never guessed (FR-33).
-//!  * `settings`   — Settings › Jira (JI-3, FR-7–FR-12): save validation, the one `jira.json`
-//!    write, the orphan sweep, the status names offered to the write pickers.
+//!  * `settings_model` — what Settings › Jira saves, what it says for one connection, and which
+//!    connection a ticket belongs to (jira-multi-account FR-20–FR-25).
+//!  * `settings`   — Settings › Jira (JI-3, FR-7–FR-12): save validation, the orphan sweep, the
+//!    status names offered to the write pickers.
+//!  * `settings_file` — `jira.json`: read, saved, migrated (jira-multi-account FR-27, FR-28).
 //!  * `connection` — one connection at run time: its client, probe, gates and cache (its FR-5).
 //!  * `named_client` — a connection's client: `RestClient`, its errors naming the account (its FR-9).
 //!  * `connections` — all of them, and connect / disconnect / remove / rename (its FR-3–FR-8).
@@ -42,7 +45,7 @@
 //!
 //! Confidentiality (FR-5, FR-39): no ticket text reaches a log line, and nothing in this module
 //! writes the list or a detail to disk. The only files it touches are `jira.json` (written by
-//! `settings` alone), `jira-work.json` (written by `work` alone: ids, keys, session ids,
+//! `settings_file` alone), `jira-work.json` (written by `work` alone: ids, keys, session ids,
 //! check state and criteria strings, FR-39) and, in the app config dir, `jira/connections.json` +
 //! `jira/<id>.token` (written by `credentials` alone, the token user-only).
 
@@ -68,6 +71,8 @@ mod named_client;
 pub mod report;
 mod rest;
 mod settings;
+mod settings_file;
+mod settings_model;
 mod slug;
 pub mod start;
 mod status;
@@ -81,11 +86,12 @@ pub mod writes;
 pub use commands::*;
 pub use connection_commands::*;
 pub use identity::{ticket_uid, TicketIdentity, TicketRef};
+pub use settings_file::load_settings;
+pub use settings_model::*;
 
-use crate::ipc::{AppError, ErrorCode};
+use crate::ipc::AppError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::Path;
 
 /// `francois:jira:event` on Tauri (conventions: `francois://<domain>/event`).
 pub const EVENT_CHANNEL: &str = "francois://jira/event";
@@ -95,9 +101,6 @@ pub const SETTINGS_FILE: &str = "jira.json";
 pub const LIST_MAX: u32 = 50;
 /// FR-14 / FR-17: the brief and the detail carry the last 10 comments.
 pub const COMMENTS_MAX: u32 = 10;
-pub const DEFAULT_JQL: &str =
-    "assignee = currentUser() AND sprint in openSprints() AND statusCategory != Done";
-pub const DEFAULT_HEADING: &str = "Acceptance criteria";
 
 // ---------- contract mirror (contract/jira-tickets.ts) ----------
 
@@ -159,116 +162,6 @@ pub struct JiraConnectInput {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct JiraProjectMapping {
-    pub jira_project_key: String,
-    pub project_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub base_branch: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum CriteriaSource {
-    Section {
-        heading: String,
-    },
-    Field {
-        #[serde(rename = "fieldId")]
-        field_id: String,
-    },
-}
-
-impl Default for CriteriaSource {
-    fn default() -> Self {
-        CriteriaSource::Section {
-            heading: DEFAULT_HEADING.to_string(),
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct JiraWriteSettings {
-    pub start_transition: bool,
-    pub start_status: Option<String>,
-    pub hand_back_transition: bool,
-    pub hand_back_status: Option<String>,
-    pub hand_back_comment: bool,
-    pub worklog: bool,
-}
-
-impl Default for JiraWriteSettings {
-    fn default() -> Self {
-        JiraWriteSettings {
-            start_transition: true,
-            start_status: None,
-            hand_back_transition: true,
-            hand_back_status: None,
-            hand_back_comment: true,
-            worklog: false,
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct JiraSettings {
-    pub enabled: bool,
-    pub mappings: Vec<JiraProjectMapping>,
-    pub jql: String,
-    pub branch_template: String,
-    pub session_name_template: String,
-    pub criteria_source: CriteriaSource,
-    pub writes: JiraWriteSettings,
-}
-
-impl Default for JiraSettings {
-    fn default() -> Self {
-        JiraSettings {
-            enabled: true,
-            mappings: Vec::new(),
-            jql: DEFAULT_JQL.to_string(),
-            branch_template: "{type}/{key}-{slug}".to_string(),
-            session_name_template: "{slug}".to_string(),
-            criteria_source: CriteriaSource::default(),
-            writes: JiraWriteSettings::default(),
-        }
-    }
-}
-
-impl JiraSettings {
-    /// The Francois project a Jira project key is mapped to. A key that fails the FR-8 pattern
-    /// never matches, so a hand-edited `jira.json` cannot smuggle one into the JQL.
-    pub fn project_for(&self, jira_key: &str) -> Option<&JiraProjectMapping> {
-        if !is_project_key(jira_key) {
-            return None;
-        }
-        self.mappings
-            .iter()
-            .find(|m| m.jira_project_key == jira_key)
-    }
-
-    /// The mapped keys that pass FR-8, de-duplicated, in mapping order.
-    pub fn mapped_keys(&self) -> Vec<String> {
-        let mut keys: Vec<String> = Vec::new();
-        for m in &self.mappings {
-            if is_project_key(&m.jira_project_key) && !keys.contains(&m.jira_project_key) {
-                keys.push(m.jira_project_key.clone());
-            }
-        }
-        keys
-    }
-
-    /// FR-16: the same settings with only the mappings of one Francois project, so the query, the
-    /// row filter and the list cache key all follow the project scope.
-    pub fn scoped_to(mut self, project_id: &str) -> JiraSettings {
-        self.mappings.retain(|m| m.project_id == project_id);
-        self
-    }
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct JiraProjectRef {
     pub key: String,
     pub name: String,
@@ -326,6 +219,8 @@ pub struct JiraTicketSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub points: Option<f64>,
     pub project_id: String,
+    /// The connection that read it. Not part of the ticket's identity (jira-multi-account FR-13).
+    pub connection_id: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -528,37 +423,6 @@ pub fn project_of(key: &str) -> &str {
     key.rsplit_once('-').map(|(p, _)| p).unwrap_or(key)
 }
 
-// ---------- persistence (FR-7) ----------
-
-/// Reads `jira.json` from `dir`. A missing file is the defaults; unknown fields are ignored; a
-/// file that is not a settings document is `INTERNAL` (never silently replaced by defaults,
-/// which would drop the user's mappings on the next save). Writing is `settings::save_settings`.
-pub fn load_settings(dir: &Path) -> Result<JiraSettings, AppError> {
-    let path = dir.join(SETTINGS_FILE);
-    let raw = match std::fs::read(&path) {
-        Ok(raw) => raw,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(JiraSettings::default()),
-        Err(_) => {
-            return Err(AppError::new(
-                ErrorCode::Internal,
-                "Could not read the Jira settings.",
-            ))
-        }
-    };
-    serde_json::from_slice(&raw)
-        .map_err(|_| AppError::new(ErrorCode::Internal, "The Jira settings file is not valid."))
-}
-
-/// Per-project lookup of the mapped Francois project, keyed by Jira project key.
-pub(crate) fn mapping_index(settings: &JiraSettings) -> BTreeMap<String, String> {
-    settings
-        .mappings
-        .iter()
-        .filter(|m| is_project_key(&m.jira_project_key))
-        .map(|m| (m.jira_project_key.clone(), m.project_id.clone()))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -585,14 +449,14 @@ mod tests {
                 .filter_map(|m| src.find(m))
                 .min()
                 .map_or(src.as_str(), |i| &src[..i]);
-            // `settings.rs` writes `jira.json` and nothing else (FR-7), `work.rs` writes
+            // `settings_file.rs` writes `jira.json` and nothing else (FR-7), `work.rs` writes
             // `jira-work.json` and nothing else (FR-20, FR-39), `credentials.rs` writes
             // `jira/connections.json` (its token files go through `write_user_only_file`,
             // FR-3b), `mirror.rs` writes `jira-bridge.json` (jira-cohorte-bridge FR-16); all four
             // still never log.
             let is_settings = matches!(
                 path.file_name().and_then(|n| n.to_str()),
-                Some("settings.rs" | "work.rs" | "credentials.rs" | "mirror.rs")
+                Some("settings_file.rs" | "work.rs" | "credentials.rs" | "mirror.rs")
             );
             for banned in [
                 "println!",
@@ -645,101 +509,6 @@ mod tests {
             assert!(!is_issue_key(bad), "{bad}");
         }
         assert_eq!(project_of("A_1-7"), "A_1");
-    }
-
-    #[test]
-    fn settings_default_and_round_trip_in_the_contract_shape() {
-        let s = JiraSettings::default();
-        let v = serde_json::to_value(&s).unwrap();
-        assert_eq!(
-            v,
-            json!({
-                "enabled": true,
-                "mappings": [],
-                "jql": DEFAULT_JQL,
-                "branchTemplate": "{type}/{key}-{slug}",
-                "sessionNameTemplate": "{slug}",
-                "criteriaSource": { "kind": "section", "heading": "Acceptance criteria" },
-                "writes": {
-                    "startTransition": true, "startStatus": null,
-                    "handBackTransition": true, "handBackStatus": null,
-                    "handBackComment": true, "worklog": false
-                }
-            })
-        );
-        let back: JiraSettings = serde_json::from_value(v).unwrap();
-        assert_eq!(back, s);
-    }
-
-    #[test]
-    fn a_field_criteria_source_uses_field_id() {
-        let src = CriteriaSource::Field {
-            field_id: "customfield_10042".into(),
-        };
-        let v = serde_json::to_value(&src).unwrap();
-        assert_eq!(
-            v,
-            json!({ "kind": "field", "fieldId": "customfield_10042" })
-        );
-        assert_eq!(serde_json::from_value::<CriteriaSource>(v).unwrap(), src);
-    }
-
-    #[test]
-    fn partial_settings_fill_in_defaults_and_ignore_unknown_fields() {
-        let s: JiraSettings = serde_json::from_value(json!({
-            "mappings": [{ "jiraProjectKey": "ORB", "projectId": "p1" }],
-            "somethingNew": 1
-        }))
-        .unwrap();
-        assert_eq!(s.jql, DEFAULT_JQL);
-        assert_eq!(s.mappings[0].base_branch, None);
-        assert!(s.enabled);
-    }
-
-    #[test]
-    fn load_settings_reads_defaults_when_missing_and_refuses_garbage() {
-        let dir = std::env::temp_dir().join(format!("jira-settings-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(load_settings(&dir).unwrap(), JiraSettings::default());
-        std::fs::write(dir.join(SETTINGS_FILE), b"not json").unwrap();
-        assert_eq!(load_settings(&dir).unwrap_err().code, ErrorCode::Internal);
-        std::fs::write(
-            dir.join(SETTINGS_FILE),
-            br#"{"mappings":[{"jiraProjectKey":"ORB","projectId":"p1","baseBranch":"main"}]}"#,
-        )
-        .unwrap();
-        let s = load_settings(&dir).unwrap();
-        assert_eq!(
-            s.project_for("ORB").unwrap().base_branch.as_deref(),
-            Some("main")
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn an_invalid_mapping_key_is_never_mapped() {
-        let s = JiraSettings {
-            mappings: vec![
-                JiraProjectMapping {
-                    jira_project_key: "ORB".into(),
-                    project_id: "p1".into(),
-                    base_branch: None,
-                },
-                JiraProjectMapping {
-                    jira_project_key: "x) OR (1=1".into(),
-                    project_id: "p2".into(),
-                    base_branch: None,
-                },
-                JiraProjectMapping {
-                    jira_project_key: "ORB".into(),
-                    project_id: "p3".into(),
-                    base_branch: None,
-                },
-            ],
-            ..JiraSettings::default()
-        };
-        assert_eq!(s.mapped_keys(), vec!["ORB".to_string()]);
-        assert!(s.project_for("x) OR (1=1").is_none());
     }
 
     #[test]
@@ -833,6 +602,7 @@ mod tests {
                 sprint: None,
                 points: None,
                 project_id: "p1".into(),
+                connection_id: "c1".into(),
             },
             reporter: None,
             created_at: 1,
@@ -866,6 +636,7 @@ mod tests {
         assert_eq!(v["type"], "Task");
         assert_eq!(v["projectId"], "p1");
         assert_eq!(v["site"], "x.atlassian.net");
+        assert_eq!(v["connectionId"], "c1");
         assert_eq!(v["status"]["category"], "todo");
         assert_eq!(v["transitions"]["handBack"]["reason"], "notInWorkflow");
         assert!(v.get("movedTo").is_none());

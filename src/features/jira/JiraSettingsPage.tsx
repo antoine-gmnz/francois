@@ -9,10 +9,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppError } from '../../../contract/common';
 import type { JiraCohorteSettings } from '../../../contract/jira-cohorte-bridge';
-import type { JiraConnection, JiraConnectInput, JiraProjectRef, JiraSettings, JiraStatusesData } from '../../../contract/jira-tickets';
-import { cohorteDetect, jiraCohorteSettings, jiraDisconnect, jiraList, jiraProjects, jiraProjectStatuses, jiraSaveCohorteSettings, jiraSaveSettings, jiraTest } from '../../lib/api';
+import type { CriteriaSource, JiraConnection, JiraConnectInput, JiraConnectionId, JiraConnectionOptions, JiraProjectRef, JiraSettings, JiraStatusesData } from '../../../contract/jira-tickets';
+import { cohorteDetect, jiraCohorteSettings, jiraDisconnect, jiraList, jiraProjects, jiraProjectStatuses, jiraSaveCohorteSettings, jiraSaveSettings, jiraStatus, jiraTest } from '../../lib/api';
 import { useCohorteStore } from '../../lib/cohorteStore';
 import { firstConnection } from '../../lib/jira-connections';
+import { optionsOf, withOptions } from '../../lib/jira-resolve';
 import { connectReplacingFirst, hydrateJira, useJiraStore } from '../../lib/jiraStore';
 import { useStore } from '../../lib/store';
 import { Button } from '../../ui/Button';
@@ -22,7 +23,7 @@ import { cohorteSection, mappedRoots, preselectedSettings } from './cohorte-sett
 import JiraCohorte from './JiraCohorte';
 import JiraMappings from './JiraMappings';
 import JiraWrites from './JiraWrites';
-import { connectErrorField, connectionView, countFigure, type ConnectionView, PREVIEW_TICKET, preselectStatuses, renderBranch, renderSessionName, serialSaves, type SettingsUpdate, templateProblem } from './jira-settings';
+import { connectErrorField, connectionView, countFigure, mappingId, type ConnectionView, PREVIEW_TICKET, preselectStatuses, renderBranch, renderSessionName, saveErrorField, serialSaves, type SettingsUpdate, templateProblem } from './jira-settings';
 import './jira.css';
 
 /** A refused save, pinned to the field the core named (`detail.field`). */
@@ -31,15 +32,14 @@ interface SaveError {
   message: string;
 }
 
-function fieldOf(e: AppError): string {
-  const d = e.detail as { field?: unknown } | undefined;
-  if (typeof d?.field === 'string') return d.field;
-  return e.code === 'JIRA_JQL_INVALID' ? 'jql' : 'page';
-}
-
 function isSuperseded(e: AppError): boolean {
   return (e.detail as { superseded?: unknown } | undefined)?.superseded === true;
 }
+
+const noStatusPicked = (s: JiraSettings, id: JiraConnectionId): boolean => {
+  const o = optionsOf(s, id);
+  return o.startStatus === null && o.handBackStatus === null;
+};
 
 type JqlCount = { kind: 'idle' } | { kind: 'counting' } | { kind: 'count'; total: number; truncated: boolean } | { kind: 'error'; message: string };
 
@@ -47,6 +47,7 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
   const settings = useJiraStore((s) => s.settings);
   // jira-multi-account FR-11: this page shows the first account until it handles several (MJ-6).
   const connection = useJiraStore(firstConnection);
+  const connectionId = connection?.id ?? null;
   const known = useJiraStore((s) => s.connections !== null);
   const readError = useJiraStore((s) => s.readError);
   const projects = useStore((s) => s.projects);
@@ -73,7 +74,9 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
           try {
             const r = await jiraSaveSettings(next);
             if (!r.ok) {
-              setSaveError({ field: fieldOf(r.error), message: r.error.message });
+              setSaveError({ field: saveErrorField(r.error), message: r.error.message });
+              // An account went meanwhile: show what is there now.
+              if (r.error.code === 'JIRA_CONNECTION_NOT_FOUND') void hydrateJira();
               return null;
             }
             setSaveError(null);
@@ -122,18 +125,27 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
   const live = settings?.enabled === true && connection?.state === 'connected';
   const mapped = settings?.mappings.length ?? 0;
 
+  // Turned off, `hydrateJira` leaves the connections out; the page still needs to know whose
+  // options it edits. The core answers from its registry and asks Jira nothing (FR-11b).
+  useEffect(() => {
+    if (settings?.enabled !== false || known) return;
+    void jiraStatus()
+      .then((r) => r.ok && useJiraStore.getState().setConnections(r.data))
+      .catch(() => {});
+  }, [settings?.enabled, known]);
+
   // The Jira project names (table + "Map a Jira project") and the workflow status names (FR-11).
   useEffect(() => {
-    if (!live) return;
-    void jiraProjects()
+    if (!live || !connectionId) return;
+    void jiraProjects(connectionId)
       .then((r) => r.ok && setJiraProjectList(r.data))
       .catch(() => {});
-  }, [live]);
+  }, [live, connectionId]);
   useEffect(() => {
-    if (!live || mapped === 0) return;
-    void loadStatuses();
+    if (!live || !connectionId || mapped === 0) return;
+    void loadStatuses(connectionId);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read when the mapped set changes
-  }, [live, settings?.mappings.map((m) => m.jiraProjectKey).join(',')]);
+  }, [live, connectionId, settings?.mappings.map(mappingId).join(',')]);
 
   // jira-cohorte-bridge FR-21: the bridge settings (hydrateJira skips them while Jira is off).
   useEffect(() => {
@@ -173,9 +185,9 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per connection/mapping change
   }, [live, mapped > 0]);
 
-  async function loadStatuses(): Promise<void> {
+  async function loadStatuses(id: JiraConnectionId): Promise<void> {
     try {
-      const r = await jiraProjectStatuses();
+      const r = await jiraProjectStatuses(id);
       if (!r.ok) {
         // A superseded read leaves the flag for the newer one; anything else gives up on it.
         if (!isSuperseded(r.error)) pendingPreselect.current = false;
@@ -187,7 +199,7 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
       const pre = preselectStatuses(r.data.byProject);
       if (pre.startStatus === null && pre.handBackStatus === null) return;
       // Still only when nothing was picked meanwhile — the user's choice always wins.
-      await save((s) => (s.writes.startStatus === null && s.writes.handBackStatus === null ? { ...s, writes: { ...s.writes, ...pre } } : s));
+      await save((s) => (noStatusPicked(s, id) ? withOptions(s, id, pre) : s));
     } catch {
       /* the pickers fall back to the saved names */
     }
@@ -220,10 +232,15 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
   /** FR-11: the save that adds the first mapping arms the one-time preselection. */
   async function saveMappings(update: SettingsUpdate): Promise<void> {
     const cur = useJiraStore.getState().settings;
-    const arm = cur !== null && cur.mappings.length === 0 && cur.writes.startStatus === null && cur.writes.handBackStatus === null;
+    const arm = cur !== null && cur.mappings.length === 0 && connectionId !== null && noStatusPicked(cur, connectionId);
     if (arm) pendingPreselect.current = true;
     const saved = await save(update);
     if (!saved || saved.mappings.length === 0) pendingPreselect.current = false;
+  }
+
+  /** FR-22: the criteria source and the two statuses are the account's own. */
+  function saveOptions(patch: Partial<Omit<JiraConnectionOptions, 'connectionId'>>): void {
+    if (connectionId) void save((s) => withOptions(s, connectionId, patch));
   }
 
   async function test(): Promise<void> {
@@ -271,6 +288,8 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
   const askForToken = (known || probed) && connection?.state !== 'connected' && connection?.state !== 'checking';
   const site = settings.enabled && connection?.state === 'connected' ? connection.site : undefined;
 
+  const options = optionsOf(settings, connectionId);
+
   return (
     <div className="jira-settings">
       <SettingsHeader crumbs={['App', 'Jira']} title="Jira" lede={site ?? 'Pick up a Jira ticket as the unit of work.'} ledeMono={!!site} />
@@ -317,6 +336,7 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
 
       <JiraMappings
         settings={settings}
+        connectionId={connectionId}
         projects={projects}
         home={home}
         jiraProjects={jiraProjectList}
@@ -350,21 +370,24 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
 
       <section className="jira-settings__section" aria-label="Acceptance criteria">
         <h2 className="jira-settings__eyebrow">Acceptance criteria</h2>
-        <p className="jira-settings__lede">Where a ticket keeps its criteria: a section of the description, or a custom field.</p>
+        <p className="jira-settings__lede">{connectionId ? 'Where a ticket keeps its criteria: a section of the description, or a custom field.' : 'Connect an account to choose where its tickets keep their criteria.'}</p>
         <CriteriaField
-          key={JSON.stringify(settings.criteriaSource)}
-          settings={settings}
+          key={JSON.stringify([connectionId, options.criteriaSource])}
+          source={options.criteriaSource}
+          disabled={!connectionId}
           error={saveError?.field === 'criteriaSource' ? saveError.message : null}
-          onSave={(update) => void save(update)}
+          onSave={(criteriaSource) => saveOptions({ criteriaSource })}
         />
       </section>
 
       <JiraWrites
         settings={settings}
+        options={connectionId ? options : null}
         statuses={statuses}
         error={saveError?.field === 'writes' ? saveError.message : null}
         cohorteNote={showCohorte && cohorte.enabled}
         onSave={(update) => void save(update)}
+        onOptions={saveOptions}
       />
 
       <p className="jira-settings__footer">Edits save when you leave a field. Ticket text is sent to the model only for the sessions you start.</p>
@@ -533,19 +556,30 @@ function TemplateFields({
   );
 }
 
-function CriteriaField({ settings, error, onSave }: { settings: JiraSettings; error: string | null; onSave: (update: SettingsUpdate) => void }): JSX.Element {
-  const src = settings.criteriaSource;
+/** Kept for an account, so `disabled` until there is one. */
+function CriteriaField({
+  source: src,
+  disabled,
+  error,
+  onSave,
+}: {
+  source: CriteriaSource;
+  disabled: boolean;
+  error: string | null;
+  onSave: (source: CriteriaSource) => void;
+}): JSX.Element {
   const [kind, setKind] = useState(src.kind);
   const [value, setValue] = useState(src.kind === 'section' ? src.heading : src.fieldId);
   const commit = (k: typeof kind, v: string) => {
     const next = k === 'section' ? { kind: 'section' as const, heading: v.trim() } : { kind: 'field' as const, fieldId: v.trim() };
-    if (JSON.stringify(next) !== JSON.stringify(src) && v.trim() !== '') onSave((s) => ({ ...s, criteriaSource: next }));
+    if (JSON.stringify(next) !== JSON.stringify(src) && v.trim() !== '') onSave(next);
   };
   return (
     <div className="jira-criteria">
       <SettingsField label="Source">
         <SettingsSelect
           value={kind}
+          disabled={disabled}
           onChange={(e) => {
             const k = e.target.value as typeof kind;
             setKind(k);
@@ -562,6 +596,7 @@ function CriteriaField({ settings, error, onSave }: { settings: JiraSettings; er
       >
         <input
           className={kind === 'field' ? 'settings-input settings-input--mono' : 'settings-input'}
+          disabled={disabled}
           spellCheck={false}
           value={value}
           placeholder={kind === 'field' ? 'customfield_10042' : 'Acceptance criteria'}

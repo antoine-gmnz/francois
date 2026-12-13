@@ -22,21 +22,25 @@ vi.mock('@tauri-apps/api/event', () => ({
 const settings: JiraSettings = {
   enabled: true,
   mappings: [
-    { jiraProjectKey: 'ORB', projectId: 'p1' },
-    { jiraProjectKey: 'A_1', projectId: 'p1', baseBranch: 'develop' },
+    { connectionId: 'a', jiraProjectKey: 'ORB', projectId: 'p1' },
+    { connectionId: 'a', jiraProjectKey: 'A_1', projectId: 'p1', baseBranch: 'develop' },
   ],
   jql: 'project = ORB',
   branchTemplate: '{type}/{key}-{slug}',
   sessionNameTemplate: '{slug}',
-  criteriaSource: { kind: 'section', heading: 'Acceptance criteria' },
   writes: {
     startTransition: true,
-    startStatus: null,
     handBackTransition: true,
-    handBackStatus: null,
     handBackComment: true,
     worklog: false,
   },
+  connections: [{ connectionId: 'a', criteriaSource: { kind: 'section', heading: 'Acceptance criteria' }, startStatus: 'En cours', handBackStatus: null }],
+};
+/** The same, after everything of `a` went to `b`. */
+const moved: JiraSettings = {
+  ...settings,
+  mappings: settings.mappings.map((m) => ({ ...m, connectionId: 'b' })),
+  connections: [{ ...settings.connections[0], connectionId: 'b' }],
 };
 /** The uid of `10042` on the connected site. */
 const SITE = 'acme.atlassian.net';
@@ -59,8 +63,8 @@ describe('jira channel binding', () => {
     await api.jiraTest('a');
     await api.jiraSettings();
     await api.jiraSaveSettings(settings);
-    await api.jiraProjects();
-    await api.jiraProjectStatuses();
+    await api.jiraProjects('a');
+    await api.jiraProjectStatuses('b');
     await api.jiraList({ jql: 'project = X', countOnly: true });
     await api.jiraList({ projectId: 'p1' });
     expect(calls.map((c) => c.cmd)).toEqual([
@@ -73,6 +77,8 @@ describe('jira channel binding', () => {
       'jira_list',
       'jira_list',
     ]);
+    expect(calls[4].args).toEqual({ connectionId: 'a' });
+    expect(calls[5].args).toEqual({ connectionId: 'b' });
     expect(calls[7].args).toEqual({ projectId: 'p1' });
     expect(calls[3].args).toEqual({ settings });
     expect(calls[6].args).toEqual({ jql: 'project = X', countOnly: true });
@@ -261,25 +267,66 @@ describe('useJiraStore', () => {
   });
 });
 
+describe('a removed connection (jira-multi-account FR-22)', () => {
+  it('takes its mappings and options out of the store, and no other', async () => {
+    const { useJiraStore } = await import('./jiraStore');
+    const unattached = { jiraProjectKey: 'OLD', projectId: 'p2' };
+    useJiraStore.setState({ connections: [connected, other], removedConnections: [], settings: { ...settings, mappings: [...settings.mappings, ...moved.mappings, unattached], connections: [...settings.connections, ...moved.connections] } });
+    useJiraStore.getState().applyEvent({ type: 'connection.removed', connectionId: 'a' });
+    expect(useJiraStore.getState().settings).toEqual({ ...moved, mappings: [...moved.mappings, unattached] });
+  });
+});
+
 describe('connectReplacingFirst (jira-multi-account FR-11)', () => {
   const input = { site: 'client-b', email: 'me@acme.io', token: 't' };
   const setup = async () => {
     const store = await import('./jiraStore');
-    store.useJiraStore.setState({ connections: [connected], removedConnections: [] });
+    store.useJiraStore.setState({ connections: [connected], removedConnections: [], settings });
     calls.length = 0;
     return store;
   };
 
   it('connecting_another_site_replaces_the_first', async () => {
     const { connectReplacingFirst, useJiraStore } = await setup();
-    replies = { jira_status: { ok: true, data: [connected] }, jira_connect: { ok: true, data: other } };
+    replies = {
+      jira_status: { ok: true, data: [connected] },
+      jira_connect: { ok: true, data: other },
+      jira_settings: { ok: true, data: settings },
+      jira_save_settings: { ok: true, data: moved },
+    };
     expect((await connectReplacingFirst(input)).ok).toBe(true);
+    expect(useJiraStore.getState().settings).toEqual(moved);
     expect(calls).toEqual([
       { cmd: 'jira_status', args: undefined },
       { cmd: 'jira_connect', args: { input } },
+      { cmd: 'jira_settings', args: undefined },
+      { cmd: 'jira_save_settings', args: { settings: moved } },
       { cmd: 'jira_remove_connection', args: { connectionId: 'a' } },
     ]);
     expect(useJiraStore.getState().connections).toEqual([other]);
+  });
+
+  it('the first account ever gets the mappings saved before it, as the core attached them', async () => {
+    const { connectReplacingFirst, useJiraStore } = await setup();
+    useJiraStore.setState({ connections: [], settings: { ...settings, mappings: [] } });
+    replies = { jira_status: { ok: true, data: [] }, jira_connect: { ok: true, data: connected }, jira_settings: { ok: true, data: settings } };
+    expect((await connectReplacingFirst(input)).ok).toBe(true);
+    expect(calls.map((c) => c.cmd)).toEqual(['jira_status', 'jira_connect', 'jira_settings']);
+    expect(useJiraStore.getState().settings).toEqual(settings);
+  });
+
+  it('mappings that could not be handed over keep the first account', async () => {
+    const { connectReplacingFirst, useJiraStore } = await setup();
+    const no = { ok: false, error: { code: 'INTERNAL', message: 'disk' } };
+    replies = {
+      jira_status: { ok: true, data: [connected] },
+      jira_connect: { ok: true, data: other },
+      jira_settings: { ok: true, data: settings },
+      jira_save_settings: no,
+    };
+    expect(await connectReplacingFirst(input)).toEqual(no);
+    expect(calls.some((c) => c.cmd === 'jira_remove_connection')).toBe(false);
+    expect(useJiraStore.getState().settings).toEqual(settings);
   });
 
   it('replacing the token of the same account removes nothing', async () => {
@@ -297,7 +344,7 @@ describe('connectReplacingFirst (jira-multi-account FR-11)', () => {
     replies = { jira_status: { ok: true, data: [connected] }, jira_connect: no };
     expect(await connectReplacingFirst(input)).toEqual(no);
     expect(useJiraStore.getState().connections).toEqual([connected]);
-    replies = { jira_status: { ok: true, data: [connected] }, jira_connect: { ok: true, data: other }, jira_remove_connection: no };
+    replies = { jira_status: { ok: true, data: [connected] }, jira_connect: { ok: true, data: other }, jira_settings: { ok: true, data: settings }, jira_save_settings: { ok: true, data: moved }, jira_remove_connection: no };
     expect(await connectReplacingFirst(input)).toEqual(no);
     expect(useJiraStore.getState().connections).toEqual([connected, other]);
   });

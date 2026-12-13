@@ -10,7 +10,7 @@
 //!
 //! The steps are supplied by `session::commands::ticket`, so this module never names `session`.
 
-use super::{is_issue_key, project_of, JiraSettings, JiraWriteResult, TicketRef};
+use super::{is_issue_key, project_of, ConnectionSettings, JiraWriteResult, TicketRef};
 use crate::ipc::{AppError, ErrorCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -62,7 +62,10 @@ fn field(name: &str, message: &str) -> AppError {
 
 /// FR-18's checks, in field order. The branch rule is `git check-ref-format --branch` plus no
 /// leading `-` (FR-15, session-worktree FR-3), checked without spawning git.
-pub fn validate(input: JiraStartInput, settings: &JiraSettings) -> Result<StartPlan, AppError> {
+pub fn validate(
+    input: JiraStartInput,
+    settings: &ConnectionSettings,
+) -> Result<StartPlan, AppError> {
     if !settings.enabled {
         return Err(super::tickets::not_enabled());
     }
@@ -181,21 +184,22 @@ mod tests {
         }
     }
 
-    fn settings() -> JiraSettings {
-        JiraSettings {
+    fn settings() -> ConnectionSettings {
+        ConnectionSettings {
             mappings: vec![
                 JiraProjectMapping {
                     jira_project_key: "ORB".into(),
                     project_id: "p-orbit".into(),
                     base_branch: Some("develop".into()),
+                    ..JiraProjectMapping::default()
                 },
                 JiraProjectMapping {
                     jira_project_key: "A_1".into(),
                     project_id: "p-a1".into(),
-                    base_branch: None,
+                    ..JiraProjectMapping::default()
                 },
             ],
-            ..JiraSettings::default()
+            ..ConnectionSettings::default()
         }
     }
 
@@ -270,7 +274,7 @@ mod tests {
         let e = validate(i, &settings()).unwrap_err();
         assert_eq!(e.code, ErrorCode::JiraProjectNotMapped);
         assert_eq!(e.detail.unwrap()["projectKey"], "INF");
-        let off = JiraSettings {
+        let off = ConnectionSettings {
             enabled: false,
             ..settings()
         };

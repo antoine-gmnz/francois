@@ -12,8 +12,8 @@ use super::brief::{self, BriefParts};
 use super::client::{Issue, JiraClient};
 use super::identity::covers;
 use super::{
-    criteria, is_issue_key, jql, mapping_index, project_of, status, DetailTransitions, JiraComment,
-    JiraListData, JiraSettings, JiraStatus, JiraTicketDetail, JiraTicketSummary, COMMENTS_MAX,
+    criteria, is_issue_key, jql, project_of, status, ConnectionSettings, DetailTransitions,
+    JiraComment, JiraListData, JiraStatus, JiraTicketDetail, JiraTicketSummary, COMMENTS_MAX,
     LIST_MAX,
 };
 use crate::ipc::{AppError, ErrorCode};
@@ -70,7 +70,13 @@ fn no_mapping() -> AppError {
     )
 }
 
-fn summary_of(issue: &Issue, site: &str, project_id: String) -> JiraTicketSummary {
+/// `project_id`: the Francois project the ticket's Jira project is mapped to.
+fn summary_of(
+    issue: &Issue,
+    site: &str,
+    connection_id: &str,
+    project_id: &str,
+) -> JiraTicketSummary {
     JiraTicketSummary {
         id: issue.id.clone(),
         site: site.to_string(),
@@ -85,12 +91,16 @@ fn summary_of(issue: &Issue, site: &str, project_id: String) -> JiraTicketSummar
         priority: issue.priority.clone(),
         sprint: issue.sprint.clone(),
         points: issue.points,
-        project_id,
+        project_id: project_id.to_string(),
+        connection_id: connection_id.to_string(),
     }
 }
 
 /// The wrapped query `list` sends for these settings (and optional dry-run JQL).
-pub fn query(settings: &JiraSettings, jql_override: Option<&str>) -> Result<String, AppError> {
+pub fn query(
+    settings: &ConnectionSettings,
+    jql_override: Option<&str>,
+) -> Result<String, AppError> {
     if !settings.enabled {
         return Err(not_enabled());
     }
@@ -105,21 +115,19 @@ pub fn query(settings: &JiraSettings, jql_override: Option<&str>) -> Result<Stri
 pub fn list(
     client: &dyn JiraClient,
     site: &str,
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
     jql_override: Option<&str>,
     count_only: bool,
 ) -> Result<JiraListData, AppError> {
     let wrapped = query(settings, jql_override)?;
     let page = client.search(&wrapped, LIST_MAX)?;
-    let mapped = mapping_index(settings);
     let fetched = page.issues.len();
     let tickets: Vec<JiraTicketSummary> = page
         .issues
         .iter()
         .filter_map(|i| {
-            mapped
-                .get(&i.project_key)
-                .map(|p| summary_of(i, site, p.clone()))
+            let m = settings.project_for(&i.project_key)?;
+            Some(summary_of(i, site, &settings.connection_id, &m.project_id))
         })
         .take(LIST_MAX as usize)
         .collect();
@@ -151,7 +159,7 @@ impl ListCache {
         self.entry.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    fn key(settings: &JiraSettings) -> Result<String, AppError> {
+    fn key(settings: &ConnectionSettings) -> Result<String, AppError> {
         let q = query(settings, None)?;
         let m = serde_json::to_string(&settings.mappings).unwrap_or_default();
         Ok(format!("{q}\n{m}"))
@@ -193,7 +201,7 @@ impl ListCache {
 pub fn get(
     client: &dyn JiraClient,
     site: &str,
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
     asked: &str,
     key: &str,
 ) -> Result<JiraTicketDetail, AppError> {
@@ -243,12 +251,12 @@ pub fn get(
     let transitions = DetailTransitions {
         start: status::preview(
             current,
-            settings.writes.start_status.as_deref(),
+            settings.start_status.as_deref(),
             offered.as_deref(),
         ),
         hand_back: status::preview(
             current,
-            settings.writes.hand_back_status.as_deref(),
+            settings.hand_back_status.as_deref(),
             offered.as_deref(),
         ),
     };
@@ -264,7 +272,7 @@ pub fn get(
         comments: &comments,
     });
     Ok(JiraTicketDetail {
-        summary: summary_of(&issue, site, project_id),
+        summary: summary_of(&issue, site, &settings.connection_id, &project_id),
         reporter: issue.reporter.clone(),
         created_at: issue
             .created_at
@@ -307,7 +315,7 @@ impl Service {
 
     pub fn list(
         &self,
-        settings: &JiraSettings,
+        settings: &ConnectionSettings,
         jql_override: Option<&str>,
         count_only: bool,
     ) -> Result<JiraListData, AppError> {
@@ -352,7 +360,7 @@ impl Service {
 
     pub fn get(
         &self,
-        settings: &JiraSettings,
+        settings: &ConnectionSettings,
         site: &str,
         key: &str,
     ) -> Result<JiraTicketDetail, AppError> {
@@ -379,14 +387,14 @@ mod tests {
         JiraProjectMapping {
             jira_project_key: key.into(),
             project_id: project.into(),
-            base_branch: None,
+            ..JiraProjectMapping::default()
         }
     }
 
-    fn settings(maps: &[(&str, &str)]) -> JiraSettings {
-        JiraSettings {
+    fn settings(maps: &[(&str, &str)]) -> ConnectionSettings {
+        ConnectionSettings {
             mappings: maps.iter().map(|(k, p)| mapping(k, p)).collect(),
-            ..JiraSettings::default()
+            ..ConnectionSettings::default()
         }
     }
 
@@ -489,7 +497,7 @@ mod tests {
         });
         let svc = Service::new(Box::new(fake.clone()), SITE);
         let all = settings(&[("ORB", "orbit"), ("DOC", "docs"), ("INF", "orbit")]);
-        let keys = |s: &JiraSettings| -> Vec<String> {
+        let keys = |s: &ConnectionSettings| -> Vec<String> {
             let data = svc.list(s, None, false).unwrap();
             data.tickets.into_iter().map(|t| t.key).collect()
         };
@@ -652,8 +660,8 @@ mod tests {
         map.insert("10042".to_string(), vec![t("To Do"), t("In Progress")]);
         fake.transitions = Some(map);
         let mut s = settings(&[("ORB", "orbit")]);
-        s.writes.start_status = Some("In Progress".into());
-        s.writes.hand_back_status = Some("In Review".into());
+        s.start_status = Some("In Progress".into());
+        s.hand_back_status = Some("In Review".into());
         let d = get(&fake, SITE, &s, SITE, "ORB-412").unwrap();
         assert!(d.transitions.start.available);
         assert_eq!(d.transitions.start.from, "To Do");

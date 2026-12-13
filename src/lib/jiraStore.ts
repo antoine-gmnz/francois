@@ -8,8 +8,9 @@ import type { AppError, Result, SessionId, TicketIdentity, TicketRef } from '../
 import type { ProjectId } from '../../contract/projects';
 import type { JiraConnectInput, JiraConnection, JiraConnectionId, JiraEvent, JiraSettings, JiraWriteResult, TicketWork } from '../../contract/jira-tickets';
 import type { Cp4State, JiraCohorteSettings, StageGroup } from '../../contract/jira-cohorte-bridge';
-import { jiraCohorteSettings, jiraConnect, jiraCp4Proposals, jiraRemoveConnection, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
+import { jiraCohorteSettings, jiraConnect, jiraCp4Proposals, jiraRemoveConnection, jiraSaveSettings, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
 import { withReading, withStatus } from './jira-connections';
+import { handedOver } from './jira-resolve';
 import { identityOf, identityUid, refUid } from './ticket-uid';
 
 /** FR-27: where a session's last report request stands. */
@@ -108,7 +109,16 @@ export const useJiraStore = create<JiraStoreState>((set, get) => ({
   setConnection: (c) => set((s) => (s.removedConnections.includes(c.id) ? s : { connections: withReading(s.connections, c) })),
   setConnections: (answer) => set((s) => ({ connections: withStatus(s.connections, answer, s.removedConnections), readError: null })),
   removeConnection: (id) =>
-    set((s) => ({ connections: s.connections?.filter((c) => c.id !== id) ?? null, removedConnections: [...s.removedConnections, id] })),
+    set((s) => ({
+      connections: s.connections?.filter((c) => c.id !== id) ?? null,
+      removedConnections: [...s.removedConnections, id],
+      // jira-multi-account FR-22: the core deleted its mappings and options with it.
+      settings: s.settings && {
+        ...s.settings,
+        mappings: s.settings.mappings.filter((m) => m.connectionId !== id),
+        connections: s.settings.connections.filter((o) => o.connectionId !== id),
+      },
+    })),
   setLastListCount: (projectId, n) => set((s) => ({ lastListCounts: { ...s.lastListCounts, [listScope(projectId)]: n } })),
   setSettings: (settings) => set({ settings }),
   applyEvent: (e) => {
@@ -219,7 +229,8 @@ function errorOf(r: Result<unknown> | null): AppError {
 /**
  * jira-multi-account FR-11: Connect on a page that shows one account. The core keeps the other
  * accounts; this page has nowhere to show a second, so connecting another site or email replaces
- * the first one, as it always did. The first is read from the core, not from what is on screen.
+ * the first one, as it always did: the mappings and the options are saved under the new account,
+ * then the first is removed. The first is read from the core, not from what is on screen.
  */
 export async function connectReplacingFirst(input: JiraConnectInput): Promise<Result<JiraConnection>> {
   const status = await jiraStatus();
@@ -227,12 +238,21 @@ export async function connectReplacingFirst(input: JiraConnectInput): Promise<Re
   const first = status.data[0];
   const connected = await jiraConnect(input);
   if (!connected.ok) return connected;
-  useJiraStore.getState().setConnection(connected.data);
-  if (first && first.id !== connected.data.id) {
-    const removed = await jiraRemoveConnection(first.id);
-    if (!removed.ok) return removed;
-    useJiraStore.getState().removeConnection(first.id);
-  }
+  const store = useJiraStore.getState();
+  store.setConnection(connected.data);
+  if (first?.id === connected.data.id) return connected;
+
+  const settings = await jiraSettings();
+  if (!settings.ok) return settings;
+  // Without a first account, the core gave this one the mappings saved before there was any.
+  store.setSettings(settings.data);
+  if (!first) return connected;
+  const saved = await jiraSaveSettings(handedOver(settings.data, first.id, connected.data.id));
+  if (!saved.ok) return saved;
+  store.setSettings(saved.data);
+  const removed = await jiraRemoveConnection(first.id);
+  if (!removed.ok) return removed;
+  store.removeConnection(first.id);
   return connected;
 }
 

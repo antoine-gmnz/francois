@@ -36,41 +36,55 @@ export interface JiraConnectInput {
   email: string;
   token: string;                                  // write-only: never echoed, logged, or returned
 }
-/** `jira_test`, `jira_disconnect`, `jira_remove_connection`. */
+/** `jira_test`, `jira_disconnect`, `jira_remove_connection`, `jira_projects`, `jira_project_statuses`. */
 export interface JiraConnectionInput { connectionId: JiraConnectionId }
 export interface JiraRenameConnectionInput { connectionId: JiraConnectionId; label: string }
 
+// jira-multi-account FR-20/FR-21. A site + key maps to one Francois project, whichever account sees
+// it; one Francois project never takes the same key of two sites.
 export interface JiraProjectMapping {
+  connectionId?: JiraConnectionId;                // absent = unattached, from before the upgrade: shown, never queried, never resolved
   jiraProjectKey: string;                         // ^[A-Z][A-Z0-9_]{0,49}$
   projectId: ProjectId;
   baseBranch?: string;                            // omitted ⇒ the repo's default branch
+  jql?: string;                                   // its own query; absent = JiraSettings.jql
 }
 
 export type CriteriaSource =
   | { kind: 'section'; heading: string }          // default { heading: 'Acceptance criteria' }
   | { kind: 'field'; fieldId: string };           // 'customfield_10042'
 
+/** What is set per connection (jira-multi-account FR-22). One without a row has the defaults. */
+export interface JiraConnectionOptions {
+  connectionId: JiraConnectionId;
+  criteriaSource: CriteriaSource;
+  startStatus: string | null;                     // picked from the workflows (FR-11); null ⇒ the write is disabled
+  handBackStatus: string | null;                  // idem
+}
+
+/** The four switches, for every connection. The two statuses are in JiraConnectionOptions. */
 export interface JiraWriteSettings {
   startTransition: boolean;                       // default true
-  startStatus: string | null;                     // picked from the workflows (FR-11); null ⇒ write disabled
   handBackTransition: boolean;                    // default true
-  handBackStatus: string | null;                  // idem
   handBackComment: boolean;                       // default true
   worklog: boolean;                               // default false
 }
 
+// A refused save names its row: `INVALID_INPUT { field, why?, connectionId?, jiraProjectKey? }` — `why` is
+// 'alreadyMapped' | 'sameKeyTwoSites' — and `JIRA_JQL_INVALID { message, connectionId?, jiraProjectKey? }`,
+// without the last two for the default query.
 export interface JiraSettings {
   enabled: boolean;                               // default true; false = Turn off (FR-11b)
-  mappings: JiraProjectMapping[];
-  jql: string;
+  mappings: JiraProjectMapping[];                 // of every connection
+  jql: string;                                    // the default query
   branchTemplate: string;                         // default '{type}/{key}-{slug}'
   sessionNameTemplate: string;                    // default '{slug}'
-  criteriaSource: CriteriaSource;
   writes: JiraWriteSettings;
+  connections: JiraConnectionOptions[];           // at most one per connection; none = defaults
 }
 
 export interface JiraProjectRef { key: string; name: string }
-/** Status names per mapped Jira project key, read from each project's workflow (FR-11). */
+/** Status names per Jira project key mapped with one connection, read from its workflow (FR-11). */
 export interface JiraStatusesData { byProject: Record<string, JiraStatus[]> }
 
 export interface JiraStatus { name: string; category: 'todo' | 'inProgress' | 'done' }
@@ -87,6 +101,7 @@ export interface JiraTicketSummary {
   sprint?: string;
   points?: number;
   projectId: ProjectId;                           // the mapped Francois project
+  connectionId: JiraConnectionId;                 // the account that read it — no part of its identity
 }
 
 export interface JiraComment { id: string; author: string; createdAt: number; body: string }

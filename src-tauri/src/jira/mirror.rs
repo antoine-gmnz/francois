@@ -26,7 +26,7 @@
 use super::bridge::{JiraCohorteSettings, StageGroup};
 use super::client::JiraClient;
 use super::link::{self, Candidate};
-use super::{writes, JiraSettings, JiraWriteResult, WriteOutcome};
+use super::{writes, ConnectionSettings, JiraWriteResult, WriteOutcome};
 use crate::ipc::AppError;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -276,7 +276,7 @@ pub struct Outcome {
 
 /// The mirror is on: Jira's switch and the bridge switch (FR-22). Off ⇒ zero calls, zero writes,
 /// the memory untouched.
-pub fn mirror_on(settings: &JiraSettings, bridge: &JiraCohorteSettings) -> bool {
+pub fn mirror_on(settings: &ConnectionSettings, bridge: &JiraCohorteSettings) -> bool {
     settings.enabled && bridge.bridge_enabled()
 }
 
@@ -300,7 +300,7 @@ pub fn retryable(r: &JiraWriteResult) -> bool {
 /// that needed Jira; the memory is updated in place and the bool says whether it changed.
 pub fn reconcile(
     client: &dyn JiraClient,
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
     bridge: &JiraCohorteSettings,
     links: &[Linked],
     memory: &mut Memory,

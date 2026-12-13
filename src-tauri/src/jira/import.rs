@@ -114,11 +114,14 @@ fn run_with(dir: &Path, wrote: &mut dyn FnMut() -> Result<(), AppError>) -> Resu
 /// The old connection's site (FR-10, FR-18): what `connection.json` names, when the registry has
 /// that account.
 pub fn old_site(dir: &Path) -> Option<String> {
-    let old = old_connection(dir)?;
     let list = credentials::read_registry(dir).ok()??;
-    list.iter()
-        .any(|c| c.is_account(&old.site, &old.email))
-        .then_some(old.site)
+    old_entry(dir, &list).map(|c| c.site.clone())
+}
+
+/// The *old connection* in `list`, the registry: the account `connection.json` names.
+pub fn old_entry<'a>(dir: &Path, list: &'a [SavedConnection]) -> Option<&'a SavedConnection> {
+    let old = old_connection(dir)?;
+    list.iter().find(|c| c.is_account(&old.site, &old.email))
 }
 
 /// FR-7 / FR-8: the `<site>.token` the import could not delete, if it is this account's — left

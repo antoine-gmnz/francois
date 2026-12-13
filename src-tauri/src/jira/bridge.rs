@@ -11,7 +11,7 @@
 
 use super::client::Issue;
 use super::link::{self, Candidate, Found};
-use super::{project_of, CriteriaSource, JiraSettings};
+use super::{project_of, ConnectionSettings, CriteriaSource};
 use crate::ipc::{AppError, ErrorCode};
 use serde::{Deserialize, Serialize};
 
@@ -85,7 +85,7 @@ pub fn reading() -> AppError {
 /// FR-1 without the connection (a disconnected Jira takes no write anyway): the bridge is on,
 /// the key's project is mapped, and the mapped project's root has cohorte `detected`.
 pub fn bridge_root(
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
     bridge: &JiraCohorteSettings,
     key: &str,
     root_of_project: impl Fn(&str) -> Option<String>,
@@ -103,7 +103,7 @@ pub fn bridge_root(
 /// unchanged), `JIRA_COHORTE_READING` while FR-1 holds but the root is not read yet.
 pub fn driven_by_cohorte(
     app: &tauri::AppHandle,
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
     key: &str,
 ) -> Result<Option<KeyLink>, AppError> {
     use tauri::Manager;
@@ -296,7 +296,7 @@ fn field(name: &str, message: &str) -> AppError {
 /// must carry the key too), the root (the mapped project's detected cohorte root).
 pub fn validate_host(
     input: CohorteHostInput,
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
     view: Option<&crate::cohorte::RootView>,
 ) -> Result<HostPlan, AppError> {
     let session_name = input.session_name.trim().to_string();
@@ -360,7 +360,7 @@ pub fn validate_host(
 pub fn validate_host_in_app(
     app: &tauri::AppHandle,
     input: CohorteHostInput,
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
 ) -> Result<HostPlan, AppError> {
     use tauri::Manager;
     // FR-1: through `bridge_root`, so a host is never created while Jira or the bridge is off —
@@ -514,14 +514,14 @@ mod tests {
         }
     }
 
-    fn settings() -> JiraSettings {
-        JiraSettings {
+    fn settings() -> ConnectionSettings {
+        ConnectionSettings {
             mappings: vec![JiraProjectMapping {
                 jira_project_key: "ORB".into(),
                 project_id: "p-orbit".into(),
-                base_branch: None,
+                ..JiraProjectMapping::default()
             }],
-            ..JiraSettings::default()
+            ..ConnectionSettings::default()
         }
     }
 
@@ -540,7 +540,7 @@ mod tests {
             ..on.clone()
         };
         assert!(bridge_root(&settings(), &off, "ORB-412", roots, detected).is_none());
-        let jira_off = JiraSettings {
+        let jira_off = ConnectionSettings {
             enabled: false,
             ..settings()
         };

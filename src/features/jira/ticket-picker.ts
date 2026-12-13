@@ -7,6 +7,7 @@
 import type { SessionMeta, TicketRef } from '../../../contract/common';
 import { formatRelativeTime, isTerminalStatus } from '../../../contract/fleet-board';
 import type { JiraConnection, JiraSettings, JiraStartInput, JiraTicketDetail, JiraTicketSummary, JiraWriteResult } from '../../../contract/jira-tickets';
+import { optionsOf } from '../../lib/jira-resolve';
 import { refUid } from '../../lib/ticket-uid';
 import { sessionStateLabel, stateKindForStatus, type StateKind } from '../../ui/state-kind';
 import { nextTicketBranch, renderBranch, renderSessionName } from './jira-settings';
@@ -200,10 +201,11 @@ export interface StartWritePlan {
  */
 export function startWritePlan(settings: JiraSettings, detail: JiraTicketDetail): StartWritePlan {
   const w = settings.writes;
+  const { startStatus } = optionsOf(settings, detail.connectionId);
   const preview = detail.transitions.start;
-  const to = preview.to || w.startStatus || '';
+  const to = preview.to || startStatus || '';
   const base = { from: preview.from, to };
-  if (!w.startTransition || !w.startStatus) return { shown: false, disabled: true, defaultOn: false, ...base, note: null };
+  if (!w.startTransition || !startStatus) return { shown: false, disabled: true, defaultOn: false, ...base, note: null };
   if (preview.reason === 'notInWorkflow') {
     const project = detail.key.split('-')[0];
     return { shown: true, disabled: true, defaultOn: false, ...base, note: `${project} has no "${to}" — skipped` };

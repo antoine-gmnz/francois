@@ -10,8 +10,8 @@ const settings: JiraSettings = {
   jql: 'x',
   branchTemplate: '{type}/{key}-{slug}',
   sessionNameTemplate: '{slug}',
-  criteriaSource: { kind: 'section', heading: 'Acceptance criteria' },
-  writes: { startTransition: true, startStatus: null, handBackTransition: true, handBackStatus: 'In Review', handBackComment: true, worklog: false },
+  writes: { startTransition: true, handBackTransition: true, handBackComment: true, worklog: false },
+  connections: [],
 };
 const conn = (state: JiraConnection['state']): JiraConnection[] => [
   { id: 'a', label: 'acme', state, transport: 'rest', site: 'acme.atlassian.net', email: 'me@acme.io', checkedAt: 1 },

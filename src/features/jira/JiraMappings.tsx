@@ -3,17 +3,19 @@
 // One Jira project maps to one Francois project; a Francois project may take several.
 
 import { useState } from 'react';
-import type { JiraProjectMapping, JiraProjectRef, JiraSettings } from '../../../contract/jira-tickets';
+import type { JiraConnectionId, JiraProjectMapping, JiraProjectRef, JiraSettings } from '../../../contract/jira-tickets';
 import type { ProjectMeta } from '../../../contract/projects';
 import { abbreviate } from '../../lib/path';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { SettingsSelect } from '../../ui/Settings';
-import { addMapping, isProjectKey, mappingProblem, type SettingsUpdate, unmappedProjects } from './jira-settings';
+import { addMapping, isProjectKey, mappingId, mappingProblem, type SettingsUpdate, unmappedProjects } from './jira-settings';
 
 export interface JiraMappingsProps {
   settings: JiraSettings;
+  /** The account a new mapping is read with; null before the first one, which then gets it. */
+  connectionId: JiraConnectionId | null;
   projects: ProjectMeta[];
   home: string;
   /** The projects the token can see; null when not read (signed out, off, failed) — the key is typed then. */
@@ -23,7 +25,7 @@ export interface JiraMappingsProps {
   onSave: (update: SettingsUpdate) => void;
 }
 
-export default function JiraMappings({ settings, projects, home, jiraProjects, canBrowse, error, onSave }: JiraMappingsProps): JSX.Element {
+export default function JiraMappings({ settings, connectionId, projects, home, jiraProjects, canBrowse, error, onSave }: JiraMappingsProps): JSX.Element {
   const [adding, setAdding] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const ids = projects.map((p) => p.id);
@@ -34,7 +36,7 @@ export default function JiraMappings({ settings, projects, home, jiraProjects, c
     setLocalError(problem);
     if (!problem) onSave((s) => ({ ...s, mappings: op(s.mappings) }));
   };
-  const replace = (key: string, next: JiraProjectMapping) => commit((ms) => ms.map((m) => (m.jiraProjectKey === key ? next : m)));
+  const replace = (row: JiraProjectMapping, next: JiraProjectMapping) => commit((ms) => ms.map((m) => (mappingId(m) === mappingId(row) ? next : m)));
   const nameOf = (key: string) => jiraProjects?.find((p) => p.key === key)?.name;
 
   return (
@@ -50,13 +52,13 @@ export default function JiraMappings({ settings, projects, home, jiraProjects, c
         </div>
         {settings.mappings.map((m) => (
           <MappingRow
-            key={m.jiraProjectKey}
+            key={mappingId(m)}
             mapping={m}
             jiraName={nameOf(m.jiraProjectKey)}
             projects={projects}
             home={home}
-            onChange={(next) => replace(m.jiraProjectKey, next)}
-            onRemove={() => commit((ms) => ms.filter((x) => x.jiraProjectKey !== m.jiraProjectKey))}
+            onChange={(next) => replace(m, next)}
+            onRemove={() => commit((ms) => ms.filter((x) => mappingId(x) !== mappingId(m)))}
           />
         ))}
         {adding ? (
@@ -64,7 +66,8 @@ export default function JiraMappings({ settings, projects, home, jiraProjects, c
             options={jiraProjects ? unmappedProjects(jiraProjects, settings.mappings) : null}
             projects={projects}
             onCancel={() => setAdding(false)}
-            onAdd={(m) => {
+            onAdd={(added) => {
+              const m = connectionId ? { ...added, connectionId } : added;
               if (addMapping(settings.mappings, m) === settings.mappings) {
                 setLocalError(`${m.jiraProjectKey} is already mapped — a Jira project maps to one Francois project.`);
                 return;

@@ -1,21 +1,22 @@
 //! jira-tickets §4.2 (JI-3, FRAN-30): Settings › Jira on the core side — validation of a save
-//! (FR-8 mapping rules, FR-9 JQL, FR-10 placeholders, FR-12 criteria source), the one write of
-//! `jira.json` (FR-7, atomic), the sweep of mappings whose project is gone (FR-8), and the status
-//! names offered by the two write pickers (FR-11).
+//! (jira-multi-account FR-20 mapping rules, its FR-21 queries, FR-10 placeholders, FR-12 criteria
+//! source), the sweep of mappings whose project is gone (FR-8), and the status names offered by
+//! the two write pickers (FR-11). `settings_file` is what writes `jira.json`.
 //!
-//! This is the only file in the module allowed to write, and it writes nothing but
-//! `jira.json` — never ticket text (FR-39).
+//! A refusal names the row it is about, and nothing is saved. None of it asks Jira: the settings
+//! of a disconnected account can be edited (jira-multi-account decision 12).
 
 use super::client::SearchPage;
+use super::connections::not_found;
+use super::settings_file::Accounts;
 use super::tickets::{not_enabled, Service};
 use super::{
-    is_project_key, jql, CriteriaSource, JiraProjectRef, JiraSettings, JiraStatus,
-    JiraStatusesData, SETTINGS_FILE,
+    is_project_key, jql, ConnectionSettings, CriteriaSource, JiraConnectionOptions,
+    JiraProjectMapping, JiraProjectRef, JiraSettings, JiraStatus, JiraStatusesData,
 };
 use crate::ipc::{AppError, ErrorCode};
 use serde_json::json;
 use std::collections::BTreeMap;
-use std::path::Path;
 
 /// FR-10: the placeholders each template accepts. `{summary}` is the session name's only.
 const BRANCH_PLACEHOLDERS: &[&str] = &["key", "type", "slug"];
@@ -56,10 +57,19 @@ fn check_template(field: &str, template: &str, allowed: &[&str]) -> Result<(), A
     Ok(())
 }
 
-fn clean_status(s: &Option<String>) -> Result<Option<String>, AppError> {
+/// `e`, with what it is about added to its detail.
+fn about(mut e: AppError, what: &[(&str, &str)]) -> AppError {
+    let detail = e.detail.get_or_insert_with(|| json!({}));
+    for (key, value) in what {
+        detail[*key] = json!(value);
+    }
+    e
+}
+
+fn clean_status(field: &str, s: &Option<String>) -> Result<Option<String>, AppError> {
     match s.as_deref().map(str::trim) {
         None | Some("") => Ok(None),
-        Some(t) if t.len() > STATUS_MAX => Err(invalid("writes", "A status name is too long.")),
+        Some(t) if t.len() > STATUS_MAX => Err(invalid(field, "A status name is too long.")),
         Some(t) => Ok(Some(t.to_string())),
     }
 }
@@ -69,75 +79,110 @@ fn is_custom_field(id: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Validates and normalises a `jira_saveSettings` payload against the registered project ids.
-/// Normalising: keys/templates/JQL trimmed, an empty `baseBranch` or status name becomes absent.
-pub fn validate(input: &JiraSettings, project_ids: &[String]) -> Result<JiraSettings, AppError> {
-    let mut out = input.clone();
-
-    // FR-8: valid keys, one Francois project per Jira project, every project registered.
-    let mut seen: Vec<&str> = Vec::new();
-    for m in out.mappings.iter_mut() {
-        m.jira_project_key = m.jira_project_key.trim().to_string();
-        m.base_branch = m
-            .base_branch
-            .as_deref()
-            .map(str::trim)
-            .filter(|b| !b.is_empty())
-            .map(str::to_string);
+/// A query must survive the wrapper (terminated quotes, balanced parentheses); Jira judges the
+/// rest, in the dry run the page makes first.
+fn check_jql(query: &str) -> Result<(), AppError> {
+    if query.len() > JQL_MAX {
+        return Err(jql::invalid("The query is too long."));
     }
-    for m in &out.mappings {
-        if !is_project_key(&m.jira_project_key) {
-            return Err(invalid(
-                "mappings",
-                format!("\"{}\" is not a Jira project key.", m.jira_project_key),
-            ));
+    jql::wrap(query, &["X".to_string()]).map(|_| ())
+}
+
+fn trimmed(s: &Option<String>) -> Option<String> {
+    let s = s.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+    Some(s.to_string())
+}
+
+/// One mapping on its own: its key, connection, project, branch and query.
+fn check_mapping(
+    m: &JiraProjectMapping,
+    previous: &JiraSettings,
+    project_ids: &[String],
+    accounts: &Accounts,
+) -> Result<(), AppError> {
+    let key = &m.jira_project_key;
+    if !is_project_key(key) {
+        return Err(invalid(
+            "mappings",
+            format!("\"{key}\" is not a Jira project key."),
+        ));
+    }
+    match m.connection_id.as_deref() {
+        Some(id) => {
+            if !accounts.all.iter().any(|c| c.id == id) {
+                return Err(not_found(id));
+            }
         }
-        if seen.contains(&m.jira_project_key.as_str()) {
-            return Err(invalid(
-                "mappings",
-                format!(
-                    "{} is already mapped — a Jira project maps to one Francois project.",
-                    m.jira_project_key
-                ),
-            ));
-        }
-        seen.push(&m.jira_project_key);
-        if !project_ids.iter().any(|p| p == &m.project_id) {
-            return Err(AppError::with_detail(
-                ErrorCode::ProjectNotFound,
-                "no such project",
-                json!({ "field": "mappings", "projectId": m.project_id }),
-            ));
-        }
-        if let Some(b) = &m.base_branch {
-            if b.len() > 255 || b.starts_with('-') || b.chars().any(|c| c.is_whitespace()) {
+        // FR-20: an unattached row is kept as it is. A new one is only possible while there is no
+        // account at all: the first one gets it (FR-28).
+        None => {
+            let known = |p: &JiraProjectMapping| {
+                p.connection_id.is_none() && p.jira_project_key == m.jira_project_key
+            };
+            if !accounts.all.is_empty() && !previous.mappings.iter().any(known) {
                 return Err(invalid(
                     "mappings",
-                    format!("\"{b}\" is not a branch name."),
+                    format!("Choose the Jira account {key} is read with."),
                 ));
             }
         }
     }
-
-    // FR-9: the JQL must survive the wrapper (balanced, terminated); Jira judges the rest.
-    out.jql = out.jql.trim().to_string();
-    if out.jql.len() > JQL_MAX {
-        return Err(invalid("jql", "The query is too long."));
+    if !project_ids.iter().any(|p| p == &m.project_id) {
+        return Err(AppError::with_detail(
+            ErrorCode::ProjectNotFound,
+            "no such project",
+            json!({ "field": "mappings", "projectId": m.project_id }),
+        ));
     }
-    jql::wrap(&out.jql, &["X".to_string()])?;
+    if let Some(b) = &m.base_branch {
+        if b.len() > 255 || b.starts_with('-') || b.chars().any(|c| c.is_whitespace()) {
+            return Err(invalid(
+                "mappings",
+                format!("\"{b}\" is not a branch name."),
+            ));
+        }
+    }
+    m.jql.as_deref().map_or(Ok(()), check_jql)
+}
 
-    // FR-10.
-    out.branch_template = out.branch_template.trim().to_string();
-    out.session_name_template = out.session_name_template.trim().to_string();
-    check_template("branchTemplate", &out.branch_template, BRANCH_PLACEHOLDERS)?;
-    check_template(
-        "sessionNameTemplate",
-        &out.session_name_template,
-        NAME_PLACEHOLDERS,
-    )?;
+/// FR-20's two rules between mappings: one Jira project — its site and its key — maps to one
+/// Francois project, whichever account sees it; and one Francois project never holds the same key
+/// of two sites, where `WEB-12` would name two tickets and two branches of one repository.
+fn check_pair(
+    m: &JiraProjectMapping,
+    earlier: &[JiraProjectMapping],
+    accounts: &Accounts,
+) -> Result<(), AppError> {
+    let site = |m: &JiraProjectMapping| {
+        let id = m.connection_id.as_deref()?;
+        let c = accounts.all.iter().find(|c| c.id == id)?;
+        Some(c.site.as_str())
+    };
+    let key = &m.jira_project_key;
+    let same_key = || earlier.iter().filter(|e| e.jira_project_key == *key);
+    let refuse = |why: &str, message: String| {
+        let e = invalid("mappings", message);
+        Err(about(e, &[("why", why)]))
+    };
+    if same_key().any(|e| site(e) == site(m)) {
+        return refuse(
+            "alreadyMapped",
+            format!("{key} is already mapped — a Jira project maps to one Francois project."),
+        );
+    }
+    let attached = |m| site(m).is_some();
+    if attached(m) && same_key().any(|e| attached(e) && e.project_id == m.project_id) {
+        return refuse(
+            "sameKeyTwoSites",
+            format!("Two Jira sites have a project {key}. Map them to two Francois projects."),
+        );
+    }
+    Ok(())
+}
 
+fn clean_options(o: &JiraConnectionOptions) -> Result<JiraConnectionOptions, AppError> {
     // FR-12.
-    out.criteria_source = match &out.criteria_source {
+    let criteria_source = match &o.criteria_source {
         CriteriaSource::Section { heading } => {
             let h = heading.trim();
             if h.is_empty() || h.len() > 200 {
@@ -163,10 +208,66 @@ pub fn validate(input: &JiraSettings, project_ids: &[String]) -> Result<JiraSett
             }
         }
     };
+    Ok(JiraConnectionOptions {
+        connection_id: o.connection_id.clone(),
+        criteria_source,
+        // FR-11: the saved names are the only ones writes use; blank = "pick a status".
+        start_status: clean_status("startStatus", &o.start_status)?,
+        hand_back_status: clean_status("handBackStatus", &o.hand_back_status)?,
+    })
+}
 
-    // FR-11: the saved names are the only ones writes use; blank = "pick a status".
-    out.writes.start_status = clean_status(&out.writes.start_status)?;
-    out.writes.hand_back_status = clean_status(&out.writes.hand_back_status)?;
+/// Validates and normalises a `jira_saveSettings` payload against the registered project ids, the
+/// saved connections, and the `previous` settings (an unattached mapping may only stay).
+/// Normalising: keys/templates/queries trimmed, an empty branch, query or status name is absent.
+pub fn validate(
+    input: &JiraSettings,
+    previous: &JiraSettings,
+    project_ids: &[String],
+    accounts: &Accounts,
+) -> Result<JiraSettings, AppError> {
+    let mut out = input.clone();
+    for m in out.mappings.iter_mut() {
+        m.jira_project_key = m.jira_project_key.trim().to_string();
+        m.base_branch = trimmed(&m.base_branch);
+        m.jql = trimmed(&m.jql);
+    }
+    for (i, m) in out.mappings.iter().enumerate() {
+        check_mapping(m, previous, project_ids, accounts)
+            .and_then(|()| check_pair(m, &out.mappings[..i], accounts))
+            .map_err(|e| {
+                let mut row = vec![("jiraProjectKey", m.jira_project_key.as_str())];
+                row.extend(m.connection_id.as_deref().map(|id| ("connectionId", id)));
+                about(e, &row)
+            })?;
+    }
+
+    // FR-9: the default query.
+    out.jql = out.jql.trim().to_string();
+    check_jql(&out.jql)?;
+
+    // FR-10.
+    out.branch_template = out.branch_template.trim().to_string();
+    out.session_name_template = out.session_name_template.trim().to_string();
+    check_template("branchTemplate", &out.branch_template, BRANCH_PLACEHOLDERS)?;
+    check_template(
+        "sessionNameTemplate",
+        &out.session_name_template,
+        NAME_PLACEHOLDERS,
+    )?;
+
+    // jira-multi-account FR-22: at most one row per connection.
+    for (i, o) in input.connections.iter().enumerate() {
+        let id = o.connection_id.as_str();
+        if !accounts.all.iter().any(|c| c.id == id) {
+            return Err(not_found(id));
+        }
+        if input.connections[..i].iter().any(|e| e.connection_id == id) {
+            let e = invalid("connections", "This Jira account has its options twice.");
+            return Err(about(e, &[("connectionId", id)]));
+        }
+        out.connections[i] = clean_options(o).map_err(|e| about(e, &[("connectionId", id)]))?;
+    }
     Ok(out)
 }
 
@@ -176,72 +277,6 @@ pub fn drop_orphans(mut settings: JiraSettings, project_ids: &[String]) -> JiraS
         .mappings
         .retain(|m| project_ids.iter().any(|p| p == &m.project_id));
     settings
-}
-
-/// `jira.json` has two writers — this save and `bridge_settings::save_cohorte_settings` — each
-/// a read-modify-write of one file; they take this lock so neither loses the other's keys.
-static FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// FR-7: writes `jira.json` atomically. No credential is ever part of `JiraSettings`. The
-/// `cohorte` key (jira-cohorte-bridge, JI-12), which this struct does not model, is kept as is.
-pub fn save_settings(dir: &Path, settings: &JiraSettings) -> Result<(), AppError> {
-    let _guard = FILE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    let encode = || AppError::new(ErrorCode::Internal, "Could not encode the Jira settings.");
-    let path = dir.join(SETTINGS_FILE);
-    let serde_json::Value::Object(mut doc) =
-        serde_json::to_value(settings).map_err(|_| encode())?
-    else {
-        return Err(encode());
-    };
-    if let Some(serde_json::Value::Object(mut old)) = std::fs::read(&path)
-        .ok()
-        .and_then(|raw| serde_json::from_slice(&raw).ok())
-    {
-        if let Some(cohorte) = old.remove("cohorte") {
-            doc.insert("cohorte".into(), cohorte);
-        }
-    }
-    let bytes = serde_json::to_vec_pretty(&serde_json::Value::Object(doc)).map_err(|_| encode())?;
-    std::fs::create_dir_all(dir)
-        .and_then(|()| crate::fs_util::write_atomic(&path, &bytes))
-        .map_err(|_| AppError::new(ErrorCode::Internal, "Could not save the Jira settings."))
-}
-
-/// The second `jira.json` write (jira-cohorte-bridge JI-12): replaces one top-level `key` with
-/// what `f` returns from its current value, keeping every other key, under [`FILE_LOCK`]. A
-/// missing file starts empty; a file that is not a JSON object is refused, never overwritten.
-pub(super) fn update_key(
-    dir: &Path,
-    key: &str,
-    f: impl FnOnce(Option<serde_json::Value>) -> Result<serde_json::Value, AppError>,
-) -> Result<(), AppError> {
-    let _guard = FILE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    let path = dir.join(SETTINGS_FILE);
-    let mut doc = match std::fs::read(&path) {
-        Ok(raw) => match serde_json::from_slice(&raw) {
-            Ok(serde_json::Value::Object(m)) => m,
-            _ => {
-                return Err(AppError::new(
-                    ErrorCode::Internal,
-                    "The Jira settings file is not valid.",
-                ))
-            }
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
-        Err(_) => {
-            return Err(AppError::new(
-                ErrorCode::Internal,
-                "Could not read the Jira settings.",
-            ))
-        }
-    };
-    let value = f(doc.remove(key))?;
-    doc.insert(key.to_string(), value);
-    let bytes = serde_json::to_vec_pretty(&serde_json::Value::Object(doc))
-        .map_err(|_| AppError::new(ErrorCode::Internal, "Could not encode the Jira settings."))?;
-    std::fs::create_dir_all(dir)
-        .and_then(|()| crate::fs_util::write_atomic(&path, &bytes))
-        .map_err(|_| AppError::new(ErrorCode::Internal, "Could not save the Jira settings."))
 }
 
 /// The query behind `jira_projectStatuses`: the mapped projects' most recently updated issues.
@@ -281,7 +316,7 @@ pub fn statuses_by_project(page: &SearchPage, keys: &[String]) -> JiraStatusesDa
 
 impl Service {
     /// `jira_projects` (FR-8 *Map a Jira project*): off ⇒ no spawn (FR-11b); gated (FR-5).
-    pub fn projects(&self, settings: &JiraSettings) -> Result<Vec<JiraProjectRef>, AppError> {
+    pub fn projects(&self, settings: &ConnectionSettings) -> Result<Vec<JiraProjectRef>, AppError> {
         if !settings.enabled {
             return Err(not_enabled());
         }
@@ -289,7 +324,7 @@ impl Service {
     }
 
     /// `jira_projectStatuses` (FR-11): off ⇒ no spawn; no mapping ⇒ `JIRA_NO_MAPPING`, no spawn.
-    pub fn statuses(&self, settings: &JiraSettings) -> Result<JiraStatusesData, AppError> {
+    pub fn statuses(&self, settings: &ConnectionSettings) -> Result<JiraStatusesData, AppError> {
         if !settings.enabled {
             return Err(not_enabled());
         }
@@ -310,9 +345,12 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::super::client::{Issue, Status};
-    use super::super::{JiraProjectMapping, StatusCategory, DEFAULT_JQL};
+    use super::super::testutil::{mapped, saved};
+    use super::super::{StatusCategory, DEFAULT_JQL};
     use super::*;
     use serde_json::{Map, Value};
+
+    const ACME: &str = "acme.atlassian.net";
 
     /// The defaults, as a mutable starting point for one test.
     fn base() -> JiraSettings {
@@ -323,16 +361,250 @@ mod tests {
         vec!["p-orbit".into(), "p-docs".into()]
     }
 
-    fn mapping(key: &str, project: &str) -> JiraProjectMapping {
+    /// Two accounts of acme (`a`, `a2`) and one of client-b (`b`).
+    fn accounts() -> Accounts {
+        Accounts {
+            all: vec![
+                saved("a", ACME),
+                saved("a2", ACME),
+                saved("b", "client-b.atlassian.net"),
+            ],
+            old: None,
+        }
+    }
+
+    /// A save over the defaults.
+    fn check(s: &JiraSettings) -> Result<JiraSettings, AppError> {
+        validate(s, &base(), &ids(), &accounts())
+    }
+
+    fn with(mappings: Vec<JiraProjectMapping>) -> JiraSettings {
+        JiraSettings { mappings, ..base() }
+    }
+
+    fn unattached(key: &str, project: &str) -> JiraProjectMapping {
         JiraProjectMapping {
-            jira_project_key: key.into(),
-            project_id: project.into(),
-            base_branch: None,
+            connection_id: None,
+            ..mapped("", key, project)
+        }
+    }
+
+    fn options(id: &str) -> JiraConnectionOptions {
+        JiraConnectionOptions {
+            connection_id: id.into(),
+            ..JiraConnectionOptions::default()
         }
     }
 
     fn field(e: &AppError) -> Option<&str> {
-        e.detail.as_ref()?.get("field")?.as_str()
+        detail(e, "field")
+    }
+
+    fn detail<'a>(e: &'a AppError, key: &str) -> Option<&'a str> {
+        e.detail.as_ref()?.get(key)?.as_str()
+    }
+
+    /// `(why, connectionId, jiraProjectKey)` of a refused mapping.
+    fn refused(s: &JiraSettings) -> (Option<String>, Option<String>, Option<String>) {
+        let e = check(s).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput);
+        assert_eq!(field(&e), Some("mappings"));
+        let d = |k| detail(&e, k).map(str::to_string);
+        (d("why"), d("connectionId"), d("jiraProjectKey"))
+    }
+
+    fn row(why: &str, id: &str, key: &str) -> (Option<String>, Option<String>, Option<String>) {
+        (Some(why.into()), Some(id.into()), Some(key.into()))
+    }
+
+    #[test]
+    fn site_and_key_are_unique() {
+        // One Francois project may receive several, from several accounts.
+        assert!(check(&with(vec![
+            mapped("a", "ORB", "p-orbit"),
+            mapped("a2", "DOC", "p-orbit"),
+            mapped("b", "WEB", "p-orbit"),
+        ]))
+        .is_ok());
+        // The same Jira project twice: by one account, or by two that both see it.
+        for other in ["a", "a2"] {
+            let s = with(vec![
+                mapped("a", "ORB", "p-orbit"),
+                mapped(other, "ORB", "p-docs"),
+            ]);
+            assert_eq!(refused(&s), row("alreadyMapped", other, "ORB"));
+        }
+    }
+
+    #[test]
+    fn the_same_key_on_two_sites() {
+        let to = |project: &str| {
+            with(vec![
+                mapped("a", "WEB", "p-orbit"),
+                mapped("b", "WEB", project),
+            ])
+        };
+        assert!(check(&to("p-docs")).is_ok());
+        assert_eq!(refused(&to("p-orbit")), row("sameKeyTwoSites", "b", "WEB"));
+    }
+
+    #[test]
+    fn an_unknown_connection_is_refused() {
+        let e = check(&with(vec![
+            mapped("a", "DOC", "p-docs"),
+            mapped("gone", "ORB", "p-orbit"),
+        ]))
+        .unwrap_err();
+        assert_eq!(e.code, ErrorCode::JiraConnectionNotFound);
+        assert_eq!(detail(&e, "connectionId"), Some("gone"));
+        assert_eq!(detail(&e, "jiraProjectKey"), Some("ORB"));
+
+        let e = check(&JiraSettings {
+            connections: vec![options("gone")],
+            ..base()
+        })
+        .unwrap_err();
+        assert_eq!(e.code, ErrorCode::JiraConnectionNotFound);
+        assert_eq!(detail(&e, "connectionId"), Some("gone"));
+    }
+
+    #[test]
+    fn an_unattached_mapping_may_only_stay() {
+        let s = with(vec![unattached("ORB", "p-orbit")]);
+        assert_eq!(refused(&s), (None, None, Some("ORB".into())));
+        // It was there: kept, next to the same key of a known site, its branch edited.
+        let mut kept = with(vec![
+            unattached("ORB", "p-orbit"),
+            mapped("a", "ORB", "p-orbit"),
+        ]);
+        kept.mappings[0].base_branch = Some("main".into());
+        let who = accounts();
+        assert!(validate(&kept, &s, &ids(), &who).is_ok());
+        // Twice is still twice.
+        let twice = with(vec![
+            unattached("ORB", "p-orbit"),
+            unattached("ORB", "p-docs"),
+        ]);
+        let e = validate(&twice, &s, &ids(), &who).unwrap_err();
+        assert_eq!(detail(&e, "why"), Some("alreadyMapped"));
+        // Nobody is connected yet: the first account will get it.
+        assert!(validate(&s, &base(), &ids(), &Accounts::default()).is_ok());
+    }
+
+    #[test]
+    fn mapping_keys_projects_and_branches_are_checked() {
+        assert_eq!(
+            refused(&with(vec![mapped("a", "orb", "p-orbit")])).2,
+            Some("orb".into())
+        );
+        let e = check(&with(vec![mapped("a", "A_1", "p-gone")])).unwrap_err();
+        assert_eq!(e.code, ErrorCode::ProjectNotFound);
+        assert_eq!(detail(&e, "projectId"), Some("p-gone"));
+        assert_eq!(detail(&e, "jiraProjectKey"), Some("A_1"));
+        let branch = JiraProjectMapping {
+            base_branch: Some("has space".into()),
+            ..mapped("a", "A_1", "p-orbit")
+        };
+        assert_eq!(refused(&with(vec![branch])).1, Some("a".into()));
+    }
+
+    #[test]
+    fn saving_normalises_blanks_and_whitespace() {
+        let own = |key: &str, query: &str| JiraProjectMapping {
+            jql: Some(query.into()),
+            base_branch: Some("  ".into()),
+            ..mapped("a", key, "p-docs")
+        };
+        let s = JiraSettings {
+            mappings: vec![own(" A1 ", "  "), own("B1", " status = Open ")],
+            jql: format!("  {DEFAULT_JQL} "),
+            connections: vec![JiraConnectionOptions {
+                start_status: Some(" En cours ".into()),
+                hand_back_status: Some("".into()),
+                ..options("a")
+            }],
+            ..base()
+        };
+        let out = check(&s).unwrap();
+        assert_eq!(out.mappings[0], mapped("a", "A1", "p-docs"));
+        assert_eq!(out.mappings[1].jql.as_deref(), Some("status = Open"));
+        assert_eq!(out.jql, DEFAULT_JQL);
+        let o = &out.connections[0];
+        assert_eq!(o.start_status.as_deref(), Some("En cours"));
+        assert_eq!(o.hand_back_status, None);
+    }
+
+    #[test]
+    fn an_invalid_query_names_its_row() {
+        for bad in ["(status = Open", "summary ~ \"x", &"x".repeat(JQL_MAX + 1)] {
+            let s = with(vec![
+                mapped("a", "ORB", "p-orbit"),
+                JiraProjectMapping {
+                    jql: Some(bad.to_string()),
+                    ..mapped("b", "WEB", "p-docs")
+                },
+            ]);
+            let e = check(&s).unwrap_err();
+            assert_eq!(e.code, ErrorCode::JiraJqlInvalid);
+            assert_eq!(detail(&e, "connectionId"), Some("b"));
+            assert_eq!(detail(&e, "jiraProjectKey"), Some("WEB"));
+            assert!(detail(&e, "message").is_some());
+            // The default one names no row.
+            let e = check(&JiraSettings {
+                jql: bad.to_string(),
+                ..base()
+            })
+            .unwrap_err();
+            assert_eq!(e.code, ErrorCode::JiraJqlInvalid);
+            assert_eq!(detail(&e, "connectionId"), None);
+        }
+    }
+
+    #[test]
+    fn options_are_checked_per_connection() {
+        let save = |source: CriteriaSource| {
+            check(&JiraSettings {
+                connections: vec![
+                    options("a"),
+                    JiraConnectionOptions {
+                        criteria_source: source,
+                        ..options("b")
+                    },
+                ],
+                ..base()
+            })
+        };
+        let heading = |h: &str| CriteriaSource::Section { heading: h.into() };
+        let of_field = |f: &str| CriteriaSource::Field { field_id: f.into() };
+        assert_eq!(
+            save(heading(" Critères d'acceptation "))
+                .unwrap()
+                .connections[1]
+                .criteria_source,
+            heading("Critères d'acceptation")
+        );
+        assert!(save(of_field("customfield_10042")).is_ok());
+        for bad in [of_field("summary"), heading(" ")] {
+            let e = save(bad).unwrap_err();
+            assert_eq!(field(&e), Some("criteriaSource"));
+            assert_eq!(detail(&e, "connectionId"), Some("b"));
+        }
+        let long = JiraConnectionOptions {
+            start_status: Some("x".repeat(STATUS_MAX + 1)),
+            ..options("a")
+        };
+        for (rows, wrong) in [
+            (vec![options("a"), options("a")], "connections"),
+            (vec![long], "startStatus"),
+        ] {
+            let s = JiraSettings {
+                connections: rows,
+                ..base()
+            };
+            let e = check(&s).unwrap_err();
+            assert_eq!(field(&e), Some(wrong));
+            assert_eq!(detail(&e, "connectionId"), Some("a"));
+        }
     }
 
     #[test]
@@ -341,9 +613,11 @@ mod tests {
         use std::sync::Arc;
         let fake = Arc::new(FakeClient::default());
         let svc = Service::new(Box::new(fake.clone()), "acme.atlassian.net");
-        let mut s = base();
-        s.enabled = false;
-        s.mappings = vec![mapping("ORB", "p-orbit")];
+        let mut s = ConnectionSettings {
+            enabled: false,
+            mappings: vec![mapped("a", "ORB", "p-orbit")],
+            ..ConnectionSettings::default()
+        };
         assert_eq!(
             svc.projects(&s).unwrap_err().code,
             ErrorCode::JiraNotConnected
@@ -356,7 +630,7 @@ mod tests {
         s.mappings.clear();
         assert_eq!(svc.statuses(&s).unwrap_err().code, ErrorCode::JiraNoMapping);
         assert!(fake.calls().is_empty(), "{:?}", fake.calls());
-        s.mappings = vec![mapping("ORB", "p-orbit")];
+        s.mappings = vec![mapped("a", "ORB", "p-orbit")];
         assert!(svc.projects(&s).unwrap().is_empty());
         assert!(svc.statuses(&s).unwrap().by_project["ORB"].is_empty());
         assert_eq!(
@@ -371,177 +645,43 @@ mod tests {
     #[test]
     fn defaults_validate_unchanged() {
         let d = JiraSettings::default();
-        assert_eq!(validate(&d, &ids()).unwrap(), d);
-    }
-
-    #[test]
-    fn a_jira_project_maps_to_one_francois_project_but_not_the_reverse() {
-        let mut s = base();
-        s.mappings = vec![mapping("ORB", "p-orbit"), mapping("DOC", "p-orbit")];
-        assert!(
-            validate(&s, &ids()).is_ok(),
-            "one Francois project may receive several"
-        );
-        s.mappings.push(mapping("ORB", "p-docs"));
-        let e = validate(&s, &ids()).unwrap_err();
-        assert_eq!(e.code, ErrorCode::InvalidInput);
-        assert_eq!(field(&e), Some("mappings"));
-    }
-
-    #[test]
-    fn mapping_keys_projects_and_branches_are_checked() {
-        let mut s = base();
-        s.mappings = vec![mapping("orb", "p-orbit")];
-        assert_eq!(field(&validate(&s, &ids()).unwrap_err()), Some("mappings"));
-        s.mappings = vec![mapping("A_1", "p-gone")];
-        assert_eq!(
-            validate(&s, &ids()).unwrap_err().code,
-            ErrorCode::ProjectNotFound
-        );
-        s.mappings = vec![JiraProjectMapping {
-            base_branch: Some("has space".into()),
-            ..mapping("A_1", "p-orbit")
-        }];
-        assert_eq!(field(&validate(&s, &ids()).unwrap_err()), Some("mappings"));
-    }
-
-    #[test]
-    fn saving_normalises_blank_branch_status_and_whitespace() {
-        let mut s = base();
-        s.mappings = vec![JiraProjectMapping {
-            base_branch: Some("  ".into()),
-            ..mapping(" A1 ", "p-docs")
-        }];
-        s.jql = format!("  {DEFAULT_JQL} ");
-        s.writes.start_status = Some(" En cours ".into());
-        s.writes.hand_back_status = Some("".into());
-        let out = validate(&s, &ids()).unwrap();
-        assert_eq!(out.mappings[0].jira_project_key, "A1");
-        assert_eq!(out.mappings[0].base_branch, None);
-        assert_eq!(out.jql, DEFAULT_JQL);
-        assert_eq!(out.writes.start_status.as_deref(), Some("En cours"));
-        assert_eq!(out.writes.hand_back_status, None);
+        assert_eq!(check(&d).unwrap(), d);
     }
 
     #[test]
     fn unknown_placeholders_are_refused_on_save() {
         let mut s = base();
         s.branch_template = "{type}/{key}-{summary}".into();
-        assert_eq!(
-            field(&validate(&s, &ids()).unwrap_err()),
-            Some("branchTemplate")
-        );
+        assert_eq!(field(&check(&s).unwrap_err()), Some("branchTemplate"));
         s.branch_template = "{type}/{key".into();
-        assert_eq!(
-            field(&validate(&s, &ids()).unwrap_err()),
-            Some("branchTemplate")
-        );
+        assert_eq!(field(&check(&s).unwrap_err()), Some("branchTemplate"));
         s.branch_template = "work/{key}".into();
         s.session_name_template = "{key} {summary}".into();
-        assert!(validate(&s, &ids()).is_ok());
+        assert!(check(&s).is_ok());
         s.session_name_template = "{assignee}".into();
-        assert_eq!(
-            field(&validate(&s, &ids()).unwrap_err()),
-            Some("sessionNameTemplate")
-        );
+        assert_eq!(field(&check(&s).unwrap_err()), Some("sessionNameTemplate"));
         s.session_name_template = "  ".into();
-        assert!(validate(&s, &ids()).is_err());
+        assert!(check(&s).is_err());
     }
 
     #[test]
     fn an_unbalanced_jql_is_refused_before_jira_is_asked() {
         let mut s = base();
         s.jql = "(project = ORB".into();
-        assert_eq!(
-            validate(&s, &ids()).unwrap_err().code,
-            ErrorCode::JiraJqlInvalid
-        );
+        assert_eq!(check(&s).unwrap_err().code, ErrorCode::JiraJqlInvalid);
         s.jql = String::new();
-        assert!(
-            validate(&s, &ids()).is_ok(),
-            "an empty JQL lists the mapped projects"
-        );
-    }
-
-    #[test]
-    fn criteria_source_is_a_heading_or_a_custom_field() {
-        let mut s = base();
-        s.criteria_source = CriteriaSource::Section {
-            heading: " Critères d'acceptation ".into(),
-        };
-        assert_eq!(
-            validate(&s, &ids()).unwrap().criteria_source,
-            CriteriaSource::Section {
-                heading: "Critères d'acceptation".into()
-            }
-        );
-        s.criteria_source = CriteriaSource::Field {
-            field_id: "customfield_10042".into(),
-        };
-        assert!(validate(&s, &ids()).is_ok());
-        s.criteria_source = CriteriaSource::Field {
-            field_id: "summary".into(),
-        };
-        assert_eq!(
-            field(&validate(&s, &ids()).unwrap_err()),
-            Some("criteriaSource")
-        );
+        assert!(check(&s).is_ok(), "an empty JQL lists the mapped projects");
     }
 
     #[test]
     fn orphan_mappings_are_dropped() {
         let mut s = base();
-        s.mappings = vec![mapping("ORB", "p-orbit"), mapping("OLD", "p-deleted")];
+        s.mappings = vec![
+            mapped("a", "ORB", "p-orbit"),
+            mapped("a", "OLD", "p-deleted"),
+        ];
         let out = drop_orphans(s, &ids());
-        assert_eq!(out.mappings, vec![mapping("ORB", "p-orbit")]);
-    }
-
-    #[test]
-    fn persisted_settings_round_trip_and_a_missing_file_is_the_defaults() {
-        let dir = std::env::temp_dir().join(format!("jira-save-{}", uuid::Uuid::new_v4()));
-        let dir = Scratch(dir);
-        assert_eq!(
-            super::super::load_settings(dir.path()).unwrap(),
-            JiraSettings::default()
-        );
-        let mut s = base();
-        s.enabled = false;
-        s.mappings = vec![JiraProjectMapping {
-            base_branch: Some("develop".into()),
-            ..mapping("A_1", "p-orbit")
-        }];
-        s.jql = "project = A_1".into();
-        s.branch_template = "{key}".into();
-        s.criteria_source = CriteriaSource::Field {
-            field_id: "customfield_1".into(),
-        };
-        s.writes.start_status = Some("En cours".into());
-        s.writes.worklog = true;
-        save_settings(dir.path(), &s).unwrap();
-        assert_eq!(super::super::load_settings(dir.path()).unwrap(), s);
-        // Overwrite in place, and no temp file is left behind.
-        save_settings(dir.path(), &JiraSettings::default()).unwrap();
-        assert_eq!(
-            super::super::load_settings(dir.path()).unwrap(),
-            JiraSettings::default()
-        );
-        let names: Vec<_> = std::fs::read_dir(dir.path())
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        assert_eq!(names, vec![SETTINGS_FILE.to_string()]);
-    }
-
-    struct Scratch(std::path::PathBuf);
-    impl Scratch {
-        fn path(&self) -> &Path {
-            &self.0
-        }
-    }
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
+        assert_eq!(out.mappings, vec![mapped("a", "ORB", "p-orbit")]);
     }
 
     fn issue(project: &str, status: &str, category: StatusCategory) -> Issue {

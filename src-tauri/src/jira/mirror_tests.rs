@@ -61,14 +61,14 @@ fn jira(current: &str, missing: &[&str]) -> FakeClient {
     }
 }
 
-fn settings() -> JiraSettings {
-    JiraSettings {
+fn settings() -> ConnectionSettings {
+    ConnectionSettings {
         mappings: vec![JiraProjectMapping {
             jira_project_key: "ORB".into(),
             project_id: "p1".into(),
-            base_branch: None,
+            ..JiraProjectMapping::default()
         }],
-        ..JiraSettings::default()
+        ..ConnectionSettings::default()
     }
 }
 
@@ -249,7 +249,7 @@ fn a_ticket_moved_to_another_project_is_never_written() {
         s.mappings.push(JiraProjectMapping {
             jira_project_key: "FRAN".into(),
             project_id: "p2".into(),
-            base_branch: None,
+            ..JiraProjectMapping::default()
         });
         let mut l = linked("pr");
         l.pr = Some("https://x/pr/1".into());
@@ -326,7 +326,7 @@ fn the_mirror_switched_off_makes_no_call_and_keeps_the_memory() {
     let before = m.clone();
     let (out, changed) = reconcile(&j, &settings(), &off, &[linked("pr")], &mut m, 1);
     assert!(out.is_empty() && !changed && m == before);
-    let jira_off = JiraSettings {
+    let jira_off = ConnectionSettings {
         enabled: false,
         ..settings()
     };

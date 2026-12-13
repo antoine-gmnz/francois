@@ -5,20 +5,24 @@
 //! `IpcResult` (§Conventions); Jira being unreachable or signed out is a typed error and nothing
 //! else in the app is affected.
 //!
-//! jira-multi-account FR-11: until a path chooses its connection (MJ-4 and after), it uses the
-//! **first** one, through `connection_commands::first`.
+//! jira-multi-account FR-25: a path that does not choose its connection yet sees the **first** one
+//! only — its client, its mappings, its options — through [`first_account`], its one way to a
+//! connection. MJ-5 (the list), MJ-8 (ticket, start, hand back) and MJ-9 (cohorte) each remove
+//! their own calls; the last one deletes it.
 
-use super::connection::now_ms;
-use super::connection_commands::{after, all, check_connections, first, reprobe_all};
+use super::connection::{now_ms, Connection};
+use super::connection_commands::{
+    accounts, after, all, check_connections, find, first, reprobe_all,
+};
 use super::connections::Connections;
-use super::settings as store;
 use super::work::{ProposalInput, TicketWork, WorkStore};
 use super::work_migration::SessionTicket;
 use super::ReportFailedReason;
 use super::{
-    load_settings, JiraEvent, JiraListData, JiraProjectRef, JiraSettings, JiraStatusesData,
-    JiraTicketDetail, TicketIdentity, TicketRef, EVENT_CHANNEL,
+    load_settings, ConnectionSettings, JiraEvent, JiraListData, JiraProjectRef, JiraSettings,
+    JiraStatusesData, JiraTicketDetail, TicketIdentity, TicketRef, EVENT_CHANNEL,
 };
+use super::{settings as store, settings_file};
 use crate::ipc::{AppError, ErrorCode, IpcResult};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -58,14 +62,21 @@ fn project_ids(app: &AppHandle) -> Vec<String> {
         .collect()
 }
 
-/// The saved settings, minus any mapping whose project was deleted since (FR-8). `INTERNAL` while
-/// the connections cannot be read (jira-multi-account FR-1).
+/// The saved settings, minus any mapping whose project was deleted since (FR-8) or whose
+/// connection is gone (jira-multi-account FR-22). `INTERNAL` while the connections cannot be read
+/// (its FR-1).
 fn settings(app: &AppHandle) -> Result<JiraSettings, AppError> {
-    check_connections(app)?;
-    Ok(store::drop_orphans(
-        load_settings(&data_dir(app)?)?,
-        &project_ids(app),
-    ))
+    let accounts = accounts(app)?;
+    let saved = load_settings(&data_dir(app)?)?.known_to(&accounts.all);
+    Ok(store::drop_orphans(saved, &project_ids(app)))
+}
+
+/// jira-multi-account FR-25: the first connection, and the settings as they apply to it alone, so
+/// no ticket mapped with another account can go through it.
+fn first_account(app: &AppHandle) -> Result<(Arc<Connection>, ConnectionSettings), AppError> {
+    let conn = first(app)?;
+    let settings = settings(app)?.for_connection(&conn.id());
+    Ok((conn, settings))
 }
 
 fn emit_work(app: &AppHandle, work: TicketWork) {
@@ -82,21 +93,20 @@ pub fn jira_list(
     refresh: Option<bool>,
     project_id: Option<String>,
 ) -> IpcResult<JiraListData> {
-    let conn = match first(&app) {
-        Ok(c) => c,
+    let (conn, s) = match first_account(&app) {
+        Ok(a) => a,
         Err(e) => return e.into(),
     };
     if refresh == Some(true) {
         conn.service.cache.clear();
     }
-    let result = settings(&app).and_then(|s| {
-        let s = match &project_id {
-            Some(p) if jql.is_none() => s.scoped_to(p),
-            _ => s,
-        };
-        conn.service
-            .list(&s, jql.as_deref(), count_only.unwrap_or(false))
-    });
+    let s = match &project_id {
+        Some(p) if jql.is_none() => s.scoped_to(p),
+        _ => s,
+    };
+    let result = conn
+        .service
+        .list(&s, jql.as_deref(), count_only.unwrap_or(false));
     after(&app, &conn, &result);
     result.into()
 }
@@ -109,12 +119,13 @@ pub fn jira_get(
     site: String,
     key: String,
 ) -> IpcResult<JiraTicketDetail> {
-    let conn = match first(&app) {
-        Ok(c) => c,
+    let (conn, s) = match first_account(&app) {
+        Ok(a) => a,
         Err(e) => return e.into(),
     };
-    let result = settings(&app)
-        .and_then(|s| conn.service.get(&s, &site, key.trim()))
+    let result = conn
+        .service
+        .get(&s, &site, key.trim())
         .map_err(|e| match e.code {
             // What Jira sent lacks a field the detail needs: this account's answer too (FR-9).
             ErrorCode::JiraOutputInvalid => conn.named(e),
@@ -166,15 +177,15 @@ pub fn jira_settings(app: AppHandle) -> IpcResult<JiraSettings> {
 #[tauri::command(async)]
 pub fn jira_save_settings(app: AppHandle, settings: JiraSettings) -> IpcResult<JiraSettings> {
     let result = (|| {
-        let connections = all(&app)?;
-        let clean = store::validate(&settings, &project_ids(&app))?;
+        let accounts = accounts(&app)?;
         let dir = data_dir(&app)?;
-        let was_on = load_settings(&dir).is_ok_and(|s| s.enabled);
-        store::save_settings(&dir, &clean)?;
-        for c in connections {
+        let before = load_settings(&dir)?;
+        let clean = store::validate(&settings, &before, &project_ids(&app), &accounts)?;
+        settings_file::save_settings(&dir, &clean, &accounts)?;
+        for c in all(&app)? {
             c.service.cache.clear();
         }
-        if clean.enabled && !was_on {
+        if clean.enabled && !before.enabled {
             reprobe_all(&app);
         }
         Ok::<_, AppError>(clean)
@@ -182,28 +193,31 @@ pub fn jira_save_settings(app: AppHandle, settings: JiraSettings) -> IpcResult<J
     result.into()
 }
 
-/// francois:jira:projects — the Jira projects the user can see (FR-8 *Map a Jira project*).
+/// francois:jira:projects — `JiraConnectionInput { connectionId }`: the Jira projects this account
+/// can see (FR-8 *Map a Jira project*).
 #[tauri::command(async)]
-pub fn jira_projects(app: AppHandle) -> IpcResult<Vec<JiraProjectRef>> {
-    let conn = match first(&app) {
+pub fn jira_projects(app: AppHandle, connection_id: String) -> IpcResult<Vec<JiraProjectRef>> {
+    let conn = match find(&app, &connection_id) {
         Ok(c) => c,
         Err(e) => return e.into(),
     };
-    let result = settings(&app).and_then(|s| conn.service.projects(&s));
+    let result =
+        settings(&app).and_then(|s| conn.service.projects(&s.for_connection(&connection_id)));
     after(&app, &conn, &result);
     result.into()
 }
 
-/// francois:jira:projectStatuses — the status names offered to the two write pickers (FR-11).
-/// The client has no workflow read, so these are the statuses seen on each mapped project's
-/// recently updated issues (build note JI-3/1).
+/// francois:jira:projectStatuses — `JiraConnectionInput { connectionId }`: the status names offered
+/// to its two write pickers (FR-11), over the projects mapped with it. The client has no workflow
+/// read, so these are the statuses seen on each one's recently updated issues (build note JI-3/1).
 #[tauri::command(async)]
-pub fn jira_project_statuses(app: AppHandle) -> IpcResult<JiraStatusesData> {
-    let conn = match first(&app) {
+pub fn jira_project_statuses(app: AppHandle, connection_id: String) -> IpcResult<JiraStatusesData> {
+    let conn = match find(&app, &connection_id) {
         Ok(c) => c,
         Err(e) => return e.into(),
     };
-    let result = settings(&app).and_then(|s| conn.service.statuses(&s));
+    let result =
+        settings(&app).and_then(|s| conn.service.statuses(&s.for_connection(&connection_id)));
     after(&app, &conn, &result);
     result.into()
 }
@@ -251,14 +265,13 @@ pub fn jira_cohorte_draft(
     name: Option<String>,
 ) -> IpcResult<super::bridge::CohorteDraftData> {
     use super::bridge;
-    let conn = match first(&app) {
-        Ok(c) => c,
+    let (conn, settings) = match first_account(&app) {
+        Ok(a) => a,
         Err(e) => return e.into(),
     };
     let result = (|| {
         let key = key.trim();
         super::link::check_fileable(key)?;
-        let settings = settings(&app)?;
         if !settings.enabled {
             return Err(super::tickets::not_enabled());
         }
@@ -311,28 +324,24 @@ pub fn jira_cohorte_draft(
 /// session side (`session::commands::ticket`) so `jira` never names `session`. As they apply to
 /// a ticket of `site`: nothing is mapped on another site than the connection's
 /// (jira-multi-account FR-15).
-pub fn settings_for_ticket(app: &AppHandle, site: Option<&str>) -> Result<JiraSettings, AppError> {
-    let conn = first(app)?;
-    Ok(settings(app)?.for_ticket(&conn.site(), site))
+pub fn settings_for_ticket(
+    app: &AppHandle,
+    site: Option<&str>,
+) -> Result<ConnectionSettings, AppError> {
+    let (conn, settings) = first_account(app)?;
+    Ok(settings.for_ticket(&conn.site(), site))
 }
 
 /// FR-18 step 3 / FR-31: the start write, through the app's one client (`writes.rs`).
 ///
 /// jira-cohorte-bridge FR-10: a ticket cohorte drives gets `skipped / cohorte` instead.
-pub fn start_write(
-    app: &AppHandle,
-    settings: &JiraSettings,
-    ticket: &TicketRef,
-    ticked: bool,
-) -> super::JiraWriteResult {
-    let conn = match first(app) {
-        Ok(c) => c,
+pub fn start_write(app: &AppHandle, ticket: &TicketRef, ticked: bool) -> super::JiraWriteResult {
+    // Asked again: the connection may not be the one the start was validated with.
+    let (conn, settings) = match first_account(app) {
+        Ok(a) => a,
         Err(e) => return super::writes::start_failed(e, now_ms()),
     };
-    // Asked again of the connection that writes: it may not be the one `settings` was read for.
-    let settings = settings
-        .clone()
-        .for_ticket(&conn.site(), ticket.site.as_deref());
+    let settings = settings.for_ticket(&conn.site(), ticket.site.as_deref());
     if ticked {
         match super::bridge::driven_by_cohorte(app, &settings, &ticket.key) {
             Ok(Some(_)) => return super::writes::start_skipped_for_cohorte(now_ms()),
@@ -487,8 +496,8 @@ pub fn hand_back_writes(
     lines: &super::writes::HandBackLines,
 ) -> Result<Vec<super::JiraWriteResult>, AppError> {
     super::writes::validate(lines)?;
-    let conn = first(app)?;
-    let settings = settings(app)?.for_ticket(&conn.site(), ticket.site.as_deref());
+    let (conn, settings) = first_account(app)?;
+    let settings = settings.for_ticket(&conn.site(), ticket.site.as_deref());
     // jira-cohorte-bridge FR-10: while cohorte drives the ticket, Francois's own hand-back writes
     // are off (the mirror, JI-10, is its only Jira writer).
     if super::bridge::driven_by_cohorte(app, &settings, &ticket.key)?.is_some() {
@@ -527,7 +536,7 @@ pub fn hand_back_writes(
 /// (FR-1 / FR-4: unmapped projects are never tested).
 fn mapped_keys_for_root(
     app: &AppHandle,
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
     root: &str,
 ) -> (Vec<String>, Option<crate::cohorte::RootView>) {
     let Some(state) = app.try_state::<crate::cohorte::CohorteState>() else {
@@ -555,7 +564,7 @@ fn mapped_keys_for_root(
 /// Returns whether a change is still queued (a write failed — replayed later).
 pub(super) fn mirror_root(app: &AppHandle, root: &str) -> bool {
     use super::mirror;
-    let Ok(settings) = settings(app) else {
+    let Ok((conn, settings)) = first_account(app) else {
         return false;
     };
     let bridge = cohorte_settings(app);
@@ -570,7 +579,7 @@ pub(super) fn mirror_root(app: &AppHandle, root: &str) -> bool {
     if links.is_empty() {
         return false;
     }
-    let (Ok((state, dir)), Ok(conn)) = (work_store(app), first(app)) else {
+    let Ok((state, dir)) = work_store(app) else {
         return false;
     };
     let outcomes = state.mirror.with(&dir, |memory| {
@@ -620,7 +629,11 @@ pub(super) fn mirror_root(app: &AppHandle, root: &str) -> bool {
 
 /// Every linked ticket in `acceptance` across the mapped projects whose cohorte root is detected
 /// and kept (FR-1 / FR-4: unmapped projects are never tested). Reads cohorte's kept documents only.
-fn cp4_watched(app: &AppHandle, settings: &JiraSettings, site: &str) -> Vec<super::cp4::Watched> {
+fn cp4_watched(
+    app: &AppHandle,
+    settings: &ConnectionSettings,
+    site: &str,
+) -> Vec<super::cp4::Watched> {
     let Some(state) = app.try_state::<crate::cohorte::CohorteState>() else {
         return Vec::new();
     };
@@ -655,7 +668,7 @@ fn cp4_watched(app: &AppHandle, settings: &JiraSettings, site: &str) -> Vec<supe
 /// FR-20 / FR-20b: one pass of the CP4 watch on its own thread — reads only, then one
 /// `cp4.proposal` event per changed reading. Nothing here runs cohorte or writes Jira.
 pub(super) fn cp4_tick(app: &AppHandle, hidden: bool) {
-    let (Ok(settings), Ok(conn)) = (settings(app), first(app)) else {
+    let Ok((conn, settings)) = first_account(app) else {
         return;
     };
     let bridge = cohorte_settings(app);

@@ -14,6 +14,7 @@ import {
   preselectStatuses,
   renderBranch,
   renderSessionName,
+  saveErrorField,
   serialSaves,
   slug,
   statusOptions,
@@ -124,6 +125,13 @@ describe('mapping table (FR-8)', () => {
     expect(addMapping(list, m('DOC', 'p1'))).toEqual([m('ORB', 'p1'), m('DOC', 'p1')]);
   });
 
+  it('two accounts may each have a project of the same key; one account may not twice', () => {
+    const of = (connectionId: string, projectId: string) => ({ ...m('ORB', projectId), connectionId });
+    expect(mappingProblem([of('a', 'p1'), of('b', 'p2')], ['p1', 'p2'])).toBeNull();
+    expect(mappingProblem([of('a', 'p1'), of('a', 'p2')], ['p1', 'p2'])).toContain('already mapped');
+    expect(addMapping([of('a', 'p1')], of('b', 'p2'))).toHaveLength(2);
+  });
+
   it('Map a Jira project lists the visible projects minus the mapped ones', () => {
     const all = [
       { key: 'ORB', name: 'Orbit' },
@@ -216,6 +224,20 @@ describe('connectErrorField', () => {
     expect(connectErrorField({ detail: { field: 'token' } })).toBe('token');
     expect(connectErrorField({ detail: { field: 'jql' } })).toBeNull();
     expect(connectErrorField({})).toBeNull();
+  });
+});
+
+describe('saveErrorField', () => {
+  const at = (code: 'INVALID_INPUT' | 'JIRA_JQL_INVALID' | 'JIRA_CONNECTION_NOT_FOUND' | 'INTERNAL', detail?: object) => saveErrorField({ code, message: 'x', detail });
+  it('shows a refusal where the core says it is', () => {
+    expect(at('INVALID_INPUT', { field: 'mappings', why: 'alreadyMapped', connectionId: 'a', jiraProjectKey: 'ORB' })).toBe('mappings');
+    expect(at('JIRA_JQL_INVALID', { message: 'x' })).toBe('jql');
+    expect(at('JIRA_JQL_INVALID', { message: 'x', connectionId: 'a', jiraProjectKey: 'ORB' })).toBe('mappings');
+    expect(at('INVALID_INPUT', { field: 'criteriaSource', connectionId: 'a' })).toBe('criteriaSource');
+    expect(at('INVALID_INPUT', { field: 'handBackStatus', connectionId: 'a' })).toBe('writes');
+    expect(at('INVALID_INPUT', { field: 'branchTemplate' })).toBe('branchTemplate');
+    expect(at('JIRA_CONNECTION_NOT_FOUND', { connectionId: 'a' })).toBe('page');
+    expect(at('INTERNAL')).toBe('page');
   });
 });
 

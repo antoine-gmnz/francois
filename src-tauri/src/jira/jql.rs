@@ -71,7 +71,7 @@ fn is_order_by(rest: &[u8]) -> bool {
             .is_none_or(|c| c.is_ascii_whitespace())
 }
 
-fn invalid(message: &str) -> AppError {
+pub fn invalid(message: &str) -> AppError {
     AppError::with_detail(
         ErrorCode::JiraJqlInvalid,
         message,

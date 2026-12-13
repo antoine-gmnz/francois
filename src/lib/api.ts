@@ -850,8 +850,10 @@ export const jiraRenameConnection = (input: JiraRenameConnectionInput) => ipc<Re
 export const jiraSettings = () => ipc<Result<JiraSettings>>('jira_settings');
 /** Validates, writes jira.json, returns what was saved (FR-7). */
 export const jiraSaveSettings = (settings: JiraSettings) => ipc<Result<JiraSettings>>('jira_save_settings', { settings });
-export const jiraProjects = () => ipc<Result<JiraProjectRef[]>>('jira_projects');
-export const jiraProjectStatuses = () => ipc<Result<JiraStatusesData>>('jira_project_statuses');
+/** The Jira projects one account can see. */
+export const jiraProjects = (connectionId: JiraConnectionId) => ipc<Result<JiraProjectRef[]>>('jira_projects', { connectionId });
+/** The status names of the projects mapped with one account. */
+export const jiraProjectStatuses = (connectionId: JiraConnectionId) => ipc<Result<JiraStatusesData>>('jira_project_statuses', { connectionId });
 export const jiraList = (input: JiraListInput = {}) => ipc<Result<JiraListData>>('jira_list', input);
 /** FR-17: one ticket's detail and the core's brief draft (fetched when a picker row is selected). */
 export const jiraGet = (input: JiraKeyInput) => ipc<Result<JiraTicketDetail>>('jira_get', input);

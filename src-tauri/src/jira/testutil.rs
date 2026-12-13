@@ -1,9 +1,9 @@
 //! Fixtures the connection tests share: a directory of their own (never the user's files) and an
 //! HTTP layer that answers by host and token — no test reaches a live site.
 
-use super::credentials::Credentials;
+use super::credentials::{Credentials, SavedConnection};
 use super::rest::{basic_auth, Http, HttpRequest, HttpResponse, TransportFailure};
-use super::JiraConnectInput;
+use super::{JiraConnectInput, JiraProjectMapping};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -95,6 +95,7 @@ impl Http for Sites {
             _ if !ok => "",
             "rest/api/3/myself" => r#"{"accountId":"a1","displayName":"Antoine G."}"#,
             "rest/api/3/search/jql" => r#"{"issues":[],"isLast":true}"#,
+            _ if path.starts_with("rest/api/3/project/search") => r#"{"values":[],"isLast":true}"#,
             _ => "{}",
         };
         Ok(HttpResponse {
@@ -102,5 +103,25 @@ impl Http for Sites {
             body: body.into(),
             ..Default::default()
         })
+    }
+}
+
+pub fn saved(id: &str, site: &str) -> SavedConnection {
+    SavedConnection {
+        id: id.into(),
+        label: id.into(),
+        site: site.into(),
+        email: format!("{id}@example.com"),
+        token_saved_at: None,
+    }
+}
+
+/// `key` mapped to `project` with the connection `id`.
+pub fn mapped(id: &str, key: &str, project: &str) -> JiraProjectMapping {
+    JiraProjectMapping {
+        connection_id: Some(id.into()),
+        jira_project_key: key.into(),
+        project_id: project.into(),
+        ..JiraProjectMapping::default()
     }
 }

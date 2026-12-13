@@ -13,6 +13,7 @@ import { formatElapsed } from '../../../contract/conversation-view';
 import { formatRelativeTime } from '../../../contract/fleet-board';
 import { splitActivity } from '../../lib/activity-line';
 import { useInlineDecision } from '../../lib/hooks/useInlineDecision';
+import { optionsOfTicket } from '../../lib/jira-resolve';
 import { useJiraStore } from '../../lib/jiraStore';
 import { refUid } from '../../lib/ticket-uid';
 import { askReasonLine } from '../../lib/permission-actions';
@@ -268,7 +269,7 @@ function ViaLine({ text }: { text: string | undefined }) {
 function useTicketLine(session: SessionMeta, ticket: TicketLine, settled: boolean, activity: string | null): string | null {
   const uid = ticket.keyed && session.ticket ? refUid(session.ticket) : undefined;
   const work = useJiraStore((s) => (uid ? s.work[uid] : undefined));
-  const handBackStatus = useJiraStore((s) => s.settings?.writes.handBackStatus ?? null);
+  const handBackStatus = useJiraStore((s) => (ticket.keyed && session.ticket && s.settings ? optionsOfTicket(s.settings, s.connections, session.ticket).handBackStatus : null));
   if (ticket.keyed) return ticketSecondLine({ session, settled, activity, work, handBackStatus });
   if (ticket.noTicket) return noTicketLine(activity);
   return null;

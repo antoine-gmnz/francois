@@ -33,6 +33,7 @@ const t = (over: Partial<JiraTicketSummary>): JiraTicketSummary => ({
   type: 'Bug',
   status: { name: 'To Do', category: 'todo' },
   projectId: 'p-orbit',
+  connectionId: 'a',
   ...over,
 });
 
@@ -42,22 +43,20 @@ const TICKETS = [
   t({ id: '10003', key: 'DOC-77', summary: 'Document the retry policy for integrators', type: 'Task', projectId: 'p-docs' }),
 ];
 
-const settings = (over: Partial<JiraSettings['writes']> = {}, enabled = true): JiraSettings => ({
+const settings = (over: Partial<JiraSettings['writes']> = {}, enabled = true, startStatus: string | null = 'In Progress'): JiraSettings => ({
   enabled,
-  mappings: [{ jiraProjectKey: 'ORB', projectId: 'p-orbit' }],
+  mappings: [{ connectionId: 'a', jiraProjectKey: 'ORB', projectId: 'p-orbit' }],
   jql: 'assignee = currentUser()',
   branchTemplate: '{type}/{key}-{slug}',
   sessionNameTemplate: '{slug}',
-  criteriaSource: { kind: 'section', heading: 'Acceptance criteria' },
   writes: {
     startTransition: true,
-    startStatus: 'In Progress',
     handBackTransition: true,
-    handBackStatus: 'In Review',
     handBackComment: true,
     worklog: false,
     ...over,
   },
+  connections: [{ connectionId: 'a', criteriaSource: { kind: 'section', heading: 'Acceptance criteria' }, startStatus, handBackStatus: 'In Review' }],
 });
 
 const detail = (over: Partial<JiraTicketDetail> = {}): JiraTicketDetail => ({
@@ -180,7 +179,7 @@ describe('defaultSegment (FR-22)', () => {
 describe('startWritePlan (FR-24 / FR-31: the one start write)', () => {
   it('is not shown when Settings turned it off or picked no status', () => {
     expect(startWritePlan(settings({ startTransition: false }), detail()).shown).toBe(false);
-    expect(startWritePlan(settings({ startStatus: null }), detail()).shown).toBe(false);
+    expect(startWritePlan(settings({}, true, null), detail()).shown).toBe(false);
   });
   it('defaults on, from → to', () => {
     expect(startWritePlan(settings(), detail())).toEqual({ shown: true, disabled: false, defaultOn: true, from: 'To Do', to: 'In Progress', note: null });

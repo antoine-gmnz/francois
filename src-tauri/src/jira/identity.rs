@@ -6,7 +6,7 @@
 //! (the frontend's twin is `src/lib/ticket-uid.ts`, tested on the same vectors).
 
 use super::credentials::normalize_site;
-use super::JiraSettings;
+use super::ConnectionSettings;
 use serde::{Deserialize, Serialize};
 
 /// FR-13: `<site>/<id>`, or the bare `<id>` when the site is unknown. A site holds no `/` and an
@@ -83,10 +83,10 @@ pub fn covers(connection_site: &str, ticket_site: Option<&str>) -> bool {
     !connection_site.is_empty() && ticket_site == Some(connection_site)
 }
 
-impl JiraSettings {
-    /// FR-15, until each mapping names its connection (MJ-4): the settings as they apply to a
-    /// ticket of `ticket_site`. On another site nothing is mapped, so every path that reads or
-    /// writes ends on *not mapped* before any request.
+impl ConnectionSettings {
+    /// FR-15 / FR-25, for the paths that use the first connection whatever the ticket: its settings
+    /// as they apply to a ticket of `ticket_site`. On another site nothing is mapped, so every
+    /// path that reads or writes ends on *not mapped* before any request.
     pub fn for_ticket(mut self, connection_site: &str, ticket_site: Option<&str>) -> Self {
         if !covers(connection_site, ticket_site) {
             self.mappings.clear();
@@ -185,17 +185,17 @@ mod tests {
     const B: &str = "client-b.atlassian.net";
 
     /// `ORB` mapped, every write on and its status picked.
-    fn settings() -> JiraSettings {
-        let mut s = JiraSettings {
+    fn settings() -> ConnectionSettings {
+        let mut s = ConnectionSettings {
             mappings: vec![JiraProjectMapping {
                 jira_project_key: "ORB".into(),
                 project_id: "p".into(),
-                base_branch: None,
+                ..JiraProjectMapping::default()
             }],
-            ..JiraSettings::default()
+            ..ConnectionSettings::default()
         };
-        s.writes.start_status = Some("In Progress".into());
-        s.writes.hand_back_status = Some("In Review".into());
+        s.start_status = Some("In Progress".into());
+        s.hand_back_status = Some("In Review".into());
         s.writes.worklog = true;
         s
     }

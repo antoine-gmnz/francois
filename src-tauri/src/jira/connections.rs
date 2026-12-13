@@ -7,6 +7,7 @@
 use super::connection::{named, now_ms, Connection};
 use super::credentials::{self, Credentials, SavedConnection, CONNECTIONS_MAX};
 use super::rest::{Http, RestClient, UreqHttp};
+use super::settings_file::{self, Accounts};
 use super::{import, JiraConnectInput, JiraConnection};
 use crate::ipc::{AppError, ErrorCode};
 use serde_json::json;
@@ -37,6 +38,12 @@ impl Loaded {
 
     fn saved(&self) -> Vec<SavedConnection> {
         self.all.iter().map(|c| c.saved()).collect()
+    }
+
+    fn accounts(&self, dir: &Path) -> Accounts {
+        let all = self.saved();
+        let old = import::old_entry(dir, &all).map(|c| c.id.clone());
+        Accounts { all, old }
     }
 }
 
@@ -89,6 +96,11 @@ impl Connections {
     /// Every connection, in registry order.
     pub fn all(&self, dir: &Path) -> Result<Vec<Arc<Connection>>, AppError> {
         Ok(self.open(dir)?.all.clone())
+    }
+
+    /// The registry, as `jira.json` is checked and written against it.
+    pub fn accounts(&self, dir: &Path) -> Result<Accounts, AppError> {
+        Ok(self.open(dir)?.accounts(dir))
     }
 
     pub fn find(&self, dir: &Path, id: &str) -> Result<Arc<Connection>, AppError> {
@@ -192,13 +204,16 @@ impl Connections {
         Ok(c.view())
     }
 
-    /// FR-8. Stopped at any point before the entry goes, it can be done again. The old
-    /// `<site>.token` goes with the token, before the entry: left behind without one, the next
-    /// import would bring the account back.
-    pub fn remove(&self, dir: &Path, id: &str) -> Result<(), AppError> {
+    /// FR-8: its mappings and options first (`data` is where `jira.json` is), then its files.
+    /// Stopped at any point before the entry goes, it can be done again. The old `<site>.token`
+    /// goes with the token, before the entry: left behind without one, the next import would bring
+    /// the account back.
+    pub fn remove(&self, dir: &Path, data: &Path, id: &str) -> Result<(), AppError> {
         let mut list = self.open(dir)?;
         let c = list.find(id)?;
-        forget_token(dir, &c)
+        credentials::read_registry(dir)
+            .and_then(|_| settings_file::forget_connection(data, id, &list.accounts(dir)))
+            .and_then(|()| forget_token(dir, &c))
             .and_then(|()| {
                 let mut others = list.saved();
                 others.retain(|s| s.id != id);
@@ -301,7 +316,8 @@ fn forget_token(dir: &Path, c: &Connection) -> Result<(), AppError> {
 mod tests {
     use super::*;
     use crate::jira::rest::basic_auth;
-    use crate::jira::testutil::{creds, input, Sites, Tmp};
+    use crate::jira::testutil::{creds, input, mapped, Sites, Tmp};
+    use crate::jira::{load_settings, JiraConnectionOptions, JiraSettings};
     use crate::jira::{ConnectionState, JiraEvent};
     use std::path::PathBuf;
 
@@ -634,10 +650,10 @@ mod tests {
         s.sites.accept(&creds(A, other, "tok-o"));
         let o = s.connect("acme", other, "tok-o");
         std::fs::write(&old_token, "tok-a").unwrap();
-        s.all.remove(s.path(), &o.id).unwrap();
+        s.all.remove(s.path(), s.path(), &o.id).unwrap();
         assert!(old_token.exists() && old_file.exists());
 
-        s.all.remove(s.path(), &first.id).unwrap();
+        s.all.remove(s.path(), s.path(), &first.id).unwrap();
         assert!(!old_token.exists() && !old_file.exists());
         assert!(s.restarted().all(s.path()).unwrap().is_empty());
     }
@@ -651,20 +667,121 @@ mod tests {
         forget_token(s.path(), &conn).unwrap();
         let again = s.restarted();
         assert_eq!(again.all(s.path()).unwrap().len(), 2);
-        again.remove(s.path(), &a.id).unwrap();
+        again.remove(s.path(), s.path(), &a.id).unwrap();
         let left = credentials::read_registry(s.path()).unwrap().unwrap();
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].id, b.id);
         assert_eq!(token_file(s.path(), &b.id).unwrap(), "tok-b");
 
         // In the running app: gone from the list, and a probe still out has nobody to tell.
-        s.all.remove(s.path(), &a.id).unwrap();
+        s.all.remove(s.path(), s.path(), &a.id).unwrap();
         assert_eq!(s.views(), vec![b]);
         assert!(conn.probe().is_none());
-        let e = s.all.remove(s.path(), &a.id).unwrap_err();
+        let e = s.all.remove(s.path(), s.path(), &a.id).unwrap_err();
         assert_eq!(e.code, ErrorCode::JiraConnectionNotFound);
         // Added again, it is another connection.
         assert_ne!(s.connect("acme", ME, "tok-a").id, a.id);
+    }
+
+    /// Two accounts, `ORB` mapped with A and `WEB` with B, both with their own options.
+    fn mapped_both(s: &Setup) -> (JiraConnection, JiraConnection, JiraSettings) {
+        let (a, b) = s.both();
+        let options = |id: &str, status: &str| JiraConnectionOptions {
+            connection_id: id.into(),
+            start_status: Some(status.into()),
+            ..JiraConnectionOptions::default()
+        };
+        let settings = JiraSettings {
+            mappings: vec![mapped(&a.id, "ORB", "p1"), mapped(&b.id, "WEB", "p2")],
+            connections: vec![options(&a.id, "En cours"), options(&b.id, "Doing")],
+            ..JiraSettings::default()
+        };
+        let who = s.all.accounts(s.path()).unwrap();
+        settings_file::save_settings(s.path(), &settings, &who).unwrap();
+        (a, b, settings)
+    }
+
+    /// jira-multi-account FR-22: Remove takes its mappings and options, Disconnect none.
+    #[test]
+    fn remove_takes_its_mappings_first_and_disconnect_keeps_them() {
+        let s = setup();
+        let (a, b, settings) = mapped_both(&s);
+        let saved = || load_settings(s.path()).unwrap();
+        s.all.disconnect(s.path(), &a.id).unwrap();
+        assert_eq!(saved(), settings);
+
+        // Its mappings cannot be deleted: nothing else goes either.
+        let file = s.path().join("jira.json");
+        let good = std::fs::read(&file).unwrap();
+        std::fs::write(&file, "garbage").unwrap();
+        let e = s.all.remove(s.path(), s.path(), &b.id).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Internal);
+        assert_eq!(e.detail.unwrap()["connectionId"], b.id.as_str());
+        assert_eq!(token_file(s.path(), &b.id).unwrap(), "tok-b");
+        assert_eq!(s.views().len(), 2);
+        std::fs::write(&file, good).unwrap();
+
+        s.all.remove(s.path(), s.path(), &a.id).unwrap();
+        let left = saved();
+        assert_eq!(left.mappings, vec![mapped(&b.id, "WEB", "p2")]);
+        assert_eq!(left.connections, vec![settings.connections[1].clone()]);
+    }
+
+    /// jira-multi-account FR-10 / FR-27: which account an older version's rows are of.
+    #[test]
+    fn the_accounts_say_which_one_is_the_old_connection() {
+        let s = setup();
+        s.connect("client-b", ME, "tok-b");
+        assert_eq!(s.all.accounts(s.path()).unwrap().old, None);
+        old_files(s.path(), A, 42, "tok-a");
+        let again = s.restarted().accounts(s.path()).unwrap();
+        assert_eq!(again.all.len(), 2);
+        assert_eq!(again.old.as_ref(), Some(&again.all[0].id));
+        assert_eq!(again.all[0].site, A);
+    }
+
+    /// jira-multi-account FR-23: each account's own client, over the keys mapped with it.
+    #[test]
+    fn projects_are_read_with_their_connection() {
+        let s = setup();
+        let (a, b, settings) = mapped_both(&s);
+        for (c, site, token, key) in [(&a, A, "tok-a", "ORB"), (&b, B, "tok-b", "WEB")] {
+            let conn = s.all.find(s.path(), &c.id).unwrap();
+            let own = settings.for_connection(&c.id);
+            s.sites.seen.lock().unwrap().clear();
+            conn.service.projects(&own).unwrap();
+            let statuses = conn.service.statuses(&own).unwrap().by_project;
+            assert_eq!(statuses.keys().collect::<Vec<_>>(), vec![key]);
+            let signed = basic_auth(&creds(site, ME, token));
+            let seen = s.sites.seen.lock().unwrap();
+            assert_eq!(seen.len(), 2);
+            assert!(seen
+                .iter()
+                .all(|r| *r == (site.to_string(), signed.clone())));
+        }
+    }
+
+    /// jira-multi-account FR-25: what `commands::first_account` gives a path that does not choose
+    /// its connection — a ticket mapped with B is not mapped there, even on A's own site.
+    #[test]
+    fn unconverted_paths_see_the_first_connection() {
+        use crate::jira::{writes, WriteReason};
+        let s = setup();
+        let (a, _, settings) = mapped_both(&s);
+        let first = s.all.first(s.path()).unwrap();
+        assert_eq!(first.id(), a.id);
+        let own = settings.for_connection(&first.id()).for_ticket(A, Some(A));
+        assert_eq!(own.mapped_keys(), vec!["ORB"]);
+        assert_eq!(own.start_status.as_deref(), Some("En cours"));
+        let seen = s.sites.requests();
+        let target = writes::Target {
+            issue_id: "1",
+            issue_key: "WEB-1",
+        };
+        let client = first.service.client.as_ref();
+        let r = writes::start_transition(client, &own, &target, true, 1);
+        assert_eq!(r.reason, Some(WriteReason::NotMapped));
+        assert_eq!(s.sites.requests(), seen);
     }
 
     #[test]
@@ -694,7 +811,7 @@ mod tests {
         internal(all.all(s.path()).err().unwrap());
         internal(all.first(s.path()).err().unwrap());
         internal(all.connect(s.path(), input(B, ME, "tok-b")).unwrap_err());
-        internal(all.remove(s.path(), &a.id).unwrap_err());
+        internal(all.remove(s.path(), s.path(), &a.id).unwrap_err());
         // Broken while the app runs: nothing is deleted either.
         internal(s.all.disconnect(s.path(), &a.id).unwrap_err());
         assert_eq!(token_file(s.path(), &a.id).unwrap(), "tok-a");

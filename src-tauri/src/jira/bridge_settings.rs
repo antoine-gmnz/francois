@@ -3,7 +3,7 @@
 //! The model is `contract/jira-cohorte-bridge.ts` `JiraCohorteSettings`, stored under the
 //! `cohorte` key of `jira.json` (decision 2026-08-17) and read/written only by
 //! `jira_cohorte_settings` / `jira_save_cohorte_settings`. `jira_save_settings` keeps the key it
-//! does not model (`settings::save_settings`), and both saves share one file lock.
+//! does not model (`settings_file::save_settings`), and both saves share one file lock.
 //!
 //! **Accessors for the next layers** — JI-10 (the mirror) and JI-11 (checkpoints, CP4) call these
 //! on a settings value read from disk at the moment they need it (`commands::cohorte_settings`),
@@ -246,7 +246,7 @@ pub fn load_cohorte_settings(dir: &Path) -> JiraCohorteSettings {
 }
 
 /// Validates against what is on disk and writes **only** `jira.json` › `cohorte`, atomically,
-/// through `settings.rs` (the one writer of `jira.json`, under the lock `jira_save_settings`
+/// through `settings_file.rs` (the one writer of `jira.json`, under the lock `jira_save_settings`
 /// also takes); every other key is kept as it is. A `jira.json` that exists but is not a JSON
 /// object is refused rather than overwritten.
 pub fn save_cohorte_settings(
@@ -254,7 +254,7 @@ pub fn save_cohorte_settings(
     input: &JiraCohorteSettings,
 ) -> Result<JiraCohorteSettings, AppError> {
     let mut saved = None;
-    super::settings::update_key(dir, "cohorte", |old| {
+    super::settings_file::update_key(dir, "cohorte", |old| {
         let previous = old
             .and_then(|v| serde_json::from_value::<JiraCohorteSettings>(v).ok())
             .unwrap_or_default();
@@ -514,7 +514,7 @@ mod tests {
 
         // cohorte, then jira-tickets
         save_cohorte_settings(&dir.0, &bridge).unwrap();
-        super::super::settings::save_settings(&dir.0, &jira).unwrap();
+        super::super::settings_file::save_settings(&dir.0, &jira, &Default::default()).unwrap();
         assert_eq!(
             load_cohorte_settings(&dir.0).status_for(StageGroup::Done),
             Some("Terminé")
@@ -526,7 +526,7 @@ mod tests {
 
         // jira-tickets, then cohorte
         jira.jql = "project = DOC".into();
-        super::super::settings::save_settings(&dir.0, &jira).unwrap();
+        super::super::settings_file::save_settings(&dir.0, &jira, &Default::default()).unwrap();
         let bridge = with_status(bridge, StageGroup::Backlog, "À faire");
         save_cohorte_settings(&dir.0, &bridge).unwrap();
         let read = load_cohorte_settings(&dir.0);

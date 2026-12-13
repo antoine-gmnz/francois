@@ -56,6 +56,8 @@ function projectOf(key: string): string {
  */
 export function handBackPlan(
   settings: JiraSettings,
+  /** The one picked for the ticket's own account (`optionsOfTicket`). */
+  handBackStatus: string | null,
   key: string,
   detail: (Pick<JiraTicketDetail, 'transitions'> & Partial<Pick<JiraTicketDetail, 'movedTo'>>) | null,
   existingPr: KnownPr | null,
@@ -68,7 +70,7 @@ export function handBackPlan(
     : { shown: true, disabled: false, defaultOn: true, note: null };
   const w = settings.writes;
   const preview = detail?.transitions.handBack;
-  const to = preview?.to || w.handBackStatus || '';
+  const to = preview?.to || handBackStatus || '';
   const from = preview?.from ?? '';
   if (!settings.enabled) {
     return { pr, transition: { ...hidden, from, to }, comment: hidden, worklog: hidden };
@@ -86,7 +88,7 @@ export function handBackPlan(
     !on ? hidden : blocked ? { shown: true, disabled: true, defaultOn: false, note: blocked } : { shown: true, disabled: false, defaultOn, note: null };
 
   let transition: HandBackPlan['transition'];
-  if (!w.handBackTransition || !w.handBackStatus) transition = { ...hidden, from, to };
+  if (!w.handBackTransition || !handBackStatus) transition = { ...hidden, from, to };
   else if (blocked) transition = { ...line(true, false), from, to };
   else if (preview?.reason === 'notInWorkflow')
     transition = { shown: true, disabled: true, defaultOn: false, note: `${project} has no "${to}" — skipped`, from, to };

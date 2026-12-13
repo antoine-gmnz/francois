@@ -10,6 +10,7 @@ import type { SessionMeta } from '../../../contract/common';
 import { isBusyStatus } from '../../../contract/fleet-board';
 import type { JiraTicketDetail } from '../../../contract/jira-tickets';
 import { diffGetSummary, githubListPulls, jiraGet, jiraHandBack, jiraRequestReport } from '../../lib/api';
+import { optionsOfTicket } from '../../lib/jira-resolve';
 import { useJiraStore } from '../../lib/jiraStore';
 import { identityOf, refUid } from '../../lib/ticket-uid';
 import { useStore } from '../../lib/store';
@@ -55,6 +56,7 @@ type DraftState = 'idle' | 'drafting' | 'busy' | 'ready' | 'none';
 function HandBackDialog({ session, onClose }: { session: SessionMeta; onClose: () => void }): JSX.Element {
   const ticket = session.ticket!;
   const settings = useJiraStore((s) => s.settings);
+  const connections = useJiraStore((s) => s.connections);
   const sessions = useStore((s) => s.sessions);
   const branch = session.worktree?.branch ?? null;
 
@@ -137,8 +139,8 @@ function HandBackDialog({ session, onClose }: { session: SessionMeta; onClose: (
   }, [arrived, draft]);
 
   const plan = useMemo(
-    () => (settings ? handBackPlan(settings, ticket.key, detail, existingPr, detailError) : null),
-    [settings, ticket.key, detail, existingPr, detailError],
+    () => (settings ? handBackPlan(settings, optionsOfTicket(settings, connections, ticket).handBackStatus, ticket.key, detail, existingPr, detailError) : null),
+    [settings, connections, ticket, detail, existingPr, detailError],
   );
   const [ticks, setTicks] = useState<Ticks | null>(null);
   useEffect(() => {

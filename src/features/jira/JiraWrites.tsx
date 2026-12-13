@@ -3,22 +3,25 @@
 // names. A transition with no picked status reads *pick a status* and stays off (never guessed).
 
 import type { ReactNode } from 'react';
-import type { JiraSettings, JiraStatusesData, JiraWriteSettings } from '../../../contract/jira-tickets';
+import type { JiraConnectionOptions, JiraSettings, JiraStatusesData, JiraWriteSettings } from '../../../contract/jira-tickets';
 import { SettingsSelect } from '../../ui/Settings';
 import { Switch } from '../../ui/Switch';
 import { type SettingsUpdate, statusOptions } from './jira-settings';
 
 export interface JiraWritesProps {
   settings: JiraSettings;
+  /** The account whose two statuses are shown; null while there is none to keep them for. */
+  options: JiraConnectionOptions | null;
   /** Null when not read (signed out, off, failed): the picker then offers the saved name only. */
   statuses: JiraStatusesData | null;
   error: string | null;
   /** jira-cohorte-bridge FR-23: With cohorte is shown, so say these writes are off for its tickets. */
   cohorteNote?: boolean;
   onSave: (update: SettingsUpdate) => void;
+  onOptions: (patch: Partial<Omit<JiraConnectionOptions, 'connectionId'>>) => void;
 }
 
-export default function JiraWrites({ settings, statuses, error, cohorteNote = false, onSave }: JiraWritesProps): JSX.Element {
+export default function JiraWrites({ settings, options, statuses, error, cohorteNote = false, onSave, onOptions }: JiraWritesProps): JSX.Element {
   const w = settings.writes;
   const set = (patch: Partial<JiraWriteSettings>) => onSave((s) => ({ ...s, writes: { ...s.writes, ...patch } }));
   return (
@@ -32,19 +35,21 @@ export default function JiraWrites({ settings, statuses, error, cohorteNote = fa
         <TransitionRow
           lead="Start work moves the ticket to"
           description="The one write that happens on Start — unticked per ticket in the picker"
-          status={w.startStatus}
+          status={options?.startStatus ?? null}
+          locked={!options}
           on={w.startTransition}
           statuses={statuses}
-          onStatus={(startStatus) => set({ startStatus })}
+          onStatus={(startStatus) => onOptions({ startStatus })}
           onToggle={(startTransition) => set({ startTransition })}
         />
         <TransitionRow
           lead="Hand back moves the ticket to"
           description="Status names are read from each project's workflow"
-          status={w.handBackStatus}
+          status={options?.handBackStatus ?? null}
+          locked={!options}
           on={w.handBackTransition}
           statuses={statuses}
-          onStatus={(handBackStatus) => set({ handBackStatus })}
+          onStatus={(handBackStatus) => onOptions({ handBackStatus })}
           onToggle={(handBackTransition) => set({ handBackTransition })}
         />
         <WriteRow title="Hand back posts a summary comment" description="Drafted by the session, edited by you">
@@ -76,6 +81,7 @@ function TransitionRow({
   lead,
   description,
   status,
+  locked,
   on,
   statuses,
   onStatus,
@@ -84,6 +90,7 @@ function TransitionRow({
   lead: string;
   description: string;
   status: string | null;
+  locked: boolean;
   on: boolean;
   statuses: JiraStatusesData | null;
   onStatus: (s: string | null) => void;
@@ -101,6 +108,7 @@ function TransitionRow({
             className={picked ? 'jira-writes__status' : 'jira-writes__status settings-input--unset'}
             aria-label={`${lead} status`}
             value={status ?? ''}
+            disabled={locked}
             onChange={(e) => onStatus(e.target.value || null)}
           >
             <option value="">pick a status</option>

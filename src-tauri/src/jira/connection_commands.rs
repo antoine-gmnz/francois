@@ -6,6 +6,7 @@
 use super::commands::{config_dir, data_dir, JiraState};
 use super::connection::{should_reprobe, Connection};
 use super::connections::not_found;
+use super::settings_file::{self, Accounts};
 use super::{load_settings, JiraConnectInput, JiraConnection, JiraEvent, EVENT_CHANNEL};
 use crate::ipc::{AppError, IpcResult};
 use std::sync::Arc;
@@ -36,9 +37,28 @@ fn probe_in_thread(
 
 /// FR-1 / FR-10: reads the registry, importing an older version's connection first (`.setup()`,
 /// before the sessions load). A few small files; nothing is sent to Jira here. A registry that
-/// cannot be read is said by the commands, not here.
+/// cannot be read is said by the commands, not here. Then FR-28: `jira.json` says which
+/// connection each mapping is of. A migration that fails leaves its file for the next start.
 pub fn load_connections(app: &AppHandle) {
-    let _ = all(app);
+    let _ = attach_mappings(app);
+}
+
+/// FR-28.
+fn attach_mappings(app: &AppHandle) -> Result<(), AppError> {
+    settings_file::migrate(&data_dir(app)?, &accounts(app)?)
+}
+
+/// The registry, as `jira.json` is checked and written against it.
+pub(super) fn accounts(app: &AppHandle) -> Result<Accounts, AppError> {
+    app.state::<Arc<JiraState>>()
+        .connections
+        .accounts(&config_dir(app)?)
+}
+
+pub(super) fn find(app: &AppHandle, id: &str) -> Result<Arc<Connection>, AppError> {
+    app.state::<Arc<JiraState>>()
+        .connections
+        .find(&config_dir(app)?, id)
 }
 
 pub(super) fn all(app: &AppHandle) -> Result<Vec<Arc<Connection>>, AppError> {
@@ -47,7 +67,7 @@ pub(super) fn all(app: &AppHandle) -> Result<Vec<Arc<Connection>>, AppError> {
         .all(&config_dir(app)?)
 }
 
-/// FR-11: the first connection — what every path uses that does not choose one yet.
+/// The first connection. Only `commands::first_account` asks for it (FR-25).
 pub(super) fn first(app: &AppHandle) -> Result<Arc<Connection>, AppError> {
     app.state::<Arc<JiraState>>()
         .connections
@@ -119,6 +139,10 @@ pub fn jira_connect(
 ) -> IpcResult<JiraConnection> {
     let result = config_dir(&app).and_then(|dir| state.connections.connect(&dir, input));
     if let Ok(c) = &result {
+        // FR-28: the first connection gets the mappings saved before there was one.
+        if all(&app).is_ok_and(|l| l.len() == 1) {
+            let _ = attach_mappings(&app);
+        }
         emit(&app, c);
     }
     result.into()
@@ -139,7 +163,7 @@ pub fn jira_disconnect(
 }
 
 /// francois:jira:removeConnection — `JiraConnectionInput { connectionId }` → `void` (FR-8).
-/// Sessions, work records and the mirror memory are not touched.
+/// Its mappings and options go with it; sessions, work records and the mirror memory are not touched.
 #[tauri::command(async)]
 pub fn jira_remove_connection(
     app: AppHandle,
@@ -147,7 +171,10 @@ pub fn jira_remove_connection(
     connection_id: String,
 ) -> IpcResult<()> {
     let known = all(&app).is_ok_and(|l| l.iter().any(|c| c.id() == connection_id));
-    let result = config_dir(&app).and_then(|dir| state.connections.remove(&dir, &connection_id));
+    let result = config_dir(&app).and_then(|dir| {
+        let data = data_dir(&app)?;
+        state.connections.remove(&dir, &data, &connection_id)
+    });
     if known && !tell(&app, &state, &connection_id) {
         let _ = app.emit(
             EVENT_CHANNEL,

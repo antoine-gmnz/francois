@@ -16,7 +16,9 @@
 //! a transitions list that cannot be read fails the write rather than guessing.
 
 use super::client::{Issue, JiraClient};
-use super::{project_of, JiraSettings, JiraWriteKind, JiraWriteResult, WriteOutcome, WriteReason};
+use super::{
+    project_of, ConnectionSettings, JiraWriteKind, JiraWriteResult, WriteOutcome, WriteReason,
+};
 use crate::ipc::{AppError, ErrorCode};
 use serde_json::json;
 
@@ -108,7 +110,7 @@ fn failed(kind: JiraWriteKind, e: AppError, at: i64) -> JiraWriteResult {
 /// `disabled`, the ticket's project unmapped ⇒ `notMapped` (§7 *mapping removed after start*).
 fn gate(
     kind: JiraWriteKind,
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
     issue_key: &str,
     switch: bool,
     at: i64,
@@ -129,7 +131,7 @@ fn gate(
 fn live_issue(
     kind: JiraWriteKind,
     client: &dyn JiraClient,
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
     issue_id: &str,
     at: i64,
 ) -> Result<Issue, Box<JiraWriteResult>> {
@@ -147,7 +149,7 @@ fn live_issue(
 fn transition_to(
     kind: JiraWriteKind,
     client: &dyn JiraClient,
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
     issue_id: &str,
     target: &str,
     at: i64,
@@ -181,7 +183,7 @@ fn picked(status: Option<&str>) -> Option<&str> {
 /// call. The issue the id names is checked again here.
 pub fn start_transition(
     client: &dyn JiraClient,
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
     target: &Target,
     ticked: bool,
     now: i64,
@@ -191,7 +193,7 @@ pub fn start_transition(
     if let Some(r) = gate(kind, settings, target.issue_key, on, now) {
         return r;
     }
-    let Some(status) = picked(settings.writes.start_status.as_deref()) else {
+    let Some(status) = picked(settings.start_status.as_deref()) else {
         return skipped(kind, WriteReason::NoStatus, now);
     };
     transition_to(kind, client, settings, target.issue_id, status, now)
@@ -208,7 +210,7 @@ pub struct Target<'a> {
 /// FR-32.
 pub fn hand_back_transition(
     client: &dyn JiraClient,
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
     target: &Target,
     now: i64,
 ) -> JiraWriteResult {
@@ -222,7 +224,7 @@ pub fn hand_back_transition(
     ) {
         return r;
     }
-    let Some(status) = picked(settings.writes.hand_back_status.as_deref()) else {
+    let Some(status) = picked(settings.hand_back_status.as_deref()) else {
         return skipped(kind, WriteReason::NoStatus, now);
     };
     transition_to(kind, client, settings, target.issue_id, status, now)
@@ -232,7 +234,7 @@ pub fn hand_back_transition(
 /// (build note JI-8/2), so what the user read is what Jira receives.
 pub fn comment(
     client: &dyn JiraClient,
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
     target: &Target,
     body: &str,
     now: i64,
@@ -259,7 +261,7 @@ pub fn comment(
 /// FR-35. The work is logged as ending now.
 pub fn worklog(
     client: &dyn JiraClient,
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
     target: &Target,
     seconds: u64,
     now: i64,
@@ -358,7 +360,7 @@ pub fn start_skipped_for_cohorte(now: i64) -> JiraWriteResult {
 /// is this same call with the one line (a done transition then reads `already`).
 pub fn hand_back(
     client: &dyn JiraClient,
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
     target: &Target,
     lines: &HandBackLines,
     now: i64,
@@ -385,7 +387,8 @@ mod tests {
     use super::*;
     use crate::jira::client::fake::FakeClient;
     use crate::jira::client::{Issue, Status, Transition};
-    use crate::jira::{JiraProjectMapping, StatusCategory};
+    use crate::jira::testutil::mapped;
+    use crate::jira::StatusCategory;
     use serde_json::{Map, Value};
     use std::collections::HashMap;
 
@@ -436,30 +439,22 @@ mod tests {
     }
 
     /// Mapped ORB (the fake issue's project), start status picked.
-    fn settings(status: Option<&str>) -> JiraSettings {
-        let mut s = JiraSettings {
-            mappings: vec![JiraProjectMapping {
-                jira_project_key: "ORB".into(),
-                project_id: "p1".into(),
-                base_branch: None,
-            }],
-            ..JiraSettings::default()
+    fn settings(status: Option<&str>) -> ConnectionSettings {
+        let mut s = ConnectionSettings {
+            mappings: vec![mapped("a", "ORB", "p1")],
+            ..ConnectionSettings::default()
         };
-        s.writes.start_status = status.map(String::from);
+        s.start_status = status.map(String::from);
         s
     }
 
     /// Mapped ORB, hand-back status picked, every hand-back switch on (worklog is off by default).
-    fn hb_settings(status: Option<&str>) -> JiraSettings {
-        let mut s = JiraSettings {
-            mappings: vec![JiraProjectMapping {
-                jira_project_key: "ORB".into(),
-                project_id: "p1".into(),
-                base_branch: None,
-            }],
-            ..JiraSettings::default()
+    fn hb_settings(status: Option<&str>) -> ConnectionSettings {
+        let mut s = ConnectionSettings {
+            mappings: vec![mapped("a", "ORB", "p1")],
+            ..ConnectionSettings::default()
         };
-        s.writes.hand_back_status = status.map(String::from);
+        s.hand_back_status = status.map(String::from);
         s.writes.worklog = true;
         s
     }
@@ -493,7 +488,7 @@ mod tests {
     #[test]
     fn disabled_unticked_or_no_status_is_skipped_without_calling_jira() {
         let f = fake("To Do", Some(&["In Progress"]));
-        let off = JiraSettings {
+        let off = ConnectionSettings {
             enabled: false,
             ..settings(Some("In Progress"))
         };
@@ -685,7 +680,7 @@ mod tests {
     #[test]
     fn jira_turned_off_refuses_every_hand_back_write() {
         let f = fake("In Progress", Some(&["In Review"]));
-        let s = JiraSettings {
+        let s = ConnectionSettings {
             enabled: false,
             ..hb_settings(Some("In Review"))
         };
