@@ -322,7 +322,7 @@ done whatever the phase says.** What *Continue* does on such a CP2 is *not verif
 - A `yes` sent through a pipe to CP0 is refused: exit 5, nothing moves. (Sent by mistake during the
   probe, against its own rules, on a throw-away ticket.)
 - CP0 for 7 tickets, one typed `yes` each, took the user about **15 s**.
-- `cohorte metrics` takes `--days=N`; `--days N` is refused by 4.3.0 (*observed*).
+- `cohorte metrics` takes `--days=N`, as Francois sends it; `--days N` is refused by both (*observed*).
 
 ### 11.5 Fixtures
 
