@@ -13,7 +13,7 @@
 //!  * `criteria`   — `extract_criteria` (FR-13) and the criteria-section strip the brief uses.
 //!  * `brief`      — the session's first message (FR-14).
 //!  * `slug`       — `{slug}` (FR-15).
-//!  * `jql`        — the `(<jql>) AND project in (…)` wrapper (FR-16).
+//!  * `jql`        — the `(<jql>) AND project = "KEY"` wrapper (FR-16).
 //!  * `status`     — the transition preview, never guessed (FR-33).
 //!  * `settings_model` — what Settings › Jira saves, what it says for one connection, and which
 //!    connection a ticket belongs to (jira-multi-account FR-20–FR-25).
@@ -23,7 +23,9 @@
 //!  * `connection` — one connection at run time: its client, probe, gates and cache (its FR-5).
 //!  * `named_client` — a connection's client: `RestClient`, its errors naming the account (its FR-9).
 //!  * `connections` — all of them, and connect / disconnect / remove / rename (its FR-3–FR-8).
-//!  * `tickets`    — list + detail over any client, the per-verb gates and the list cache (FR-5, FR-16, FR-17).
+//!  * `tickets`    — one ticket's detail over any client, and the per-verb gates (FR-5, FR-17).
+//!  * `list`       — the ticket list in groups, one query per mapping, and its cache; `list_gate`
+//!    bounds it per connection (jira-multi-account FR-29–FR-34).
 //!  * `start`      — `jira_start` (JI-4, FR-18): input validation and the create → brief → write
 //!    order, over injected steps. The session side (`session::commands::ticket`) supplies them,
 //!    so this module never reaches into `session` (no `jira <-> session` module cycle).
@@ -66,6 +68,8 @@ mod import;
 mod jql;
 mod json;
 pub mod link;
+mod list;
+mod list_gate;
 pub mod mirror;
 mod named_client;
 pub mod report;
@@ -321,11 +325,26 @@ pub struct JiraWriteResult {
     pub at: i64,
 }
 
+/// contract `JiraTicketGroup`: what one mapping's query found (jira-multi-account FR-30).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct JiraListData {
+#[serde(rename_all = "camelCase")]
+pub struct JiraTicketGroup {
+    pub connection_id: String,
+    pub site: String,
+    pub jira_project_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
     pub tickets: Vec<JiraTicketSummary>,
     pub total: u32,
     pub truncated: bool,
+    /// This query failed; the other groups are whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<AppError>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct JiraListData {
+    pub groups: Vec<JiraTicketGroup>,
 }
 
 /// contract `report.failed.reason`.
@@ -646,13 +665,35 @@ mod tests {
 
     #[test]
     fn list_data_matches_the_contract() {
-        let l = JiraListData {
+        let group = JiraTicketGroup {
+            connection_id: "a".into(),
+            site: "acme.atlassian.net".into(),
+            jira_project_key: "ORB".into(),
+            project_id: Some("p1".into()),
             tickets: vec![],
             total: 0,
             truncated: false,
+            error: None,
+        };
+        let failed = JiraTicketGroup {
+            project_id: None,
+            error: Some(AppError::new(crate::ipc::ErrorCode::JiraUnreachable, "x")),
+            ..group.clone()
+        };
+        let l = JiraListData {
+            groups: vec![group, failed],
         };
         let v = serde_json::to_value(&l).unwrap();
-        assert_eq!(v, json!({"tickets":[],"total":0,"truncated":false}));
+        assert_eq!(
+            v["groups"][0],
+            json!({
+                "connectionId": "a", "site": "acme.atlassian.net", "jiraProjectKey": "ORB",
+                "projectId": "p1", "tickets": [], "total": 0, "truncated": false
+            })
+        );
+        assert!(v["groups"][1].get("projectId").is_none());
+        assert_eq!(v["groups"][1]["error"]["code"], "JIRA_UNREACHABLE");
+        assert_eq!(serde_json::from_value::<JiraListData>(v).unwrap(), l);
     }
 
     #[test]

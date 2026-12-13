@@ -4,9 +4,9 @@
 // start write (FR-24, FR-31), and the mapping onto `jira_start` (FR-18). TicketTaskBody.tsx
 // renders it; every rule a test can hold lives here.
 
-import type { SessionMeta, TicketRef } from '../../../contract/common';
+import type { AppError, SessionMeta, TicketRef } from '../../../contract/common';
 import { formatRelativeTime, isTerminalStatus } from '../../../contract/fleet-board';
-import type { JiraConnection, JiraSettings, JiraStartInput, JiraTicketDetail, JiraTicketSummary, JiraWriteResult } from '../../../contract/jira-tickets';
+import type { JiraConnection, JiraSettings, JiraStartInput, JiraTicketDetail, JiraTicketGroup, JiraTicketSummary, JiraWriteResult } from '../../../contract/jira-tickets';
 import { optionsOf } from '../../lib/jira-resolve';
 import { refUid } from '../../lib/ticket-uid';
 import { sessionStateLabel, stateKindForStatus, type StateKind } from '../../ui/state-kind';
@@ -24,6 +24,25 @@ export type NewTaskSegment = 'ticket' | 'blank' | 'orchestrator';
 export function truncatedLine(shown: number, total: number): string {
   const head = total > shown ? `Showing ${shown} of ${total}` : `Showing the first ${shown}`;
   return `${head} — narrow the query in Settings`;
+}
+
+/** The groups as one list, or why there is none. */
+export type FlatList = { ok: true; tickets: JiraTicketSummary[]; total: number; truncated: boolean } | { ok: false; error: AppError };
+
+/**
+ * jira-multi-account FR-35: until the picker has sections (MJ-7), it shows the groups' tickets one
+ * after the other, and an error only when every group failed (the first one's).
+ */
+export function flattenGroups(groups: readonly JiraTicketGroup[]): FlatList {
+  const read = groups.filter((g) => !g.error);
+  const error = groups.find((g) => g.error)?.error;
+  if (read.length === 0 && error) return { ok: false, error };
+  return {
+    ok: true,
+    tickets: read.flatMap((g) => g.tickets),
+    total: read.reduce((n, g) => n + g.total, 0),
+    truncated: read.some((g) => g.truncated),
+  };
 }
 
 export type JiraSegmentState = 'hidden' | 'probing' | 'signed-out' | 'error' | 'no-mapping' | 'ready';

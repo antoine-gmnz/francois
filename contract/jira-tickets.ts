@@ -161,14 +161,32 @@ export interface TicketWork {
 }
 
 // ---- requests ----
+/** jira-multi-account FR-30: what to list. One query is sent per mapping in scope, none for the others. */
 export interface JiraListInput {
-  jql?: string;        // Settings dry run (never cached)
-  countOnly?: boolean;
-  refresh?: boolean;   // FR-23 Refresh: bypass the core's short in-memory list cache (JI-2 build note 9)
-  /** FR-16: list only the Jira projects mapped to this Francois project. Omitted = all mapped. Ignored with `jql`. */
-  projectId?: ProjectId;
+  projectId?: ProjectId;                          // one Francois project's mappings; omitted = all. Ignored with `jql`
+  connectionId?: JiraConnectionId;                // narrows to one connection
+  jiraProjectKey?: string;                        // needs connectionId: one mapping
+  refresh?: boolean;                              // FR-23 Refresh: drops the 30 s memory cache of the mappings in scope
+  /**
+   * A Settings dry run (its FR-34): this query, counts only, never cached. With connectionId + jiraProjectKey:
+   * that project, which need not be mapped yet. Alone: every mapping that uses the default query.
+   */
+  jql?: string;
+  countOnly?: boolean;                            // the groups of the scope without their tickets
 }
-export interface JiraListData { tickets: JiraTicketSummary[]; total: number; truncated: boolean }
+/** What one mapping's query found. Its failure is here, never the whole call's. */
+export interface JiraTicketGroup {
+  connectionId: JiraConnectionId;
+  site: JiraSite;
+  jiraProjectKey: string;
+  projectId?: ProjectId;                          // absent only in a dry run of a project not mapped yet
+  tickets: JiraTicketSummary[];                   // ≤ 50, in the query's order; [] with error or countOnly
+  total: number;
+  truncated: boolean;
+  error?: AppError;                               // this query failed; the other groups are whole
+}
+/** One group per mapping in scope, in the order of the settings — never empty (`JIRA_NO_MAPPING`). */
+export interface JiraListData { groups: JiraTicketGroup[] }
 export interface JiraKeyInput { site: JiraSite; key: JiraKey }
 export type JiraTicketInput = TicketIdentity;
 // JI-4 (FRAN-31) build note 5: `jira_ticket_sessions` takes `JiraTicketInput` and returns

@@ -1,12 +1,13 @@
 // jira-tickets FR-8–FR-11, FR-15 (JI-3, FRAN-30): the pure half of Settings › Jira.
 import { describe, expect, it } from 'vitest';
-import type { JiraConnection, JiraProjectMapping, JiraStatus } from '../../../contract/jira-tickets';
+import type { JiraConnection, JiraProjectMapping, JiraStatus, JiraTicketGroup } from '../../../contract/jira-tickets';
 import {
   addMapping,
   branchType,
   connectErrorField,
   connectionView,
   countFigure,
+  dryRunOf,
   isProjectKey,
   mappingProblem,
   nextTicketBranch,
@@ -299,5 +300,24 @@ describe('countFigure (FR-9 dry run, FRAN-29 L8)', () => {
     expect(countFigure(132, true)).toBe('50 of 132 results');
     expect(countFigure(1, false)).toBe('1 result');
     expect(countFigure(0, false)).toBe('0 results');
+  });
+});
+
+describe('dryRunOf (jira-multi-account FR-34, FR-37)', () => {
+  const g = (total: number, over: Partial<JiraTicketGroup> = {}): JiraTicketGroup => ({ connectionId: 'a', site: 's', jiraProjectKey: 'ORB', tickets: [], total, truncated: false, ...over });
+  const refused = g(0, { error: { code: 'JIRA_JQL_INVALID', message: 'acme: no field sprint' } });
+  const down = g(0, { error: { code: 'JIRA_UNREACHABLE', message: 'x' } });
+
+  it('counts over the projects that answered, never as if the total were known', () => {
+    expect(dryRunOf([g(3)])).toEqual({ kind: 'count', figure: '3 results' });
+    expect(dryRunOf([g(132, { truncated: true })])).toEqual({ kind: 'count', figure: '50 of 132 results' });
+    expect(dryRunOf([g(50, { truncated: true }), g(10)])).toEqual({ kind: 'count', figure: '60+ results' });
+    expect(dryRunOf([g(1), g(0)])).toEqual({ kind: 'count', figure: '1 result' });
+    expect(dryRunOf([g(2), refused, down])).toEqual({ kind: 'count', figure: '2 results' });
+  });
+
+  it('is refused only when no project accepted it', () => {
+    expect(dryRunOf([down, refused])).toEqual({ kind: 'refused', message: 'acme: no field sprint' });
+    expect(dryRunOf([down, down])).toEqual({ kind: 'error' });
   });
 });

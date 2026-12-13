@@ -135,7 +135,6 @@ impl JiraSettings {
                 .filter(|m| m.connection_id.as_deref() == Some(id))
                 .cloned()
                 .collect(),
-            jql: self.jql.clone(),
             writes: self.writes.clone(),
             criteria_source: options.criteria_source,
             start_status: options.start_status,
@@ -160,7 +159,6 @@ pub struct ConnectionSettings {
     pub enabled: bool,
     /// Only the ones of this connection.
     pub mappings: Vec<JiraProjectMapping>,
-    pub jql: String,
     pub writes: JiraWriteSettings,
     pub criteria_source: CriteriaSource,
     pub start_status: Option<String>,
@@ -194,13 +192,6 @@ impl ConnectionSettings {
             }
         }
         keys
-    }
-
-    /// FR-16: the same settings with only the mappings of one Francois project, so the query, the
-    /// row filter and the list cache key all follow the project scope.
-    pub fn scoped_to(mut self, project_id: &str) -> ConnectionSettings {
-        self.mappings.retain(|m| m.project_id == project_id);
-        self
     }
 }
 

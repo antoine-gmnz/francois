@@ -85,7 +85,7 @@ fn check_jql(query: &str) -> Result<(), AppError> {
     if query.len() > JQL_MAX {
         return Err(jql::invalid("The query is too long."));
     }
-    jql::wrap(query, &["X".to_string()]).map(|_| ())
+    jql::wrap(query, "X").map(|_| ())
 }
 
 fn trimmed(s: &Option<String>) -> Option<String> {

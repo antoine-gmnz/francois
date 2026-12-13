@@ -4,7 +4,7 @@
 // (FR-4, FR-11b). The core re-validates every save; these keep the page honest before it asks.
 
 import type { AppError } from '../../../contract/common';
-import type { JiraConnection, JiraProjectMapping, JiraProjectRef, JiraSettings, JiraStatus } from '../../../contract/jira-tickets';
+import type { JiraConnection, JiraProjectMapping, JiraProjectRef, JiraSettings, JiraStatus, JiraTicketGroup } from '../../../contract/jira-tickets';
 
 export const SLUG_MAX = 40;
 
@@ -205,6 +205,25 @@ export function countFigure(total: number, truncated: boolean): string {
   if (truncated && total > 50) return `50 of ${total} results`;
   if (truncated) return `${total}+ results`;
   return `${total} result${total === 1 ? '' : 's'}`;
+}
+
+/** What the dry run of the default query says: its figure, or why there is none. */
+export type DryRun = { kind: 'count'; figure: string } | { kind: 'refused'; message: string } | { kind: 'error' };
+
+/**
+ * One answer per project that uses the default query (jira-multi-account FR-34). It is refused —
+ * and not saved — only when Jira refuses it everywhere it answered: one project may lack a field
+ * another has (its FR-37).
+ */
+export function dryRunOf(groups: readonly JiraTicketGroup[]): DryRun {
+  const read = groups.filter((g) => !g.error);
+  if (read.length === 1) return { kind: 'count', figure: countFigure(read[0].total, read[0].truncated) };
+  if (read.length > 1) {
+    const total = read.reduce((n, g) => n + g.total, 0);
+    return { kind: 'count', figure: `${total}${read.some((g) => g.truncated) ? '+' : ''} result${total === 1 ? '' : 's'}` };
+  }
+  const refused = groups.find((g) => g.error?.code === 'JIRA_JQL_INVALID')?.error;
+  return refused ? { kind: 'refused', message: refused.message } : { kind: 'error' };
 }
 
 // ---------------------------------------------------------------- connection (FR-4, FR-11b)

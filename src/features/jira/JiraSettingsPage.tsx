@@ -23,7 +23,7 @@ import { cohorteSection, mappedRoots, preselectedSettings } from './cohorte-sett
 import JiraCohorte from './JiraCohorte';
 import JiraMappings from './JiraMappings';
 import JiraWrites from './JiraWrites';
-import { connectErrorField, connectionView, countFigure, mappingId, type ConnectionView, PREVIEW_TICKET, preselectStatuses, renderBranch, renderSessionName, saveErrorField, serialSaves, type SettingsUpdate, templateProblem } from './jira-settings';
+import { connectErrorField, connectionView, dryRunOf, mappingId, type ConnectionView, PREVIEW_TICKET, preselectStatuses, renderBranch, renderSessionName, saveErrorField, serialSaves, type SettingsUpdate, templateProblem } from './jira-settings';
 import './jira.css';
 
 /** A refused save, pinned to the field the core named (`detail.field`). */
@@ -41,7 +41,7 @@ const noStatusPicked = (s: JiraSettings, id: JiraConnectionId): boolean => {
   return o.startStatus === null && o.handBackStatus === null;
 };
 
-type JqlCount = { kind: 'idle' } | { kind: 'counting' } | { kind: 'count'; total: number; truncated: boolean } | { kind: 'error'; message: string };
+type JqlCount = { kind: 'idle' } | { kind: 'counting' } | { kind: 'count'; figure: string } | { kind: 'error'; message: string };
 
 export default function JiraSettingsPage({ home }: { home: string }): JSX.Element {
   const settings = useJiraStore((s) => s.settings);
@@ -210,18 +210,19 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
     const seq = ++countSeq.current;
     setCount({ kind: 'counting' });
     try {
-      const r = await jiraList({ jql, countOnly: true });
+      const r = await jiraList({ jql });
       if (seq !== countSeq.current) return true;
-      if (r.ok) {
-        setCount({ kind: 'count', total: r.data.total, truncated: r.data.truncated });
+      if (!r.ok) {
+        setCount({ kind: 'error', message: r.error.code === 'JIRA_NO_MAPPING' ? 'Map a project to count results' : 'Could not count results' });
         return true;
       }
-      if (r.error.code === 'JIRA_JQL_INVALID') {
+      const said = dryRunOf(r.data.groups);
+      if (said.kind === 'refused') {
         setCount({ kind: 'idle' });
-        setSaveError({ field: 'jql', message: r.error.message });
+        setSaveError({ field: 'jql', message: said.message });
         return false;
       }
-      setCount({ kind: 'error', message: r.error.code === 'JIRA_NO_MAPPING' ? 'Map a project to count results' : 'Could not count results' });
+      setCount(said.kind === 'count' ? said : { kind: 'error', message: 'Could not count results' });
       return true;
     } catch {
       if (seq === countSeq.current) setCount({ kind: 'error', message: 'Could not count results' });
@@ -349,7 +350,7 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
 
       <section className="jira-settings__section" aria-label='What "Pick up a ticket" lists'>
         <h2 className="jira-settings__eyebrow">What “Pick up a ticket” lists</h2>
-        <p className="jira-settings__lede">One query, not a browser. At most 50 results, fetched when the picker opens — the list itself is never stored.</p>
+        <p className="jira-settings__lede">One query per project, not a browser. At most 50 results each, fetched when the picker opens — the list itself is never stored.</p>
         <JqlField
           key={settings.jql}
           saved={settings.jql}
@@ -471,7 +472,7 @@ function JqlField({
     count.kind === 'counting'
       ? 'counting…'
       : count.kind === 'count'
-        ? countFigure(count.total, count.truncated)
+        ? count.figure
         : count.kind === 'error'
           ? count.message
           : null;

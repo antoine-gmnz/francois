@@ -187,6 +187,19 @@ impl Connection {
         self.live().view()
     }
 
+    /// No query would be answered: there is no token, or Jira refused the one there is
+    /// (jira-multi-account FR-31). The error says which.
+    pub fn unusable(&self) -> Option<AppError> {
+        let live = self.live();
+        let gone = || named(&live.saved, signed_out());
+        match &live.reading {
+            Some(r) if r.state == ConnectionState::SignedOut => {
+                Some(r.error.clone().unwrap_or_else(gone))
+            }
+            _ => self.slot.get().is_none().then(gone),
+        }
+    }
+
     pub fn named(&self, e: AppError) -> AppError {
         named(&self.saved(), e)
     }

@@ -16,7 +16,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppError, SessionMeta } from '../../../contract/common';
-import type { JiraListData, JiraTicketDetail } from '../../../contract/jira-tickets';
+import type { JiraTicketDetail } from '../../../contract/jira-tickets';
 import { DEFAULT_ACCOUNT_ID } from '../../../contract/multi-account';
 import { modelPickerProviderHeading } from '../../lib/account-selection';
 import { jiraGet, jiraList, jiraStart } from '../../lib/api';
@@ -48,6 +48,7 @@ import {
   briefProblem,
   detailMetaLine,
   filterTickets,
+  flattenGroups,
   listErrorLine,
   listKey,
   moveCursor,
@@ -61,6 +62,7 @@ import {
   truncatedLine,
   withSessionName,
   workedLine,
+  type FlatList,
   type JiraSegmentState,
   type KeyScope,
   type TicketDraft,
@@ -69,7 +71,7 @@ import './ticket-picker.css';
 
 const SKELETON_MS = 300;
 
-type ListState = { phase: 'loading' } | { phase: 'ok'; data: JiraListData } | { phase: 'error'; error: AppError };
+type ListState = { phase: 'loading' } | { phase: 'ok'; data: Extract<FlatList, { ok: true }> } | { phase: 'error'; error: AppError };
 type DetailState = { phase: 'loading' } | { phase: 'ok'; data: JiraTicketDetail } | { phase: 'error'; error: AppError };
 
 function isSuperseded(e: AppError): boolean {
@@ -149,12 +151,13 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initial }: Omit<
       .then((res) => {
         clearTimeout(timer);
         if (!mounted.current || latestLoad.current !== me) return;
-        if (!res.ok) {
-          if (!isSuperseded(res.error)) setList({ phase: 'error', error: res.error });
+        const flat = res.ok ? flattenGroups(res.data.groups) : res;
+        if (!flat.ok) {
+          if (!isSuperseded(flat.error)) setList({ phase: 'error', error: flat.error });
           return;
         }
-        useJiraStore.getState().setLastListCount(scopeId, res.data.tickets.length);
-        setList({ phase: 'ok', data: res.data });
+        useJiraStore.getState().setLastListCount(scopeId, flat.tickets.length);
+        setList({ phase: 'ok', data: flat });
       });
   };
   useEffect(() => {

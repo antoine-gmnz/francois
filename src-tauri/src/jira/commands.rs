@@ -7,14 +7,15 @@
 //!
 //! jira-multi-account FR-25: a path that does not choose its connection yet sees the **first** one
 //! only — its client, its mappings, its options — through [`first_account`], its one way to a
-//! connection. MJ-5 (the list), MJ-8 (ticket, start, hand back) and MJ-9 (cohorte) each remove
-//! their own calls; the last one deletes it.
+//! connection. MJ-8 (ticket, start, hand back) and MJ-9 (cohorte) each remove their own calls; the
+//! last one deletes it.
 
-use super::connection::{now_ms, Connection};
+use super::connection::{now_ms, should_reprobe, Connection};
 use super::connection_commands::{
     accounts, after, all, check_connections, find, first, reprobe_all,
 };
 use super::connections::Connections;
+use super::list::{self, ListInput};
 use super::work::{ProposalInput, TicketWork, WorkStore};
 use super::work_migration::SessionTicket;
 use super::ReportFailedReason;
@@ -83,32 +84,43 @@ fn emit_work(app: &AppHandle, work: TicketWork) {
     let _ = app.emit(EVENT_CHANNEL, JiraEvent::WorkUpdate { work });
 }
 
-/// francois:jira:list — `JiraListInput { jql?, countOnly?, refresh?, projectId? }`.
-/// A Settings dry run (`jql` given) covers every mapping, whatever the project scope.
+/// francois:jira:list — `JiraListInput { projectId?, connectionId?, jiraProjectKey?, refresh?,
+/// jql?, countOnly? }` → one group per mapping in scope (jira-multi-account FR-30), each with its
+/// own error. With `jql`, a Settings dry run: counts only, whatever the project scope.
 #[tauri::command(async)]
 pub fn jira_list(
     app: AppHandle,
+    project_id: Option<String>,
+    connection_id: Option<String>,
+    jira_project_key: Option<String>,
+    refresh: Option<bool>,
     jql: Option<String>,
     count_only: Option<bool>,
-    refresh: Option<bool>,
-    project_id: Option<String>,
 ) -> IpcResult<JiraListData> {
-    let (conn, s) = match first_account(&app) {
-        Ok(a) => a,
-        Err(e) => return e.into(),
+    let input = ListInput {
+        project_id,
+        connection_id,
+        jira_project_key,
+        refresh: refresh.unwrap_or(false),
+        jql,
+        count_only: count_only.unwrap_or(false),
     };
-    if refresh == Some(true) {
-        conn.service.cache.clear();
-    }
-    let s = match &project_id {
-        Some(p) if jql.is_none() => s.scoped_to(p),
-        _ => s,
+    let run = || {
+        let settings = settings(&app)?;
+        let connections = all(&app)?;
+        let groups = list::run(&list::plan(&settings, &connections, &input)?, &input);
+        // FR-6: an account whose query was refused is asked again who it is, once.
+        for c in &connections {
+            let refused = groups
+                .iter()
+                .filter(|g| g.connection_id == c.id())
+                .filter_map(|g| g.error.clone())
+                .find(should_reprobe);
+            after::<()>(&app, c, &refused.map_or(Ok(()), Err));
+        }
+        Ok::<_, AppError>(JiraListData { groups })
     };
-    let result = conn
-        .service
-        .list(&s, jql.as_deref(), count_only.unwrap_or(false));
-    after(&app, &conn, &result);
-    result.into()
+    run().into()
 }
 
 /// francois:jira:get — `JiraKeyInput { site, key }`.
