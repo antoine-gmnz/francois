@@ -134,6 +134,8 @@ pub fn list(
 #[derive(Default)]
 pub struct ListCache {
     entry: Mutex<Option<(String, Instant, JiraListData)>>,
+    /// Counts clears: an answer asked for before one is not kept after it.
+    cleared: AtomicU64,
 }
 
 impl ListCache {
@@ -156,13 +158,23 @@ impl ListCache {
         }
     }
 
-    fn put(&self, key: String, now: Instant, data: &JiraListData) {
-        *self.slot() = Some((key, now, data.clone()));
+    fn generation(&self) -> u64 {
+        self.cleared.load(Ordering::SeqCst)
     }
 
-    /// Refresh pressed (`refresh: true`) or settings saved (JI-3): the next list asks Jira.
+    fn put(&self, key: String, now: Instant, data: &JiraListData, generation: u64) {
+        let mut slot = self.slot();
+        if self.generation() == generation {
+            *slot = Some((key, now, data.clone()));
+        }
+    }
+
+    /// Refresh pressed (`refresh: true`), settings saved (JI-3), or the connection's token
+    /// changed or went (jira-multi-account FR-7): the next list asks Jira.
     pub fn clear(&self) {
-        *self.slot() = None;
+        let mut slot = self.slot();
+        self.cleared.fetch_add(1, Ordering::SeqCst);
+        *slot = None;
     }
 }
 
@@ -252,7 +264,7 @@ pub fn get(
     })
 }
 
-/// What the commands hold: the client, one gate per verb kind, and the list cache.
+/// What each connection holds: its client, one gate per verb kind, and its list cache.
 pub struct Service {
     pub client: Box<dyn JiraClient>,
     list_gate: Gate,
@@ -298,9 +310,10 @@ impl Service {
             }
         }
         self.list_gate.run(|| {
+            let generation = self.cache.generation();
             let full = list(self.client.as_ref(), settings, jql_override, false)?;
             if let Some(k) = key {
-                self.cache.put(k, Instant::now(), &full);
+                self.cache.put(k, Instant::now(), &full, generation);
             }
             Ok(if count_only {
                 JiraListData {
@@ -372,6 +385,23 @@ mod tests {
             total,
             is_last,
         }
+    }
+
+    /// jira-multi-account FR-7: a list asked for before the token went is not served after it.
+    #[test]
+    fn an_answer_asked_for_before_a_clear_is_not_cached() {
+        let data = JiraListData {
+            tickets: vec![],
+            total: 1,
+            truncated: false,
+        };
+        let (cache, now) = (ListCache::default(), Instant::now());
+        let before = cache.generation();
+        cache.clear();
+        cache.put("k".into(), now, &data, before);
+        assert_eq!(cache.get("k", now), None);
+        cache.put("k".into(), now, &data, cache.generation());
+        assert_eq!(cache.get("k", now), Some(data));
     }
 
     #[test]

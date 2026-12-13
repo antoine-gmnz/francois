@@ -5,8 +5,9 @@
 //!  * `client`     — the `JiraClient` trait (FR-2) and its transport-neutral types.
 //!  * `rest`       — `RestClient`, Jira Cloud REST v3 over `ureq` behind an `Http` seam, the only
 //!    implementation (FR-3, decision 1). Nothing else knows the transport.
-//!  * `credentials` — the saved site, email and API token (FR-3b): user-only token file, never
-//!    across IPC.
+//!  * `credentials` — the registry of saved connections and their tokens (jira-multi-account
+//!    FR-1, FR-2): one user-only token file each, never across IPC.
+//!  * `import`     — an older version's single connection, brought into the registry (its FR-10).
 //!  * `json`       — Jira's issue / comment / transition JSON → the client types.
 //!  * `adf`        — Atlassian Document Format (or plain text) → blocks → text.
 //!  * `criteria`   — `extract_criteria` (FR-13) and the criteria-section strip the brief uses.
@@ -16,7 +17,9 @@
 //!  * `status`     — the transition preview, never guessed (FR-33).
 //!  * `settings`   — Settings › Jira (JI-3, FR-7–FR-12): save validation, the one `jira.json`
 //!    write, the orphan sweep, the status names offered to the write pickers.
-//!  * `connection` — the connection probe → `JiraConnection` (FR-4).
+//!  * `connection` — one connection at run time: its client, probe, gates and cache (its FR-5).
+//!  * `named_client` — a connection's client: `RestClient`, its errors naming the account (its FR-9).
+//!  * `connections` — all of them, and connect / disconnect / remove / rename (its FR-3–FR-8).
 //!  * `tickets`    — list + detail over any client, the per-verb gates and the list cache (FR-5, FR-16, FR-17).
 //!  * `start`      — `jira_start` (JI-4, FR-18): input validation and the create → brief → write
 //!    order, over injected steps. The session side (`session::commands::ticket`) supplies them,
@@ -33,13 +36,13 @@
 //!    as a proposal during `acceptance` only (FR-20), memory only, reads only.
 //!  * `bridge`     — jira-cohorte-bridge JI-9: FR-1's gate, the
 //!    "is this ticket driven by cohorte" query (FR-10) and the `ticket create` draft (FR-8).
-//!  * `commands`   — the Tauri command surface.
+//!  * `commands`   — the Tauri command surface; `connection_commands` has the connections' own.
 //!
 //! Confidentiality (FR-5, FR-39): no ticket text reaches a log line, and nothing in this module
 //! writes the list or a detail to disk. The only files it touches are `jira.json` (written by
 //! `settings` alone), `jira-work.json` (written by `work` alone: ids, keys, session ids,
-//! check state and criteria strings, FR-39) and, in the app config dir, `jira/connection.json` +
-//! `jira/<site>.token` (written by `credentials` alone, the token user-only, FR-3b).
+//! check state and criteria strings, FR-39) and, in the app config dir, `jira/connections.json` +
+//! `jira/<id>.token` (written by `credentials` alone, the token user-only).
 
 mod adf;
 pub mod bridge;
@@ -48,24 +51,31 @@ mod brief;
 mod client;
 mod commands;
 mod connection;
+mod connection_commands;
+mod connections;
 pub mod cp4;
 mod credentials;
 mod criteria;
+mod import;
 mod jql;
 mod json;
 pub mod link;
 pub mod mirror;
+mod named_client;
 pub mod report;
 mod rest;
 mod settings;
 mod slug;
 pub mod start;
 mod status;
+#[cfg(test)]
+mod testutil;
 mod tickets;
 pub mod work;
 pub mod writes;
 
 pub use commands::*;
+pub use connection_commands::*;
 
 use crate::ipc::{AppError, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -96,6 +106,8 @@ pub struct UserRef {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConnectionState {
+    /// Not probed yet (jira-multi-account FR-6).
+    Checking,
     SignedOut,
     Connected,
     Error,
@@ -110,17 +122,18 @@ pub enum Transport {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct JiraConnection {
+    pub id: String,
+    pub label: String,
     pub state: ConnectionState,
     pub transport: Transport,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub site: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub email: Option<String>,
+    pub site: String,
+    pub email: String,
     /// FR-3b: present ⇔ a token is saved. The token itself is never in this struct.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_saved_at: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<UserRef>,
+    /// 0 while `checking`; grows with every reading.
     pub checked_at: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<AppError>,
@@ -129,7 +142,12 @@ pub struct JiraConnection {
 /// contract `JiraConnectInput` — the only payload carrying the token (FR-3b). Deliberately not
 /// `Debug`/`Serialize`/`Clone`: it is read once, into `credentials::Credentials`, and dropped.
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct JiraConnectInput {
+    #[serde(default)]
+    pub connection_id: Option<String>,
+    #[serde(default)]
+    pub label: Option<String>,
     pub site: String,
     pub email: String,
     pub token: String,
@@ -436,6 +454,9 @@ pub enum ReportFailedReason {
 pub enum JiraEvent {
     #[serde(rename = "connection")]
     Connection { connection: JiraConnection },
+    /// jira-multi-account FR-8: this connection is gone.
+    #[serde(rename = "connection.removed", rename_all = "camelCase")]
+    ConnectionRemoved { connection_id: String },
     /// FR-20: a work record changed (a check, Jira's criteria, a proposal, its sessions).
     #[serde(rename = "work.update")]
     WorkUpdate { work: work::TicketWork },
@@ -566,7 +587,7 @@ mod tests {
                 .map_or(src.as_str(), |i| &src[..i]);
             // `settings.rs` writes `jira.json` and nothing else (FR-7), `work.rs` writes
             // `jira-work.json` and nothing else (FR-20, FR-39), `credentials.rs` writes
-            // `jira/connection.json` (its token file goes through `write_user_only_file`,
+            // `jira/connections.json` (its token files go through `write_user_only_file`,
             // FR-3b), `mirror.rs` writes `jira-bridge.json` (jira-cohorte-bridge FR-16); all four
             // still never log.
             let is_settings = matches!(
@@ -739,32 +760,39 @@ mod tests {
         );
     }
 
-    #[test]
-    fn connection_serializes_in_the_contract_shape() {
-        let c = JiraConnection {
-            state: ConnectionState::SignedOut,
+    fn connection() -> JiraConnection {
+        JiraConnection {
+            id: "c1".into(),
+            label: "acme".into(),
+            state: ConnectionState::Checking,
             transport: Transport::Rest,
-            site: None,
-            email: None,
+            site: "acme.atlassian.net".into(),
+            email: "me@example.com".into(),
             token_saved_at: None,
             user: None,
-            checked_at: 5,
+            checked_at: 0,
             error: None,
-        };
+        }
+    }
+
+    #[test]
+    fn connection_serializes_in_the_contract_shape() {
         assert_eq!(
-            serde_json::to_value(&c).unwrap(),
-            json!({ "state": "signed-out", "transport": "rest", "checkedAt": 5 })
+            serde_json::to_value(connection()).unwrap(),
+            json!({
+                "id": "c1", "label": "acme", "state": "checking", "transport": "rest",
+                "site": "acme.atlassian.net", "email": "me@example.com", "checkedAt": 0
+            })
         );
         let connected = JiraConnection {
             state: ConnectionState::Connected,
-            site: Some("acme.atlassian.net".into()),
-            email: Some("me@example.com".into()),
             token_saved_at: Some(4),
             user: Some(UserRef {
                 account_id: "a".into(),
                 display_name: "Antoine G.".into(),
             }),
-            ..c
+            checked_at: 5,
+            ..connection()
         };
         let v = serde_json::to_value(&connected).unwrap();
         assert_eq!(v["user"]["displayName"], "Antoine G.");
@@ -772,6 +800,19 @@ mod tests {
             serde_json::from_value::<JiraConnection>(v).unwrap(),
             connected
         );
+    }
+
+    #[test]
+    fn connect_input_takes_the_optional_id_and_label() {
+        let bare = json!({ "site": "acme", "email": "e", "token": "t" });
+        let i: JiraConnectInput = serde_json::from_value(bare).unwrap();
+        assert!(i.connection_id.is_none() && i.label.is_none());
+        let full = json!({
+            "connectionId": "c1", "label": "l", "site": "s", "email": "e", "token": "t"
+        });
+        let i: JiraConnectInput = serde_json::from_value(full).unwrap();
+        assert_eq!(i.connection_id.as_deref(), Some("c1"));
+        assert_eq!(i.label.as_deref(), Some("l"));
     }
 
     #[test]
@@ -888,21 +929,20 @@ mod tests {
     }
 
     #[test]
-    fn connection_event_is_tagged() {
-        let e = JiraEvent::Connection {
-            connection: JiraConnection {
-                state: ConnectionState::SignedOut,
-                transport: Transport::Rest,
-                site: None,
-                email: None,
-                token_saved_at: None,
-                user: None,
-                checked_at: 1,
-                error: None,
-            },
-        };
-        let v = serde_json::to_value(&e).unwrap();
+    fn connection_events_are_tagged() {
+        let v = serde_json::to_value(JiraEvent::Connection {
+            connection: connection(),
+        })
+        .unwrap();
         assert_eq!(v["type"], "connection");
-        assert_eq!(v["connection"]["state"], "signed-out");
+        assert_eq!(v["connection"]["id"], "c1");
+        let v = serde_json::to_value(JiraEvent::ConnectionRemoved {
+            connection_id: "c1".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            json!({ "type": "connection.removed", "connectionId": "c1" })
+        );
     }
 }

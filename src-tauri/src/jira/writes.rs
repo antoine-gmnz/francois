@@ -67,6 +67,19 @@ fn kind_name(kind: JiraWriteKind) -> &'static str {
 fn failed(kind: JiraWriteKind, e: AppError, at: i64) -> JiraWriteResult {
     // FR-30: a write failure is `JIRA_WRITE_FAILED { kind, message }` unless the transport
     // already classified it (unreachable, signed out…), which the line wants verbatim.
+    // jira-multi-account FR-9: whichever it becomes, the error still says whose it is.
+    let connection = e
+        .detail
+        .as_ref()
+        .and_then(|d| d.get("connectionId"))
+        .cloned();
+    let detail = |message: serde_json::Value| {
+        let mut d = json!({ "kind": kind_name(kind), "message": message });
+        if let Some(id) = connection {
+            d["connectionId"] = id;
+        }
+        d
+    };
     let error = match e.code {
         ErrorCode::JiraUnreachable
         | ErrorCode::JiraNotConnected
@@ -80,16 +93,12 @@ fn failed(kind: JiraWriteKind, e: AppError, at: i64) -> JiraWriteResult {
                 .and_then(|d| d.get("message"))
                 .cloned()
                 .unwrap_or_else(|| json!(e.message));
-            AppError::with_detail(
-                ErrorCode::JiraWriteFailed,
-                e.message,
-                json!({ "kind": kind_name(kind), "message": message }),
-            )
+            AppError::with_detail(ErrorCode::JiraWriteFailed, e.message, detail(message))
         }
         _ => AppError::with_detail(
             ErrorCode::JiraWriteFailed,
             "Jira refused the write.",
-            json!({ "kind": kind_name(kind), "message": e.message }),
+            detail(json!(e.message)),
         ),
     };
     result(kind, WriteOutcome::Failed, None, Some(error), at)
@@ -546,7 +555,7 @@ mod tests {
             transition_error: Some(AppError::with_detail(
                 ErrorCode::JiraWriteFailed,
                 "Jira refused the write. Field required.",
-                json!({ "kind": "write", "message": "Field required." }),
+                json!({ "kind": "write", "message": "Field required.", "connectionId": "c1" }),
             )),
             ..fake("To Do", Some(&["En cours"]))
         };
@@ -555,7 +564,7 @@ mod tests {
         assert_eq!(e.code, ErrorCode::JiraWriteFailed);
         assert_eq!(
             e.detail.unwrap(),
-            json!({ "kind": "startTransition", "message": "Field required." })
+            json!({ "kind": "startTransition", "message": "Field required.", "connectionId": "c1" })
         );
     }
 
@@ -602,14 +611,11 @@ mod tests {
             seen.clone(),
         );
         let slot = Arc::new(CredentialSlot::default());
-        slot.set(
-            Some(Credentials {
-                site: "thebidouilleagency.atlassian.net".into(),
-                email: "me@example.com".into(),
-                token: "t".into(),
-            }),
-            None,
-        );
+        slot.set(Some(Credentials {
+            site: "thebidouilleagency.atlassian.net".into(),
+            email: "me@example.com".into(),
+            token: "t".into(),
+        }));
         let client = RestClient::new(Box::new(http), slot);
         // The fixture issue lives in FRAN: the write is gated on the live issue's project.
         let mut s = settings(Some("en cours"));
@@ -934,8 +940,10 @@ mod tests {
                 .to_string_lossy()
                 .replace('\\', "/");
             // `*_tests.rs` are `#[cfg(test)] #[path]` modules: test code only.
-            // `writes/` holds the module's children (the mirror's writes).
+            // `writes/` holds the module's children (the mirror's writes). `named_client.rs` is a
+            // `JiraClient` over another one.
             if rel == "jira/writes.rs"
+                || rel == "jira/named_client.rs"
                 || rel.starts_with("jira/writes/")
                 || rel.ends_with("_tests.rs")
             {

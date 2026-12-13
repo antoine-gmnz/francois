@@ -9,10 +9,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppError } from '../../../contract/common';
 import type { JiraCohorteSettings } from '../../../contract/jira-cohorte-bridge';
-import type { JiraConnection, JiraProjectRef, JiraSettings, JiraStatusesData } from '../../../contract/jira-tickets';
-import { cohorteDetect, jiraCohorteSettings, jiraConnect, jiraDisconnect, jiraList, jiraProjects, jiraProjectStatuses, jiraSaveCohorteSettings, jiraSaveSettings, jiraTest } from '../../lib/api';
+import type { JiraConnection, JiraConnectInput, JiraProjectRef, JiraSettings, JiraStatusesData } from '../../../contract/jira-tickets';
+import { cohorteDetect, jiraCohorteSettings, jiraDisconnect, jiraList, jiraProjects, jiraProjectStatuses, jiraSaveCohorteSettings, jiraSaveSettings, jiraTest } from '../../lib/api';
 import { useCohorteStore } from '../../lib/cohorteStore';
-import { hydrateJira, useJiraStore } from '../../lib/jiraStore';
+import { firstConnection } from '../../lib/jira-connections';
+import { connectReplacingFirst, hydrateJira, useJiraStore } from '../../lib/jiraStore';
 import { useStore } from '../../lib/store';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
@@ -44,7 +45,10 @@ type JqlCount = { kind: 'idle' } | { kind: 'counting' } | { kind: 'count'; total
 
 export default function JiraSettingsPage({ home }: { home: string }): JSX.Element {
   const settings = useJiraStore((s) => s.settings);
-  const connection = useJiraStore((s) => s.connection);
+  // jira-multi-account FR-11: this page shows the first account until it handles several (MJ-6).
+  const connection = useJiraStore(firstConnection);
+  const known = useJiraStore((s) => s.connections !== null);
+  const readError = useJiraStore((s) => s.readError);
   const projects = useStore((s) => s.projects);
   const cohorte = useJiraStore((s) => s.cohorte);
   const detections = useCohorteStore((s) => s.detections);
@@ -225,7 +229,11 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
   async function test(): Promise<void> {
     setTesting(true);
     try {
-      const r = await jiraTest();
+      if (!connection) {
+        await hydrateJira();
+        return;
+      }
+      const r = await jiraTest(connection.id);
       if (r.ok) useJiraStore.getState().setConnection(r.data);
     } finally {
       setTesting(false);
@@ -233,8 +241,9 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
   }
 
   async function disconnect(): Promise<void> {
+    if (!connection) return;
     try {
-      const r = await jiraDisconnect();
+      const r = await jiraDisconnect(connection.id);
       if (r.ok) {
         useJiraStore.getState().setConnection(r.data);
         setReplacing(false);
@@ -247,18 +256,19 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
   if (!settings) {
     return (
       <div className="jira-settings">
-        <SettingsHeader crumbs={['App', 'Jira']} title="Jira" lede="Reading the Jira settings…" />
+        <SettingsHeader crumbs={['App', 'Jira']} title="Jira" lede={readError?.message ?? 'Reading the Jira settings…'} />
       </div>
     );
   }
 
-  const view: ConnectionView | null = !settings.enabled
-    ? connectionView(connection ?? { state: 'signed-out', transport: 'rest', checkedAt: now }, false, now)
-    : connection
-      ? connectionView(connection, true, now)
+  const view: ConnectionView | null =
+    connection || known || !settings.enabled
+      ? connectionView(connection ?? { state: 'signed-out', checkedAt: now }, settings.enabled, now)
       : probed
-        ? { tone: 'off', title: "Couldn't check the connection", detail: null, hint: 'Press Test to try again.' }
+        ? { tone: 'off', title: "Couldn't check the connection", detail: readError?.message ?? null, hint: 'Press Test to try again.' }
         : null;
+  // Once it is known which account there is, so the form opens on its site and email.
+  const askForToken = (known || probed) && connection?.state !== 'connected' && connection?.state !== 'checking';
   const site = settings.enabled && connection?.state === 'connected' ? connection.site : undefined;
 
   return (
@@ -294,12 +304,12 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
               </Button>
             </>
           ) : (
-            <Button size="sm" variant="secondary" onClick={() => void save((s) => ({ ...s, enabled: true }))}>
+            <Button size="sm" variant="secondary" onClick={() => void save((s) => ({ ...s, enabled: true })).then(() => hydrateJira())}>
               Turn on
             </Button>
           )}
         </div>
-        {settings.enabled && (connection?.state !== 'connected' || replacing) && (
+        {settings.enabled && (askForToken || replacing) && (
           <ConnectForm key={replacing ? 'replace' : 'connect'} connection={connection} onDone={() => setReplacing(false)} />
         )}
         {saveError?.field === 'page' && <p className="jira-settings__error">{saveError.message}</p>}
@@ -362,7 +372,10 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
   );
 }
 
-/** FR-6b: the token lives in this input only — cleared after every submit, never stored. */
+/**
+ * FR-6b: the token lives in this input only — cleared after every submit, never stored. Another
+ * site or email replaces the account shown (jira-multi-account FR-11).
+ */
 function ConnectForm({ connection, onDone }: { connection: JiraConnection | null; onDone: () => void }): JSX.Element {
   const [site, setSite] = useState(connection?.site ?? '');
   const [email, setEmail] = useState(connection?.email ?? '');
@@ -372,13 +385,12 @@ function ConnectForm({ connection, onDone }: { connection: JiraConnection | null
 
   async function submit(): Promise<void> {
     setBusy(true);
-    const input = { site: site.trim(), email: email.trim(), token: token.trim() };
+    const input: JiraConnectInput = { site: site.trim(), email: email.trim(), token: token.trim() };
     setToken('');
     try {
-      const r = await jiraConnect(input);
+      const r = await connectReplacingFirst(input);
       if (r.ok) {
         setError(null);
-        useJiraStore.getState().setConnection(r.data);
         onDone();
       } else setError({ field: connectErrorField(r.error), message: r.error.message });
     } catch {

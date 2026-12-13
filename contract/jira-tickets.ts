@@ -9,26 +9,36 @@ import type { Cp4OtherMove, Cp4Proposal, StageGroup } from './jira-cohorte-bridg
 // carries TicketRef; this file imports them and never redefines them.
 export type { JiraIssueId, JiraKey, TicketRef };
 
+export type JiraConnectionId = string;            // uuid-v4, minted by the core, never reused
+
 // FRAN-29 (L8): REST v3 + an API token is the only transport (epic decision 1). `signed-out` =
 // no token saved, or Jira refused the saved one (`tokenSavedAt` present then: reconnect).
-export type JiraConnectionState = 'signed-out' | 'connected' | 'error';
+// `checking` (jira-multi-account FR-6) = not probed yet; the result comes as a `connection` event.
+export type JiraConnectionState = 'checking' | 'signed-out' | 'connected' | 'error';
 export interface JiraConnection {
+  id: JiraConnectionId;
+  label: string;                                  // 1..60, one line, unique ignoring case; only ever shown
   state: JiraConnectionState;
   transport: 'rest';
-  site?: string;                                  // 'acme.atlassian.net' — the saved site, connected or not
-  email?: string;                                 // the saved account email (not a secret)
+  site: string;                                   // 'acme.atlassian.net' — connected or not
+  email: string;                                  // the account email (not a secret)
   tokenSavedAt?: number;                          // present ⇔ a token is saved; the token itself never crosses IPC
   user?: { accountId: string; displayName: string };
-  checkedAt: number;
-  error?: AppError;                               // state === 'error', or why a saved token was refused
+  checkedAt: number;                              // 0 while 'checking'; grows with every reading of one connection
+  error?: AppError;                               // state === 'error', or why a saved token was refused; detail.connectionId = id
 }
 
 /** `jira_connect` — the only payload that ever carries the API token, frontend → core, once. */
 export interface JiraConnectInput {
+  connectionId?: JiraConnectionId;                // present = replace this connection's token (same site and email)
+  label?: string;                                 // a new connection only; defaults to the site's name
   site: string;                                   // 'acme', 'acme.atlassian.net' or 'https://acme.atlassian.net/'
   email: string;
   token: string;                                  // write-only: never echoed, logged, or returned
 }
+/** `jira_test`, `jira_disconnect`, `jira_remove_connection`. */
+export interface JiraConnectionInput { connectionId: JiraConnectionId }
+export interface JiraRenameConnectionInput { connectionId: JiraConnectionId; label: string }
 
 export interface JiraProjectMapping {
   jiraProjectKey: string;                         // ^[A-Z][A-Z0-9_]{0,49}$
@@ -171,7 +181,8 @@ export interface JiraHandBackData { writes: JiraWriteResult[] }
 
 // ---- events ----
 export type JiraEvent =
-  | { type: 'connection'; connection: JiraConnection }
+  | { type: 'connection'; connection: JiraConnection }              // one connection, by id (jira-multi-account FR-6)
+  | { type: 'connection.removed'; connectionId: JiraConnectionId }  // jira-multi-account FR-8
   | { type: 'work.update'; work: TicketWork }
   | { type: 'report'; sessionId: SessionId; ticketId: JiraIssueId;
       proposals: { index: number; met: boolean; evidence: string }[];
@@ -192,4 +203,5 @@ export type JiraErrorCode =
   | 'JIRA_PROJECT_NOT_MAPPED' // detail: { projectKey }
   | 'JIRA_TICKET_NOT_FOUND'   // deleted, or no permission
   | 'JIRA_WRITE_FAILED'       // detail: { kind, message }
-  | 'JIRA_OUTPUT_INVALID';
+  | 'JIRA_OUTPUT_INVALID'
+  | 'JIRA_CONNECTION_NOT_FOUND'; // detail: { connectionId, jiraProjectKey? }

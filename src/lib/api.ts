@@ -20,6 +20,7 @@ import type {
 } from '../../contract/cohorte-native-v4';
 import type {
   JiraConnection,
+  JiraConnectionId,
   JiraConnectInput,
   JiraEvent,
   JiraHandBackData,
@@ -27,6 +28,7 @@ import type {
   JiraListData,
   JiraListInput,
   JiraProjectRef,
+  JiraRenameConnectionInput,
   JiraSettings,
   JiraStartData,
   JiraStartInput,
@@ -832,13 +834,17 @@ export function onCohorteEvent(cb: (e: CohorteEvent) => void): Promise<UnlistenF
 
 // ---------- jira-tickets (francois:jira:*) ----------
 
-export const jiraStatus = () => ipc<Result<JiraConnection>>('jira_status');
+/** Every connection, at once; one still `checking` reports by a `connection` event. */
+export const jiraStatus = () => ipc<Result<JiraConnection[]>>('jira_status');
 /** Re-probe (the connection card's Test). */
-export const jiraTest = () => ipc<Result<JiraConnection>>('jira_test');
+export const jiraTest = (connectionId: JiraConnectionId) => ipc<Result<JiraConnection>>('jira_test', { connectionId });
 /** FR-6b: the one call that carries the API token (frontend → core, once; never echoed). */
 export const jiraConnect = (input: JiraConnectInput) => ipc<Result<JiraConnection>>('jira_connect', { input });
 /** FR-6b: forgets the saved token; mappings and options are kept. */
-export const jiraDisconnect = () => ipc<Result<JiraConnection>>('jira_disconnect');
+export const jiraDisconnect = (connectionId: JiraConnectionId) => ipc<Result<JiraConnection>>('jira_disconnect', { connectionId });
+/** jira-multi-account FR-8: forgets the connection itself. No session is touched. */
+export const jiraRemoveConnection = (connectionId: JiraConnectionId) => ipc<Result<null>>('jira_remove_connection', { connectionId });
+export const jiraRenameConnection = (input: JiraRenameConnectionInput) => ipc<Result<JiraConnection>>('jira_rename_connection', input);
 export const jiraSettings = () => ipc<Result<JiraSettings>>('jira_settings');
 /** Validates, writes jira.json, returns what was saved (FR-7). */
 export const jiraSaveSettings = (settings: JiraSettings) => ipc<Result<JiraSettings>>('jira_save_settings', { settings });

@@ -197,6 +197,9 @@ pub fn jira_ticket_sessions(
     engine: State<'_, Engine>,
     ticket_id: String,
 ) -> IpcResult<Vec<SessionMeta>> {
+    if let Err(e) = crate::jira::check_connections(&app) {
+        return e.into();
+    }
     let metas = ticket_session_ids(&engine, ticket_id.trim())
         .into_iter()
         .filter_map(|id| engine.with_session(&id, |s| s.meta(&app)))
@@ -213,6 +216,9 @@ pub fn jira_work(
     engine: State<'_, Engine>,
     ticket_id: String,
 ) -> IpcResult<crate::jira::work::TicketWork> {
+    if let Err(e) = crate::jira::check_connections(&app) {
+        return e.into();
+    }
     let ticket_id = ticket_id.trim();
     let ids = ticket_session_ids(&engine, ticket_id);
     let key = ids
@@ -249,6 +255,7 @@ pub fn jira_request_report(
         )
     };
     let run = || -> Result<(), AppError> {
+        crate::jira::check_connections(&app)?;
         let hand_back = hand_back == Some(true);
         let (ticket, busy) = engine
             .with_session(&session_id, |s| {

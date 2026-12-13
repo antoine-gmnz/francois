@@ -4,11 +4,12 @@
 // last list's count. Memory only — `jira.json` in the core is the one persisted copy (FR-7).
 
 import { create } from 'zustand';
-import type { SessionId } from '../../contract/common';
+import type { AppError, Result, SessionId } from '../../contract/common';
 import type { ProjectId } from '../../contract/projects';
-import type { JiraConnection, JiraEvent, JiraSettings, JiraWriteResult, TicketWork } from '../../contract/jira-tickets';
+import type { JiraConnectInput, JiraConnection, JiraConnectionId, JiraEvent, JiraSettings, JiraWriteResult, TicketWork } from '../../contract/jira-tickets';
 import type { Cp4State, JiraCohorteSettings, StageGroup } from '../../contract/jira-cohorte-bridge';
-import { jiraCohorteSettings, jiraCp4Proposals, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
+import { jiraCohorteSettings, jiraConnect, jiraCp4Proposals, jiraRemoveConnection, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
+import { withReading, withStatus } from './jira-connections';
 
 /** FR-27: where a session's last report request stands. */
 export type ReportState =
@@ -17,7 +18,12 @@ export type ReportState =
   | { state: 'failed'; reason: 'busy' | 'noBlock' | 'malformed' };
 
 export interface JiraStoreState {
-  connection: JiraConnection | null;
+  /** jira-multi-account §6: every connection, in registry order. Null until known; `[]` = no account. */
+  connections: JiraConnection[] | null;
+  /** Why the last read of the settings or of the connections failed; null once they were read. */
+  readError: AppError | null;
+  /** Removed in this app run: a late answer never brings one back (ids are not reused). */
+  removedConnections: readonly JiraConnectionId[];
   /** Null until hydrated. */
   settings: JiraSettings | null;
   /** jira-cohorte-bridge FR-22/FR-23 — `jira.json` › `cohorte`; null until hydrated (the bridge stays off). */
@@ -53,6 +59,8 @@ export interface JiraStoreState {
   hydrateCp4: (list: readonly Cp4State[]) => void;
   clearHandBackDraft: (sessionId: SessionId) => void;
   setConnection: (c: JiraConnection) => void;
+  setConnections: (answer: readonly JiraConnection[]) => void;
+  removeConnection: (id: JiraConnectionId) => void;
   setWork: (w: TicketWork) => void;
   markReportPending: (sessionId: string) => void;
   setSettings: (s: JiraSettings) => void;
@@ -70,8 +78,10 @@ export type HandBackDraft = { text: string; at: number } | { failed: 'busy' | 'n
 /** The `lastListCounts` key of a project scope; null = All projects. */
 export const listScope = (projectId: ProjectId | null): string => projectId ?? '*';
 
-export const useJiraStore = create<JiraStoreState>((set) => ({
-  connection: null,
+export const useJiraStore = create<JiraStoreState>((set, get) => ({
+  connections: null,
+  readError: null,
+  removedConnections: [],
   settings: null,
   cohorte: null,
   setCohorte: (cohorte) => set({ cohorte }),
@@ -94,11 +104,15 @@ export const useJiraStore = create<JiraStoreState>((set) => ({
       const { [sessionId]: _gone, ...rest } = s.handBackDrafts;
       return { handBackDrafts: rest };
     }),
-  setConnection: (connection) => set({ connection }),
+  setConnection: (c) => set((s) => (s.removedConnections.includes(c.id) ? s : { connections: withReading(s.connections, c) })),
+  setConnections: (answer) => set((s) => ({ connections: withStatus(s.connections, answer, s.removedConnections), readError: null })),
+  removeConnection: (id) =>
+    set((s) => ({ connections: s.connections?.filter((c) => c.id !== id) ?? null, removedConnections: [...s.removedConnections, id] })),
   setLastListCount: (projectId, n) => set((s) => ({ lastListCounts: { ...s.lastListCounts, [listScope(projectId)]: n } })),
   setSettings: (settings) => set({ settings }),
   applyEvent: (e) => {
-    if (e.type === 'connection') set({ connection: e.connection });
+    if (e.type === 'connection') get().setConnection(e.connection);
+    else if (e.type === 'connection.removed') get().removeConnection(e.connectionId);
     else if (e.type === 'work.update') set((s) => ({ work: { ...s.work, [e.work.ticketId]: e.work } }));
     else if (e.type === 'report') {
       set((s) => ({ reports: { ...s.reports, [e.sessionId]: { state: 'done', count: e.proposals.length } } }));
@@ -175,23 +189,48 @@ export function jiraEnabled(s: JiraStoreState): boolean {
 }
 
 /**
- * One-shot reads: the settings, then — only when Jira is on — the cached probe (FR-11b: turned
- * off, no Jira call is made). Failures leave the store as it was. Resolves whether a probe
- * result arrived.
+ * One-shot reads: the settings, then — only when Jira is on — the connections (FR-11b: turned
+ * off, no Jira call is made). Failures leave what was read before and say why in `readError`.
+ * Resolves whether the connections arrived; one still `checking` reports by event.
  */
 export async function hydrateJira(): Promise<boolean> {
   const settings = await jiraSettings().catch(() => null);
-  const st = useJiraStore.getState();
-  if (settings?.ok) st.setSettings(settings.data);
+  if (settings?.ok) useJiraStore.getState().setSettings(settings.data);
+  else useJiraStore.setState({ readError: errorOf(settings) });
   if (!(useJiraStore.getState().settings?.enabled ?? false)) return false;
   void jiraCohorteSettings()
     .then((r) => {
       if (r.ok) useJiraStore.getState().setCohorte(r.data);
     })
     .catch(() => {});
-  const connection = await jiraStatus().catch(() => null);
-  if (connection?.ok) useJiraStore.getState().setConnection(connection.data);
-  return connection?.ok ?? false;
+  const status = await jiraStatus().catch(() => null);
+  if (status?.ok) useJiraStore.getState().setConnections(status.data);
+  else useJiraStore.setState({ readError: errorOf(status) });
+  return status?.ok ?? false;
+}
+
+function errorOf(r: Result<unknown> | null): AppError {
+  return r && !r.ok ? r.error : { code: 'INTERNAL', message: 'Could not reach the core.' };
+}
+
+/**
+ * jira-multi-account FR-11: Connect on a page that shows one account. The core keeps the other
+ * accounts; this page has nowhere to show a second, so connecting another site or email replaces
+ * the first one, as it always did. The first is read from the core, not from what is on screen.
+ */
+export async function connectReplacingFirst(input: JiraConnectInput): Promise<Result<JiraConnection>> {
+  const status = await jiraStatus();
+  if (!status.ok) return status;
+  const first = status.data[0];
+  const connected = await jiraConnect(input);
+  if (!connected.ok) return connected;
+  useJiraStore.getState().setConnection(connected.data);
+  if (first && first.id !== connected.data.id) {
+    const removed = await jiraRemoveConnection(first.id);
+    if (!removed.ok) return removed;
+    useJiraStore.getState().removeConnection(first.id);
+  }
+  return connected;
 }
 
 let started = false;

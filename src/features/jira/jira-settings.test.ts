@@ -177,6 +177,10 @@ describe('connectionView (FR-4, FR-11b — readable, never a raw error)', () => 
     expect(v.hint).toBeNull();
   });
 
+  it('checking: says so, and asks for nothing', () => {
+    expect(view({ state: 'checking' })).toEqual({ tone: 'off', title: 'Checking the connection…', detail: null, hint: null });
+  });
+
   it('signed out with no token: not connected, paste a token', () => {
     const v = view({ state: 'signed-out' });
     expect(v.title).toBe('Jira is not connected');

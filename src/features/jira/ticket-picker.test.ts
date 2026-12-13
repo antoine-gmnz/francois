@@ -74,7 +74,9 @@ const detail = (over: Partial<JiraTicketDetail> = {}): JiraTicketDetail => ({
   ...over,
 });
 
-const conn = (state: JiraConnection['state']): JiraConnection => ({ state, transport: 'rest', checkedAt: 0 });
+const conn = (state: JiraConnection['state']): JiraConnection[] => [
+  { id: 'a', label: 'acme', state, transport: 'rest', site: 'acme.atlassian.net', email: 'me@acme.io', checkedAt: 1 },
+];
 
 describe('filterTickets (FR-23: client-side, key + summary words)', () => {
   it('returns every row for an empty or blank query', () => {
@@ -138,6 +140,11 @@ describe('jiraSegmentState (FR-22)', () => {
   });
   it('is probing until a connection is known', () => {
     expect(jiraSegmentState(settings(), null)).toBe('probing');
+    expect(jiraSegmentState(settings(), conn('checking'))).toBe('probing');
+    expect(jiraSegmentState(settings(), null, true)).toBe('error');
+  });
+  it('is signed-out with no account saved', () => {
+    expect(jiraSegmentState(settings(), [])).toBe('signed-out');
   });
   it('reports the connection, then the mapping', () => {
     expect(jiraSegmentState(settings(), conn('signed-out'))).toBe('signed-out');

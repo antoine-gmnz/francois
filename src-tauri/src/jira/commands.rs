@@ -1,32 +1,32 @@
 //! The `francois:jira:<verb>` Tauri command surface (contract/jira-tickets.ts): JI-2's
-//! `jira_status`, `jira_test`, `jira_list`, `jira_get`, and JI-3's Settings › Jira verbs
-//! `jira_settings`, `jira_save_settings`, `jira_projects`, `jira_project_statuses`, and FRAN-29
-//! L8's `jira_connect` / `jira_disconnect` (FR-3b). Commands never reject for a domain
-//! failure — every one resolves an `IpcResult` (§Conventions); Jira being unreachable or signed
-//! out is a typed error and nothing else in the app is affected.
+//! `jira_list`, `jira_get`, and JI-3's Settings › Jira verbs `jira_settings`,
+//! `jira_save_settings`, `jira_projects`, `jira_project_statuses`. The connections' own verbs are
+//! in `connection_commands`. Commands never reject for a domain failure — every one resolves an
+//! `IpcResult` (§Conventions); Jira being unreachable or signed out is a typed error and nothing
+//! else in the app is affected.
+//!
+//! jira-multi-account FR-11: until a path chooses its connection (MJ-4 and after), it uses the
+//! **first** one, through `connection_commands::first`.
 
-use super::connection::{self, ConnectionCache};
-use super::credentials::{self, CredentialSlot, SavedMeta};
-use super::rest::{RestClient, UreqHttp};
-
+use super::connection::now_ms;
+use super::connection_commands::{after, all, check_connections, first, reprobe_all};
+use super::connections::Connections;
 use super::settings as store;
-use super::tickets::Service;
 use super::work::{ProposalInput, TicketWork, WorkStore};
 use super::ReportFailedReason;
 use super::{
-    load_settings, JiraConnectInput, JiraConnection, JiraEvent, JiraListData, JiraProjectRef,
-    JiraSettings, JiraStatusesData, JiraTicketDetail, EVENT_CHANNEL,
+    load_settings, JiraEvent, JiraListData, JiraProjectRef, JiraSettings, JiraStatusesData,
+    JiraTicketDetail, EVENT_CHANNEL,
 };
 use crate::ipc::{AppError, ErrorCode, IpcResult};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+#[derive(Default)]
 pub struct JiraState {
-    service: Service,
-    connection: ConnectionCache,
-    /// FR-3b: what `RestClient` signs with; loaded by [`load_credentials`] at startup, replaced by
-    /// `jira_connect` / `jira_disconnect`.
-    creds: Arc<CredentialSlot>,
+    /// jira-multi-account FR-1, FR-5: the saved connections, each with its own client, probe,
+    /// gates and list cache. Read by `load_connections` at startup.
+    pub(super) connections: Connections,
     /// FR-20: `jira-work.json`, loaded on first use.
     work: WorkStore,
     /// jira-cohorte-bridge FR-16 (JI-10): `jira-bridge.json`, loaded on first use.
@@ -38,50 +38,13 @@ pub struct JiraState {
     cp4_states: std::sync::Mutex<Vec<super::cp4::Cp4State>>,
 }
 
-impl Default for JiraState {
-    fn default() -> Self {
-        let creds = Arc::new(CredentialSlot::default());
-        JiraState {
-            service: Service::new(Box::new(RestClient::new(
-                Box::new(UreqHttp::default()),
-                creds.clone(),
-            ))),
-            connection: ConnectionCache::default(),
-            creds,
-            work: WorkStore::default(),
-            mirror: super::mirror::MemoryStore::default(),
-            cp4: std::sync::Mutex::default(),
-            cp4_states: std::sync::Mutex::default(),
-        }
-    }
-}
-
-impl JiraState {
-    fn meta(&self) -> Option<SavedMeta> {
-        self.creds.meta()
-    }
-}
-
-fn config_dir(app: &AppHandle) -> Result<std::path::PathBuf, AppError> {
+pub(super) fn config_dir(app: &AppHandle) -> Result<std::path::PathBuf, AppError> {
     app.path()
         .app_config_dir()
         .map_err(|_| AppError::new(ErrorCode::Internal, "No app config directory."))
 }
 
-/// FR-3b: reads the saved connection into the client (`.setup()`, before any command runs). A
-/// small file read; nothing is sent to Jira here.
-pub fn load_credentials(app: &AppHandle) {
-    if let Ok(dir) = config_dir(app) {
-        let (creds, meta) = credentials::load(&dir);
-        app.state::<Arc<JiraState>>().creds.set(creds, meta);
-    }
-}
-
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
-}
-
-fn data_dir(app: &AppHandle) -> Result<std::path::PathBuf, AppError> {
+pub(super) fn data_dir(app: &AppHandle) -> Result<std::path::PathBuf, AppError> {
     app.path()
         .app_data_dir()
         .map_err(|_| AppError::new(ErrorCode::Internal, "No app data directory."))
@@ -94,8 +57,10 @@ fn project_ids(app: &AppHandle) -> Vec<String> {
         .collect()
 }
 
-/// The saved settings, minus any mapping whose project was deleted since (FR-8).
+/// The saved settings, minus any mapping whose project was deleted since (FR-8). `INTERNAL` while
+/// the connections cannot be read (jira-multi-account FR-1).
 fn settings(app: &AppHandle) -> Result<JiraSettings, AppError> {
+    check_connections(app)?;
     Ok(store::drop_orphans(
         load_settings(&data_dir(app)?)?,
         &project_ids(app),
@@ -106,124 +71,32 @@ fn emit_work(app: &AppHandle, work: TicketWork) {
     let _ = app.emit(EVENT_CHANNEL, JiraEvent::WorkUpdate { work });
 }
 
-fn emit_connection(app: &AppHandle, connection: &JiraConnection) {
-    let _ = app.emit(
-        EVENT_CHANNEL,
-        JiraEvent::Connection {
-            connection: connection.clone(),
-        },
-    );
-}
-
-/// FR-4: an auth failure makes the cached connection stale — re-probe off the command's thread
-/// and tell the frontend.
-fn after<T>(app: &AppHandle, result: &Result<T, AppError>) {
-    if let Err(e) = result {
-        if connection::should_reprobe(e) {
-            let app = app.clone();
-            std::thread::spawn(move || {
-                let state = app.state::<Arc<JiraState>>();
-                if let Some(c) = state.connection.reprobe_if_idle(
-                    state.service.client.as_ref(),
-                    state.meta().as_ref(),
-                    now_ms(),
-                ) {
-                    emit_connection(&app, &c);
-                }
-            });
-        }
-    }
-}
-
-/// francois:jira:status
-#[tauri::command(async)]
-pub fn jira_status(state: State<'_, Arc<JiraState>>) -> IpcResult<JiraConnection> {
-    Ok::<_, AppError>(state.connection.get_or_probe(
-        state.service.client.as_ref(),
-        state.meta().as_ref(),
-        now_ms(),
-    ))
-    .into()
-}
-
-/// francois:jira:test — re-probe.
-#[tauri::command(async)]
-pub fn jira_test(app: AppHandle, state: State<'_, Arc<JiraState>>) -> IpcResult<JiraConnection> {
-    let c = state.connection.probe(
-        state.service.client.as_ref(),
-        state.meta().as_ref(),
-        now_ms(),
-    );
-    emit_connection(&app, &c);
-    Ok::<_, AppError>(c).into()
-}
-
-/// francois:jira:connect — `JiraConnectInput { site, email, token }` (FR-3b). Validates, probes
-/// `GET /myself` with the candidate credentials, and saves only if Jira accepted them; on any
-/// error the saved connection is left as it was. The token is never returned or emitted.
-#[tauri::command(async)]
-pub fn jira_connect(
-    app: AppHandle,
-    state: State<'_, Arc<JiraState>>,
-    input: JiraConnectInput,
-) -> IpcResult<JiraConnection> {
-    let result = config_dir(&app).and_then(|dir| {
-        connection::connect(
-            &UreqHttp::default(),
-            &state.creds,
-            &state.connection,
-            &dir,
-            input,
-            now_ms(),
-        )
-    });
-    if let Ok(c) = &result {
-        state.service.cache.clear();
-        emit_connection(&app, c);
-    }
-    result.into()
-}
-
-/// francois:jira:disconnect — forgets the token (FR-3b, FR-11b); site and email stay to prefill
-/// a reconnect. Mappings and options are untouched.
-#[tauri::command(async)]
-pub fn jira_disconnect(
-    app: AppHandle,
-    state: State<'_, Arc<JiraState>>,
-) -> IpcResult<JiraConnection> {
-    let result = config_dir(&app)
-        .and_then(|dir| connection::disconnect(&state.creds, &state.connection, &dir, now_ms()));
-    if let Ok(c) = &result {
-        state.service.cache.clear();
-        emit_connection(&app, c);
-    }
-    result.into()
-}
-
 /// francois:jira:list — `JiraListInput { jql?, countOnly?, refresh?, projectId? }`.
 /// A Settings dry run (`jql` given) covers every mapping, whatever the project scope.
 #[tauri::command(async)]
 pub fn jira_list(
     app: AppHandle,
-    state: State<'_, Arc<JiraState>>,
     jql: Option<String>,
     count_only: Option<bool>,
     refresh: Option<bool>,
     project_id: Option<String>,
 ) -> IpcResult<JiraListData> {
+    let conn = match first(&app) {
+        Ok(c) => c,
+        Err(e) => return e.into(),
+    };
     if refresh == Some(true) {
-        state.service.cache.clear();
+        conn.service.cache.clear();
     }
     let result = settings(&app).and_then(|s| {
         let s = match &project_id {
             Some(p) if jql.is_none() => s.scoped_to(p),
             _ => s,
         };
-        state
-            .service
+        conn.service
             .list(&s, jql.as_deref(), count_only.unwrap_or(false))
     });
-    after(&app, &result);
+    after(&app, &conn, &result);
     result.into()
 }
 
@@ -234,8 +107,18 @@ pub fn jira_get(
     state: State<'_, Arc<JiraState>>,
     key: String,
 ) -> IpcResult<JiraTicketDetail> {
-    let result = settings(&app).and_then(|s| state.service.get(&s, key.trim()));
-    after(&app, &result);
+    let conn = match first(&app) {
+        Ok(c) => c,
+        Err(e) => return e.into(),
+    };
+    let result = settings(&app)
+        .and_then(|s| conn.service.get(&s, key.trim()))
+        .map_err(|e| match e.code {
+            // What Jira sent lacks a field the detail needs: this account's answer too (FR-9).
+            ErrorCode::JiraOutputInvalid => conn.named(e),
+            _ => e,
+        });
+    after(&app, &conn, &result);
     // FR-26: Jira's current criteria re-align a recorded ticket's checks (by text). This is the
     // only way the criteria reach the record — `jira_start` makes no Jira call (FR-18).
     if let (Ok(detail), Ok(dir)) = (&result, data_dir(&app)) {
@@ -256,8 +139,9 @@ pub fn jira_set_criterion(
     index: usize,
     checked: bool,
 ) -> IpcResult<TicketWork> {
-    let result =
-        data_dir(&app).and_then(|dir| state.work.set_criterion(&dir, &ticket_id, index, checked));
+    let result = check_connections(&app)
+        .and_then(|()| data_dir(&app))
+        .and_then(|dir| state.work.set_criterion(&dir, &ticket_id, index, checked));
     if let Ok(work) = &result {
         emit_work(&app, work.clone());
     }
@@ -271,47 +155,37 @@ pub fn jira_settings(app: AppHandle) -> IpcResult<JiraSettings> {
 }
 
 /// francois:jira:saveSettings — `invoke('jira_save_settings', { settings })`. Validates (FR-8–
-/// FR-12), writes `jira.json` atomically (FR-7), clears the list cache (JI-2 build note 9) and
-/// re-probes the connection (FR-4) unless Jira was just turned off (FR-11b). Returns what was saved.
+/// FR-12), writes `jira.json` atomically (FR-7) and clears the list caches (JI-2 build note 9). A
+/// save touches no credential, so the connections are re-probed only when Jira was just turned
+/// back on (jira-multi-account FR-6). Returns what was saved.
 #[tauri::command(async)]
-pub fn jira_save_settings(
-    app: AppHandle,
-    state: State<'_, Arc<JiraState>>,
-    settings: JiraSettings,
-) -> IpcResult<JiraSettings> {
+pub fn jira_save_settings(app: AppHandle, settings: JiraSettings) -> IpcResult<JiraSettings> {
     let result = (|| {
+        let connections = all(&app)?;
         let clean = store::validate(&settings, &project_ids(&app))?;
-        store::save_settings(&data_dir(&app)?, &clean)?;
+        let dir = data_dir(&app)?;
+        let was_on = load_settings(&dir).is_ok_and(|s| s.enabled);
+        store::save_settings(&dir, &clean)?;
+        for c in connections {
+            c.service.cache.clear();
+        }
+        if clean.enabled && !was_on {
+            reprobe_all(&app);
+        }
         Ok::<_, AppError>(clean)
     })();
-    if let Ok(saved) = &result {
-        state.service.cache.clear();
-        if saved.enabled {
-            let app = app.clone();
-            // A burst of blur-saves shares one probe (FR-5).
-            std::thread::spawn(move || {
-                let state = app.state::<Arc<JiraState>>();
-                if let Some(c) = state.connection.reprobe_if_idle(
-                    state.service.client.as_ref(),
-                    state.meta().as_ref(),
-                    now_ms(),
-                ) {
-                    emit_connection(&app, &c);
-                }
-            });
-        }
-    }
     result.into()
 }
 
 /// francois:jira:projects — the Jira projects the user can see (FR-8 *Map a Jira project*).
 #[tauri::command(async)]
-pub fn jira_projects(
-    app: AppHandle,
-    state: State<'_, Arc<JiraState>>,
-) -> IpcResult<Vec<JiraProjectRef>> {
-    let result = settings(&app).and_then(|s| state.service.projects(&s));
-    after(&app, &result);
+pub fn jira_projects(app: AppHandle) -> IpcResult<Vec<JiraProjectRef>> {
+    let conn = match first(&app) {
+        Ok(c) => c,
+        Err(e) => return e.into(),
+    };
+    let result = settings(&app).and_then(|s| conn.service.projects(&s));
+    after(&app, &conn, &result);
     result.into()
 }
 
@@ -319,12 +193,13 @@ pub fn jira_projects(
 /// The client has no workflow read, so these are the statuses seen on each mapped project's
 /// recently updated issues (build note JI-3/1).
 #[tauri::command(async)]
-pub fn jira_project_statuses(
-    app: AppHandle,
-    state: State<'_, Arc<JiraState>>,
-) -> IpcResult<JiraStatusesData> {
-    let result = settings(&app).and_then(|s| state.service.statuses(&s));
-    after(&app, &result);
+pub fn jira_project_statuses(app: AppHandle) -> IpcResult<JiraStatusesData> {
+    let conn = match first(&app) {
+        Ok(c) => c,
+        Err(e) => return e.into(),
+    };
+    let result = settings(&app).and_then(|s| conn.service.statuses(&s));
+    after(&app, &conn, &result);
     result.into()
 }
 
@@ -339,7 +214,9 @@ pub fn cohorte_settings(app: &AppHandle) -> super::bridge::JiraCohorteSettings {
 /// Read from disk on every call — the next layers' accessors run on this value.
 #[tauri::command(async)]
 pub fn jira_cohorte_settings(app: AppHandle) -> IpcResult<super::bridge::JiraCohorteSettings> {
-    Ok::<_, AppError>(cohorte_settings(&app)).into()
+    check_connections(&app)
+        .map(|()| cohorte_settings(&app))
+        .into()
 }
 
 /// francois:jira:saveCohorteSettings — `invoke('jira_save_cohorte_settings', { settings })`
@@ -351,7 +228,8 @@ pub fn jira_save_cohorte_settings(
     app: AppHandle,
     settings: super::bridge::JiraCohorteSettings,
 ) -> IpcResult<super::bridge::JiraCohorteSettings> {
-    data_dir(&app)
+    check_connections(&app)
+        .and_then(|()| data_dir(&app))
         .and_then(|dir| super::bridge_settings::save_cohorte_settings(&dir, &settings))
         .into()
 }
@@ -363,12 +241,15 @@ pub fn jira_save_cohorte_settings(
 #[tauri::command(async)]
 pub fn jira_cohorte_draft(
     app: AppHandle,
-    state: State<'_, Arc<JiraState>>,
     key: String,
     root: String,
     name: Option<String>,
 ) -> IpcResult<super::bridge::CohorteDraftData> {
     use super::bridge;
+    let conn = match first(&app) {
+        Ok(c) => c,
+        Err(e) => return e.into(),
+    };
     let result = (|| {
         let key = key.trim();
         super::link::check_fileable(key)?;
@@ -407,7 +288,7 @@ pub fn jira_cohorte_draft(
         if let Some(link) = bridge::drive_in(key, &view)? {
             return Err(bridge::already_filed(&link));
         }
-        let issue = state.service.client.issue(key)?;
+        let issue = conn.service.client.issue(key)?;
         let mut src = bridge::DraftSource::from_issue(&issue, &settings.criteria_source);
         src.key = key.to_string();
         let name = name
@@ -417,7 +298,7 @@ pub fn jira_cohorte_draft(
             .unwrap_or(issue.summary.as_str());
         bridge::draft(&src, name)
     })();
-    after(&app, &result);
+    after(&app, &conn, &result);
     result.into()
 }
 
@@ -444,16 +325,19 @@ pub fn start_write(
             Err(e) => return super::writes::start_failed(e, now_ms()),
         }
     }
-    let state = app.state::<Arc<JiraState>>();
+    let conn = match first(app) {
+        Ok(c) => c,
+        Err(e) => return super::writes::start_failed(e, now_ms()),
+    };
     let r = super::writes::start_transition(
-        state.service.client.as_ref(),
+        conn.service.client.as_ref(),
         settings,
         issue_id,
         ticked,
         now_ms(),
     );
     if let Some(e) = &r.error {
-        after::<()>(app, &Err(e.clone()));
+        after::<()>(app, &conn, &Err(e.clone()));
     }
     r
 }
@@ -584,20 +468,20 @@ pub fn hand_back_writes(
             now_ms(),
         ));
     }
-    let state = app.state::<Arc<JiraState>>();
+    let conn = first(app)?;
     let target = super::writes::Target {
         issue_id,
         issue_key,
     };
     let out = super::writes::hand_back(
-        state.service.client.as_ref(),
+        conn.service.client.as_ref(),
         &settings,
         &target,
         lines,
         now_ms(),
     );
     if let Some(e) = out.iter().find_map(|r| r.error.as_ref()) {
-        after::<()>(app, &Err(e.clone()));
+        after::<()>(app, &conn, &Err(e.clone()));
     }
     // FR-20: the results join the ticket's record (`lastWrites`), which the roster's
     // *Handed back* line reads.
@@ -658,12 +542,12 @@ pub(super) fn mirror_root(app: &AppHandle, root: &str) -> bool {
     if links.is_empty() {
         return false;
     }
-    let Ok((state, dir)) = work_store(app) else {
+    let (Ok((state, dir)), Ok(conn)) = (work_store(app), first(app)) else {
         return false;
     };
     let outcomes = state.mirror.with(&dir, |memory| {
         mirror::reconcile(
-            state.service.client.as_ref(),
+            conn.service.client.as_ref(),
             &settings,
             &bridge,
             &links,
@@ -675,7 +559,7 @@ pub(super) fn mirror_root(app: &AppHandle, root: &str) -> bool {
     for o in outcomes {
         pending |= o.pending;
         if let Some(e) = o.writes.iter().find_map(|r| r.error.as_ref()) {
-            after::<()>(app, &Err(e.clone()));
+            after::<()>(app, &conn, &Err(e.clone()));
         }
         let Some(ticket_id) = o.ticket_id.or_else(|| state.work.id_for_key(&dir, &o.key)) else {
             continue; // Jira never answered for it and no session carries it: nothing to show
@@ -737,7 +621,7 @@ fn cp4_watched(app: &AppHandle, settings: &JiraSettings) -> Vec<super::cp4::Watc
 /// FR-20 / FR-20b: one pass of the CP4 watch on its own thread — reads only, then one
 /// `cp4.proposal` event per changed reading. Nothing here runs cohorte or writes Jira.
 pub(super) fn cp4_tick(app: &AppHandle, hidden: bool) {
-    let Ok(settings) = settings(app) else {
+    let (Ok(settings), Ok(conn)) = (settings(app), first(app)) else {
         return;
     };
     let bridge = cohorte_settings(app);
@@ -752,7 +636,7 @@ pub(super) fn cp4_tick(app: &AppHandle, hidden: bool) {
         let mut watch = state.cp4.lock().unwrap_or_else(|p| p.into_inner());
         let changed = super::cp4::pass_gated(
             &mut watch,
-            state.service.client.as_ref(),
+            conn.service.client.as_ref(),
             &watched,
             &bridge,
             settings.enabled,
@@ -777,16 +661,17 @@ pub(super) fn cp4_tick(app: &AppHandle, hidden: bool) {
 
 /// `francois:jira:cp4Proposals` — the watch's current readings (memory only, FR-20): a held
 /// proposal or a *moved by someone else* note per linked ticket in `acceptance`.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn jira_cp4_proposals(
+    app: AppHandle,
     state: State<'_, Arc<JiraState>>,
 ) -> IpcResult<Vec<super::cp4::Cp4State>> {
-    Ok::<_, AppError>(
+    let held = || {
         state
             .cp4_states
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .clone(),
-    )
-    .into()
+            .clone()
+    };
+    check_connections(&app).map(|()| held()).into()
 }

@@ -38,7 +38,8 @@ const settings: JiraSettings = {
     worklog: false,
   },
 };
-const connected: JiraConnection = { state: 'connected', transport: 'rest', site: 'acme.atlassian.net', checkedAt: 1 };
+const connected: JiraConnection = { id: 'a', label: 'acme', state: 'connected', transport: 'rest', site: 'acme.atlassian.net', email: 'me@acme.io', checkedAt: 1 };
+const other: JiraConnection = { ...connected, id: 'b', label: 'client-b', site: 'client-b.atlassian.net' };
 
 beforeEach(() => {
   calls.length = 0;
@@ -51,7 +52,7 @@ describe('jira channel binding', () => {
   it('maps each logical channel onto its snake_case command', async () => {
     const api = await import('./api');
     await api.jiraStatus();
-    await api.jiraTest();
+    await api.jiraTest('a');
     await api.jiraSettings();
     await api.jiraSaveSettings(settings);
     await api.jiraProjects();
@@ -170,22 +171,22 @@ describe('useJiraStore — the mirror (jira-cohorte-bridge JI-10)', () => {
 describe('useJiraStore', () => {
   it('hydrates settings and connection, counts mappings, and reads enabled', async () => {
     const { useJiraStore, hydrateJira, mappingCount, jiraEnabled } = await import('./jiraStore');
-    useJiraStore.setState({ connection: null, settings: null });
+    useJiraStore.setState({ connections: null, settings: null });
     expect(mappingCount(useJiraStore.getState())).toBe(0);
     expect(jiraEnabled(useJiraStore.getState())).toBe(false);
 
-    replies = { jira_settings: { ok: true, data: settings }, jira_status: { ok: true, data: connected } };
+    replies = { jira_settings: { ok: true, data: settings }, jira_status: { ok: true, data: [connected] } };
     await hydrateJira();
     expect(mappingCount(useJiraStore.getState())).toBe(2);
     expect(jiraEnabled(useJiraStore.getState())).toBe(true);
-    expect(useJiraStore.getState().connection).toEqual(connected);
+    expect(useJiraStore.getState().connections).toEqual([connected]);
   });
 
   it('hydrates the cohorte bridge settings with Jira on (jira-cohorte-bridge FR-22)', async () => {
     const { useJiraStore, hydrateJira } = await import('./jiraStore');
-    useJiraStore.setState({ connection: null, settings: null, cohorte: null });
+    useJiraStore.setState({ connections: null, settings: null, cohorte: null });
     const bridge = { enabled: true, stages: [], todoCountsAsValidated: true, offerCohorteFirst: false, cp4FromJira: true };
-    replies = { jira_settings: { ok: true, data: settings }, jira_status: { ok: true, data: connected }, jira_cohorte_settings: { ok: true, data: bridge } };
+    replies = { jira_settings: { ok: true, data: settings }, jira_status: { ok: true, data: [connected] }, jira_cohorte_settings: { ok: true, data: bridge } };
     await hydrateJira();
     await new Promise((r) => setTimeout(r, 0));
     expect(useJiraStore.getState().cohorte).toEqual(bridge);
@@ -193,23 +194,82 @@ describe('useJiraStore', () => {
 
   it('Disconnect (enabled = false) turns every Jira surface off and hydrating never probes', async () => {
     const { useJiraStore, jiraEnabled, hydrateJira } = await import('./jiraStore');
-    useJiraStore.setState({ connection: null, settings: null });
-    replies = { jira_settings: { ok: true, data: { ...settings, enabled: false } }, jira_status: { ok: true, data: connected } };
+    useJiraStore.setState({ connections: null, settings: null });
+    replies = { jira_settings: { ok: true, data: { ...settings, enabled: false } }, jira_status: { ok: true, data: [connected] } };
     expect(await hydrateJira()).toBe(false);
     expect(jiraEnabled(useJiraStore.getState())).toBe(false);
     expect(calls.map((c) => c.cmd)).toEqual(['jira_settings']);
-    expect(useJiraStore.getState().connection).toBeNull();
+    expect(useJiraStore.getState().connections).toBeNull();
   });
 
-  it('a failed read leaves the store as it was; a connection event replaces the probe', async () => {
+  it('a failed read leaves the store as it was and says why; a connection event replaces the probe', async () => {
     const { useJiraStore, hydrateJira } = await import('./jiraStore');
-    useJiraStore.setState({ connection: connected, settings });
-    replies = { jira_settings: { ok: false, error: { code: 'INTERNAL', message: 'x' } } };
+    useJiraStore.setState({ connections: [connected, other], settings, readError: null });
+    const failed = { ok: false, error: { code: 'INTERNAL', message: 'x' } };
+    replies = { jira_settings: failed, jira_status: failed };
     await hydrateJira();
     expect(useJiraStore.getState().settings).toEqual(settings);
-    const out: JiraConnection = { state: 'signed-out', transport: 'rest', checkedAt: 2 };
+    expect(useJiraStore.getState().connections).toEqual([connected, other]);
+    expect(useJiraStore.getState().readError?.code).toBe('INTERNAL');
+    const out: JiraConnection = { ...connected, state: 'signed-out', checkedAt: 2 };
     useJiraStore.getState().applyEvent({ type: 'connection', connection: out });
-    expect(useJiraStore.getState().connection).toEqual(out);
+    expect(useJiraStore.getState().connections).toEqual([out, other]);
+  });
+
+  it('a late status never replaces an event, nor brings back a removed connection', async () => {
+    const { useJiraStore } = await import('./jiraStore');
+    useJiraStore.setState({ connections: null, removedConnections: [], readError: null });
+    const st = () => useJiraStore.getState();
+    st().applyEvent({ type: 'connection', connection: { ...connected, checkedAt: 5 } });
+    st().applyEvent({ type: 'connection', connection: { ...other, checkedAt: 5 } });
+    st().applyEvent({ type: 'connection.removed', connectionId: 'b' });
+    expect(st().connections?.map((c) => c.id)).toEqual(['a']);
+    st().setConnections([{ ...connected, state: 'checking', checkedAt: 0 }, { ...other, state: 'checking', checkedAt: 0 }]);
+    expect(st().connections).toEqual([{ ...connected, checkedAt: 5 }]);
+    st().applyEvent({ type: 'connection', connection: { ...other, checkedAt: 9 } });
+    expect(st().connections?.map((c) => c.id)).toEqual(['a']);
+  });
+});
+
+describe('connectReplacingFirst (jira-multi-account FR-11)', () => {
+  const input = { site: 'client-b', email: 'me@acme.io', token: 't' };
+  const setup = async () => {
+    const store = await import('./jiraStore');
+    store.useJiraStore.setState({ connections: [connected], removedConnections: [] });
+    calls.length = 0;
+    return store;
+  };
+
+  it('connecting_another_site_replaces_the_first', async () => {
+    const { connectReplacingFirst, useJiraStore } = await setup();
+    replies = { jira_status: { ok: true, data: [connected] }, jira_connect: { ok: true, data: other } };
+    expect((await connectReplacingFirst(input)).ok).toBe(true);
+    expect(calls).toEqual([
+      { cmd: 'jira_status', args: undefined },
+      { cmd: 'jira_connect', args: { input } },
+      { cmd: 'jira_remove_connection', args: { connectionId: 'a' } },
+    ]);
+    expect(useJiraStore.getState().connections).toEqual([other]);
+  });
+
+  it('replacing the token of the same account removes nothing', async () => {
+    const { connectReplacingFirst, useJiraStore } = await setup();
+    const again = { ...connected, checkedAt: 7 };
+    replies = { jira_status: { ok: true, data: [connected] }, jira_connect: { ok: true, data: again } };
+    expect((await connectReplacingFirst(input)).ok).toBe(true);
+    expect(calls.map((c) => c.cmd)).toEqual(['jira_status', 'jira_connect']);
+    expect(useJiraStore.getState().connections).toEqual([again]);
+  });
+
+  it('a refused connect keeps the first, and a failed remove says so', async () => {
+    const { connectReplacingFirst, useJiraStore } = await setup();
+    const no = { ok: false, error: { code: 'JIRA_NOT_CONNECTED', message: 'refused' } };
+    replies = { jira_status: { ok: true, data: [connected] }, jira_connect: no };
+    expect(await connectReplacingFirst(input)).toEqual(no);
+    expect(useJiraStore.getState().connections).toEqual([connected]);
+    replies = { jira_status: { ok: true, data: [connected] }, jira_connect: { ok: true, data: other }, jira_remove_connection: no };
+    expect(await connectReplacingFirst(input)).toEqual(no);
+    expect(useJiraStore.getState().connections).toEqual([connected, other]);
   });
 });
 

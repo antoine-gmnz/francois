@@ -23,6 +23,7 @@ import { jiraGet, jiraList, jiraStart } from '../../lib/api';
 import { useModelCatalog } from '../../lib/hooks/useModelCatalog';
 import { useMounted } from '../../lib/hooks/useMounted';
 import { useCohorteStore } from '../../lib/cohorteStore';
+import { firstConnection } from '../../lib/jira-connections';
 import { useJiraStore } from '../../lib/jiraStore';
 import { useStore } from '../../lib/store';
 import { showToast } from '../../lib/toast';
@@ -86,7 +87,7 @@ export interface TicketTaskBodyProps {
 
 export function TicketTaskBody({ state, onClose, onCreated, onSubmittingChange, initialKey }: TicketTaskBodyProps): JSX.Element {
   const settings = useJiraStore((s) => s.settings);
-  const site = useJiraStore((s) => s.connection?.site);
+  const site = useJiraStore((s) => firstConnection(s)?.site);
   if (state !== 'ready' || !settings) {
     return <SegmentState state={state} site={site} onClose={onClose} />;
   }
@@ -117,7 +118,7 @@ function SegmentState({ state, site, onClose }: { state: JiraSegmentState; site?
 
 function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Omit<TicketTaskBodyProps, 'state'>): JSX.Element {
   const settings = useJiraStore((s) => s.settings)!;
-  const site = useJiraStore((s) => s.connection?.site);
+  const site = useJiraStore((s) => firstConnection(s)?.site);
   const projects = useStore((s) => s.projects);
   const sessions = useStore((s) => s.sessions);
   const accounts = useStore((s) => s.accounts);

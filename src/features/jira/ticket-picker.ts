@@ -26,10 +26,13 @@ export function truncatedLine(shown: number, total: number): string {
 
 export type JiraSegmentState = 'hidden' | 'probing' | 'signed-out' | 'error' | 'no-mapping' | 'ready';
 
-export function jiraSegmentState(settings: JiraSettings | null, connection: JiraConnection | null): JiraSegmentState {
+/** `connections`: null until read — `failed` when they could not be; `[]` = no account saved. */
+export function jiraSegmentState(settings: JiraSettings | null, connections: readonly JiraConnection[] | null, failed = false): JiraSegmentState {
   if (!settings?.enabled) return 'hidden';
-  if (!connection) return 'probing';
-  if (connection.state !== 'connected') return connection.state;
+  if (!connections) return failed ? 'error' : 'probing';
+  const state = connections[0]?.state ?? 'signed-out';
+  if (state === 'checking') return 'probing';
+  if (state !== 'connected') return state;
   return settings.mappings.length === 0 ? 'no-mapping' : 'ready';
 }
 

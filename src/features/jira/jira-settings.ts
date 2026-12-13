@@ -209,7 +209,10 @@ export function checkedAgo(checkedAt: number, now: number): string {
   return `checked ${Math.floor(min / 60)} h ago`;
 }
 
-export function connectionView(c: JiraConnection, enabled: boolean, now: number): ConnectionView {
+/** What the card reads: with no account saved there is only a state. */
+export type ConnectionReading = Pick<JiraConnection, 'state' | 'checkedAt'> & Partial<JiraConnection>;
+
+export function connectionView(c: ConnectionReading, enabled: boolean, now: number): ConnectionView {
   if (!enabled) {
     return {
       tone: 'off',
@@ -219,6 +222,8 @@ export function connectionView(c: JiraConnection, enabled: boolean, now: number)
     };
   }
   switch (c.state) {
+    case 'checking':
+      return { tone: 'off', title: 'Checking the connection…', detail: null, hint: null };
     case 'connected':
       return {
         tone: 'ok',

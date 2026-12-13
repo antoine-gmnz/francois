@@ -66,8 +66,8 @@ fn main() {
         // every detect/refresh (`resolve`, `cohorte_refresh`), and in each
         // poller on a kick and at most every 5 s — not on every 500 ms tick.
         .manage(cohorte::CohorteState::default())
-        // jira-tickets (JI-2, FRAN-29 L8): the REST client, its saved credentials, the connection
-        // probe and the list cache.
+        // jira-multi-account FR-5: the saved connections, each with its REST client, credentials,
+        // probe and list cache.
         .manage(std::sync::Arc::new(francois::jira::JiraState::default()))
         .setup(|app| {
             diagnostics::install_panic_log(app.handle());
@@ -105,9 +105,9 @@ fn main() {
             // BEFORE sessions, so load_persisted can fall an accountId that no
             // longer resolves back to `default` (FR-10).
             account::load_accounts(app.handle());
-            // jira-tickets FR-3b: the saved Jira site/email/token into the REST client (two small
-            // file reads; no request is made until a Jira command runs).
-            francois::jira::load_credentials(app.handle());
+            // jira-multi-account FR-1/FR-10: the saved Jira connections, an older version's single
+            // one imported first (a few small files; no request is made until a Jira command runs).
+            francois::jira::load_connections(app.handle());
             // jira-cohorte-bridge FR-11 (JI-10): the stage → status mirror listens to cohorte's
             // documents in-process, on its own thread (no spawn, no request until a stage moves).
             francois::jira::mirror::start(app.handle());
@@ -362,6 +362,8 @@ fn main() {
             francois::jira::jira_test,
             francois::jira::jira_connect,
             francois::jira::jira_disconnect,
+            francois::jira::jira_remove_connection,
+            francois::jira::jira_rename_connection,
             francois::jira::jira_list,
             francois::jira::jira_get,
             francois::jira::jira_settings,
