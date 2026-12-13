@@ -7,7 +7,9 @@ the app stays as simple as it is today.
 **Design system:** Graphite & Signal, Figma `YEY4c6AiWq1bKYuaju9qdV`, page `124:2`, section
 **Jira multi-account · 75–79 (FRAN-94)** `463:55671`. Drawn on 2026-12-13 beside the existing
 frames: 63, 64, 65, 66 and 70 are unchanged, and so is FRAN-103's section `449:47165` (72–74).
-This brief amends `specs/design/jira-tickets.md`; what it does not mention still comes from there,
+Behaviour is frozen in `specs/jira-multi-account.md` (FRAN-93, branch `feat/FRAN-93-spec-jira-multi-account`,
+commit `66599e51`); *FR-n* below is that spec's, and where the two disagree the spec wins. An
+*association* here is its *mapping*. This brief amends `specs/design/jira-tickets.md`; what it does not mention still comes from there,
 **including its §Corrections** (except 11, replaced by §Accounts below). `(+)` marks a rule that is
 written here but not drawn.
 
@@ -28,6 +30,7 @@ Read a frame at `https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV?node-id=<id
 | 75h | Remove an account | 66 | `468:57674` | `468:59072` |
 | 75i | Map a project from an account | 66 | `468:61220` | `468:61345` |
 | 76 | Settings / Jira — several accounts, with cohorte | 70 | `465:56517` | `468:58024` |
+| 75j | Mappings that need a choice | 66 | `471:59541` | `471:59607` |
 | 77 | Pick up a ticket — several accounts | 63 | `466:56237` | `468:58356` |
 | 77a | List — one project in scope | 63 | `466:56870` | `468:59090` |
 | 77b | List — one account, several projects | 63 | `466:56939` | `468:59100` |
@@ -40,10 +43,13 @@ Read a frame at `https://www.figma.com/design/YEY4c6AiWq1bKYuaju9qdV?node-id=<id
 | 78c | Roster — same key on two sites | 64 | `467:57477` | `468:59310` |
 | 79 | Hand back — several accounts | 65 | `467:57478` | `468:58672` |
 | 79a | Hand back — the account refused the writes | 65 | `467:57920` | `468:59330` |
+| 79b | Hand back — account disconnected before the click | 65 | `471:59619` | `471:59685` |
 
-Frames 75c–75i, 77a–77e, 78a–78c and 79a are cropped panels: only the part that changes is drawn.
+Frames 75c–75j, 77a–77e, 78a–78c, 79a and 79b are cropped panels: only the part that changes is drawn.
 75e and 75g show several states at once; in the app one form and one query editor are open at a time.
-Behind the scrim of 79, the Ticket tab is the old mock: 78 is the reference for it.
+Behind the scrim of 79, the Ticket tab is the old mock. 78 is the reference for the account line and the
+foot; its criteria cards are still drawn as in 64, so Correction 4 of `jira-tickets.md` (checkbox, proposal,
+**Tick**) still governs them.
 
 ## The two rules everything follows
 
@@ -60,9 +66,9 @@ Behind the scrim of 79, the Ticket tab is the old mock: 78 is the reference for 
 | Associations table | no Account column, root shown beside the project | Account column, root in the hover title |
 | New task, dialog head | `Jira · acme.atlassian.net` | `Jira · 3 accounts` |
 | Ticket list section head | key + project | key + project + **account** |
-| New task, detail | as today | account first in the meta line, and `posted as Antoine G. (Acme)` |
+| New task, detail | as today | account first in the meta line, and `posted as Antoine G. · Acme` |
 | Ticket tab | nothing added | account line under the key |
-| Hand back | `posted as you` as today | *Posted as Antoine G. (Acme)* |
+| Hand back | `posted as you` as today | *Posted as Antoine G. · Acme* |
 | Roster | nothing added | nothing added, except the same key on two sites (78c) |
 
 ## Components
@@ -112,7 +118,7 @@ One `action/primary` button per view: *Connect* or *Replace token* in an open fo
 ## Settings › Jira (75, 75b, 76)
 
 Order: title line + **Turn off** · Accounts · Projects ↔ repositories · With cohorte (when a mapped
-project has it) · Account settings · Branch and session names · What Francois may write to Jira ·
+project has it) · Account settings · Default query · Branch and session names · What Francois may write to Jira ·
 footer. Content column 680px, as today.
 
 **Turn off** moves from the connection card to the title line: it is about the whole integration, not
@@ -124,31 +130,32 @@ one account. `(+)` Turned off, the page shows *Jira is turned off in Francois* a
 |---|---|---|---|
 | Connected | green | `<email> · connected as <name> · checked 2 min ago` | **Test** |
 | Checking | faint | `<email> · checking…` | *Testing…*, disabled |
-| Token refused | red | `<email> · Jira refused the saved token. It may have expired.` (red) | **Replace token** |
-| Site unreachable | red | `Couldn't reach <site> · checked 12 min ago. Check your network, then Test.` (red) | **Test** |
-| Disconnected | faint | `<email> · no token saved · its 2 projects are kept` | **Connect** |
+| Token refused | red | `<email> · Jira refused the saved token · checked 2 min ago` (red) | **Replace token** |
+| Site unreachable | red | `<email> · couldn't reach Jira · checked 12 min ago` (red) | **Test** |
+| Disconnected | faint | `<email> · no token saved · its 2 projects are kept` | **Reconnect** |
 
-- `⋯` holds **Rename · Replace token · Disconnect · Remove…** on every row. *Replace token* and
-  *Disconnect* are absent when no token is saved. The row's button is the next useful action, the
-  menu always has the rest. Menu: arrow keys, Enter, Esc; focus returns to `⋯`.
+- The row's button is the next useful action; `⋯` holds every other one, in this order: **Test · Rename ·
+  Replace token · Disconnect · Remove…**. An action that is the row's button is not repeated in the menu
+  (75e draws a connected row, whose button is *Test*). *Test*, *Replace token* and *Disconnect* are absent when
+  no token is saved. Menu: arrow keys, Enter, Esc; focus returns to `⋯`.
 - **Rename** edits the name in place: Enter or leaving the field saves, Esc cancels. Two accounts
   cannot have the same name; the error goes under the field: *Another account is already called
   Acme.* `(+)`
 - **Add a Jira account** (last line of the list) opens the form in the list: Name · Site · Email · API
-  token. Name defaults to the first part of the site; if that is taken, to the site's first part plus the
-  email. The fields keep their values after an error, **except the token**, which is always cleared.
+  token. Name is optional: empty, it is the site without `.atlassian.net` (`acme`), or `acme · <email>` if
+  that is taken (FR-4). The fields keep their values after an error, **except the token**, which is always cleared.
   Refused: *<site> refused this email and token. Nothing was saved.* under the token.
-  `(+)` Unreachable: *Couldn't reach <site>.* under the site. Same site and email as another
-  account: *Already connected as Acme.* under the email.
-- **Replace token**, and **Connect** on a disconnected row, use the same form with the site and email
+  `(+)` Unreachable: *Couldn't reach <site>.* under the site. The same site and email
+  as an existing account replaces that account's token and adds no row (FR-3).
+- **Replace token**, and **Reconnect** on a disconnected row, use the same form with the site and email
   as read-only text: they are the account's identity. To change them, add another account.
 - **Disconnect** acts at once, without a confirmation: it forgets the token and keeps the associations,
   the queries and the account settings.
-- **Remove…** always confirms (75h). The text gives the number of associations lost and lists them,
-  then the sessions kept, then offers *Disconnect* as the softer way. The button repeats the
-  number: **Remove and lose 2 associations**. `(+)` With none: *No project is mapped from this
-  account.* and **Remove account**. With one: *1 association is lost*. Past 6, list 6 and *and 4
-  more*. Focus opens on Cancel.
+- **Remove…** always confirms, **in place**, in the account's own row (75h, FR-36): *Remove Northwind? 2 mappings
+  are deleted. Sessions stay.* Then the list of those mappings, what else goes, the sessions kept, and *Disconnect*
+  as the softer way. The button repeats the number: **Remove and delete 2 mappings**. `(+)` With none: *Remove
+  Northwind? No mapping is deleted. Sessions stay.* and **Remove account**. With one: *1 mapping is deleted*.
+  Past 6, list 6 and *and 4 more*. Focus opens on Cancel; Esc cancels.
 
 **No account** (75c): only the form, without the Name field, and none of the sections that need an
 account. Branch and session names stay `(+)`.
@@ -169,17 +176,26 @@ stay where they are today, without an *Account settings* section. With cohorte, 
 
 | Query state (75g) | Field | Right figure | Line under it |
 |---|---|---|---|
-| Default | the default JQL, editable | `6 results` | *The default query. Edit it to give ORB its own.* |
+| Default | the default JQL, editable | `6 results` | *Uses the default query. Edit it to give ORB its own.* |
 | Custom | its JQL | `4 results` | *Runs as <email>, in NW only. currentUser() is that account.* · **Use default query** |
 | Counting | the draft | `counting…` | as above |
 | Refused by Jira | the draft, red border | `not saved` | Jira's own message, then *The last saved query still lists tickets.* (red) · **Use default query** |
-| Account not connected | its JQL | `not counted` | *<Account> is not connected. The query is saved and checked when it is back.* |
+| Saved, not checked | its JQL | `not checked` | *Saved, not checked: <account> could not be reached.* (FR-37; same line when it is disconnected) |
 
 - The query is checked and saved when the field is left, as today. Leaving it empty, or equal to the
   default, means the default. **Use default query** shows only on a custom or edited query and needs
   no confirmation.
 - Francois adds the project clause itself, so nobody writes `project = NW`.
-- The old section *What "Pick up a ticket" lists* disappears; its limit of 50 is now per project.
+- **Default query**: the old *What "Pick up a ticket" lists* field, once on the page, in its usual place under a new
+  title. It is what a project without its own query uses. Its figure is the total over those projects only.
+  The limit of 50 is now per project.
+- `(+)` When two accounts share a site, the Account cell is a select that offers the accounts **of that
+  site** only (FR-37). Otherwise it is plain text.
+- **Mappings that need a choice** (75j). *Choose an account*: a mapping from before this feature that could not
+  be attached (FR-20). It shows its select, lists nothing, and says why. *Ambiguous key*: the same key on two sites
+  in one cohorte root (FR-49). The same sentence goes under both rows. Neither is red: nothing failed. `(+)`
+  Mapping the same key of two sites to one Francois project is refused: *<project> already has a WEB
+  project, from northwind.atlassian.net.* in `state/danger-text` under the form.
 - **Map a Jira project** (75i): Account · Jira project · Francois project · Map · Cancel. Choosing the
   account reloads the project list. With one account, no Account field. `(+)` An account that is not
   connected asks for the project key as text, as today. The same Jira project (site + key) mapped
@@ -188,7 +204,7 @@ stay where they are today, without an *Account settings* section. With cohorte, 
 ### Account settings (two accounts or more)
 
 One foldable block per account, in the order of the list. Each holds the criteria source, the start
-status, the hand-back status and, when a project mapped from it has cohorte, the stage → status map.
+status, the hand-back status and, when a project mapped from it has cohorte, the stage map: status and *Also posts*.
 Folded, the line shows `In Progress → In Review`; a missing status reads *pick a status*, and an
 account without a working token adds *saved names, token refused*. Blocks open by default for
 accounts that still need a status, and for the first account. Names come from each site's own
@@ -200,10 +216,11 @@ Northwind until one is picked*.
 
 ### With cohorte (76)
 
-*With cohorte* keeps what is global: the bridge switch, the three rules, and the four posts (CP1 plan, PR
-link, acceptance note, rejection reason). The stage map moves to *Account settings*, so it loses its
-*Also posts* column. The preselected map that has not been saved yet keeps today's **Save stage map**
-line, per account `(+)`.
+*With cohorte* keeps what is global: the bridge switch and the three rules (*To Do counts as validated*, *Offer
+Through cohorte first*, the CP4 proposal). The stage table moves to *Account settings*, one per account (FR-52,
+FR-53), with its *Also posts* column and its switches. *Post the CP1 plan* is therefore a switch on the row
+*framing · building · checkpoint*, no longer a global line. `(+)` A table never saved keeps today's **Save stage
+map** line, per account.
 
 ## New task › From a ticket (77)
 
@@ -211,21 +228,21 @@ line, per account `(+)`.
   top while its tickets scroll. It is a heading for screen readers (`Orbit, Acme, 2 tickets`) and is not
   a stop for the arrow keys.
 - **One project in scope: no section head** (77a), as today. The project switcher still decides the scope.
-- Sections load on their own. A slow or failing one never hides, blocks or reorders the others.
+- The modal asks once per account, in parallel (FR-41), so the sections of one account arrive together. A slow or failing one never hides, blocks or reorders the others.
 
 | Section state | Count | Line | Action |
 |---|---|---|---|
 | Tickets | `2` | the rows | — |
 | Loading | `…` | skeleton row after 300ms | — |
-| Empty | `0` | *No tickets match this query.* | **Edit query** |
+| Empty | `0` | *No tickets match this query.* | **Edit in Settings** |
 | Token refused | `—` | *Jira refused the token saved for Acme support.* (red) | **Reconnect** |
 | Site unreachable | `—` | *Couldn't reach northwind.atlassian.net.* (red) | **Retry** |
-| Query refused | `—` | *Jira refused this query: <message>* (red) | **Edit query** |
-| Disconnected `(+)` | `—` | *Acme support is not connected.* | **Reconnect** |
-| More than 50 `(+)` | `50+` | after the rows: *Showing the first 50 — narrow the query in Settings* | **Edit query** |
+| Query refused | `—` | *Jira refused this query: <message>* (red) | **Edit in Settings** |
+| Disconnected `(+)` | `—` | *Acme support is disconnected.* | **Reconnect** |
+| More than 50 `(+)` | `50+` | after the rows: *Showing the first 50 — narrow the query in Settings* | **Edit in Settings** |
 
-- **Retry** reloads the sections of that site only. **Reconnect** opens Settings › Jira with that account's
-  form open; **Edit query** opens it with that project's editor open. Blank task works in every state.
+- **Retry** reloads that section only (FR-42). **Reconnect** opens Settings › Jira with that account's form open;
+  **Edit in Settings** opens it with that project's editor open. Blank task works in every state.
 - With one account, errors do not name it: *Jira refused the saved token.* `(+)`
 - With one project in scope, the same lines show without a head `(+)`.
 - The filter hides sections with no matching ticket but keeps the ones in error. No match anywhere: *No
@@ -238,15 +255,19 @@ line, per account `(+)`.
 ## Ticket tab, Hand back, roster (78, 79)
 
 - **Ticket tab**: the account line (`Acme` + site) sits right under the key, and the line under **Hand
-  back** ends with *Posts to Jira as Antoine G. (Acme).*
+  back** ends with *Posts to Jira as Antoine G. · Acme.*
 - **Token refused** (78a), **site unreachable** or **disconnected** `(+)`: *FROM JIRA* shows the error, names
   the account and offers **Reconnect Acme** (or **Retry**). Criteria, checks and links are local and stay
   usable. Hand back stays available for the pull request.
 - **Account removed** (78b): the line reads *No account* + the site; the block is neutral, not red, since the
-  user did it. **Add a Jira account** opens the form with the site filled in. Once an account is back, the
-  project must be mapped again: until then, today's *ORB is no longer mapped — Settings › Jira*.
-- **Hand back** (79): *Posted as Antoine G. (Acme)* under the summary, once for all Jira lines, and again on
+  user did it: *No Jira account covers ORB on acme.atlassian.net.* + **Open Settings › Jira**. The project has to
+  be mapped again, through the same account added back or another account of that site. An account of the site
+  that is still there does **not** take over by itself.
+- **Hand back** (79): *Posted as Antoine G. · Acme* under the summary, once for all Jira lines, and again on
   the comment, which is public.
+- **Known before the click** (79b): when the account is disconnected, refused or removed, the Jira lines are off and
+  disabled with the reason, the line under the summary names the account, and **Reconnect Acme** sits beside it.
+  The pull request line works (FR-48).
 - **After a failure** (79a): each failed line starts with the account and says what did not change: *Acme: Jira
   refused the saved token. ORB-412 is still In Progress.* Each keeps its own **Retry**; one **Reconnect
   Acme** covers them all. A comment is never lost. **Another account on the same site is never used
@@ -255,19 +276,15 @@ line, per account `(+)`.
   sites, their second line starts with the account name (78c). The chip's hover title always gives the
   site when there are several accounts `(+)`.
 
-## Assumptions to confirm in MJ-0 (FRAN-93)
+## Choices made here, not in the spec
 
-Its spec did not exist when this was drawn.
+To keep or to overrule in MJ-6, MJ-7 and MJ-8, whose frames these are:
 
-1. The default query is fixed and cannot be edited. A custom query saved today is copied to every existing
-   association as its own query, so nobody's list changes.
-2. `StageMapping.post` (the four *also posts*) is a write switch, so it is global; only `status` is per
-   account. Frame 76 changes if MJ-0 keeps `post` with the stage map.
-3. The bridge switch, *To Do counts as validated*, *Offer Through cohorte first* and the CP4 rule are global.
-4. Account names are unique, ignoring case.
-5. A ticket is read and written by the account of its association. If that account fails, no other one is
-   tried, even on the same site.
-6. The list is fetched per association, so each can load, fail and hit its limit of 50 on its own.
+1. *Turn off* moves to the title line.
+2. Options per account are one section, *Account settings*, with a foldable block per account.
+3. The account line in the roster appears only when the same key comes from two sites (78c).
+4. The actions of an account are one button + `⋯`, rather than five buttons in the row.
+5. *Rename* is hidden with one account, since the name shows nowhere.
 
 ## Constraints
 
