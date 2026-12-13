@@ -3,7 +3,8 @@
 //! is known, and **stays as it is** — tried again at the next start — while it is not.
 //!
 //! Pure, and safe to run at any start: a key with a `/` is already migrated, and a record an older
-//! version wrote in between is merged into the one that is there.
+//! version wrote in between is merged into the one that is there. That version also saves the
+//! migrated records back without their `site`, which it does not know: the key gives it again.
 
 use super::identity::{ticket_uid, TicketIdentity};
 use super::work::{CriterionState, TicketWork};
@@ -27,6 +28,15 @@ pub fn migrate(
 ) -> bool {
     let bare: Vec<String> = map.keys().filter(|k| !k.contains('/')).cloned().collect();
     let mut changed = false;
+    for (uid, work) in map.iter_mut() {
+        let Some((site, _)) = uid.split_once('/') else {
+            continue;
+        };
+        if work.site.as_deref() != Some(site) {
+            work.site = Some(site.to_string());
+            changed = true;
+        }
+    }
     for id in bare {
         let Some(site) = site_of(&id, &map[&id], sessions, old_site) else {
             continue;
@@ -213,6 +223,17 @@ mod tests {
         assert_eq!(m, before);
     }
 
+    /// An older version keeps the keys it finds and drops the field it does not know.
+    #[test]
+    fn a_record_saved_by_an_older_version_gets_its_site_back() {
+        let mut m = map(vec![("acme.atlassian.net/10086", old_record(&["s1"]))]);
+        assert!(migrate(&mut m, &[], Some(OLD)));
+        let w = &m["acme.atlassian.net/10086"];
+        assert_eq!(w.site.as_deref(), Some(A));
+        assert!(w.criteria[0].checked);
+        assert!(!migrate(&mut m, &[], Some(OLD)));
+    }
+
     #[test]
     fn two_sites_mixed_under_one_id_come_apart_by_the_records_key() {
         let sessions = [
@@ -247,7 +268,7 @@ mod tests {
         use JiraWriteKind::{HandBackComment, HandBackTransition, Worklog};
         use WriteOutcome::{Done, Failed};
         let mut there = old_record(&["s2"]);
-        there.site = Some(A.into());
+        there.site = None; // dropped by the older version's save
         there.criteria = vec![crit("b", true), crit("a", false), crit("x", false)];
         there.last_writes = vec![
             write(HandBackTransition, Done, 5),
@@ -281,6 +302,7 @@ mod tests {
                 crit("x", true)
             ]
         );
+        assert_eq!(w.site.as_deref(), Some(A));
         assert_eq!(w.session_ids, ["s1", "s2"]);
         assert_eq!(
             w.last_writes,

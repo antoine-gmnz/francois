@@ -522,6 +522,35 @@ mod tests {
         assert_eq!(field(no_switch), "startTransition");
     }
 
+    /// jira-multi-account FR-17 + FR-18: a work file of the version before, read back through the
+    /// identity the loaded session now has.
+    #[test]
+    fn an_older_work_file_is_found_by_its_sessions_ticket() {
+        use crate::jira::work::{WorkStore, WORK_FILE};
+        let mut s = test_session();
+        s.id = "s1".into();
+        let mut old = ticket("10042");
+        old.site = None;
+        s.ticket = Some(old.fill_site());
+        let engine = test_engine_with(s);
+        let dir = std::env::temp_dir().join(format!("jira-work-{}", uuid()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = json!({ "10042": {
+            "ticketId": "10042", "key": "ORB-412", "sessionIds": ["s1"],
+            "criteria": [{ "text": "a", "checked": true }],
+            "activeMs": 0, "pr": null, "lastWrites": []
+        } });
+        std::fs::write(dir.join(WORK_FILE), file.to_string()).unwrap();
+        let store = WorkStore::default();
+        store
+            .migrate(&dir, &session_tickets(&engine), None)
+            .unwrap();
+        let own = hand_back_ticket(&engine, "s1", &on(SITE, "10042")).unwrap();
+        let work = store.get(&dir, &own.identity());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(work.unwrap().criteria[0].checked);
+    }
+
     #[test]
     fn ticket_sessions_are_matched_on_the_site_and_issue_id_oldest_first() {
         let mut a = test_session();
