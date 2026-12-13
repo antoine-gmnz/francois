@@ -112,6 +112,13 @@
 - 2026-12-10 · data · Link records across tools by an identifier both sides already carry (the Jira key heading the cohorte title/id), never a side table — because a table is state to lose and to sync · jira-cohorte-bridge
 - 2026-12-10 · api · One writer per external record: while cohorte drives a ticket only the stage mirror writes Jira, and the user-facing writes are off for it — because two writers fight · jira-cohorte-bridge
 - 2026-12-10 · security · Third-party text enters a relayed answer only by an explicit user gesture (Quote), attributed and editable, never pre-filled — because the note is the user's validation · refines 2026-12-07 security · jira-cohorte-bridge
+- 2026-12-13 · scope · The agent proposes the order, the core executes it, the user decides: an orchestrator never gets a `cohorte` verb — because a checkpoint only counts if no agent can reach it · extends 2026-12-09 scope · jira-epic-cohorte
+- 2026-12-13 · data · Work cohorte drives is done when its PR is MERGED, and that is final, whatever its phase says later — because a drive cut while closing sends a merged feature back to CP2 · jira-epic-cohorte
+- 2026-12-13 · api · Read a cohorte feature's stage from its PHASE, never from the ticket's status, once a feature exists — because the status stays behind after a merge and returns to `backlog` after an abandon · jira-epic-cohorte
+- 2026-12-13 · api · Run `git fetch origin` before every `cohorte take`, and do not take when it fails — because cohorte branches off whatever `origin/<default>` is on disk and reports nothing · jira-epic-cohorte
+- 2026-12-13 · security · An orchestrator that reads third-party text runs without the user's own permission rules; only the exact `francois` grammar is auto-allowed — because a broad allow rule is an injected instruction's way out · jira-epic-cohorte
+- 2026-12-13 · api · A background GitHub poll is allowed when its answer STARTS work, only while a step waits on it, at most once a minute — because no view needs to be open for a merge to count · refines 2026-09-24 api · jira-epic-cohorte
+- 2026-12-13 · scope · An epic adds two fixed tracker queries (epics, one epic's tickets), still ≤ 50 rows, on open, never on disk — because one JQL cannot list epics · amends 2026-12-10 scope · jira-epic-cohorte
 
 ## Superseded
 

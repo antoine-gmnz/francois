@@ -110,6 +110,11 @@ Mouse only: the controls are plain buttons in the card flow (Tab/Enter/Space rea
 - **FR-13 [front]** Each click is one `cohorte_act` (`runControl`), with the session's id in the panel;
   busy per root+ticket (shared with relays); the inline error under the buttons is `actErrorMessage`.
   No PTY, no confirmation strip.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-9.)* One click can send several: *Stop all*
+  on an epic's fleet sends one `--pause` per drive Francois owns, one at a time per root, with the
+  project's default account. A feature shown as `elsewhere`, not in `autopilot`, or without
+  `controls` gets none, and its card says why. There is no *cancel all*, and *Resume* on the fleet
+  sends no `--resume`.
 - **FR-14** No new notification, no new event type, no new error code.
 
 ## 5. API contract

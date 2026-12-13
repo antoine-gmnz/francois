@@ -55,7 +55,8 @@ the bridge is never imposed.
   - Reading or writing cohorte's state files (decision 2026-12-07: CLI only).
   - A mapping table between Jira keys and cohorte ids, on disk or anywhere.
   - Deciding anything for the user from a Jira status: a status is a signal, never a decision.
-  - Epics through the orchestrator.
+  - ~~Epics through the orchestrator.~~ Now `jira-epic-cohorte` (FRAN-103), built on FR-3, FR-8, FR-9 and
+    FR-9b.
 
 ## 3. User stories / flows
 
@@ -145,6 +146,11 @@ the bridge is never imposed.
   4. `jira_cohorteHost { ticket, root, cohorteId, sessionName }` (FR-9b).
   Then the modal closes on the host session. **No Jira write** happens at filing: the mirror
   (FR-12) moves the Jira status when cohorte's stage changes.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-4.)* For an epic the **core** runs the same
+  steps, in another order and with no window open: 1 for every ticket when the plan is approved, 2
+  still typed by the user in the interface, then 3 and 4 when the ticket's turn comes, after a `git
+  fetch origin`. A ticket already filed is adopted instead of refused. The path of a single ticket,
+  from the modal, is unchanged.
 - **FR-9b Host session ("the lead opens here", 67/68).** cohorte runs the lead and the autopilot
   in its own processes; Francois gives the ticket a **host session** so it has a roster row, a
   header and a Ticket tab like any ticket. `jira_cohorteHost` creates, without a first turn and
@@ -156,6 +162,9 @@ the bridge is never imposed.
   — that is where the lead "opens". A ticket filed by hand in `cohorte ui` gets a host only when
   the user clicks **Add a session to <KEY>** on it. A host is a normal session: the user may talk
   to it (it runs in the main checkout, which the banner says).
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-4.)* A host created for an epic also
+  carries `parentId`, the orchestrator's id. It is created when the ticket is taken, not when it is
+  filed.
 - **FR-9c Host in the roster and header (68).** A host session's roster band follows its
   **cohorte feature**, not its own idle status: a waiting feature (cohorte-native-v4
   `CohorteWaiting.code` ∉ {`none`, `error`}) ⇒ NEEDS YOU with the ask (cohorte-native-v4 FR-35);

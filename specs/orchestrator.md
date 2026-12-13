@@ -103,6 +103,9 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   included (amendment 2026-12-10: the user picks it in the modal and is accountable for it; Figma 64).
   `runtime: 'wsl'` returns `INVALID_INPUT 'an orchestrator cannot run under WSL yet'`. Any
   failure returns `INVALID_INPUT` with `detail: { field }`.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-5.)* An epic orchestrator is created by
+  `jira_epic_start`, with the same checks on what it passes. `orchestrator_create` refuses
+  `config.epic`.
 - **FR-3 Where it runs.** Its `cwd` is a scratch directory the core creates,
   `<appDataDir>/orchestrators/<sessionId>/`, which is empty and outside every repository. Each
   turn gets `--add-dir <root>` for every scope project's root, so it can read code. It has no
@@ -118,6 +121,10 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   covering the goal, the scope (names and roots), the limits, the CLI verbs and the rule
   *propose a plan, wait, report — never edit*. The text lives in the core only, and no IPC
   payload or event carries it. The goal is then sent as the first user turn.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-5.)* For an epic, the block adds the keys
+  and summaries of its tickets and the rule *propose an order, one step per ticket, nothing else*. No
+  other Jira text enters it: the rest is in the first message. `config.goal` is a fixed sentence
+  naming the epic.
 - **FR-5 `francois` auto-allow.** For orchestrator sessions only, the permission control channel
   auto-approves a `Bash` request in exactly two shapes:
   - **(a) a single companion invocation.** The trimmed command's first word is `francois` and
@@ -132,6 +139,10 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   Every other `francois` verb (`ext install`, anything forwarded to the app) and every other
   tool request follows the normal flow. Auto-approved calls appear in the transcript like any
   tool row.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-5.)* The grammar is unchanged, and no
+  `cohorte` command enters it. An **epic** orchestrator also runs without the user's own permission
+  rules, hooks and `defaultMode`, so this grammar is all that is auto-allowed (D8). FR-3's *Bash
+  calls still follow the user's own allow rules* stays true for every other orchestrator.
 
 **The gate (replaces `DenyAllGate`)**
 
@@ -161,11 +172,18 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   `@{`; not `@`; no trailing `.`; and no leading `-`) and be unique within the plan. A failure is
   `INVALID_INPUT` with `detail: { step, field: 'branch' }` — a shape error, not a
   `GateDeniedReason` — and the whole request is refused with nothing parked (§10.8).
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-5.)* A new check, **`ticket`**, runs first:
+  the step's ticket is not in the epic, is excluded or not chosen, is already planned, is missing
+  from an epic's plan, or sits in a plan that has no epic (`detail.why`). `escalation` and `model`
+  skip ticket steps. The branch shape check too: a ticket step has no branch of ours.
 - **FR-8 Resolution.** Each accepted step resolves against `childDefaults`: `model ?? defaults.modelId ??
   project default`, `permissionMode ?? defaults.permissionMode`,
   `worktree ?? defaults.worktree`, `baseRef ?? defaults.baseRef ?? project default branch`, and
   `branch ?? orch/<orchestrator name>/<step name>`. The resolved values are what the
   card shows and what FR-12 creates.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-5.)* A ticket step resolves nothing but its
+  project, taken from the epic. Model, permission mode, worktree, branch and base are cohorte's, and
+  `childDefaults` does not apply.
 - **FR-9 Approval.** With `askBeforeSpawning: true`, the request is parked as
   `awaitingApproval` and the gate emits `plan.update`. With it off, the request goes straight to
   FR-12.
@@ -176,12 +194,18 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   rejects a dangling or forward reference. FR-7's branch shape check runs on the edited plan
   too, and a failure (`INVALID_INPUT { step, field: 'branch' }`) leaves the pending plan
   unchanged. An edited plan re-renders its argv (FR-11).
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-7.)* On a ticket step the user edits the
+  name, the order and `after`, drops it, or adds a takeable ticket of the epic. The `ticket` check
+  runs again on the whole edit.
 - **FR-11 Canonical argv.** The card shows the plan as a `francois` command line. It is rendered
   by the core from the **resolved** request, never echoed from what the agent typed:
   `francois session spawn --parent <name>` followed by the flags whose value is identical across
   all steps (`--worktree`, `--model <m>`, `--permission <p>` or `--accept-edits`,
   `--base-ref <r>`), then `×N` when N > 1. Values that differ per step appear only on the step
   cards.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-5.)* For an epic: `francois session spawn
+  --parent <name> --tickets <KEY>,<KEY>,…`, in plan order. It is a rendering, like `×N`: the CLI has
+  no such flag.
 - **FR-12 Accept.** On approval, or right away when FR-9 doesn't park, the request becomes
   `accepted`. Steps with no unmet `after` start, up to `maxParallel` active steps. The others are
   `queued: true`. A step starts by creating its child through session-engine's own create path,
@@ -197,6 +221,10 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   The task is then sent as its first turn. If creation fails (for example
   `WORKTREE_BRANCH_IN_USE`), that step becomes `failed` with the error, and the other steps are
   unaffected.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-4.)* Accepting an epic's plan files every
+  ticket in cohorte first. A ticket step then starts through the driver (`git fetch origin`, `cohorte
+  take`, host session) and no task is sent. A failed start leaves it **queued with the reason**, not
+  `failed`.
 - **FR-13 Deny.** `orchestrator_decide { decision: 'deny', reason? }` sets the request to
   `denied` with that reason. Nothing is created. The CLI then exits 3 (cli-companion FR-29).
 - **FR-14 Active, done, failed.** A started step is *active* while its child's **first turn**
@@ -204,6 +232,9 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   **done** when that turn settles with the child in `idle` or `done`. It is **failed** when the
   turn settles in `error`, or when the child is removed first. Later turns on the same child, the
   user continuing the conversation, never change the step's state.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-3.)* Session steps only. A ticket step is a
+  projection of its cohorte feature (`jira-epic-cohorte` §4.3): *done* when its PR is merged, and
+  never moved by a turn of its host.
 - **FR-14a End date** *(added 2026-12-12, FRAN-89).* A step that becomes `done` or `failed` is
   dated: `FleetStep.endedAt`, epoch ms, set by the core in the same transition and persisted with
   the fleet. It covers every way a step ends: the first turn settling, a creation that failed, a
@@ -211,23 +242,40 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   the child's session does next, and clearing a failed step (FR-16) keeps it. It is absent on a
   `queued` or `active` step, on a step dropped from the queue, and on a step that ended before
   this field existed: such a fleet loads unchanged, and no date is made up for it.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-3.)* *The date never moves* holds for
+  session steps and for a *done* ticket step. A **failed** ticket step whose feature runs again goes
+  back to `active` and loses its date.
 - **FR-15 Queue.** Whenever a step becomes done, the fleet resumes, or a slot frees up, the core
   starts queued steps in plan order. A step starts only when all of its `after` steps are done,
   fewer than `maxParallel` steps are active, the fleet isn't paused, and the budget isn't
   exhausted. A failed dependency leaves its dependents queued and never auto-drops them.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-3.)* *Active* here means *holds a slot*: a
+  ticket step whose PR is open holds none. A ticket step also needs its CP0, and a cost under the
+  limit when there is one.
 - **FR-16 Start now.** `orchestrator_startNow { orchestratorId, stepKey }` starts a queued step
   and ignores its `after`. It still respects `maxParallel` and the budget. When either is reached
   it returns `ORCH_LIMIT_REACHED`, `detail: { limit: 'parallel' | 'budget' }`, and the step stays
   queued. `orchestrator_dropStep` drops a queued step, or clears a failed one off the fleet
   (§10.11).
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-8.)* On a ticket step, *Start now* also
+  needs the CP0 done (`ORCH_STEP_HELD`). When a dependency is not merged the ticket starts **without
+  it**: the card says so and asks for a second click, and the core refuses the start without
+  `acknowledgeUnmerged`. `limit` gains `cost`.
 - **FR-17 Token budget.** `tokensUsed` is the sum, over every child in the tree, of cumulative
   `RuntimeMetrics.inputTokens + outputTokens`. Cache reads and writes don't count: they would
   swamp a budget the user reads as "work done". A `null` counter counts as 0 and sets
   `tokensPartial: true`. Once the budget is reached, new requests are refused (FR-7 `budget`) and
   queued steps don't start. **Running children are never stopped** by the budget.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-3.)* cohorte reports dollars, not tokens.
+  An epic's fleet has its own optional limit, `limits.costBudgetUsd`, which holds the queue. Its
+  token budget counts the orchestrator's and the hosts' own turns, refuses new plans, and does not
+  hold the queue.
 - **FR-18 Pause / Stop all.** `orchestrator_setPaused` holds or releases the queue, and running
   children continue either way. `orchestrator_stopAll` brakes the orchestrator's turn and every
   busy child's turn through `session-brake`, then pauses the fleet.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-9.)* *Stop all* on an epic also sends
+  `autopilot --pause` to each running drive, when cohorte has it (≥ 4.3), and says which ones it
+  could not pause. *Resume* releases the queue only.
 
 **Children, roster, attention**
 
@@ -242,6 +290,9 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   step, or a child whose turn is live) reads RUNNING between its own turns. When the orchestrator is
   not painted (filtered out, or ARCHIVED), its children stay in their own bands with the `via` line.
   A child whose orchestrator was removed renders as an ordinary top-level row.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-8.)* A host's line reads its cohorte stage,
+  and its state follows the feature. It sits in this tree, not under its ticket (jira-tickets FR-25).
+  A step still queued has a line too, as today.
 - **FR-21 Orchestrator attention.** An orchestrator with a pending plan counts as **needs you**.
   It sits in NEEDS YOU with *Wants to spawn N sessions*, and notifications and audio cues fire
   through the one trigger source (decision 2026-08-17). That source also consumes
@@ -252,6 +303,8 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   *(Amended 2026-12-11, FRAN-71.)* In the roster only, a spent token budget also puts the
   orchestrator in NEEDS YOU while a step is active or queued (*Budget reached — new spawns paused*).
   The app-wide badge, the notification and its cue still follow the pending plan alone.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-8.)* An epic orchestrator also needs you
+  while a ticket could start but for its CP0: *N tickets wait for your yes*.
 - **FR-22 Approvals come to you.** A child's approvals and questions use permission-guardrails and
   session-questions unchanged. The Fleet card and the roster row offer the same inline
   **Allow / Deny** as any NEEDS YOU row. The modal shows this toggle **on and locked**, and no
@@ -274,9 +327,14 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
 - **FR-24 Restart.** A fleet with queued steps loads **paused**, and nothing auto-starts after a
   restart. Active steps whose child's turn didn't survive the restart become `failed`, with
   `endedAt` = the time of that load: nothing recorded when the turn died.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-3.)* Session steps only. An active ticket
+  step is never failed at load: cohorte kept working. The fleet still loads paused when something is
+  queued.
 - **FR-25 Removing.** Removing an orchestrator drops its queued steps and denies its pending
   request. Its children are kept, with `parentId` left dangling (FR-20). Removing a child fails
   its step (FR-14).
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-4.)* Removing the host of a ticket step
+  does not fail the step: cohorte goes on without it.
 - **FR-26 Header & pane.** For an orchestrator the session header shows the *Orchestrator* tag,
   the pill (FR-21), and **Pause fleet / Resume** plus **Stop all** in place of `Stop`. The
   SESSION tab renders Conductor + Fleet (§8), and the right-hand session panel defaults to
@@ -286,6 +344,8 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   config field is editable after creation. The orchestrator's own `permissionMode`, `allowGit`
   and `responseMode` are also fixed: its run chip and its settings sheet show them read-only,
   and `session_updateSettings` on an orchestrator rejects those keys with `INVALID_INPUT`.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-9.)* `costBudgetUsd` is a fourth limit, for
+  an epic only. Absent means no limit.
 - **FR-28 Project filter.** An orchestrator has no `projectId`. It is listed under every
   project in its marker's `scope` and under *All projects*. A child is filtered by its own
   `projectId`, like any session.

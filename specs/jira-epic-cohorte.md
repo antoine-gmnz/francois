@@ -2,7 +2,7 @@
 id: jira-epic-cohorte
 feature_id: jira-epic-cohorte
 title: Jira epic × cohorte — run every ticket of an epic, in the order the orchestrator proposes
-status: draft
+status: frozen
 migrations: true
 branch: feat/jira-epic-cohorte
 created: 2026-12-13
@@ -21,7 +21,8 @@ design_files:
 
 > From Jira FRAN-104 (EP-0) for epic FRAN-103. Study, live probe and fixtures:
 > `specs/research/jira-epic-cohorte.md` (§11 is the probe, §12 the decisions). Every FR names the
-> EP-n ticket that builds it (§11 here). §10 holds what Antoine decided.
+> EP-n ticket that builds it (§11 here). §10 holds what Antoine decided. **Frozen 2026-12-13** by
+> Antoine, with the limit below written down.
 >
 > **Known limit of the probe.** The merge detection this spec rests on was observed on cohorte 4.2.0
 > and 4.3.0 with an *adopted* feature. The full path from CP0 to the PR was not run, because it is
@@ -615,7 +616,7 @@ Order: (EP-2 ∥ EP-3) → EP-4 → EP-5 → (EP-7 ∥ EP-8 ∥ EP-9) → EP-6 �
 | `jira-tickets` | §2, FR-16, FR-25, FR-39 |
 | `jira-cohorte-bridge` | §2, FR-9, FR-9b |
 | `cli-companion` | FR-19, FR-22 |
-| `orchestrator` | FR-4, 7, 8, 10, 11, 12, 14, 14a, 15, 16, 17, 18, 20, 24; also 5, 21, 25, 27 |
+| `orchestrator` | FR-4, 7, 8, 10, 11, 12, 14, 14a, 15, 16, 17, 18, 20, 24; also 2, 5, 21, 25, 27 |
 | `cohorte-native-v4` | FR-9, FR-11, §5 (`pullRequest`) |
 | `cohorte-drive-control` | FR-13 (Stop all) |
 
