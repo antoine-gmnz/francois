@@ -196,7 +196,7 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   unchanged. An edited plan re-renders its argv (FR-11).
   *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-7.)* On a ticket step the user edits the
   name, the order and `after`, drops it, or adds a takeable ticket of the epic. The `ticket` check
-  runs again on the whole edit.
+  runs again on the whole edit. An edited plan holds 1 to 32 steps, like a submitted one.
 - **FR-11 Canonical argv.** The card shows the plan as a `francois` command line. It is rendered
   by the core from the **resolved** request, never echoed from what the agent typed:
   `francois session spawn --parent <name>` followed by the flags whose value is identical across

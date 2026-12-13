@@ -309,7 +309,8 @@ from a GUI app it can be the WSL one (*not verified*).
 ### 11.3 A drive killed while `closing` (*observed*)
 
 The feature goes **back to `cp2`** (*cohorte ui restarted while this feature was running — continue to
-resume*) although its PR is merged. In 4.2.0 the next status poll is enough, and Francois polls every
+resume*) although it was merged. The features killed here had been adopted from a spec marked `merged`,
+so `feature.pr` was `null`; that a real PR keeps `state: MERGED` at `cp2` is *checked*, not observed. In 4.2.0 the next status poll is enough, and Francois polls every
 3 s; in 4.3.0 the status stays `closing` until the next driving verb. A reboot, or a permission asked
 during `learn` (*checked*, `park()`), has the same effect. ⇒ **`done` is final, and a merged PR means
 done whatever the phase says.** What *Continue* does on such a CP2 is *not verified*.
@@ -328,8 +329,8 @@ done whatever the phase says.** What *Continue* does on such a CP2 is *not verif
 
 `src-tauri/src/cohorte/fixtures/v4.2.0/` and `v4.3.0/`, scrubbed of paths, pids and the repository name:
 `status-pr-open`, `autopilot-pr-still-open`, `autopilot-pr-merged`, `status-closing-learn`,
-`status-closing-acceptance-note`, `status-acceptance-note-failed`, `status-merged-drive-killed`,
-`status-merged-back-to-cp2`, `take-no-lead`, `ticket-list-merged-epic`; and for 4.3.0
+`status-closing-acceptance-note`, `status-acceptance-note-failed`, `status-closing-drive-killed` and
+`status-closing-back-to-cp2` (adopted as merged, `pr: null`), `take-no-lead`, `ticket-list-merged-epic`; and for 4.3.0
 `watch-pr-merged.ndjson`, the `watch --json` stream of a merge.
 
 ### 11.6 Not verified
@@ -341,6 +342,7 @@ done whatever the phase says.** What *Continue* does on such a CP2 is *not verif
 | `acceptance` with its note, then `done` | `cohorte accept <id> ok`, then `yes` |
 | `abandoned` in real, and the ticket going back to `backlog` (*checked*, and in the older stand-in fixture) | `cohorte checkpoint <id> abandon`, then `yes`, then `--status --json` |
 | A `take` right after Francois's own `git fetch origin` | Merge a PR on GitHub, `git fetch origin`, `take <id> --no-lead`, compare the new branch with `origin/main` |
+| A merged **PR** still reading `state: MERGED` after its feature went back to CP2 | Merge a PR on GitHub, `autopilot <id> --detach`, kill the drive during `learn`, then any driving verb and `--status --json` |
 | *Continue* on a merged feature sent back to CP2 | Kill the drive during `learn`, then `cohorte checkpoint <id> continue --note "…"` |
 
 `phase: failed` was not met either; it is *checked* only (a worktree that cannot be created).

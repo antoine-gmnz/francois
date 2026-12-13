@@ -145,7 +145,7 @@ observed in the probe, read in cohorte's code.
 | # | cohorte says | Step | Holds a slot | Probe |
 |---|---|---|---|---|
 | 1 | the step is already `done` | `done` | no | — |
-| 2 | `feature.pr.state` is `MERGED`, whatever the phase | **`done`** | no | observed; a drive killed while closing puts a merged feature back at `cp2` |
+| 2 | `feature.pr.state` is `MERGED`, whatever the phase | **`done`** | no | observed at `closing` and `acceptance`; at `cp2` † (see below) |
 | 3 | phase `closing` · `acceptance` · `done` † | **`done`** | no | observed, except `done` |
 | 4 | phase `provisioning` † · `framing` · `cp1` † · `freezing` † · `autopilot` † · `cp2` · `cp3` † · `shipping` † | `active` | **yes** | `framing` and `cp2` observed |
 | 5 | phase `pr` · `merging` † | `active` | no | `pr` observed |
@@ -159,6 +159,9 @@ observed in the probe, read in cohorte's code.
 - **The phase decides, never the ticket's status, once there is a feature.** Observed: the status stays
   `pr` after the merge when the acceptance note fails. Read in the code: abandoning puts it back to
   `backlog`. So a ticket in `backlog` is **never** *startable* by itself: row 8 must hold too (FR-19).
+- **Why row 2 exists.** Observed: a drive killed while `closing` sends the feature back to `cp2`. The probe's
+  feature had been adopted as already merged, so its `pr` was `null`. That a real merged PR keeps
+  `state: MERGED` through this is read in the code (cohorte saves it before it closes), not observed.
 - Row 6's date test is what lets an epic pick up a ticket that was abandoned *before* the plan.
 - `CohortePhase` in the contract also lists `building` and `checkpoint`, which cohorte never writes as a
   phase: they fall on row 7.
@@ -460,6 +463,7 @@ interface FleetStep { /* … */ cohorte?: {
 } }
 interface FleetMeters { /* … */ costUsd?: number; costBudgetUsd?: number } // costUsd present iff an epic
 interface StepInput { /* … */ acknowledgeUnmerged?: boolean }             // startNow only, FR-43
+interface EditPlanInput { steps: Omit<PlanStep, 'projectName' | 'modelLabel'>[] } // 1..32 (was 16)
 type GateDeniedReason = /* … */ | 'ticket';  // detail.why: 'noEpic'|'missing'|'notInEpic'|'excluded'|'planned'
 type OrchestratorErrorCode = /* … */ | 'ORCH_STEP_HELD'; // detail: { hold: TicketHold | 'unmergedDependency' }
 // ORCH_LIMIT_REACHED: detail.limit gains 'cost'
@@ -511,6 +515,7 @@ No new event: fleet changes ride `fleet.update`. Checkpoints keep `cohorte_act` 
 | Orchestrator removed | Queued steps are dropped. Filed tickets, features and hosts stay and go on as plain cohorte tickets |
 | App quit | cohorte's detached drives go on. Nothing starts and no merge is seen until Francois is back |
 | Jira unreachable after filing | No effect on the epic; the mirror retries on its own (bridge §7) |
+| A drive cut while closing, before Francois ever saw the merge, on a feature with no PR (adopted as merged) | It reads `cp2`: the step is active and holds a slot until the user answers that CP2 |
 | 4.2.0 polled while a drive is dead | Its own status read sends the feature to CP2. Active steps show CP2; done ones stay done |
 
 ### 7.1 With multi-Jira (FRAN-92, not started)
@@ -551,7 +556,7 @@ merged, red failed.
 - [ ] Both queries carry their fixed clauses and the 50-row cap; an invalid key never reaches a JQL string; no write is reachable from `epic.rs`. (FR-1, FR-2, FR-5) — EP-2
 - [ ] Each exclusion shows with its reason; a ticket already filed stays takeable. (FR-4) — EP-2
 - [ ] Every row of §4.3 has a test, from the fixtures where there is one, the unknown phase included. (FR-7) — EP-3
-- [ ] `status-merged-back-to-cp2` never moves a done step; a merged PR at `cp2` projects to done. (FR-8, row 2) — EP-3
+- [ ] `status-closing-back-to-cp2` never moves a done step (FR-8, row 1). A merged PR at `cp2` projects to done (row 2): no real document shows it, so it needs a `*.synthetic.json`. — EP-3
 - [ ] Three open PRs let a fourth ticket start; a dependent stays queued until the merge. (FR-10, FR-11) — EP-3
 - [ ] Reloading a fleet with two running tickets fails nothing. Existing session-step tests pass unchanged. (FR-6, FR-14) — EP-3
 - [ ] Cost reached: nothing starts, *Start now* included, and running drives go on. (FR-13) — EP-3, EP-9
