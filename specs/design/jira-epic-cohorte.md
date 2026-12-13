@@ -156,7 +156,8 @@ As 60c, with these differences:
 
 Head: what it wants beside the name, then the checkpoint on its own line. **Open** leads to the
 ticket's session and the cohorte view, where *Reject…*, *Reframe…* and *Abandon…* are. The card keeps
-only the answers that move the ticket on (decided by the user, 2026-12-13).
+only the answers that move the ticket on (decided by the user, 2026-12-13). At CP0 the ticket has no
+session yet: **Open** goes to cohorte's Tickets list, on that ticket.
 
 | Case | Wants | Line | Body | Answers |
 |---|---|---|---|---|
@@ -240,7 +241,7 @@ Container widths of the fleet's content (`fleet-body`), as in 60c.
 | Needs-you head | What it wants goes **under** the name (60c does it under 400px: these words are longer) | The clock drops *waiting*: `9h` |
 | CP1 | **Read the plan** and **Open the spec** on their own line | Same |
 | Note | Full width, its rule wraps | Same |
-| Strip of confirmation | Command under the title, field and **Cancel** on one line | **Cancel** under the field |
+| Confirmation strip | Command under the title, field and **Cancel** on one line | **Cancel** under the field |
 | Answers | One line, the strongest at the right | Same; they wrap rather than shrink |
 
 A name may end in an ellipsis. A clock, a figure or a button never does. Below 840px of window the
@@ -261,12 +262,13 @@ Left to the designer by the user, and made:
 4. **74** — no button on the roster's cohorte row, which now leads with the key; **Limits**, the × of
    the queued card and *confirm by typing yes*; *checks green* removed; no cost bar without a limit.
 
-Proposed for 73 and **not retained**, so the frame still shows the old text:
+Proposed for 73 and **not retained**. What to build:
 
-- *1 starts now, 4 wait for a merge.* Nothing starts before the CP0 `yes`.
-- The composer chip reads `plan` (also in 74 and 74d). `specs/design/orchestrator.md` already says
-  that the app shows the real mode, `default`.
-- The roster of 73 is the one from before the live roster.
+- *1 starts now, 4 wait for a merge.* stays: the user kept it. Open point for FRAN-111: nothing
+  starts before the CP0 `yes`, so the sentence is true only once 73b is done.
+- The composer chip reads `plan` in 73, 74 and 74d. Build what the app does: the real mode, `default`
+  (`specs/design/orchestrator.md`).
+- 73 shows the roster from before the live roster. Build the live roster, as in 74.
 
 ## Not drawn
 
@@ -281,6 +283,8 @@ Proposed for 73 and **not retained**, so the frame still shows the old text:
 - New texts of this brief are proposals until the spec freezes. Those that exist in the code
   (`cardHeading`, `noteRule`, `TerminalAnswer`, `ConfirmStrip`, *Held: …*, *Won't start on its own: …*)
   are reused, not copied.
+- The compact `WaitingCard` draws every action of `cardActions` today. In the fleet it must leave out
+  *Reject…*, *Reframe…* and *Abandon…*; the cohorte view and the session panel keep them.
 - Copy in English. Font weight 600 at most. Everything is reachable by keyboard: `⌘⏎` is the modal's
   primary action, Escape closes an open strip before anything else.
 - Ids of the cohorte ticket appear only in a command or in cohorte's own words. Elsewhere the Jira key
