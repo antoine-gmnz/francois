@@ -3,6 +3,7 @@
 // state is decided in ticket-checkpoints.ts; this is DOM assembly. Read-only: nothing here writes
 // Jira or runs cohorte.
 
+import type { ReactNode } from 'react';
 import type { SessionMeta } from '../../../contract/common';
 import { useJiraStore } from '../../lib/jiraStore';
 import { refUid } from '../../lib/ticket-uid';
@@ -21,11 +22,12 @@ export interface TicketCheckpointsProps {
   summary: string;
   jiraCriteria: readonly string[];
   onRefresh: () => void;
-  /** Why the last Jira read failed (`refreshErrorLine`), or null. */
-  stale: string | null;
+  /** jira-multi-account FR-48: whose ticket it is, and what is wrong with Jira for it. */
+  account: ReactNode;
+  problem: ReactNode;
 }
 
-export default function TicketCheckpoints({ ticket, linked, summary, jiraCriteria, onRefresh, stale }: TicketCheckpointsProps): JSX.Element {
+export default function TicketCheckpoints({ ticket, linked, summary, jiraCriteria, onRefresh, account, problem }: TicketCheckpointsProps): JSX.Element {
   const settings = useJiraStore((s) => s.cohorte);
   const cp4 = useJiraStore((s) => s.cp4[refUid(ticket)]);
   const v = checkpointsView({ key: ticket.key, cohorte: linked, settings, cp4, jiraCriteria });
@@ -46,9 +48,10 @@ export default function TicketCheckpoints({ ticket, linked, summary, jiraCriteri
             <Icon name="external" size={12} />
           </a>
         </div>
+        {account}
         <div className="ticket-tab__summary">{summary}</div>
         {v.others && <div className="ticket-tab__note">{v.others}</div>}
-        {stale && <div className="ticket-tab__stale">{stale}</div>}
+        {problem}
       </div>
 
       <div className="ticket-cp">

@@ -23,6 +23,8 @@
 //!  * `connection` — one connection at run time: its client, probe, gates and cache (its FR-5).
 //!  * `named_client` — a connection's client: `RestClient`, its errors naming the account (its FR-9).
 //!  * `connections` — all of them, and connect / disconnect / remove / rename (its FR-3–FR-8).
+//!  * `route`      — a ticket → the account that reads and writes it, read again for each write
+//!    (jira-multi-account FR-24, FR-46).
 //!  * `tickets`    — one ticket's detail over any client, and the per-verb gates (FR-5, FR-17).
 //!  * `list`       — the ticket list in groups, one query per mapping, and its cache; `list_gate`
 //!    bounds it per connection (jira-multi-account FR-29–FR-34).
@@ -74,6 +76,7 @@ pub mod mirror;
 mod named_client;
 pub mod report;
 mod rest;
+mod route;
 mod settings;
 mod settings_file;
 mod settings_model;

@@ -765,23 +765,13 @@ mod tests {
     /// its connection — a ticket mapped with B is not mapped there, even on A's own site.
     #[test]
     fn unconverted_paths_see_the_first_connection() {
-        use crate::jira::{writes, WriteReason};
         let s = setup();
         let (a, _, settings) = mapped_both(&s);
         let first = s.all.first(s.path()).unwrap();
         assert_eq!(first.id(), a.id);
-        let own = settings.for_connection(&first.id()).for_ticket(A, Some(A));
+        let own = settings.for_connection(&first.id());
         assert_eq!(own.mapped_keys(), vec!["ORB"]);
         assert_eq!(own.start_status.as_deref(), Some("En cours"));
-        let seen = s.sites.requests();
-        let target = writes::Target {
-            issue_id: "1",
-            issue_key: "WEB-1",
-        };
-        let client = first.service.client.as_ref();
-        let r = writes::start_transition(client, &own, &target, true, 1);
-        assert_eq!(r.reason, Some(WriteReason::NotMapped));
-        assert_eq!(s.sites.requests(), seen);
     }
 
     /// jira-multi-account FR-26: *Turn off* is for every connection, and no re-probe follows.

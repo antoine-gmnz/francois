@@ -7,17 +7,17 @@
 
 use super::brief::{self, BriefParts};
 use super::client::{Issue, JiraClient};
-use super::identity::covers;
 use super::list::ListCache;
 use super::list_gate::ListGate;
+use super::route::{not_mapped, Routes};
 use super::{
-    criteria, is_issue_key, project_of, status, ConnectionSettings, DetailTransitions, JiraComment,
-    JiraStatus, JiraTicketDetail, JiraTicketSummary, COMMENTS_MAX,
+    criteria, is_issue_key, project_of, status, DetailTransitions, JiraComment, JiraStatus,
+    JiraTicketDetail, JiraTicketSummary, COMMENTS_MAX,
 };
 use crate::ipc::{AppError, ErrorCode};
 use serde_json::json;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 // ---------- bounds (FR-5) ----------
 
@@ -84,15 +84,10 @@ pub fn summary_of(
 
 // ---------- detail ----------
 
-/// `site` is the one `client` reads, `asked` the ticket's: a ticket of another site is *not
-/// mapped*, with no request (jira-multi-account FR-15).
-pub fn get(
-    client: &dyn JiraClient,
-    site: &str,
-    settings: &ConnectionSettings,
-    asked: &str,
-    key: &str,
-) -> Result<JiraTicketDetail, AppError> {
+/// The ticket `key` of `site`, read with the account it is mapped with (jira-multi-account FR-46):
+/// its client, its criteria source, its statuses. On no account it is *not mapped*, with no
+/// request.
+pub fn get(routes: &Routes, site: &str, key: &str) -> Result<JiraTicketDetail, AppError> {
     if !is_issue_key(key) {
         return Err(AppError::with_detail(
             ErrorCode::InvalidInput,
@@ -100,29 +95,26 @@ pub fn get(
             json!({ "field": "key" }),
         ));
     }
-    if !settings.enabled {
+    if !routes.settings().enabled {
         return Err(not_enabled());
     }
-    let mapping = settings
-        .project_for(project_of(key))
-        .filter(|_| covers(site, Some(asked)));
-    let requested = mapping.ok_or_else(|| {
-        AppError::with_detail(
-            ErrorCode::JiraProjectNotMapped,
-            "This Jira project is not mapped in Settings › Jira.",
-            json!({ "projectKey": project_of(key), "site": asked }),
-        )
-    })?;
+    let none = || not_mapped(Some(site), project_of(key));
+    let route = routes.of_ticket(Some(site), key).ok_or_else(none)?;
+    let client = route.client.as_ref();
     let issue = client.issue(key)?;
     let moved_to = (issue.key != key).then(|| issue.key.clone());
-    // A moved ticket keeps the requested mapping when its new project is unmapped; its writes
-    // are refused on that ground (§7 *moved*) by `writes.rs`, which gates on the live issue's
-    // project, and the Hand back dialog disables them from `movedTo`.
-    let project_id = settings
-        .project_for(&issue.project_key)
-        .unwrap_or(requested)
-        .project_id
-        .clone();
+    // A moved ticket is mapped where it lives now — with another account of the site, maybe, whose
+    // statuses its writes will use (FR-47). It keeps the requested mapping when its new project is
+    // unmapped; its writes are refused on that ground (§7 *moved*) by `writes.rs`, which gates on
+    // the live issue's project, and the Hand back dialog disables them from `movedTo`.
+    let moved = routes.find(Some(site), &issue.project_key);
+    let project_of_issue = issue.project_key.as_str();
+    let settings = moved.as_ref().map_or(&route.settings, |r| &r.settings);
+    let mapping = settings
+        .project_for(project_of_issue)
+        .or_else(|| route.settings.project_for(project_of(key)))
+        .ok_or_else(none)?;
+    let project_id = mapping.project_id.clone();
     let comments: Vec<JiraComment> = client
         .comments(&issue.id, COMMENTS_MAX)?
         .into_iter()
@@ -148,7 +140,7 @@ pub fn get(
             offered.as_deref(),
         ),
     };
-    let source = settings.criteria_source.clone();
+    let source = route.settings.criteria_source.clone();
     let criteria = criteria::extract_criteria(&issue, &source);
     let brief_description = criteria::description_without_criteria(&issue, &source);
     let brief = brief::compose(&BriefParts {
@@ -160,7 +152,7 @@ pub fn get(
         comments: &comments,
     });
     Ok(JiraTicketDetail {
-        summary: summary_of(&issue, site, &settings.connection_id, &project_id),
+        summary: summary_of(&issue, site, &route.connection.id, &project_id),
         reporter: issue.reporter.clone(),
         created_at: issue
             .created_at
@@ -177,9 +169,7 @@ pub fn get(
 
 /// What each connection holds: its client, one gate per verb kind, and its lists' gate and cache.
 pub struct Service {
-    pub client: Box<dyn JiraClient>,
-    /// The site `client` reads; empty without a connection.
-    site: String,
+    pub client: Arc<dyn JiraClient>,
     get_gate: Gate,
     /// Settings › Jira's two reads (JI-3, `settings.rs`), one gate per verb kind (FR-5).
     pub(super) projects_gate: Gate,
@@ -189,10 +179,9 @@ pub struct Service {
 }
 
 impl Service {
-    pub fn new(client: Box<dyn JiraClient>, site: &str) -> Self {
+    pub fn new(client: Arc<dyn JiraClient>) -> Self {
         Service {
             client,
-            site: site.to_string(),
             get_gate: Gate::default(),
             projects_gate: Gate::default(),
             statuses_gate: Gate::default(),
@@ -201,14 +190,14 @@ impl Service {
         }
     }
 
+    /// [`get`], one at a time for this account. `routes` must lead the ticket here.
     pub fn get(
         &self,
-        settings: &ConnectionSettings,
+        routes: &Routes,
         site: &str,
         key: &str,
     ) -> Result<JiraTicketDetail, AppError> {
-        self.get_gate
-            .run(|| get(self.client.as_ref(), &self.site, settings, site, key))
+        self.get_gate.run(|| get(routes, site, key))
     }
 }
 
@@ -217,8 +206,10 @@ mod tests {
     use super::*;
     use crate::jira::client::fake::FakeClient;
     use crate::jira::client::{Comment, Status, Transition};
+    use crate::jira::testutil::{mapped, saved};
     use crate::jira::{
-        CriteriaSource, JiraProjectMapping, PreviewReason, StatusCategory, TicketIdentity,
+        CriteriaSource, JiraConnectionOptions, JiraSettings, PreviewReason, StatusCategory,
+        TicketIdentity,
     };
     use serde_json::{json, Map, Value};
     use std::collections::HashMap;
@@ -226,19 +217,31 @@ mod tests {
 
     const SITE: &str = "acme.atlassian.net";
 
-    fn mapping(key: &str, project: &str) -> JiraProjectMapping {
-        JiraProjectMapping {
-            jira_project_key: key.into(),
-            project_id: project.into(),
-            ..JiraProjectMapping::default()
+    /// These projects, mapped with the account `a`.
+    fn settings(maps: &[(&str, &str)]) -> JiraSettings {
+        JiraSettings {
+            mappings: maps.iter().map(|(k, p)| mapped("a", k, p)).collect(),
+            connections: vec![JiraConnectionOptions {
+                connection_id: "a".into(),
+                ..JiraConnectionOptions::default()
+            }],
+            ..JiraSettings::default()
         }
     }
 
-    fn settings(maps: &[(&str, &str)]) -> ConnectionSettings {
-        ConnectionSettings {
-            mappings: maps.iter().map(|(k, p)| mapping(k, p)).collect(),
-            ..ConnectionSettings::default()
-        }
+    /// The account `a`, on `site`, over the fake.
+    fn on(fake: &Arc<FakeClient>, site: &str, s: &JiraSettings) -> Routes {
+        Routes::with_clients(s.clone(), vec![(saved("a", site), Arc::new(fake.clone()))])
+    }
+
+    fn get(
+        fake: &Arc<FakeClient>,
+        site: &str,
+        s: &JiraSettings,
+        asked: &str,
+        key: &str,
+    ) -> Result<JiraTicketDetail, AppError> {
+        super::get(&on(fake, site, s), asked, key)
     }
 
     fn issue(id: &str, key: &str, description: Value) -> Issue {
@@ -265,7 +268,7 @@ mod tests {
 
     #[test]
     fn disabled_means_no_call() {
-        let fake = FakeClient::default();
+        let fake = Arc::new(FakeClient::default());
         let mut s = settings(&[("ORB", "orbit")]);
         s.enabled = false;
         assert_eq!(
@@ -305,7 +308,7 @@ mod tests {
 
     #[test]
     fn get_composes_criteria_comments_and_brief() {
-        let fake = detail_fake(json!(DESC));
+        let fake = Arc::new(detail_fake(json!(DESC)));
         let d = get(&fake, SITE, &settings(&[("ORB", "orbit")]), SITE, "ORB-412").unwrap();
         assert_eq!(
             d.criteria,
@@ -351,9 +354,10 @@ mod tests {
         let mut map = HashMap::new();
         map.insert("10042".to_string(), vec![t("To Do"), t("In Progress")]);
         fake.transitions = Some(map);
+        let fake = Arc::new(fake);
         let mut s = settings(&[("ORB", "orbit")]);
-        s.start_status = Some("In Progress".into());
-        s.hand_back_status = Some("In Review".into());
+        s.connections[0].start_status = Some("In Progress".into());
+        s.connections[0].hand_back_status = Some("In Review".into());
         let d = get(&fake, SITE, &s, SITE, "ORB-412").unwrap();
         assert!(d.transitions.start.available);
         assert_eq!(d.transitions.start.from, "To Do");
@@ -365,7 +369,7 @@ mod tests {
 
     #[test]
     fn an_unmapped_project_is_refused_before_any_call() {
-        let fake = detail_fake(Value::Null);
+        let fake = Arc::new(detail_fake(Value::Null));
         let e = get(&fake, SITE, &settings(&[("DOC", "docs")]), SITE, "ORB-412").unwrap_err();
         assert_eq!(e.code, ErrorCode::JiraProjectNotMapped);
         assert_eq!(
@@ -389,36 +393,25 @@ mod tests {
     fn a_new_ref_takes_the_connections_site() {
         let mut fake = detail_fake(Value::Null);
         fake.issues.get_mut("ORB-412").unwrap().url = "https://elsewhere.example.com/x".into();
-        let svc = Service::new(Box::new(fake), SITE);
-        let d = svc
-            .get(&settings(&[("ORB", "orbit")]), SITE, "ORB-412")
-            .unwrap();
+        let s = settings(&[("ORB", "orbit")]);
+        let d = get(&Arc::new(fake), SITE, &s, SITE, "ORB-412").unwrap();
         assert_eq!(d.summary.site, SITE);
     }
 
     /// jira-multi-account FR-13: the account that reads a ticket is no part of its identity.
     #[test]
     fn two_accounts_of_one_site_see_one_ticket() {
-        use crate::jira::connection::Connection;
-        use crate::jira::credentials::SavedConnection;
-        use crate::jira::testutil::{Sites, Tmp};
+        use crate::jira::testutil::Tmp;
         use crate::jira::work::WorkStore;
-        let account = |email: &str| {
-            let saved = SavedConnection {
-                id: email.into(),
-                label: email.into(),
-                site: SITE.into(),
-                email: email.into(),
-                token_saved_at: None,
-            };
-            Connection::new(Arc::new(Sites::default()), saved, None)
-        };
         let (dir, store) = (Tmp::new(), WorkStore::default());
         let s = settings(&[("ORB", "orbit")]);
         let mut seen = Vec::new();
         for email in ["me@example.com", "other@example.com"] {
-            let svc = Service::new(Box::new(detail_fake(json!(DESC))), &account(email).site());
-            let d = svc.get(&s, SITE, "ORB-412").unwrap();
+            let mut account = saved("a", SITE);
+            account.email = email.into();
+            let fake = Arc::new(detail_fake(json!(DESC)));
+            let routes = Routes::with_clients(s.clone(), vec![(account, fake)]);
+            let d = super::get(&routes, SITE, "ORB-412").unwrap();
             let ticket = TicketIdentity::new(Some(&d.summary.site), &d.summary.id);
             let of = email.to_string();
             store
@@ -435,7 +428,7 @@ mod tests {
 
     #[test]
     fn a_ticket_of_another_site_is_not_mapped_and_makes_no_request() {
-        let fake = detail_fake(Value::Null);
+        let fake = Arc::new(detail_fake(Value::Null));
         let s = settings(&[("ORB", "orbit")]);
         for (connected, asked) in [(SITE, "client-b.atlassian.net"), (SITE, ""), ("", "")] {
             let e = get(&fake, connected, &s, asked, "ORB-412").unwrap_err();
@@ -451,10 +444,10 @@ mod tests {
     #[test]
     fn jira_unreachable_or_signed_out_on_detail_is_a_typed_error() {
         for code in [ErrorCode::JiraUnreachable, ErrorCode::JiraNotConnected] {
-            let fake = FakeClient {
+            let fake = Arc::new(FakeClient {
                 issue_error: Some(AppError::new(code, "x")),
                 ..FakeClient::default()
-            };
+            });
             let e = get(&fake, SITE, &settings(&[("ORB", "o")]), SITE, "ORB-412").unwrap_err();
             assert_eq!(e.code, code);
             assert_eq!(fake.calls(), vec!["issue ORB-412"], "nothing else is tried");
@@ -463,7 +456,7 @@ mod tests {
 
     #[test]
     fn a_deleted_ticket_is_not_found() {
-        let fake = FakeClient::default();
+        let fake = Arc::new(FakeClient::default());
         let e = get(&fake, SITE, &settings(&[("ORB", "o")]), SITE, "ORB-999").unwrap_err();
         assert_eq!(e.code, ErrorCode::JiraTicketNotFound);
     }
@@ -473,6 +466,7 @@ mod tests {
         let mut fake = detail_fake(Value::Null);
         let moved = issue("10042", "NEW-9", Value::Null);
         fake.issues.insert("ORB-412".into(), moved);
+        let fake = Arc::new(fake);
         let d = get(&fake, SITE, &settings(&[("ORB", "orbit")]), SITE, "ORB-412").unwrap();
         assert_eq!(d.moved_to.as_deref(), Some("NEW-9"));
         assert_eq!(d.summary.project_id, "orbit", "the new project is unmapped");
@@ -492,6 +486,7 @@ mod tests {
         let mut fake = FakeClient::default();
         fake.issues
             .insert("A_1-7".into(), issue("77", "A_1-7", Value::Null));
+        let fake = Arc::new(fake);
         let d = get(&fake, SITE, &settings(&[("A_1", "a1")]), SITE, "A_1-7").unwrap();
         assert_eq!(d.summary.key, "A_1-7");
         assert!(d.brief.starts_with("Jira A_1-7 · "));
@@ -505,8 +500,9 @@ mod tests {
             .unwrap()
             .fields
             .insert("customfield_10042".into(), json!(["from the field"]));
+        let fake = Arc::new(fake);
         let mut s = settings(&[("ORB", "o")]);
-        s.criteria_source = CriteriaSource::Field {
+        s.connections[0].criteria_source = CriteriaSource::Field {
             field_id: "customfield_10042".into(),
         };
         let d = get(&fake, SITE, &s, SITE, "ORB-412").unwrap();

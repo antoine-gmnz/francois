@@ -27,6 +27,9 @@ import { IconButton } from '../../ui/IconButton';
 import { SidePanelBody, SidePanelFooter, SidePanelLabel } from '../../ui/SidePanel';
 import { useSessionPull } from '../github/useSessionPull';
 import { requestHandBack } from './hand-back-request';
+import { accountOfError, footLine } from './ticket-account';
+import { AccountLine, AccountProblemLine } from './TicketAccountLine';
+import { useTicketAccount } from './useTicketAccount';
 import { TicketKey } from './TicketKey';
 import { requestTicketTask } from './ticket-task-request';
 import { openFeature } from '../cohorte/actions';
@@ -43,7 +46,6 @@ import {
   noCriteriaLine,
   proposalLine,
   pullRequestLine,
-  refreshErrorLine,
   reportNotice,
   UNKNOWN_SITE_LINE,
 } from './ticket-tab';
@@ -93,11 +95,21 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
     void refresh();
   }, [refresh]);
 
+  // jira-multi-account FR-48: the ticket's account — and, once it is back, the read it had refused.
+  const account = useTicketAccount(ticket, read.state === 'ok' ? read.detail.movedTo : undefined);
+  const usable = account.connection?.state === 'connected' ? account.connection.id : null;
+  useEffect(() => {
+    if (usable && read.state === 'error') void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per account that comes back
+  }, [usable]);
+
   if (!ticket) return null;
   const detail = read.state === 'ok' ? read.detail : null;
   const linked = linkedSessions(sessions, ticket, session.id);
   const suggested = handBackSuggested(work);
-  const staleLine = (e: AppError) => (site ? refreshErrorLine(e, ticket.key) : UNKNOWN_SITE_LINE);
+  const problem = accountOfError(account, read.state === 'error' ? read.error : null, ticket.key);
+  const accountLine = <AccountLine account={account} />;
+  const problemLine = problem && <AccountProblemLine problem={problem} onRetry={() => void refresh()} />;
 
   const setCriterion = async (index: number, checked: boolean) => {
     setPending(index);
@@ -142,7 +154,8 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
             summary={detail?.summary ?? ticket.summary}
             jiraCriteria={work?.criteria.length ? work.criteria.map((c) => c.text) : (detail?.criteria ?? [])}
             onRefresh={() => void refresh()}
-            stale={read.state === 'error' ? staleLine(read.error) : null}
+            account={accountLine}
+            problem={problemLine}
           />
         ) : (
           <>
@@ -158,9 +171,10 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
                   <Icon name="external" size={12} />
                 </a>
               </div>
+              {accountLine}
               {detail?.movedTo && <div className="ticket-tab__note">Moved to {detail.movedTo}</div>}
               <div className="ticket-tab__summary">{detail?.summary ?? ticket.summary}</div>
-              {read.state === 'error' && <div className="ticket-tab__stale">{staleLine(read.error)}</div>}
+              {problemLine}
             </div>
 
             <SidePanelLabel count={criteriaCounter(work)}>Acceptance criteria</SidePanelLabel>
@@ -231,7 +245,7 @@ export default function TicketSection({ session }: SessionPanelSectionProps): JS
           <Button variant={suggested ? 'primary' : 'secondary'} onClick={handBack}>
             Hand back {ticket.key}…
           </Button>
-          <span className="ticket-tab__foot">Suggested once every criterion is ticked.</span>
+          <span className="ticket-tab__foot">{footLine(account)}</span>
         </SidePanelFooter>
       )}
     </>

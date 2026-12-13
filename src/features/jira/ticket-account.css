@@ -1,0 +1,28 @@
+/* jira-multi-account FR-48 — the account of a ticket (Figma 78 `467:56852`, 79 `467:57478`). An
+   account is told by its name, never by a colour. Tokens only; both themes. */
+
+.ticket-account {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.ticket-account__name {
+  color: var(--text-secondary);
+  font: var(--type-small);
+}
+.ticket-account__site {
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+}
+.ticket-account__problem {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.ticket-account__problem::before {
+  content: '⚠';
+}

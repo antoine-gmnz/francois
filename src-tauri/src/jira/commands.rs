@@ -5,10 +5,9 @@
 //! `IpcResult` (§Conventions); Jira being unreachable or signed out is a typed error and nothing
 //! else in the app is affected.
 //!
-//! jira-multi-account FR-25: a path that does not choose its connection yet sees the **first** one
-//! only — its client, its mappings, its options — through [`first_account`], its one way to a
-//! connection. MJ-8 (ticket, start, hand back) and MJ-9 (cohorte) each remove their own calls; the
-//! last one deletes it.
+//! A ticket is read and written with the account it is mapped with, found by [`routes`]
+//! (jira-multi-account FR-46). FR-25: a path that does not choose its connection yet — cohorte's,
+//! until MJ-9 — sees the **first** one only, through [`first_account`].
 
 use super::connection::{now_ms, should_reprobe, Connection};
 use super::connection_commands::{
@@ -16,6 +15,7 @@ use super::connection_commands::{
 };
 use super::connections::Connections;
 use super::list::{self, ListInput};
+use super::route::Routes;
 use super::work::{ProposalInput, TicketWork, WorkStore};
 use super::work_migration::SessionTicket;
 use super::ReportFailedReason;
@@ -80,6 +80,26 @@ fn first_account(app: &AppHandle) -> Result<(Arc<Connection>, ConnectionSettings
     Ok((conn, settings))
 }
 
+/// The way from a ticket to its account, as the settings and the connections are now.
+fn routes(app: &AppHandle) -> Result<Routes, AppError> {
+    Ok(Routes::new(settings(app)?, &all(app)?))
+}
+
+/// FR-6, for a write: the account its error names is asked again who it is.
+fn after_write(app: &AppHandle, results: &[super::JiraWriteResult]) {
+    let mut asked = Vec::new();
+    for e in results.iter().filter_map(|r| r.error.as_ref()) {
+        let id = e.detail.as_ref().and_then(|d| d["connectionId"].as_str());
+        let Some(id) = id.filter(|id| !asked.contains(id)) else {
+            continue;
+        };
+        asked.push(id);
+        if let Ok(conn) = find(app, id) {
+            after::<()>(app, &conn, &Err(e.clone()));
+        }
+    }
+}
+
 fn emit_work(app: &AppHandle, work: TicketWork) {
     let _ = app.emit(EVENT_CHANNEL, JiraEvent::WorkUpdate { work });
 }
@@ -131,19 +151,26 @@ pub fn jira_get(
     site: String,
     key: String,
 ) -> IpcResult<JiraTicketDetail> {
-    let (conn, s) = match first_account(&app) {
-        Ok(a) => a,
-        Err(e) => return e.into(),
+    let run = || {
+        let routes = routes(&app)?;
+        let key = key.trim();
+        // No account: `get` says why, with no request.
+        let Some(route) = routes.of_ticket(Some(&site), key) else {
+            return super::tickets::get(&routes, &site, key);
+        };
+        let conn = find(&app, &route.connection.id)?;
+        let result = conn
+            .service
+            .get(&routes, &site, key)
+            .map_err(|e| match e.code {
+                // What Jira sent lacks a field the detail needs: this account's answer too (FR-9).
+                ErrorCode::JiraOutputInvalid => conn.named(e),
+                _ => e,
+            });
+        after(&app, &conn, &result);
+        result
     };
-    let result = conn
-        .service
-        .get(&s, &site, key.trim())
-        .map_err(|e| match e.code {
-            // What Jira sent lacks a field the detail needs: this account's answer too (FR-9).
-            ErrorCode::JiraOutputInvalid => conn.named(e),
-            _ => e,
-        });
-    after(&app, &conn, &result);
+    let result = run();
     // FR-26: Jira's current criteria re-align a recorded ticket's checks (by text). This is the
     // only way the criteria reach the record — `jira_start` makes no Jira call (FR-18).
     if let (Ok(detail), Ok(dir)) = (&result, data_dir(&app)) {
@@ -334,47 +361,36 @@ pub fn jira_cohorte_draft(
 
 /// JI-4 (FRAN-31): the saved settings (orphans swept) for `jira_start`, which lives on the
 /// session side (`session::commands::ticket`) so `jira` never names `session`. As they apply to
-/// a ticket of `site`: nothing is mapped on another site than the connection's
-/// (jira-multi-account FR-15).
+/// the ticket `key` of `site`: those of its account, with nothing mapped when it has none
+/// (jira-multi-account FR-46).
 pub fn settings_for_ticket(
     app: &AppHandle,
     site: Option<&str>,
+    key: &str,
 ) -> Result<ConnectionSettings, AppError> {
-    let (conn, settings) = first_account(app)?;
-    Ok(settings.for_ticket(&conn.site(), site))
+    Ok(routes(app)?.settings_for(site, key))
 }
 
-/// FR-18 step 3 / FR-31: the start write, through the app's one client (`writes.rs`).
+/// FR-18 step 3 / FR-31: the start write, with the ticket's account (`writes.rs`).
 ///
 /// jira-cohorte-bridge FR-10: a ticket cohorte drives gets `skipped / cohorte` instead.
 pub fn start_write(app: &AppHandle, ticket: &TicketRef, ticked: bool) -> super::JiraWriteResult {
-    // Asked again: the connection may not be the one the start was validated with.
-    let (conn, settings) = match first_account(app) {
-        Ok(a) => a,
+    // Asked again: the account may be gone since the start was validated.
+    let routes = match routes(app) {
+        Ok(r) => r,
         Err(e) => return super::writes::start_failed(e, now_ms()),
     };
-    let settings = settings.for_ticket(&conn.site(), ticket.site.as_deref());
     if ticked {
+        let settings = routes.settings_for(ticket.site.as_deref(), &ticket.key);
         match super::bridge::driven_by_cohorte(app, &settings, &ticket.key) {
             Ok(Some(_)) => return super::writes::start_skipped_for_cohorte(now_ms()),
             Ok(None) => {}
             Err(e) => return super::writes::start_failed(e, now_ms()),
         }
     }
-    let target = super::writes::Target {
-        issue_id: &ticket.id,
-        issue_key: &ticket.key,
-    };
-    let r = super::writes::start_transition(
-        conn.service.client.as_ref(),
-        &settings,
-        &target,
-        ticked,
-        now_ms(),
-    );
-    if let Some(e) = &r.error {
-        after::<()>(app, &conn, &Err(e.clone()));
-    }
+    let target = super::writes::Target::of(ticket);
+    let r = super::writes::start_transition(&routes, &target, ticked, now_ms());
+    after_write(app, std::slice::from_ref(&r));
     r
 }
 
@@ -500,7 +516,7 @@ pub fn report_arrived(
     emit_work(app, work);
 }
 
-/// FR-36 lines 2–4 (JI-8): the hand-back writes, through the app's one client (`writes.rs`).
+/// FR-36 lines 2–4 (JI-8): the hand-back writes, with the ticket's account (`writes.rs`).
 /// Validated first — a bad line is `INVALID_INPUT { field }` and nothing is written.
 pub fn hand_back_writes(
     app: &AppHandle,
@@ -508,8 +524,7 @@ pub fn hand_back_writes(
     lines: &super::writes::HandBackLines,
 ) -> Result<Vec<super::JiraWriteResult>, AppError> {
     super::writes::validate(lines)?;
-    let (conn, settings) = first_account(app)?;
-    let settings = settings.for_ticket(&conn.site(), ticket.site.as_deref());
+    let settings = routes(app)?.settings_for(ticket.site.as_deref(), &ticket.key);
     // jira-cohorte-bridge FR-10: while cohorte drives the ticket, Francois's own hand-back writes
     // are off (the mirror, JI-10, is its only Jira writer).
     if super::bridge::driven_by_cohorte(app, &settings, &ticket.key)?.is_some() {
@@ -518,20 +533,9 @@ pub fn hand_back_writes(
             now_ms(),
         ));
     }
-    let target = super::writes::Target {
-        issue_id: &ticket.id,
-        issue_key: &ticket.key,
-    };
-    let out = super::writes::hand_back(
-        conn.service.client.as_ref(),
-        &settings,
-        &target,
-        lines,
-        now_ms(),
-    );
-    if let Some(e) = out.iter().find_map(|r| r.error.as_ref()) {
-        after::<()>(app, &conn, &Err(e.clone()));
-    }
+    let target = super::writes::Target::of(ticket);
+    let out = super::writes::hand_back(&|| routes(app), &target, lines, now_ms());
+    after_write(app, &out);
     // FR-20: the results join the ticket's record (`lastWrites`), which the roster's
     // *Handed back* line reads.
     if let Ok((state, dir)) = work_store(app) {

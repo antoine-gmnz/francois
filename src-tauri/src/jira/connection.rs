@@ -135,7 +135,6 @@ impl Connection {
         if slot.get().is_none() {
             live.record(Err(signed_out())); // nothing to ask Jira
         }
-        let site = live.saved.site.clone();
         let live = Arc::new(Mutex::new(live));
         let client = NamedClient {
             inner: RestClient::new(Box::new(http), slot.clone()),
@@ -145,7 +144,7 @@ impl Connection {
             }),
         };
         Connection {
-            service: Service::new(Box::new(client), &site),
+            service: Service::new(Arc::new(client)),
             live,
             slot,
             probing: Mutex::new(()),

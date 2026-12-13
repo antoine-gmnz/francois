@@ -16,6 +16,7 @@ import type {
   JiraWriteKind,
   JiraWriteResult,
 } from '../../../contract/jira-tickets';
+import { accountBlocks, type TicketAccount } from './ticket-account';
 
 export type HandBackLineId = 'pr' | 'transition' | 'comment' | 'worklog';
 export const LINE_ORDER: readonly HandBackLineId[] = ['pr', 'transition', 'comment', 'worklog'];
@@ -62,6 +63,8 @@ export function handBackPlan(
   detail: (Pick<JiraTicketDetail, 'transitions'> & Partial<Pick<JiraTicketDetail, 'movedTo'>>) | null,
   existingPr: KnownPr | null,
   detailError: string | null = null,
+  /** The ticket's account (jira-multi-account FR-48). Without one, the key alone is checked. */
+  account: TicketAccount | null = null,
 ): HandBackPlan {
   // A closed, unmerged PR does not count: the line opens a new one.
   if (existingPr?.state === 'closed') existingPr = null;
@@ -77,13 +80,15 @@ export function handBackPlan(
   }
   // §7 *moved*: the writes target the issue id, so the project that counts is where it lives now.
   const project = projectOf(detail?.movedTo ?? key);
+  const mapped = account?.connection ? true : settings.mappings.some((m) => m.jiraProjectKey === project);
   const blocked =
+    (account && accountBlocks(account)) ??
     // The core answers for the ticket's site too, which a key alone does not say.
-    detailError === 'JIRA_PROJECT_NOT_MAPPED' || !settings.mappings.some((m) => m.jiraProjectKey === project)
+    (!mapped || detailError === 'JIRA_PROJECT_NOT_MAPPED'
       ? `${project} is no longer mapped — Settings › Jira`
       : detailError === 'JIRA_TICKET_NOT_FOUND'
         ? `${key} no longer exists in Jira (or you lost access)`
-        : null;
+        : null);
   const line = (on: boolean, defaultOn: boolean): LinePlan =>
     !on ? hidden : blocked ? { shown: true, disabled: true, defaultOn: false, note: blocked } : { shown: true, disabled: false, defaultOn, note: null };
 
@@ -249,7 +254,16 @@ const KIND_LINE: Record<JiraWriteKind, HandBackLineId | null> = {
   mirrorComment: null,
 };
 
-function reasonText(w: JiraWriteResult, to: string, key: string): string {
+export interface OutcomeContext {
+  to: string;
+  key: string;
+  /** The status before the click, when it was read. */
+  from?: string;
+  /** What to say of a ticket no account covers (jira-multi-account FR-48). */
+  unmapped?: string | null;
+}
+
+function reasonText(w: JiraWriteResult, { to, key, unmapped }: OutcomeContext): string {
   switch (w.reason) {
     case 'notInWorkflow':
       return `${projectOf(key)} has no "${to}" — skipped`;
@@ -258,7 +272,7 @@ function reasonText(w: JiraWriteResult, to: string, key: string): string {
     case 'disabled':
       return 'Turned off in Settings › Jira';
     case 'notMapped':
-      return `${projectOf(key)} is no longer mapped — Settings › Jira`;
+      return unmapped ?? `${projectOf(key)} is no longer mapped — Settings › Jira`;
     case 'noStatus':
       return 'No status picked in Settings › Jira';
     default:
@@ -270,15 +284,20 @@ function reasonText(w: JiraWriteResult, to: string, key: string): string {
 export function outcomesOf(
   input: JiraHandBackInput,
   res: Result<JiraHandBackData> | null,
-  ctx: { to: string; key: string },
+  ctx: OutcomeContext,
 ): Partial<Record<HandBackLineId, LineOutcome>> {
   const sent: HandBackLineId[] = [];
   if (input.transition) sent.push('transition');
   if (input.comment) sent.push('comment');
   if (input.worklog) sent.push('worklog');
   const out: Partial<Record<HandBackLineId, LineOutcome>> = {};
-  const fail = (error: AppError | undefined): LineOutcome => ({ outcome: 'failed', text: error?.message ?? 'Jira did not answer.' });
-  for (const id of sent) out[id] = fail(res && !res.ok ? res.error : undefined);
+  const fail = (error: AppError | undefined, id: HandBackLineId): LineOutcome => {
+    const text = error?.message ?? 'Jira did not answer.';
+    // Jira refused the account, so nothing moved — which a timeout could not say.
+    const still = id === 'transition' && error?.code === 'JIRA_NOT_CONNECTED' && ctx.from ? ` ${ctx.key} is still ${ctx.from}.` : '';
+    return { outcome: 'failed', text: text + still };
+  };
+  for (const id of sent) out[id] = fail(res && !res.ok ? res.error : undefined, id);
   if (res?.ok) {
     for (const w of res.data.writes) {
       const id = KIND_LINE[w.kind];
@@ -287,8 +306,8 @@ export function outcomesOf(
         w.outcome === 'done'
           ? { outcome: 'done', text: null }
           : w.outcome === 'skipped'
-            ? { outcome: 'skipped', text: reasonText(w, ctx.to, ctx.key) }
-            : fail(w.error);
+            ? { outcome: 'skipped', text: reasonText(w, ctx) }
+            : fail(w.error, id);
     }
   }
   // Only a comment Jira accepted was posted.

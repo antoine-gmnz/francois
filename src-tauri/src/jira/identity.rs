@@ -6,7 +6,6 @@
 //! (the frontend's twin is `src/lib/ticket-uid.ts`, tested on the same vectors).
 
 use super::credentials::normalize_site;
-use super::ConnectionSettings;
 use serde::{Deserialize, Serialize};
 
 /// FR-13: `<site>/<id>`, or the bare `<id>` when the site is unknown. A site holds no `/` and an
@@ -77,30 +76,9 @@ fn host_of(url: &str) -> Option<String> {
     normalize_site(host).ok().filter(|_| host.contains('.'))
 }
 
-/// FR-15: whether the connection on `connection_site` is the one for a ticket of `ticket_site`.
-/// Never for a ticket whose site is unknown, nor without a connection (an empty site).
-pub fn covers(connection_site: &str, ticket_site: Option<&str>) -> bool {
-    !connection_site.is_empty() && ticket_site == Some(connection_site)
-}
-
-impl ConnectionSettings {
-    /// FR-15 / FR-25, for the paths that use the first connection whatever the ticket: its settings
-    /// as they apply to a ticket of `ticket_site`. On another site nothing is mapped, so every
-    /// path that reads or writes ends on *not mapped* before any request.
-    pub fn for_ticket(mut self, connection_site: &str, ticket_site: Option<&str>) -> Self {
-        if !covers(connection_site, ticket_site) {
-            self.mappings.clear();
-        }
-        self
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::jira::client::fake::FakeClient;
-    use crate::jira::writes::{hand_back, start_transition, HandBackLines, Target};
-    use crate::jira::{JiraProjectMapping, WriteOutcome, WriteReason};
     use serde_json::json;
 
     fn old_ref(url: &str) -> TicketRef {
@@ -179,70 +157,5 @@ mod tests {
             serde_json::to_value(old.identity()).unwrap(),
             json!({"ticketId":"10086"})
         );
-    }
-
-    const A: &str = "acme.atlassian.net";
-    const B: &str = "client-b.atlassian.net";
-
-    /// `ORB` mapped, every write on and its status picked.
-    fn settings() -> ConnectionSettings {
-        let mut s = ConnectionSettings {
-            mappings: vec![JiraProjectMapping {
-                jira_project_key: "ORB".into(),
-                project_id: "p".into(),
-                ..JiraProjectMapping::default()
-            }],
-            ..ConnectionSettings::default()
-        };
-        s.start_status = Some("In Progress".into());
-        s.hand_back_status = Some("In Review".into());
-        s.writes.worklog = true;
-        s
-    }
-
-    /// FR-14 / FR-15: neither a ticket without a site nor one of another site reaches the
-    /// connection's Jira — each write is `skipped / notMapped`, with no request.
-    #[test]
-    fn a_ref_without_site_makes_no_request() {
-        let client = FakeClient::default();
-        let target = Target {
-            issue_id: "10086",
-            issue_key: "ORB-1",
-        };
-        let lines = HandBackLines {
-            transition: true,
-            comment: Some("Fixed.".into()),
-            worklog_seconds: Some(60),
-        };
-        for ticket_site in [None, Some(B)] {
-            let s = settings().for_ticket(A, ticket_site);
-            let mut out = hand_back(&client, &s, &target, &lines, 1);
-            out.push(start_transition(&client, &s, &target, true, 1));
-            assert_eq!(out.len(), 4);
-            for r in out {
-                assert_eq!(r.outcome, WriteOutcome::Skipped, "{r:?}");
-                assert_eq!(r.reason, Some(WriteReason::NotMapped), "{r:?}");
-            }
-        }
-        assert!(client.calls().is_empty(), "{:?}", client.calls());
-        // The same writes for this connection's own ticket do go out.
-        let s = settings().for_ticket(A, Some(A));
-        hand_back(&client, &s, &target, &lines, 1);
-        assert!(!client.calls().is_empty());
-    }
-
-    #[test]
-    fn nothing_is_mapped_for_a_ticket_of_another_site() {
-        let (a, b) = (A, B);
-        let mapped = |connection: &str, ticket: Option<&str>| {
-            let s = settings().for_ticket(connection, ticket);
-            s.project_for("ORB").is_some()
-        };
-        assert!(mapped(a, Some(a)));
-        assert!(!mapped(a, Some(b)));
-        assert!(!mapped(a, None));
-        // No connection at all.
-        assert!(!mapped("", Some("")));
-        assert!(!mapped("", None));
     }
 }
