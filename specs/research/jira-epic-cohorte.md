@@ -2,13 +2,15 @@
 
 Feasibility study for feature `jira-epic-cohorte`. Read against `origin/main` at `90b315e`
 (v0.103.2) and the published `cohorte` 4.2.0 and 4.3.0 packages. Nothing was built and no epic was
-run: what is marked *checked* was read in code or queried on the FRAN Jira site, the rest is design.
+run: what is marked *checked* was read in code or queried on the FRAN Jira site, *observed* was seen in
+the live probe of §11 (FRAN-104), the rest is design. §8's decisions are settled in §12.
 Mock-ups: Figma 72–74 (§9), pending validation.
 
 ## 1. Verdict
 
-**Feasible, with no blocker found in the code.** One assumption must be proven live before the
-spec freezes: that a merge reliably unlocks the next ticket (§4.1, §4.2, probe in EP-0). The three halves ship today: the Jira client and the cohorte bridge
+**Feasible, with no blocker found in the code.** The one assumption that had to be proven live, that a
+merge made on GitHub reliably unlocks the next ticket (§4.1, §4.2), **is confirmed on 4.2.0 and 4.3.0**
+(§11), with one correction: *merged* must be final (§11.3). The three halves ship today: the Jira client and the cohorte bridge
 (`jira-tickets`, `jira-cohorte-bridge`), the fleet (`orchestrator`), the checkpoint cards
 (`cohorte-native-v4`). Both Jira specs list "an epic through the orchestrator" as *later*.
 
@@ -60,7 +62,7 @@ last state.
 | no feature: not filed · status `validate` (CP0 waits) · `backlog` | `queued` | no |
 | phase `provisioning` · `framing` · `cp1` · `freezing` · `autopilot` · `cp2` · `cp3` · `shipping` | `active` | **yes** |
 | phase `pr` (open, waits on you or CI) · `merging` | `active` | no |
-| phase `closing` · `acceptance` · `done` | **`done`** | no |
+| phase `closing` · `acceptance` · `done`, **or a merged PR whatever the phase** (§11.3) | **`done`**, final | no |
 | phase `failed` · `abandoned` · status `rejected` | `failed` | no |
 
 - **Done means merged, not accepted.** CP4 may take days and does not change the code. Read it from
@@ -77,14 +79,15 @@ last state.
 
 ## 4. Findings that shape the build
 
-1. **cohorte may start from a stale `main`** (*checked*, 4.3.0). Without an isolation script, `take`
+1. **cohorte may start from a stale `main`** (*observed*, both versions, §11.2). Without an isolation script, `take`
    runs `git worktree add` off `origin/<default>` and never fetches: after a merge, the next ticket
    would miss the very dependency it waited for. With the script (`new-feature.sh`), it fetches but
-   ignores a failure (`|| true`). ⇒ Francois runs `git fetch origin <default>` right before each
-   `take`, in both cases. If it fails, the step stays queued with the reason.
+   ignores a failure (`|| true`). ⇒ Francois runs `git fetch origin` right before each
+   `take`, in both cases. (All branches: the default branch cohorte uses is named in `PIPELINE.md`,
+   which Francois does not parse.) If it fails, the step stays queued with the reason.
 2. **A PR merged on GitHub is invisible to cohorte 4.x** unless `cohorte ui` runs: only it polls PRs
-   (*checked*, `pollPRs`). The step would stay at `pr` and block its dependents. But
-   `cohorte autopilot <id>` on a feature at `pr` checks it once and closes it (*checked*, `checkPR`).
+   (*observed*, §11.1). The step would stay at `pr` and block its dependents. But
+   `cohorte autopilot <id> --detach` on a feature at `pr` checks it once and closes it (*observed*).
    ⇒ For a step at `pr`, Francois watches the PR state through `gh` and sends that already-relayed
    verb when it reads *merged*.
 3. **The natural code path is forbidden.** The queue lives in `session/`, and `cohorte/` already
@@ -204,7 +207,7 @@ paused. A lead that is framing can't be paused on either version.
 6. **Multi-Jira (FRAN-92).** The fleet persists `TicketRef`s, and MJ-3 (FRAN-96) changes their
    identity. Build after MJ-3 to avoid migrating fleets; the Epics tab after MJ-5 (FRAN-98).
 
-**To settle at the freeze** (recommendation first):
+**To settle at the freeze** (recommendation first; answers in §12):
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -254,3 +257,96 @@ Jira epic **FRAN-103**.
 
 Order: (EP-0 ∥ EP-1) → (EP-2 ∥ EP-3) → EP-4 → EP-5 → (EP-7 ∥ EP-8 ∥ EP-9) → EP-6 → EP-11. EP-10 is
 independent. EP-6 opens the entry point, and every push to `main` ships, so it goes last.
+
+## 11. Live probe (FRAN-104, 2026-12-13)
+
+Windows 11, Claude Code 2.1.345, `cohorte` 4.2.0 (global install) and 4.3.0 (local copy), a one-file
+project in a private throw-away GitHub repository, `cohorte ui` closed throughout.
+
+**Both versions share one state per machine**: `cohorte.projects.json`, `cohorte-ui/` (tickets,
+features, runs, drives, leases) and the installed `commands/` all live in
+`$CLAUDE_CONFIG_DIR`, else `~/.claude`. Each version therefore ran on its own temporary
+`CLAUDE_CONFIG_DIR`. Two consequences for Francois:
+
+- what cohorte knows about a ticket depends on the **account** a command runs with;
+- every verb that is not a read goes over **all** the registered projects and sends any feature it
+  finds interrupted to CP2 (`recover()`). In 4.2.0 even `autopilot --status` and `ticket list` do.
+
+**Cost: $0.** The two config dirs were never signed in to Claude, so no paid pipeline ran. The features
+that reached `pr` were **adopted**: branch, PR and a spec marked `shipped` were written by hand, then
+`cohorte adopt`. They never went through CP0, CP1 or CP3. The user agreed to that shortcut.
+
+### 11.1 A merge made on GitHub (*observed*, same on 4.2.0 and 4.3.0)
+
+| Step | `phase` | ticket `status` | `feature.pr.state` | `rest` |
+|---|---|---|---|---|
+| `adopt`, PR open | `pr` | `pr` | `OPEN` | `pr`, exit 0 |
+| `autopilot <id> --detach`, PR still open | `pr` | `pr` | `OPEN` | exit 0, `detached: null`, about 2 s, no run started |
+| PR merged on GitHub, nothing run | **`pr`** | `pr` | **`OPEN`** | `pr` |
+| `autopilot <id> --detach` | **`closing`** in under 4 s | `pr` | `MERGED` | `closing`, exit 0 after about 2 s |
+| its `learn` run ends | `closing` | `pr` | `MERGED` | `closing` |
+| its acceptance run fails | `acceptance` | **`pr`** | `MERGED` | `acceptance` |
+
+- **The hypothesis holds.** Nothing notices the merge until a driving verb runs; then one command closes
+  the feature. The command is safe to send while the PR is still open.
+- After the merge cohorte starts **three more runs**: `learn`, `acceptance`, `reconcile`. They cost
+  money, so a step's cost keeps rising after it is done.
+- **The ticket's status cannot be trusted after a merge.** When the acceptance note fails it stays `pr`
+  while the phase says `acceptance`, and CP4 is then refused (*checked*: `accept` wants the ticket in
+  `acceptance`).
+
+### 11.2 The base of `take` after a remote merge (*observed*, same on 4.2.0 and 4.3.0)
+
+| | Base of the new worktree |
+|---|---|
+| No isolation script | the **stale** local `origin/main`: the merge is missing, exit 0, no warning |
+| With `scripts/new-feature.sh` | the merge commit: the script fetched |
+| With the script, remote unreachable | the **stale** `origin/main`, exit 0, no warning |
+
+On Windows the script runs through whichever `bash` comes first on `PATH`. The probe had Git Bash first;
+from a GUI app it can be the WSL one (*not verified*).
+
+### 11.3 A drive killed while `closing` (*observed*)
+
+The feature goes **back to `cp2`** (*cohorte ui restarted while this feature was running — continue to
+resume*) although its PR is merged. In 4.2.0 the next status poll is enough, and Francois polls every
+3 s; in 4.3.0 the status stays `closing` until the next driving verb. A reboot, or a permission asked
+during `learn` (*checked*, `park()`), has the same effect. ⇒ **`done` is final, and a merged PR means
+done whatever the phase says.** What *Continue* does on such a CP2 is *not verified*.
+
+### 11.4 Other facts met on the way
+
+- `feature.pr` is an **object** `{ number, url, state, checks }` (*observed*). Francois reads it as a
+  string (`documents.rs`, `s(v, "pr")`), so `CohorteFeature.pr` is always `null` today: no PR link on the
+  CP3 card, no PR state to project from. The ticket's own `pr` is the string `"#2"`.
+- A `yes` sent through a pipe to CP0 is refused: exit 5, nothing moves. (Sent by mistake during the
+  probe, against its own rules, on a throw-away ticket.)
+- CP0 for 7 tickets, one typed `yes` each, took the user about **15 s**.
+- `cohorte metrics` takes `--days=N`; `--days N` is refused by 4.3.0 (*observed*).
+
+### 11.5 Fixtures
+
+`src-tauri/src/cohorte/fixtures/v4.2.0/` and `v4.3.0/`, scrubbed of paths, pids and the repository name:
+`status-pr-open`, `autopilot-pr-still-open`, `autopilot-pr-merged`, `status-closing-learn`,
+`status-closing-acceptance-note`, `status-acceptance-note-failed`, `status-merged-drive-killed`,
+`status-merged-back-to-cp2`, `take-no-lead`, `ticket-list-merged-epic`; and for 4.3.0
+`watch-pr-merged.ndjson`, the `watch --json` stream of a merge.
+
+### 11.6 Not verified
+
+| What | How to check it by hand |
+|---|---|
+| The full path on one feature, CP0 → PR, with its real cost: phases `provisioning`, `cp1`, `freezing`, `autopilot`, `cp2`, `cp3`, `shipping` | In a cohorte project: `ticket create --status validate`, `ticket move <id> backlog` (type `yes`), `take <id> --detach`, then each checkpoint at a terminal; run `autopilot <id> --status --json` in a loop and keep one document per change. EP-11 does it on a real epic |
+| `merging` then `closing`, after `cohorte merge <id>` | Same feature, at `pr`: type `cohorte merge <id>` and `yes` |
+| `acceptance` with its note, then `done` | `cohorte accept <id> ok`, then `yes` |
+| `abandoned` in real, and the ticket going back to `backlog` (*checked*, and in the older stand-in fixture) | `cohorte checkpoint <id> abandon`, then `yes`, then `--status --json` |
+| A `take` right after Francois's own `git fetch origin` | Merge a PR on GitHub, `git fetch origin`, `take <id> --no-lead`, compare the new branch with `origin/main` |
+| *Continue* on a merged feature sent back to CP2 | Kill the drive during `learn`, then `cohorte checkpoint <id> continue --note "…"` |
+
+`phase: failed` was not met either; it is *checked* only (a worktree that cannot be created).
+
+## 12. Decisions (Antoine, 2026-12-13)
+
+D1 to D7 follow the recommendations of §8, with D1 corrected by §11.3: **done = PR merged, and final**.
+D8, from FRAN-109: an **epic orchestrator ignores the user's own permission rules** and auto-allows the
+`francois` commands only. They are written as rules in `specs/jira-epic-cohorte.md`.
