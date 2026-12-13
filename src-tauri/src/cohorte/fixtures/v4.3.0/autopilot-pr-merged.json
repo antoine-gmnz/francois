@@ -1,0 +1,57 @@
+{
+  "schema": "cohorte.detached/1",
+  "detached": {
+    "pid": 4242,
+    "log": "/tmp/cohorte-sandbox/cfg43/cohorte-ui/drives/3129258693/adopt-43.log"
+  },
+  "feature": {
+    "v": 1,
+    "id": "adopt-43",
+    "projectId": "3129258693",
+    "ticketId": "adopt-43",
+    "title": "Adopted feature 43",
+    "worktree": "/tmp/cohorte-sandbox/app43-adopt-43",
+    "branch": "feature/adopt-43",
+    "phase": "closing",
+    "checkpoint": null,
+    "leadRunId": null,
+    "currentRunId": "c3a654ab",
+    "stages": [
+      {
+        "stage": "learn",
+        "runId": "c3a654ab",
+        "model": "sonnet",
+        "status": "running",
+        "costUsd": null,
+        "startedAt": "2026-12-13T19:17:45.839Z",
+        "endedAt": null,
+        "note": "merged"
+      }
+    ],
+    "rounds": 0,
+    "decisions": [],
+    "corrections": [],
+    "pr": {
+      "number": 2,
+      "url": "https://github.com/acme/cohorte-probe/pull/2",
+      "state": "MERGED",
+      "checks": null
+    },
+    "plan": null,
+    "error": null,
+    "warning": null,
+    "createdAt": "2026-12-13T19:16:16.477Z",
+    "updatedAt": "2026-12-13T19:17:45.858Z",
+    "costUsd": 0,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {},
+    "driver": {
+      "pid": 4242,
+      "start": 1797189464,
+      "by": "cli",
+      "at": "2026-12-13T19:17:45.858Z"
+    }
+  },
+  "next": "cohorte autopilot adopt-43 --follow"
+}

@@ -1,0 +1,124 @@
+{
+  "schema": "cohorte.autopilot-status/1",
+  "ticket": {
+    "id": "adopt-43",
+    "title": "Adopted feature 43",
+    "type": "feature",
+    "status": "pr",
+    "requester": "",
+    "priority": "medium",
+    "size": "?",
+    "created": "2026-12-13",
+    "updated": "2026-12-13T19:16:17.208Z",
+    "parent": null,
+    "pr": "#2",
+    "conversation": null,
+    "need": "Started in a Claude Code session — see specs/adopt-43.md.",
+    "value": "",
+    "criteria": [],
+    "outOfScope": [],
+    "notes": "",
+    "acceptance": null,
+    "feedback": []
+  },
+  "feature": {
+    "v": 1,
+    "id": "adopt-43",
+    "projectId": "3129258693",
+    "ticketId": "adopt-43",
+    "title": "Adopted feature 43",
+    "worktree": "/tmp/cohorte-sandbox/app43-adopt-43",
+    "branch": "feature/adopt-43",
+    "phase": "acceptance",
+    "checkpoint": null,
+    "leadRunId": null,
+    "currentRunId": null,
+    "stages": [
+      {
+        "stage": "learn",
+        "runId": "c3a654ab",
+        "model": "sonnet",
+        "status": "failed",
+        "costUsd": 0,
+        "startedAt": "2026-12-13T19:17:45.839Z",
+        "endedAt": "2026-12-13T19:17:48.954Z",
+        "note": "Not logged in · Please run /login"
+      },
+      {
+        "stage": "acceptance",
+        "runId": "15e53e55",
+        "model": "sonnet",
+        "status": "failed",
+        "costUsd": 0,
+        "startedAt": "2026-12-13T19:17:48.961Z",
+        "endedAt": "2026-12-13T19:17:51.898Z"
+      },
+      {
+        "stage": "reconcile",
+        "runId": "11ea4dbb",
+        "model": "sonnet",
+        "status": "failed",
+        "costUsd": 0,
+        "startedAt": "2026-12-13T19:17:51.904Z",
+        "endedAt": "2026-12-13T19:17:54.923Z",
+        "note": "Not logged in · Please run /login"
+      }
+    ],
+    "rounds": 0,
+    "decisions": [],
+    "corrections": [],
+    "pr": {
+      "number": 2,
+      "url": "https://github.com/acme/cohorte-probe/pull/2",
+      "state": "MERGED",
+      "checks": null
+    },
+    "plan": null,
+    "error": "the acceptance note could not be written — the ticket waits for acceptance without it",
+    "warning": null,
+    "createdAt": "2026-12-13T19:16:16.477Z",
+    "updatedAt": "2026-12-13T19:17:54.926Z",
+    "costUsd": 0,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {
+      "learn": 1,
+      "reconcile": 1
+    },
+    "driver": {
+      "pid": 4242,
+      "start": 1797189464,
+      "by": "cli",
+      "at": "2026-12-13T19:17:51.923Z"
+    }
+  },
+  "waiting": [],
+  "drive": {
+    "pid": 4242,
+    "start": 1797189464,
+    "log": "/tmp/cohorte-sandbox/cfg43/cohorte-ui/drives/3129258693/adopt-43.log",
+    "args": [
+      "autopilot",
+      "adopt-43",
+      "--no-interactive"
+    ],
+    "startedAt": "2026-12-13T19:17:44.729Z",
+    "running": true,
+    "tail": [
+      "# cohorte autopilot adopt-43 --no-interactive — 2026-12-13T19:17:44.345Z",
+      "▶ learn · sonnet · merged",
+      "✗ learn · failed · $0.00 · Not logged in · Please run /login",
+      "▶ acceptance · sonnet",
+      "",
+      "acceptance: Not logged in · Please run /login",
+      "",
+      "✗ acceptance · failed · $0.00",
+      "▶ reconcile · sonnet"
+    ]
+  },
+  "rest": {
+    "code": 0,
+    "waiting": "acceptance"
+  },
+  "control": null
+}

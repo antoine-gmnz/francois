@@ -1,0 +1,61 @@
+{
+  "ticket": {
+    "id": "adopt-42",
+    "title": "Adopted feature 42",
+    "type": "feature",
+    "status": "pr",
+    "requester": "",
+    "priority": "medium",
+    "size": "?",
+    "created": "2026-12-13",
+    "updated": "2026-12-13T19:16:06.098Z",
+    "parent": null,
+    "pr": "#1",
+    "conversation": null,
+    "need": "Started in a Claude Code session — see specs/adopt-42.md.",
+    "value": "",
+    "criteria": [],
+    "outOfScope": [],
+    "notes": "",
+    "acceptance": null,
+    "feedback": []
+  },
+  "feature": {
+    "v": 1,
+    "id": "adopt-42",
+    "projectId": "5e6adec1bb",
+    "ticketId": "adopt-42",
+    "title": "Adopted feature 42",
+    "worktree": "/tmp/cohorte-sandbox/app42-adopt-42",
+    "branch": "feature/adopt-42",
+    "phase": "pr",
+    "checkpoint": null,
+    "leadRunId": null,
+    "currentRunId": null,
+    "stages": [],
+    "rounds": 0,
+    "decisions": [],
+    "corrections": [],
+    "pr": {
+      "number": 1,
+      "url": "https://github.com/acme/cohorte-probe/pull/1",
+      "state": "OPEN",
+      "checks": null
+    },
+    "plan": null,
+    "error": null,
+    "warning": null,
+    "createdAt": "2026-12-13T19:16:05.350Z",
+    "updatedAt": "2026-12-13T19:16:10.067Z",
+    "costUsd": 0,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {}
+  },
+  "waiting": [],
+  "drive": null,
+  "rest": {
+    "code": 0,
+    "waiting": "pr"
+  }
+}

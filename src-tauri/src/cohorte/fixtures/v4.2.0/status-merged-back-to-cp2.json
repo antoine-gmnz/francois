@@ -1,0 +1,73 @@
+{
+  "ticket": {
+    "id": "interrupted-42",
+    "title": "Interrupted 42",
+    "type": "feature",
+    "status": "pr",
+    "requester": "",
+    "priority": "medium",
+    "size": "?",
+    "created": "2026-12-13",
+    "updated": "2026-12-13T19:19:10.318Z",
+    "parent": null,
+    "pr": null,
+    "conversation": null,
+    "need": "Started in a Claude Code session — see specs/interrupted-42.md.",
+    "value": "",
+    "criteria": [],
+    "outOfScope": [],
+    "notes": "",
+    "acceptance": null,
+    "feedback": []
+  },
+  "feature": {
+    "v": 1,
+    "id": "interrupted-42",
+    "projectId": "5e6adec1bb",
+    "ticketId": "interrupted-42",
+    "title": "Interrupted 42",
+    "worktree": "/tmp/cohorte-sandbox/app42-interrupted-42",
+    "branch": "feature/interrupted-42",
+    "phase": "cp2",
+    "checkpoint": {
+      "kind": "cp2",
+      "reason": "cohorte ui restarted while this feature was running — continue to resume",
+      "openedAt": "2026-12-13T19:19:11.602Z"
+    },
+    "leadRunId": null,
+    "currentRunId": null,
+    "stages": [
+      {
+        "stage": "learn",
+        "runId": "3a5edae3",
+        "model": "sonnet",
+        "status": "stopped",
+        "costUsd": null,
+        "startedAt": "2026-12-13T19:19:10.325Z",
+        "endedAt": null,
+        "note": "merged"
+      }
+    ],
+    "rounds": 0,
+    "decisions": [],
+    "corrections": [],
+    "pr": null,
+    "plan": null,
+    "error": null,
+    "warning": null,
+    "createdAt": "2026-12-13T19:19:09.116Z",
+    "updatedAt": "2026-12-13T19:19:11.602Z",
+    "costUsd": 0,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {},
+    "driver": null
+  },
+  "waiting": [],
+  "drive": null,
+  "rest": {
+    "code": 2,
+    "waiting": "cp2",
+    "reason": "cohorte ui restarted while this feature was running — continue to resume"
+  }
+}
