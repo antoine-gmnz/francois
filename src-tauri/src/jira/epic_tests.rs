@@ -283,7 +283,7 @@ fn a_ticket_of_one_account_is_worked_while_the_other_is_gone() {
             }
         }
         let after = groups(true);
-        let code = after[0].error.as_ref().unwrap().code.clone();
+        let code = after[0].error.as_ref().unwrap().code;
         let expected = match how {
             "unreachable" => ErrorCode::JiraUnreachable,
             _ => ErrorCode::JiraNotConnected,
