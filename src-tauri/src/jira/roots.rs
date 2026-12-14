@@ -112,6 +112,14 @@ impl CohorteRoot {
         out
     }
 
+    /// Whether a ticket of `project` on `site` is linked by its key here: mapped to a project whose
+    /// cohorte is detected, and of no other site in this root.
+    pub fn links(&self, site: &str, project: &str) -> bool {
+        self.linkable()
+            .iter()
+            .any(|m| m.project == project && m.site == site)
+    }
+
     fn holds(&self, site: &str, project: &str) -> bool {
         let of = |m: &RootMapping| m.site == site && m.project == project;
         self.mappings.iter().any(of) || self.undetected.iter().any(of)
@@ -120,11 +128,7 @@ impl CohorteRoot {
     fn drive(&self, site: &str, key: &str) -> Result<Drive, AppError> {
         let project = project_of(key);
         if self.ambiguous(project).is_none() {
-            let linked = self.linkable();
-            if !linked
-                .iter()
-                .any(|m| m.project == project && m.site == site)
-            {
+            if !self.links(site, project) {
                 return Ok(Drive::Undriven); // no cohorte detected where it is mapped
             }
             let link = drive_in(key, &self.view)?;

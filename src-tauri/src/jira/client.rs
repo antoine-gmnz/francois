@@ -2,7 +2,7 @@
 //! Every core path talks to it; tests use the in-memory [`fake::FakeClient`]. The types here are
 //! transport-neutral: `RestClient` (FR-3, `rest.rs`) is the only place that knows how they are fetched.
 
-use super::{JiraProjectRef, StatusCategory, UserRef};
+use super::{JiraProjectRef, StatusCategory, UserRef, LIST_MAX};
 use crate::ipc::AppError;
 use serde_json::{Map, Value};
 
@@ -60,6 +60,20 @@ pub struct SearchPage {
     pub total: Option<u32>,
     /// `Some(false)` when Jira says more pages exist.
     pub is_last: Option<bool>,
+}
+
+impl SearchPage {
+    /// More rows exist than a page of [`LIST_MAX`] holds. Without a total or an `isLast`, a full
+    /// page is the only hint.
+    pub fn truncated(&self) -> bool {
+        let got = self.issues.len();
+        match (self.is_last, self.total) {
+            (Some(false), _) => true,
+            (_, Some(total)) => total as usize > got,
+            (Some(true), None) => false,
+            (None, None) => got >= LIST_MAX as usize,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]

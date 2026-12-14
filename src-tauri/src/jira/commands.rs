@@ -13,6 +13,7 @@ use super::bridge::JiraCohorteSettings;
 use super::connection::{now_ms, should_reprobe};
 use super::connection_commands::{accounts, after, all, check_connections, find, reprobe_all};
 use super::connections::Connections;
+use super::epic::{self, EpicsInput, JiraEpicDetail, JiraEpicsData};
 use super::list::{self, ListInput};
 use super::roots::{self, CohorteRoot, Drive};
 use super::route::{not_mapped, Routes};
@@ -197,6 +198,54 @@ pub fn jira_get(
     result.into()
 }
 
+/// francois:jira:epics — `JiraEpicsInput { projectId?, connectionId?, refresh? }` → one group per
+/// connection in scope, each with its own error (jira-epic-cohorte FR-1, FR-1a).
+#[tauri::command(async)]
+pub fn jira_epics(
+    app: AppHandle,
+    project_id: Option<String>,
+    connection_id: Option<String>,
+    refresh: Option<bool>,
+) -> IpcResult<JiraEpicsData> {
+    let input = EpicsInput {
+        project_id,
+        connection_id,
+        refresh: refresh.unwrap_or(false),
+    };
+    let run = || {
+        let asks = epic::plan(&settings(&app)?, &all(&app)?, &input)?;
+        let groups = epic::run(&asks, input.refresh);
+        for e in groups.iter().filter_map(|g| g.error.as_ref()) {
+            after_error(&app, e);
+        }
+        Ok::<_, AppError>(JiraEpicsData { groups })
+    };
+    run().into()
+}
+
+/// francois:jira:epic — `JiraEpicInput { key, site? }` → the epic and its tickets, read with the
+/// account its project is mapped with (jira-epic-cohorte FR-1b–FR-4). Writes nothing anywhere.
+#[tauri::command(async)]
+pub fn jira_epic(app: AppHandle, key: String, site: Option<String>) -> IpcResult<JiraEpicDetail> {
+    let run = || {
+        let routes = routes(&app)?;
+        let at = epic::locate(&routes, site.as_deref(), &key)?;
+        let conn = find(&app, &at.route.connection.id)?;
+        let result = conn.service.epic_gate.run(|| {
+            // No root while the bridge is off: no ticket can be taken then.
+            let found = if cohorte_settings(&app).bridge_enabled() {
+                roots(&app, &routes)
+            } else {
+                Vec::new()
+            };
+            epic::read(&routes, &at, &found)
+        });
+        after(&app, &conn, &result);
+        result
+    };
+    run().into()
+}
+
 /// francois:jira:setCriterion — `SetCriterionInput { site?, ticketId, index, checked }`. The only
 /// way a criterion is ticked (FR-26): a user click.
 #[tauri::command(async)]
@@ -237,7 +286,7 @@ pub fn jira_save_settings(app: AppHandle, settings: JiraSettings) -> IpcResult<J
         let clean = store::validate(&settings, &before, &project_ids(&app), &accounts)?;
         settings_file::save_settings(&dir, &clean, &accounts)?;
         for c in all(&app)? {
-            c.service.cache.clear();
+            c.service.forget_lists();
         }
         if clean.enabled && !before.enabled {
             reprobe_all(&app);

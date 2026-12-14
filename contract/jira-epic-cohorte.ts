@@ -1,0 +1,72 @@
+// contract/jira-epic-cohorte.ts — canonical payload shapes for a Jira epic run through cohorte
+// (frontend <-> core). Authored from specs/jira-epic-cohorte.md §5 (frozen 2026-12-13, amended
+// 2026-12-14); implementers import read-only. Same domain `jira`; `Result<T>` (from ./common) wraps
+// every invoke().
+//
+// Layering (FRAN-103 stack): EP-2 (FRAN-106) ships the two reads below, `jira_epics` and `jira_epic`.
+// EP-3 adds the snapshot a fleet keeps; EP-5 adds `jira_epic_start`, `jira_epic_refresh`, their two
+// error codes and `conductedBy` (which live orchestrator conducts an epic) on the two reads.
+import type { AppError, JiraKey, JiraSite, ProjectId, TicketRef } from './common';
+import type { JiraConnectionId, JiraStatus } from './jira-tickets';
+
+/** Why a ticket of an epic cannot be taken (FR-4): the first that applies, in this order. */
+export type EpicExclusion =
+  | 'done' // done in Jira, or delivered by cohorte
+  | 'projectNotMapped'
+  | 'ambiguous' // two sites share its key in its cohorte root
+  | 'noCohorte' // not detected for its project, or the bridge is off
+  | 'cohorteReading' // cohorte's tickets are not read yet: ask again in a moment
+  | 'keyTooLong';
+
+export interface JiraEpicSummary {
+  ref: TicketRef; // `site` is always set
+  status: JiraStatus;
+  projectId: ProjectId;
+}
+
+/** What one connection found (FR-1a). Two accounts of one site give two groups. */
+export interface JiraEpicGroup {
+  connectionId: JiraConnectionId;
+  site: JiraSite;
+  epics: JiraEpicSummary[]; // ≤ 50, last updated first; [] with error
+  truncated: boolean; // more exist; Jira gives no total
+  error?: AppError; // this connection's query failed; the other groups are whole
+}
+
+export interface EpicChild {
+  ref: TicketRef; // `site` is always set: the epic's
+  status: JiraStatus;
+  projectId?: ProjectId; // absent ⇔ its Jira project is mapped to none on this site
+  root?: string; // the cohorte root, when detected and the bridge is on
+  blockedBy: JiraKey[]; // Jira's "Blocks" links, inward; may name tickets outside the epic
+  excluded?: EpicExclusion; // absent = it can be taken
+  /** Already in cohorte and not delivered: `stage` is its feature's phase, else the ticket's status. */
+  filed?: { cohorteId: string; stage: string };
+}
+
+export interface JiraEpicDetail {
+  ref: TicketRef;
+  connectionId: JiraConnectionId; // the account that read it
+  status: JiraStatus;
+  priority?: string;
+  reporter?: { accountId: string; displayName: string };
+  goal: string; // the epic's description, ≤ 4 KiB
+  children: EpicChild[]; // in Jira's rank order, ≤ 50
+  truncated: boolean;
+}
+
+/** `jira_epics` — the epics of the mapped projects, one group per connection in scope. */
+export interface JiraEpicsInput {
+  projectId?: ProjectId; // one Francois project's mappings
+  connectionId?: JiraConnectionId; // one group alone
+  refresh?: boolean; // ask Jira again (an answer is kept 30 s)
+}
+export interface JiraEpicsData {
+  groups: JiraEpicGroup[]; // in the order the settings first name their connections
+}
+
+/** `jira_epic` — one epic and its tickets. Without `site`, every mapping must be on one site. */
+export interface JiraEpicInput {
+  key: JiraKey;
+  site?: JiraSite;
+}

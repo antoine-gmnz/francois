@@ -155,6 +155,9 @@ fn search_posts_search_jql_like_the_fixture_and_reads_the_page() {
     assert_eq!(body["jql"], "project = FRAN");
     assert_eq!(body["maxResults"], 50);
     assert!(body["fields"].as_array().unwrap().contains(&j!("status")));
+    // jira-epic-cohorte FR-3: what blocks a ticket comes with the search.
+    let fields = body["fields"].as_array().unwrap();
+    assert!(fields.contains(&j!("issuelinks")));
 }
 
 #[test]

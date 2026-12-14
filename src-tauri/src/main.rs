@@ -369,6 +369,8 @@ fn main() {
             francois::jira::jira_rename_connection,
             francois::jira::jira_list,
             francois::jira::jira_get,
+            francois::jira::jira_epics,
+            francois::jira::jira_epic,
             francois::jira::jira_settings,
             francois::jira::jira_save_settings,
             francois::jira::jira_projects,

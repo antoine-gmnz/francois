@@ -119,8 +119,8 @@ sitting with `Tab`, `⌘⏎` and `Esc`, the fleet with the arrows (orchestrator 
   |---|---|
   | `done` | its Jira status category is *done*, or cohorte has it `acceptance` / `done` (the phase of its feature, or the ticket's status when it has none) |
   | `projectNotMapped` | its Jira project has no Francois project **on the epic's site** (MA FR-24) |
+  | `ambiguous` | two sites share its key in its cohorte root (MA FR-49): a cohorte id could not say whose ticket it is |
   | `noCohorte` | that project's root is not cohorte `detected`, or the bridge is off (bridge FR-1) |
-  | `ambiguous` | two sites share its key in that root (MA FR-49): a cohorte id could not say whose ticket it is |
   | `cohorteReading` | cohorte's ticket list for that root has not been read yet; *Refresh* clears it |
   | `keyTooLong` | `norm(key)` is over 40 characters (bridge FR-3) |
 
@@ -387,7 +387,8 @@ observed in the probe, read in cohorte's code.
   cohorte goes on from where it stopped, and the projection brings the step back to `active` (FR-9). A
   spawn that fails leaves the step `failed` with cohorte's message. An abandoned or rejected ticket has no
   Retry (`ORCH_STEP_NOT_FAILED`), nor does one the user is already retrying. Never automatic (§2). That
-  cohorte resumes a `failed` feature this way is what its own view relies on; the probe did not observe it †.
+  cohorte resumes a `failed` feature this way is what its own view relies on; the probe did not observe it
+  (EP-11 does).
 - **FR-44 Meters.** *merged* replaces *done*, *Cost* replaces *Tokens*, with the limit when there is one.
 - **FR-45 Roster.** A host sits in its orchestrator's tree, and **the tree wins over the ticket's group**
   (jira-tickets FR-25). Its state follows the feature (bridge FR-9c). A waiting host also appears in
@@ -423,11 +424,11 @@ comments say which ticket adds what: each adds only its own part.
 ```ts
 // contract/jira-epic-cohorte.ts
 import type { AppError, JiraKey, JiraSite, ProjectId, SessionId, TicketRef } from './common';
-import type { JiraConnectionId, JiraStatus, UserRef } from './jira-tickets';
+import type { JiraConnectionId, JiraStatus } from './jira-tickets';
 
 // ---------- EP-2 ----------
 export type EpicExclusion =
-  | 'done' | 'projectNotMapped' | 'noCohorte' | 'ambiguous' | 'cohorteReading' | 'keyTooLong';
+  | 'done' | 'projectNotMapped' | 'ambiguous' | 'noCohorte' | 'cohorteReading' | 'keyTooLong';
 
 export interface JiraEpicSummary {
   ref: TicketRef;                 // its site is always set
@@ -458,7 +459,7 @@ export interface JiraEpicDetail {
   connectionId: JiraConnectionId; // the account that read it
   status: JiraStatus;
   priority?: string;
-  reporter?: UserRef;
+  reporter?: { accountId: string; displayName: string };
   goal: string;                   // the epic's description, ≤ 4 KiB
   children: EpicChild[];          // by rank, ≤ 50
   truncated: boolean;             // Jira gives no total

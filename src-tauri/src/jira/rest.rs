@@ -34,6 +34,8 @@ const SEARCH_FIELDS: &[&str] = &[
     "priority",
     "project",
     "created",
+    // jira-epic-cohorte FR-3: what blocks a ticket of an epic.
+    "issuelinks",
 ];
 /// `POST /search/jql` serves at most 100 rows a page with these fields; FR-16 asks for ≤ 50.
 const SEARCH_PAGE_MAX: u32 = 100;
