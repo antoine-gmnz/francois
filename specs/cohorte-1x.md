@@ -34,7 +34,7 @@ real 1.0.1 CLI printed (§5). Where they disagree, the schemas win.
 
 1. **Upgrade.** Settings · Cohorte says `cli-incompatible` for a 4.x CLI and gives the command to run. After it, the
    project is detected again.
-2. **Merge.** The user merges from the card. The feature closes by itself and reads `done`. Nobody accepts it.
+2. **Merge.** Once the PR is merged through Cohorte, the feature closes by itself and reads `done`. Nobody accepts it.
 3. **A Jira ticket.** It goes to the status mapped to `done` when its feature is merged. A status that was mapped to
    the acceptance stage is no longer written.
 
