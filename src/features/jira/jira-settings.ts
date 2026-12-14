@@ -4,7 +4,7 @@
 // (FR-4, FR-11b). The core re-validates every save; these keep the page honest before it asks.
 
 import type { AppError } from '../../../contract/common';
-import type { JiraConnection, JiraProjectMapping, JiraProjectRef, JiraSettings, JiraStatus, JiraTicketGroup } from '../../../contract/jira-tickets';
+import type { JiraConnection, JiraProjectMapping, JiraSettings, JiraStatus, JiraTicketGroup } from '../../../contract/jira-tickets';
 
 export const SLUG_MAX = 40;
 
@@ -161,12 +161,6 @@ export function addMapping(mappings: JiraProjectMapping[], next: JiraProjectMapp
   return mappings.some((mp) => mappingId(mp) === mappingId(next)) ? mappings : [...mappings, next];
 }
 
-/** *Map a Jira project*: the projects the user can see, minus the mapped ones. */
-export function unmappedProjects(all: JiraProjectRef[], mappings: JiraProjectMapping[]): JiraProjectRef[] {
-  const mapped = new Set(mappings.map((mp) => mp.jiraProjectKey));
-  return all.filter((p) => !mapped.has(p.key));
-}
-
 // ---------------------------------------------------------------- statuses (FR-11)
 
 const HAND_BACK_NAMES = ['in review', 'en revue'];
@@ -300,7 +294,7 @@ export function savedOn(at: number): string {
 }
 
 /** FR-6b: the `detail.field` a refused connect names, when it is one of the form's fields. */
-export function connectErrorField(e: { detail?: unknown }): 'site' | 'email' | 'token' | null {
+export function connectErrorField(e: { detail?: unknown }): 'label' | 'site' | 'email' | 'token' | null {
   const f = (e.detail as { field?: unknown } | undefined)?.field;
-  return f === 'site' || f === 'email' || f === 'token' ? f : null;
+  return f === 'label' || f === 'site' || f === 'email' || f === 'token' ? f : null;
 }

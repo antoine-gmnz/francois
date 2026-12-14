@@ -6,9 +6,9 @@
 import { create } from 'zustand';
 import type { AppError, Result, SessionId, TicketIdentity, TicketRef } from '../../contract/common';
 import type { ProjectId } from '../../contract/projects';
-import type { JiraConnectInput, JiraConnection, JiraConnectionId, JiraEvent, JiraSettings, JiraWriteResult, TicketWork } from '../../contract/jira-tickets';
+import type { JiraConnectInput, JiraConnection, JiraConnectionId, JiraEvent, JiraProjectRef, JiraSettings, JiraWriteResult, TicketWork } from '../../contract/jira-tickets';
 import type { Cp4State, JiraCohorteSettings, StageGroup } from '../../contract/jira-cohorte-bridge';
-import { jiraCohorteSettings, jiraConnect, jiraCp4Proposals, jiraRemoveConnection, jiraSaveSettings, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
+import { jiraCohorteSettings, jiraConnect, jiraCp4Proposals, jiraProjects, jiraRemoveConnection, jiraSaveSettings, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
 import { withReading, withStatus } from './jira-connections';
 import { handedOver } from './jira-resolve';
 import { identityOf, identityUid, refUid } from './ticket-uid';
@@ -26,6 +26,8 @@ export interface JiraStoreState {
   readError: AppError | null;
   /** Removed in this app run: a late answer never brings one back (ids are not reused). */
   removedConnections: readonly JiraConnectionId[];
+  /** The Jira projects each account sees, once read (`loadJiraProjects`): their names, and what can be mapped. */
+  jiraProjects: Readonly<Record<JiraConnectionId, readonly JiraProjectRef[]>>;
   /** Null until hydrated. */
   settings: JiraSettings | null;
   /** jira-cohorte-bridge FR-22/FR-23 — `jira.json` › `cohorte`; null until hydrated (the bridge stays off). */
@@ -84,6 +86,7 @@ export const useJiraStore = create<JiraStoreState>((set, get) => ({
   connections: null,
   readError: null,
   removedConnections: [],
+  jiraProjects: {},
   settings: null,
   cohorte: null,
   setCohorte: (cohorte) => set({ cohorte }),
@@ -224,6 +227,38 @@ export async function hydrateJira(): Promise<boolean> {
 
 function errorOf(r: Result<unknown> | null): AppError {
   return r && !r.ok ? r.error : { code: 'INTERNAL', message: 'Could not reach the core.' };
+}
+
+/** Reads the Jira projects one account sees. A failure leaves what was read before. */
+export async function loadJiraProjects(id: JiraConnectionId): Promise<void> {
+  const r = await jiraProjects(id).catch(() => null);
+  if (r?.ok) useJiraStore.setState((s) => ({ jiraProjects: { ...s.jiraProjects, [id]: r.data } }));
+}
+
+/**
+ * jira-multi-account FR-36: adds an account, or replaces the token of the one named (or already
+ * known: FR-3). No other account moves. The only one gets the mappings saved before it (FR-28),
+ * so the settings are read again.
+ */
+export async function connectAccount(input: JiraConnectInput): Promise<Result<JiraConnection>> {
+  const r = await jiraConnect(input);
+  if (!r.ok) return r;
+  useJiraStore.getState().setConnection(r.data);
+  if (useJiraStore.getState().connections?.length === 1) await rereadSettings();
+  return r;
+}
+
+/** FR-8, FR-36: forgets an account. One that stopped half-way may have deleted its mappings already. */
+export async function removeAccount(id: JiraConnectionId): Promise<Result<null>> {
+  const r = await jiraRemoveConnection(id);
+  if (r.ok) useJiraStore.getState().removeConnection(id);
+  else await rereadSettings();
+  return r;
+}
+
+async function rereadSettings(): Promise<void> {
+  const r = await jiraSettings().catch(() => null);
+  if (r?.ok) useJiraStore.getState().setSettings(r.data);
 }
 
 /**

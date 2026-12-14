@@ -3,7 +3,19 @@
 // navigates itself; closed, the request is parked and Settings is opened —
 // SettingsView takes the parked request as it resolves its first page.
 
+import { create } from 'zustand';
+import type { JiraConnectionId } from '../../../contract/jira-tickets';
 import { useStore } from '../../lib/store';
+
+/** jira-multi-account FR-42: what to open on the page — an account's token form, or a project's query. */
+export interface JiraSettingsTarget {
+  kind: 'reconnect' | 'query';
+  connectionId: JiraConnectionId;
+  jiraProjectKey?: string;
+}
+
+/** Kept until the Jira page takes it, mounted already or not. */
+export const useJiraSettingsTarget = create<{ target: JiraSettingsTarget | null }>(() => ({ target: null }));
 
 type Listener = () => void;
 let pending = false;
@@ -13,7 +25,8 @@ function openSettings(): void {
   useStore.getState().setAccountsOpen(true);
 }
 
-export function requestJiraSettings(open: () => void = openSettings): void {
+export function requestJiraSettings(target: JiraSettingsTarget | null = null, open: () => void = openSettings): void {
+  useJiraSettingsTarget.setState({ target });
   if (listener) {
     listener();
     return;

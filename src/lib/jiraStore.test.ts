@@ -277,6 +277,75 @@ describe('a removed connection (jira-multi-account FR-22)', () => {
   });
 });
 
+describe('the accounts of Settings › Jira (jira-multi-account FR-36)', () => {
+  const setup = async (connections: JiraConnection[]) => {
+    const store = await import('./jiraStore');
+    store.useJiraStore.setState({ connections, removedConnections: [], settings, jiraProjects: {} });
+    calls.length = 0;
+    return { ...store, st: () => store.useJiraStore.getState() };
+  };
+  const refused = { ok: false, error: { code: 'JIRA_NOT_CONNECTED', message: 'refused' } };
+
+  it('adding an account leaves the first as it was, and the token nowhere', async () => {
+    const { connectAccount, st } = await setup([connected]);
+    replies = { jira_connect: { ok: true, data: other } };
+    expect((await connectAccount({ site: 'client-b', email: 'me@acme.io', token: 'secret' })).ok).toBe(true);
+    expect(st().connections).toEqual([connected, other]);
+    expect(calls.map((c) => c.cmd)).toEqual(['jira_connect']);
+    expect(JSON.stringify(st())).not.toContain('secret');
+  });
+
+  it('the first one gets the mappings saved before it', async () => {
+    const { connectAccount, st } = await setup([]);
+    replies = { jira_connect: { ok: true, data: other }, jira_settings: { ok: true, data: moved } };
+    await connectAccount({ site: 'client-b', email: 'me@acme.io', token: 't' });
+    expect(st().settings).toEqual(moved);
+  });
+
+  it('replacing a token updates that account by its id, in its place', async () => {
+    const { connectAccount, st } = await setup([{ ...connected, state: 'signed-out' }, other]);
+    const again: JiraConnection = { ...connected, checkedAt: connected.checkedAt + 1 };
+    replies = { jira_connect: { ok: true, data: again } };
+    await connectAccount({ connectionId: connected.id, site: connected.site, email: connected.email, token: 't' });
+    expect(st().connections).toEqual([again, other]);
+  });
+
+  it('a refused token changes nothing', async () => {
+    const { connectAccount, st } = await setup([connected, other]);
+    replies = { jira_connect: refused };
+    expect(await connectAccount({ site: 'x', email: 'y', token: 'z' })).toEqual(refused);
+    expect(st().connections).toEqual([connected, other]);
+  });
+
+  it('removing one takes its mappings and options, and keeps the other', async () => {
+    const { removeAccount, st } = await setup([connected, other]);
+    st().setSettings({ ...settings, mappings: [...settings.mappings, ...moved.mappings], connections: [...settings.connections, ...moved.connections] });
+    replies = { jira_remove_connection: { ok: true, data: null } };
+    expect((await removeAccount(connected.id)).ok).toBe(true);
+    expect(st().connections).toEqual([other]);
+    expect(st().settings).toEqual(moved);
+  });
+
+  it('a remove that stopped half-way keeps the account and shows what is left', async () => {
+    const { removeAccount, st } = await setup([connected, other]);
+    const left = { ...settings, mappings: [] };
+    replies = { jira_remove_connection: refused, jira_settings: { ok: true, data: left } };
+    expect((await removeAccount(connected.id)).ok).toBe(false);
+    expect(st().connections).toEqual([connected, other]);
+    expect(st().settings).toEqual(left);
+  });
+
+  it('keeps the projects of each account apart', async () => {
+    const { loadJiraProjects, st } = await setup([connected, other]);
+    replies = { jira_projects: { ok: true, data: [{ key: 'ORB', name: 'Orbit' }] } };
+    await loadJiraProjects('a');
+    replies = { jira_projects: refused };
+    await loadJiraProjects('a');
+    await loadJiraProjects('b');
+    expect(st().jiraProjects).toEqual({ a: [{ key: 'ORB', name: 'Orbit' }] });
+  });
+});
+
 describe('connectReplacingFirst (jira-multi-account FR-11)', () => {
   const input = { site: 'client-b', email: 'me@acme.io', token: 't' };
   const setup = async () => {

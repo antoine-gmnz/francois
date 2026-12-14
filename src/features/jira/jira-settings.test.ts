@@ -20,7 +20,6 @@ import {
   slug,
   statusOptions,
   templateProblem,
-  unmappedProjects,
 } from './jira-settings';
 
 const m = (jiraProjectKey: string, projectId: string, baseBranch?: string): JiraProjectMapping =>
@@ -131,15 +130,6 @@ describe('mapping table (FR-8)', () => {
     expect(mappingProblem([of('a', 'p1'), of('b', 'p2')], ['p1', 'p2'])).toBeNull();
     expect(mappingProblem([of('a', 'p1'), of('a', 'p2')], ['p1', 'p2'])).toContain('already mapped');
     expect(addMapping([of('a', 'p1')], of('b', 'p2'))).toHaveLength(2);
-  });
-
-  it('Map a Jira project lists the visible projects minus the mapped ones', () => {
-    const all = [
-      { key: 'ORB', name: 'Orbit' },
-      { key: 'DOC', name: 'Docs' },
-      { key: 'INF', name: 'Infra' },
-    ];
-    expect(unmappedProjects(all, [m('DOC', 'p1')]).map((p) => p.key)).toEqual(['ORB', 'INF']);
   });
 });
 
