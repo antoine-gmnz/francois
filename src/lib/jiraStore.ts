@@ -8,9 +8,9 @@ import type { AppError, Result, SessionId, TicketIdentity, TicketRef } from '../
 import type { ProjectId } from '../../contract/projects';
 import type { JiraConnectInput, JiraConnection, JiraConnectionId, JiraEvent, JiraProjectRef, JiraSettings, JiraWriteResult, TicketWork } from '../../contract/jira-tickets';
 import type { Cp4State, JiraCohorteSettings, StageGroup } from '../../contract/jira-cohorte-bridge';
-import { jiraCohorteSettings, jiraConnect, jiraCp4Proposals, jiraProjects, jiraRemoveConnection, jiraSaveSettings, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
+import { jiraCohorteSettings, jiraConnect, jiraCp4Proposals, jiraProjects, jiraRemoveConnection, jiraSaveCohorteSettings, jiraSaveSettings, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
 import { withReading, withStatus } from './jira-connections';
-import { handedOver } from './jira-resolve';
+import { handedOver, tableHandedOver } from './jira-resolve';
 import { identityOf, identityUid, refUid } from './ticket-uid';
 
 /** FR-27: where a session's last report request stands. */
@@ -121,6 +121,8 @@ export const useJiraStore = create<JiraStoreState>((set, get) => ({
         mappings: s.settings.mappings.filter((m) => m.connectionId !== id),
         connections: s.settings.connections.filter((o) => o.connectionId !== id),
       },
+      // jira-multi-account FR-52: and its stage table.
+      cohorte: s.cohorte && { ...s.cohorte, tables: s.cohorte.tables.filter((t) => t.connectionId !== id) },
     })),
   setLastListCount: (projectId, n) => set((s) => ({ lastListCounts: { ...s.lastListCounts, [listScope(projectId)]: n } })),
   setSettings: (settings) => set({ settings }),
@@ -264,7 +266,7 @@ async function rereadSettings(): Promise<void> {
 /**
  * jira-multi-account FR-11: Connect on a page that shows one account. The core keeps the other
  * accounts; this page has nowhere to show a second, so connecting another site or email replaces
- * the first one, as it always did: the mappings and the options are saved under the new account,
+ * the first one, as it always did: the mappings, the options and the stage table are saved under the new account,
  * then the first is removed. The first is read from the core, not from what is on screen.
  */
 export async function connectReplacingFirst(input: JiraConnectInput): Promise<Result<JiraConnection>> {
@@ -285,6 +287,13 @@ export async function connectReplacingFirst(input: JiraConnectInput): Promise<Re
   const saved = await jiraSaveSettings(handedOver(settings.data, first.id, connected.data.id));
   if (!saved.ok) return saved;
   store.setSettings(saved.data);
+  const bridge = await jiraCohorteSettings();
+  if (!bridge.ok) return bridge;
+  if (bridge.data.tables.some((t) => t.connectionId === first.id)) {
+    const tables = await jiraSaveCohorteSettings(tableHandedOver(bridge.data, first.id, connected.data.id));
+    if (!tables.ok) return tables;
+    store.setCohorte(tables.data);
+  }
   const removed = await jiraRemoveConnection(first.id);
   if (!removed.ok) return removed;
   store.removeConnection(first.id);

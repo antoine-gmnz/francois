@@ -5,7 +5,7 @@ import type { CohorteDraftData, JiraCohorteSettings } from '../../../contract/ji
 import { featureState, ticket } from '../cohorte/cohorte.testutil';
 import { bridgeOffer, cohorteLine, cohorteReading, cohorteRowLine, filingView, defaultWorkMode, drivesTicket, fileThroughCohorte, previewRows, type FilingDeps } from './through-cohorte';
 
-const bridge: JiraCohorteSettings = { enabled: true, stages: [], todoCountsAsValidated: true, offerCohorteFirst: true, cp4FromJira: true, tableSaved: false };
+const bridge: JiraCohorteSettings = { enabled: true, tables: [], todoCountsAsValidated: true, offerCohorteFirst: true, cp4FromJira: true };
 const detected: CohorteDetection = { state: 'detected', root: '/orbit', cli: { version: '4.2.0', path: '/bin/cohorte' }, supportedRange: '>=4.2.0 <5.0.0' };
 
 describe('bridgeOffer (FR-1)', () => {
@@ -81,9 +81,14 @@ describe('cohorteRowLine (Figma 67)', () => {
   const t = ticket({ id: 'orb-405-cap', title: 'ORB-405 Cap the backoff', status: 'acceptance', requester: 'Léa M.' });
   const roots = { '/orbit': { tickets: [t], features: {}, health: null, metrics: null, pollError: null, loaded: true } };
   it("replaces the session status with the linked ticket's cohorte line", () => {
-    expect(cohorteRowLine('ORB-405', '/orbit', roots)).toEqual({ text: 'cohorte · CP4 · waiting on Léa M.', kind: 'idle', sessionId: '' });
-    expect(cohorteRowLine('ORB-406', '/orbit', roots)).toBeNull();
-    expect(cohorteRowLine('ORB-405', null, roots)).toBeNull();
+    const on = (key: string) => ({ site: 'acme.atlassian.net', key });
+    const link = (_root: string, t: { site?: string }) => t.site === 'acme.atlassian.net';
+    expect(cohorteRowLine(on('ORB-405'), '/orbit', roots, link)).toEqual({ text: 'cohorte · CP4 · waiting on Léa M.', kind: 'idle', sessionId: '' });
+    expect(cohorteRowLine(on('ORB-406'), '/orbit', roots, link)).toBeNull();
+    expect(cohorteRowLine(on('ORB-405'), null, roots, link)).toBeNull();
+    // The same key on another site is another ticket; with the bridge off there is no link at all.
+    expect(cohorteRowLine({ site: 'client-b.atlassian.net', key: 'ORB-405' }, '/orbit', roots, link)).toBeNull();
+    expect(cohorteRowLine(on('ORB-405'), '/orbit', roots, null)).toBeNull();
   });
 });
 

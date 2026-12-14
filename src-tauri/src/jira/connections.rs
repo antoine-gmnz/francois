@@ -17,7 +17,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 pub struct Connections {
     http: Arc<dyn Http>,
     list: Mutex<Loaded>,
-    nobody: Arc<Connection>,
 }
 
 #[derive(Default)]
@@ -71,7 +70,6 @@ impl Default for Connections {
 impl Connections {
     pub fn new(http: Arc<dyn Http>) -> Self {
         Connections {
-            nobody: Arc::new(Connection::nobody(http.clone())),
             http,
             list: Mutex::default(),
         }
@@ -105,17 +103,6 @@ impl Connections {
 
     pub fn find(&self, dir: &Path, id: &str) -> Result<Arc<Connection>, AppError> {
         self.open(dir)?.find(id)
-    }
-
-    /// FR-11: what every path that does not choose a connection yet uses. Without any, one that
-    /// answers `JIRA_NOT_CONNECTED` and makes no request.
-    pub fn first(&self, dir: &Path) -> Result<Arc<Connection>, AppError> {
-        Ok(self
-            .open(dir)?
-            .all
-            .first()
-            .cloned()
-            .unwrap_or_else(|| self.nobody.clone()))
     }
 
     /// FR-3: validates, probes `GET /myself` with the **candidate** credentials, and only then
@@ -619,7 +606,7 @@ mod tests {
         assert_eq!(s.views()[1], b);
         // No request starts.
         let seen = s.sites.requests();
-        let conn = s.all.first(s.path()).unwrap();
+        let conn = s.all.find(s.path(), &a.id).unwrap();
         assert!(conn.service.client.projects().is_err());
         assert_eq!(s.sites.requests(), seen);
         // Reconnecting finds the same connection.
@@ -761,29 +748,6 @@ mod tests {
         }
     }
 
-    /// jira-multi-account FR-25: what `commands::first_account` gives a path that does not choose
-    /// its connection — a ticket mapped with B is not mapped there, even on A's own site.
-    #[test]
-    fn unconverted_paths_see_the_first_connection() {
-        use crate::jira::{writes, WriteReason};
-        let s = setup();
-        let (a, _, settings) = mapped_both(&s);
-        let first = s.all.first(s.path()).unwrap();
-        assert_eq!(first.id(), a.id);
-        let own = settings.for_connection(&first.id()).for_ticket(A, Some(A));
-        assert_eq!(own.mapped_keys(), vec!["ORB"]);
-        assert_eq!(own.start_status.as_deref(), Some("En cours"));
-        let seen = s.sites.requests();
-        let target = writes::Target {
-            issue_id: "1",
-            issue_key: "WEB-1",
-        };
-        let client = first.service.client.as_ref();
-        let r = writes::start_transition(client, &own, &target, true, 1);
-        assert_eq!(r.reason, Some(WriteReason::NotMapped));
-        assert_eq!(s.sites.requests(), seen);
-    }
-
     /// jira-multi-account FR-26: *Turn off* is for every connection, and no re-probe follows.
     #[test]
     fn off_makes_no_request() {
@@ -810,23 +774,6 @@ mod tests {
     }
 
     #[test]
-    fn without_any_account_the_first_answers_not_connected() {
-        let s = setup();
-        let e = s
-            .all
-            .first(s.path())
-            .unwrap()
-            .service
-            .client
-            .projects()
-            .unwrap_err();
-        assert_eq!(e.code, ErrorCode::JiraNotConnected);
-        assert_eq!(e.detail, None);
-        assert_eq!(s.sites.requests(), 0);
-        assert!(!registry(s.path()).exists());
-    }
-
-    #[test]
     fn an_unreadable_registry_is_internal_everywhere_and_stays() {
         let s = setup();
         let a = s.connect("acme", ME, "tok-a");
@@ -834,7 +781,7 @@ mod tests {
         let all = s.restarted();
         let internal = |e: AppError| assert_eq!(e.code, ErrorCode::Internal);
         internal(all.all(s.path()).err().unwrap());
-        internal(all.first(s.path()).err().unwrap());
+        internal(all.accounts(s.path()).err().unwrap());
         internal(all.connect(s.path(), input(B, ME, "tok-b")).unwrap_err());
         internal(all.remove(s.path(), s.path(), &a.id).unwrap_err());
         // Broken while the app runs: nothing is deleted either.

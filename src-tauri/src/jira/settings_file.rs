@@ -10,7 +10,8 @@
 
 use super::credentials::SavedConnection;
 use super::{
-    CriteriaSource, JiraConnectionOptions, JiraProjectMapping, JiraSettings, SETTINGS_FILE,
+    bridge_settings, CriteriaSource, JiraConnectionOptions, JiraProjectMapping, JiraSettings,
+    SETTINGS_FILE,
 };
 use crate::ipc::{AppError, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -28,7 +29,7 @@ pub struct Accounts {
 impl Accounts {
     /// FR-28: whose the rows of an older version are — the old connection's; without one, the only
     /// connection's. Otherwise nobody can tell, and it is not guessed.
-    fn heir(&self) -> Option<&str> {
+    pub(super) fn heir(&self) -> Option<&str> {
         match (&self.old, self.all.as_slice()) {
             (Some(id), _) => Some(id),
             (None, [only]) => Some(&only.id),
@@ -175,8 +176,10 @@ fn encode(stored: &Stored, accounts: &Accounts) -> Result<Map<String, Value>, Ap
     if let Some(loose) = &stored.loose {
         doc.insert(UNATTACHED_OPTIONS.into(), json!(loose));
     }
-    if let Some(cohorte) = &stored.cohorte {
-        doc.insert("cohorte".into(), cohorte.clone());
+    let mut cohorte = stored.cohorte.clone();
+    bridge_settings::project(&mut cohorte, accounts.old.as_deref());
+    if let Some(cohorte) = cohorte {
+        doc.insert("cohorte".into(), cohorte);
     }
     Ok(doc)
 }
@@ -243,7 +246,8 @@ pub fn migrate(dir: &Path, accounts: &Accounts) -> Result<(), AppError> {
     if accounts.all.is_empty() {
         return Ok(());
     }
-    let attached = attach(&mut stored, accounts);
+    let attached = attach(&mut stored, accounts)
+        | bridge_settings::attach(&mut stored.cohorte, accounts.heir());
     if stored.migrated && !attached {
         return Ok(());
     }
@@ -251,7 +255,7 @@ pub fn migrate(dir: &Path, accounts: &Accounts) -> Result<(), AppError> {
 }
 
 /// FR-7: replaces the settings, atomically. The `cohorte` key (jira-cohorte-bridge, JI-12), which
-/// [`JiraSettings`] does not model, is kept as it is.
+/// [`JiraSettings`] does not model, keeps what it holds.
 pub fn save_settings(
     dir: &Path,
     settings: &JiraSettings,
@@ -265,7 +269,7 @@ pub fn save_settings(
     write_doc(dir, encode(&stored, accounts)?)
 }
 
-/// FR-22, *Remove*: this connection's mappings and options, and no other's. Run before the
+/// FR-22, *Remove*: this connection's mappings, options and stage table, and no other's. Run before the
 /// connection itself goes (FR-8), so that an interrupted Remove leaves a connection without
 /// mappings, never mappings without a connection.
 pub fn forget_connection(dir: &Path, id: &str, accounts: &Accounts) -> Result<(), AppError> {
@@ -276,6 +280,8 @@ pub fn forget_connection(dir: &Path, id: &str, accounts: &Accounts) -> Result<()
     let mut stored = decode(doc)?;
     // An older version's rows are this connection's too, when the migration could not be written.
     let mut changed = !stored.migrated && attach(&mut stored, accounts);
+    changed |= bridge_settings::attach(&mut stored.cohorte, accounts.heir());
+    changed |= bridge_settings::forget(&mut stored.cohorte, id);
     let s = &mut stored.settings;
     let before = s.mappings.len() + s.connections.len();
     s.mappings
@@ -362,6 +368,15 @@ mod tests {
         }
     }
 
+    /// An older version still reads the stage table it saved: the rows it does not list are the
+    /// ones it fills in itself.
+    fn old_table_stays(doc: &Value) {
+        let mirrored = doc["cohorte"]["stages"].as_array().unwrap().iter();
+        let mirrored: Vec<&Value> = mirrored.filter(|r| !r["status"].is_null()).collect();
+        assert_eq!(mirrored, vec![&todays()["cohorte"]["stages"][0]]);
+        assert_eq!(doc["cohorte"]["tableSaved"], json!(true));
+    }
+
     #[test]
     fn migrates_todays_file_and_keeps_cohorte() {
         let dir = Tmp::new();
@@ -397,8 +412,12 @@ mod tests {
         // Every key an older version reads is as it was, `cohorte` included.
         let after = on_disk(dir.path());
         for (key, value) in todays().as_object().unwrap() {
-            assert_eq!(&after[key], value, "{key}");
+            if key != "cohorte" {
+                assert_eq!(&after[key], value, "{key}");
+            }
         }
+        assert_eq!(after["cohorte"]["enabled"], json!(true));
+        old_table_stays(&after);
         // Done: another start writes nothing.
         migrate(dir.path(), &who).unwrap();
         assert_eq!(on_disk(dir.path()), after);
@@ -419,7 +438,7 @@ mod tests {
         let s = load_settings(dir.path()).unwrap();
         assert_eq!(owners(&s), vec![("NEW", Some("a"))]);
         assert_eq!(s.connections[0].start_status.as_deref(), Some("Doing"));
-        assert_eq!(on_disk(dir.path())["cohorte"], todays()["cohorte"]);
+        old_table_stays(&on_disk(dir.path()));
     }
 
     #[test]

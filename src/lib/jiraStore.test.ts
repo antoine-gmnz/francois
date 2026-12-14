@@ -122,7 +122,7 @@ describe('jira channel binding — With cohorte (jira-cohorte-bridge JI-12)', ()
   it('reads with no payload and saves under { settings }', async () => {
     const api = await import('./api');
     calls.length = 0;
-    const bridge = { enabled: true, stages: [], todoCountsAsValidated: true, offerCohorteFirst: true, cp4FromJira: true, tableSaved: true };
+    const bridge = { enabled: true, tables: [{ connectionId: 'a', stages: [], tableSaved: true }], todoCountsAsValidated: true, offerCohorteFirst: true, cp4FromJira: true };
     await api.jiraCohorteSettings();
     await api.jiraSaveCohorteSettings(bridge);
     expect(calls.map((c) => c.cmd)).toEqual(['jira_cohorte_settings', 'jira_save_cohorte_settings']);
@@ -348,6 +348,13 @@ describe('the accounts of Settings › Jira (jira-multi-account FR-36)', () => {
 
 describe('connectReplacingFirst (jira-multi-account FR-11)', () => {
   const input = { site: 'client-b', email: 'me@acme.io', token: 't' };
+  const bridgeOf = (connectionId: string) => ({
+    enabled: true,
+    tables: [{ connectionId, stages: [], tableSaved: true }],
+    todoCountsAsValidated: true,
+    offerCohorteFirst: true,
+    cp4FromJira: true,
+  });
   const setup = async () => {
     const store = await import('./jiraStore');
     store.useJiraStore.setState({ connections: [connected], removedConnections: [], settings });
@@ -362,6 +369,8 @@ describe('connectReplacingFirst (jira-multi-account FR-11)', () => {
       jira_connect: { ok: true, data: other },
       jira_settings: { ok: true, data: settings },
       jira_save_settings: { ok: true, data: moved },
+      jira_cohorte_settings: { ok: true, data: bridgeOf('a') },
+      jira_save_cohorte_settings: { ok: true, data: bridgeOf('b') },
     };
     expect((await connectReplacingFirst(input)).ok).toBe(true);
     expect(useJiraStore.getState().settings).toEqual(moved);
@@ -370,9 +379,12 @@ describe('connectReplacingFirst (jira-multi-account FR-11)', () => {
       { cmd: 'jira_connect', args: { input } },
       { cmd: 'jira_settings', args: undefined },
       { cmd: 'jira_save_settings', args: { settings: moved } },
+      { cmd: 'jira_cohorte_settings', args: undefined },
+      { cmd: 'jira_save_cohorte_settings', args: { settings: bridgeOf('b') } },
       { cmd: 'jira_remove_connection', args: { connectionId: 'a' } },
     ]);
     expect(useJiraStore.getState().connections).toEqual([other]);
+    expect(useJiraStore.getState().cohorte).toEqual(bridgeOf('b'));
   });
 
   it('the first account ever gets the mappings saved before it, as the core attached them', async () => {
@@ -413,7 +425,7 @@ describe('connectReplacingFirst (jira-multi-account FR-11)', () => {
     replies = { jira_status: { ok: true, data: [connected] }, jira_connect: no };
     expect(await connectReplacingFirst(input)).toEqual(no);
     expect(useJiraStore.getState().connections).toEqual([connected]);
-    replies = { jira_status: { ok: true, data: [connected] }, jira_connect: { ok: true, data: other }, jira_settings: { ok: true, data: settings }, jira_save_settings: { ok: true, data: moved }, jira_remove_connection: no };
+    replies = { jira_status: { ok: true, data: [connected] }, jira_connect: { ok: true, data: other }, jira_settings: { ok: true, data: settings }, jira_save_settings: { ok: true, data: moved }, jira_cohorte_settings: { ok: true, data: { ...bridgeOf('a'), tables: [] } }, jira_remove_connection: no };
     expect(await connectReplacingFirst(input)).toEqual(no);
     expect(useJiraStore.getState().connections).toEqual([connected, other]);
   });

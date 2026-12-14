@@ -23,6 +23,8 @@
 //!  * `connection` — one connection at run time: its client, probe, gates and cache (its FR-5).
 //!  * `named_client` — a connection's client: `RestClient`, its errors naming the account (its FR-9).
 //!  * `connections` — all of them, and connect / disconnect / remove / rename (its FR-3–FR-8).
+//!  * `route`      — a ticket → the account that reads and writes it, read again for each write
+//!    (jira-multi-account FR-24, FR-46).
 //!  * `tickets`    — one ticket's detail over any client, and the per-verb gates (FR-5, FR-17).
 //!  * `list`       — the ticket list in groups, one query per mapping, and its cache; `list_gate`
 //!    bounds it per connection (jira-multi-account FR-29–FR-34).
@@ -41,8 +43,11 @@
 //!    validated save into `jira.json` › `cohorte`, and one accessor per concern for JI-10/JI-11.
 //!  * `cp4`        — jira-cohorte-bridge JI-11: the CP4 watch — a requester's move in Jira read
 //!    as a proposal during `acceptance` only (FR-20), memory only, reads only.
-//!  * `bridge`     — jira-cohorte-bridge JI-9: FR-1's gate, the
-//!    "is this ticket driven by cohorte" query (FR-10) and the `ticket create` draft (FR-8).
+//!  * `roots`      — the cohorte roots the Jira projects are mapped into: whose site a key is of,
+//!    the "is this ticket driven by cohorte" query (FR-10), and the keys nobody can attribute
+//!    (jira-multi-account FR-49).
+//!  * `bridge`     — jira-cohorte-bridge JI-9: one key in one root, the `ticket create` draft (FR-8)
+//!    and the host session's checks (FR-9b).
 //!  * `commands`   — the Tauri command surface; `connection_commands` has the connections' own.
 //!
 //! Confidentiality (FR-5, FR-39): no ticket text reaches a log line, and nothing in this module
@@ -74,6 +79,8 @@ pub mod mirror;
 mod named_client;
 pub mod report;
 mod rest;
+mod roots;
+mod route;
 mod settings;
 mod settings_file;
 mod settings_model;
@@ -311,6 +318,8 @@ pub enum WriteReason {
     /// jira-cohorte-bridge (JI-10): Jira's current status already maps to a later stage group —
     /// the mirror never moves a ticket backward.
     Backward,
+    /// jira-multi-account FR-49: the key is of two sites in its cohorte root.
+    Ambiguous,
 }
 
 /// contract `JiraWriteResult`.

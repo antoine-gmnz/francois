@@ -160,4 +160,5 @@ export type ErrorCode =
   | 'JIRA_CONNECTION_NOT_FOUND' // jira-multi-account: no such Jira connection (detail: { connectionId, jiraProjectKey? })
   | 'JIRA_COHORTE_ID_MISMATCH' // jira-cohorte-bridge FR-9.1: the created cohorte id does not carry the key prefix
   | 'JIRA_COHORTE_ALREADY_FILED' // jira-cohorte-bridge FR-7: a linked cohorte ticket exists (detail: { cohorteId })
-  | 'JIRA_COHORTE_READING'; // jira-cohorte-bridge FR-10: cohorte's ticket list for the root is not read yet — retry
+  | 'JIRA_COHORTE_READING' // jira-cohorte-bridge FR-10: cohorte's ticket list for the root is not read yet — retry
+  | 'JIRA_COHORTE_AMBIGUOUS'; // jira-multi-account FR-49: one Jira project key from two sites in one cohorte root (detail: { jiraProjectKey, sites })

@@ -134,7 +134,11 @@ pub fn jira_start(
             model_id,
             start_transition,
         )?;
-        let settings = crate::jira::settings_for_ticket(&app, input.ticket.site.as_deref())?;
+        let settings = crate::jira::settings_for_ticket(
+            &app,
+            input.ticket.site.as_deref(),
+            input.ticket.key.trim(),
+        )?;
         let plan = start::validate(input, &settings)?;
         let data = start::run(
             &plan,

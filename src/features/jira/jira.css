@@ -144,6 +144,11 @@
   margin-top: 8px;
 }
 
+.jira-stages__account {
+  margin: var(--space-8) 0 0;
+  color: var(--text-secondary);
+  font: var(--type-ui-medium);
+}
 .jira-stages {
   display: flex;
   flex-direction: column;

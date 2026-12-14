@@ -61,6 +61,26 @@ pub struct Sites {
     projects: Mutex<HashMap<(String, String), Result<Vec<String>, u16>>>,
     /// Runs inside every search, before it answers: host, JQL.
     pub during: Mutex<Option<Arc<During>>>,
+    /// Every issue a site holds.
+    tickets: Mutex<Vec<SiteTicket>>,
+    /// host → the statuses its workflow has, each reachable from any other.
+    workflows: Mutex<HashMap<String, Vec<String>>>,
+    /// Every write that was accepted.
+    pub writes: Mutex<Vec<Written>>,
+}
+
+struct SiteTicket {
+    host: String,
+    id: String,
+    key: String,
+    status: String,
+}
+
+pub struct Written {
+    pub host: String,
+    pub authorization: String,
+    /// Under `/rest/api/3/`.
+    pub path: String,
 }
 
 type During = dyn Fn(&str, &str) + Send + Sync;
@@ -119,6 +139,81 @@ impl Sites {
             .collect();
         Ok(json!({ "issues": issues, "isLast": true }).to_string())
     }
+    /// The issue `id` of `host`, put there or changed: its key (so its project) and its status.
+    pub fn ticket(&self, host: &str, id: &str, key: &str, status: &str) {
+        let mut all = self.tickets.lock().unwrap();
+        all.retain(|t| !(t.host == host && t.id == id));
+        all.push(SiteTicket {
+            host: host.into(),
+            id: id.into(),
+            key: key.into(),
+            status: status.into(),
+        });
+    }
+    pub fn workflow(&self, host: &str, statuses: &[&str]) {
+        let statuses = statuses.iter().map(|s| s.to_string()).collect();
+        self.workflows.lock().unwrap().insert(host.into(), statuses);
+    }
+    pub fn status_of(&self, host: &str, id: &str) -> String {
+        let all = self.tickets.lock().unwrap();
+        let t = all.iter().find(|t| t.host == host && t.id == id);
+        t.unwrap().status.clone()
+    }
+    /// What was asked and written so far is not counted.
+    pub fn forget(&self) {
+        self.seen.lock().unwrap().clear();
+        self.writes.lock().unwrap().clear();
+    }
+    fn has_tickets(&self) -> bool {
+        !self.tickets.lock().unwrap().is_empty()
+    }
+    /// `issue/<id or key>[/<part>]`.
+    fn issue(&self, host: &str, path: &str, req: &HttpRequest) -> Result<String, u16> {
+        let path = path.split('?').next().unwrap();
+        let mut parts = path.split('/').skip(1);
+        let (name, part) = (parts.next().unwrap(), parts.next().unwrap_or_default());
+        let workflow = self.workflows.lock().unwrap().get(host).cloned();
+        let workflow = workflow.unwrap_or_default();
+        let mut all = self.tickets.lock().unwrap();
+        let t = all
+            .iter_mut()
+            .find(|t| t.host == host && (t.id == name || t.key == name))
+            .ok_or(404u16)?;
+        if req.method == "POST" {
+            if part == "transitions" {
+                let body = req.body.as_ref().unwrap();
+                let to: usize = body["transition"]["id"].as_str().unwrap().parse().unwrap();
+                t.status = workflow[to].clone();
+            }
+            self.writes.lock().unwrap().push(Written {
+                host: host.into(),
+                authorization: req.authorization.clone(),
+                path: path.into(),
+            });
+            return Ok("{}".into());
+        }
+        let status = |name: &str| json!({ "name": name, "statusCategory": { "key": "new" } });
+        let body = match part {
+            "comment" => json!({ "comments": [] }),
+            "transitions" => {
+                let offered = workflow.iter().enumerate().filter(|(_, n)| **n != t.status);
+                let offered: Vec<Value> = offered
+                    .map(|(i, n)| json!({ "id": i.to_string(), "name": n, "to": status(n) }))
+                    .collect();
+                json!({ "transitions": offered })
+            }
+            "changelog" => json!({ "values": [], "isLast": true }),
+            _ => json!({ "id": t.id, "key": t.key, "fields": {
+                "summary": format!("{} on {host}", t.key),
+                "issuetype": { "name": "Task" },
+                "status": status(&t.status),
+                "project": { "key": project_of(&t.key) },
+                "created": "2026-12-10T02:58:58.567+0100",
+                "customfield_1": [format!("from the field of {host}")],
+            } }),
+        };
+        Ok(body.to_string())
+    }
     pub fn requests(&self) -> usize {
         self.seen.lock().unwrap().len()
     }
@@ -151,6 +246,9 @@ impl Http for Sites {
             _ if path.starts_with("rest/api/3/project/search") => {
                 Ok(r#"{"values":[],"isLast":true}"#.into())
             }
+            _ if path.starts_with("rest/api/3/issue/") && self.has_tickets() => {
+                self.issue(host, path.strip_prefix("rest/api/3/").unwrap(), req)
+            }
             _ => Ok("{}".into()),
         };
         Ok(HttpResponse {
@@ -178,5 +276,23 @@ pub fn mapped(id: &str, key: &str, project: &str) -> JiraProjectMapping {
         jira_project_key: key.into(),
         project_id: project.into(),
         ..JiraProjectMapping::default()
+    }
+}
+
+/// A read cohorte root: its tickets as (id, title, status).
+pub fn cohorte_view(root: &str, tickets: &[(&str, &str, &str)]) -> crate::cohorte::RootView {
+    let ticket = |(id, title, status): &(&str, &str, &str)| {
+        crate::cohorte::parse_ticket(&json!({
+            "id": id, "title": title, "status": status, "updated": "2026-12-10T10:00:00.000Z"
+        }))
+        .unwrap()
+    };
+    crate::cohorte::RootView {
+        root: root.into(),
+        version: Some("4.2.0".into()),
+        tickets: tickets.iter().map(ticket).collect(),
+        phases: Default::default(),
+        snapshotted: true,
+        features: Default::default(),
     }
 }

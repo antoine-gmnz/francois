@@ -94,13 +94,9 @@ pub fn validate(
             return Err(field(name, "This ticket field is empty."));
         }
     }
-    let mapping = settings.project_for(project_of(&t.key)).ok_or_else(|| {
-        AppError::with_detail(
-            ErrorCode::JiraProjectNotMapped,
-            "This Jira project is not mapped in Settings › Jira.",
-            json!({ "projectKey": project_of(&t.key) }),
-        )
-    })?;
+    let mapping = settings
+        .project_for(project_of(&t.key))
+        .ok_or_else(|| super::route::not_mapped(t.site.as_deref(), project_of(&t.key)))?;
     if input.brief.trim().is_empty() {
         return Err(field("brief", "The brief is empty."));
     }

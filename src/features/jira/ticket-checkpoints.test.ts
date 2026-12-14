@@ -1,23 +1,20 @@
 // jira-cohorte-bridge FR-19 (JI-11) — the Ticket tab of a cohorte-linked ticket, as checkpoints.
 import { describe, expect, it } from 'vitest';
 import type { CohorteFeatureState, CohorteStage, CohorteTicketStatus } from '../../../contract/cohorte-native-v4';
-import type { Cp4Proposal, JiraCohorteSettings, StageGroup } from '../../../contract/jira-cohorte-bridge';
+import type { Cp4Proposal, JiraCohorteTable, StageGroup } from '../../../contract/jira-cohorte-bridge';
 import { featureState, ticket } from '../cohorte/cohorte.testutil';
 import { checkpointsView, criterionOrigin, type CheckpointsInput } from './ticket-checkpoints';
 
 const GROUPS: StageGroup[] = ['intake', 'backlog', 'working', 'review', 'acceptance', 'done', 'rejected'];
-const settings = (over: Partial<Record<StageGroup, string | null>> = {}, rest: Partial<JiraCohorteSettings> = {}): JiraCohorteSettings => ({
-  enabled: true,
+const settings = { todoCountsAsValidated: true };
+const table = (over: Partial<Record<StageGroup, string | null>> = {}): JiraCohorteTable => ({
+  connectionId: 'a',
   stages: GROUPS.map((group) => ({
     group,
     status: { intake: null, backlog: 'To Do', working: 'In Progress', review: 'In Review', acceptance: 'Acceptance', done: 'Done', rejected: null, ...over }[group] ?? null,
     post: group === 'review' || group === 'acceptance',
   })),
-  todoCountsAsValidated: true,
-  offerCohorteFirst: true,
-  cp4FromJira: true,
   tableSaved: true,
-  ...rest,
 });
 const st = (stage: string, status: string): CohorteStage => ({ stage, status, model: null, costUsd: null, startedAt: null, endedAt: null, note: null });
 const plan = (texts: string[]) => ({ summary: 's', criteria: texts.map((text, i) => ({ id: `c${i}`, text })), surfaces: [], risks: [], assumptions: [], questions: [], size: null });
@@ -26,7 +23,8 @@ function input(status: CohorteTicketStatus, state: CohorteFeatureState | undefin
   return {
     key: 'ORB-412',
     cohorte: { ticket: ticket({ id: 'orb-412-oauth', status, requester: 'Léa M.', criteria: ['From the ticket'] }), state, others: [], active: status !== 'done' && status !== 'rejected' },
-    settings: settings(),
+    settings,
+    table: table(),
     cp4: undefined,
     jiraCriteria: [],
     ...over,
@@ -52,7 +50,7 @@ describe('checkpointsView — rows (frame 68)', () => {
   });
 
   it('a group set to not mirrored says so', () => {
-    const v = checkpointsView(input('building', reviewing, { settings: settings({ review: null }) }));
+    const v = checkpointsView(input('building', reviewing, { table: table({ review: null }) }));
     expect(v.rows.find((r) => r.id === 'cp3')?.jira).toBe('not mirrored');
     expect(v.rows.find((r) => r.id === 'cp3')?.mirrored).toBe(false);
     expect(v.rows.find((r) => r.id === 'autopilot')?.mirrored).toBe(true);
@@ -60,7 +58,7 @@ describe('checkpointsView — rows (frame 68)', () => {
 
   it('CP0 skipped by To Do counts as validated, else its own wording', () => {
     expect(checkpointsView(input('building', reviewing)).rows[0].sub).toBe('Validated in Jira — no CP0 here');
-    const own = checkpointsView(input('validate', undefined, { settings: settings({}, { todoCountsAsValidated: false }) }));
+    const own = checkpointsView(input('validate', undefined, { settings: { todoCountsAsValidated: false } }));
     expect(own.rows[0].sub).toBe('Not validated yet');
     expect(own.rows[0].glyph).toBe('pending');
     // a cancelled CP0 strip left it in validate: the setting does not claim it was validated
@@ -89,9 +87,9 @@ describe('checkpointsView — text', () => {
     expect(checkpointsView(input('building', reviewing)).mirror).toBe(
       "cohorte drives this ticket; Francois mirrors it. Each time the cohorte ticket changes stage, Francois sets the Jira status in this column and posts the PR link and the acceptance note. Francois's own Start and Hand back writes are off for ORB-412.",
     );
-    const quiet = settings({}, {});
+    const quiet = table();
     quiet.stages = quiet.stages.map((m) => ({ ...m, post: false }));
-    expect(checkpointsView(input('building', reviewing, { settings: quiet })).mirror).toContain('in this column. Francois');
+    expect(checkpointsView(input('building', reviewing, { table: quiet })).mirror).toContain('in this column. Francois');
   });
 
   it('notes a move by someone else, and the other filings', () => {

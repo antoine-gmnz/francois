@@ -135,7 +135,6 @@ impl Connection {
         if slot.get().is_none() {
             live.record(Err(signed_out())); // nothing to ask Jira
         }
-        let site = live.saved.site.clone();
         let live = Arc::new(Mutex::new(live));
         let client = NamedClient {
             inner: RestClient::new(Box::new(http), slot.clone()),
@@ -145,24 +144,11 @@ impl Connection {
             }),
         };
         Connection {
-            service: Service::new(Box::new(client), &site),
+            service: Service::new(Arc::new(client)),
             live,
             slot,
             probing: Mutex::new(()),
         }
-    }
-
-    /// No account is saved: what a path that needs one gets, so it answers `JIRA_NOT_CONNECTED`
-    /// without a request.
-    pub fn nobody(http: Arc<dyn Http>) -> Self {
-        let saved = SavedConnection {
-            id: String::new(),
-            label: String::new(),
-            site: String::new(),
-            email: String::new(),
-            token_saved_at: None,
-        };
-        Connection::new(http, saved, None)
     }
 
     fn live(&self) -> MutexGuard<'_, Live> {
@@ -177,7 +163,7 @@ impl Connection {
         self.live().saved.id.clone()
     }
 
-    /// The site its requests go to, for good; empty when there is no account ([`Self::nobody`]).
+    /// The site its requests go to, for good.
     pub fn site(&self) -> String {
         self.live().saved.site.clone()
     }

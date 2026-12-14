@@ -3,6 +3,7 @@
 // a surface will use and decides nothing: the core resolves again before each read and write.
 
 import type { JiraSite } from '../../contract/common';
+import type { JiraCohorteSettings } from '../../contract/jira-cohorte-bridge';
 import type { JiraConnection, JiraConnectionId, JiraConnectionOptions, JiraProjectMapping, JiraSettings } from '../../contract/jira-tickets';
 
 export interface ResolvedMapping {
@@ -88,5 +89,14 @@ export function handedOver(settings: JiraSettings, from: JiraConnectionId, to: J
     connections: settings.connections
       .filter((o) => o.connectionId !== from || !hasOptions)
       .map((o) => (o.connectionId === from ? { ...o, connectionId: to } : o)),
+  };
+}
+
+/** [`handedOver`] for the cohorte stage table (FR-52). */
+export function tableHandedOver(bridge: JiraCohorteSettings, from: JiraConnectionId, to: JiraConnectionId): JiraCohorteSettings {
+  const has = bridge.tables.some((t) => t.connectionId === to);
+  return {
+    ...bridge,
+    tables: bridge.tables.filter((t) => t.connectionId !== from || !has).map((t) => (t.connectionId === from ? { ...t, connectionId: to } : t)),
   };
 }

@@ -216,7 +216,7 @@ pub mod fake {
         }
     }
 
-    /// Lets a test keep a handle on the fake it gave away as a `Box<dyn JiraClient>`.
+    /// Lets a test keep a handle on the fake it gave away as an `Arc<dyn JiraClient>`.
     impl JiraClient for std::sync::Arc<FakeClient> {
         fn whoami(&self) -> Result<Whoami, AppError> {
             (**self).whoami()

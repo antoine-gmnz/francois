@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { JiraSettings, JiraTicketDetail } from '../../../contract/jira-tickets';
+import type { JiraConnection, JiraSettings, JiraTicketDetail } from '../../../contract/jira-tickets';
 import {
   allSettled,
   composeComment,
@@ -18,6 +18,7 @@ import {
   worklogProblem,
   type Ticks,
 } from './hand-back';
+import type { TicketAccount } from './ticket-account';
 
 function settings(over: Partial<JiraSettings['writes']> = {}, rest: Partial<JiraSettings> = {}): JiraSettings {
   return {
@@ -106,6 +107,39 @@ describe('handBackPlan', () => {
     // Moved within mapped projects: still writable.
     const mapped = settings({}, { mappings: [{ jiraProjectKey: 'ORB', projectId: 'p1' }, { jiraProjectKey: 'SEC', projectId: 'p1' }] });
     expect(handBackPlan(mapped, 'In Review', 'ORB-412', moved, null).comment.disabled).toBe(false);
+  });
+
+  describe('with the ticket’s account (jira-multi-account FR-48)', () => {
+    const connection = { id: 'b', site: 'client-b.atlassian.net' } as JiraConnection;
+    const account = (problem: TicketAccount['problem'], covered = true): TicketAccount => ({
+      connection: covered ? connection : null,
+      name: 'Client B',
+      site: connection.site,
+      postedAs: null,
+      problem,
+    });
+    const jiraLines = (a: TicketAccount, error: string | null = null) => {
+      const p = handBackPlan(settings(), 'In Review', 'ORB-412', detail(), null, error, a);
+      return [p.transition, p.comment, p.worklog];
+    };
+
+    it('turns the Jira lines off before the click, with the reason — never the pull request', () => {
+      for (const kind of ['refused', 'disconnected', 'none'] as const) {
+        const a = account({ kind, text: `${kind}: why`, action: null }, kind !== 'none');
+        for (const l of jiraLines(a)) expect(l).toMatchObject({ shown: true, disabled: true, defaultOn: false, note: `${kind}: why` });
+        const plan = handBackPlan(settings(), 'In Review', 'ORB-412', null, null, 'JIRA_NOT_CONNECTED', a);
+        expect(plan.pr).toMatchObject({ disabled: false, defaultOn: true });
+        expect(handBackInput(ids, plan, allOn, values, null)).toBeNull();
+      }
+    });
+
+    it('lets a write try an unreachable site, and one whose account is well', () => {
+      const down = account({ kind: 'unreachable', text: 'x', action: null });
+      expect(jiraLines(down, 'JIRA_UNREACHABLE').map((l) => l.disabled)).toEqual([false, false, false]);
+      expect(jiraLines(account(null)).map((l) => l.disabled)).toEqual([false, false, false]);
+      // The core's word stands when it found no mapping.
+      expect(jiraLines(account(null), 'JIRA_PROJECT_NOT_MAPPED').every((l) => l.disabled)).toBe(true);
+    });
   });
 
   it('skips the PR line when a PR already exists', () => {
@@ -227,6 +261,25 @@ describe('outcomesOf', () => {
   it('fails every sent line when the call itself fails', () => {
     const out = outcomesOf(input, { ok: false, error: { code: 'INVALID_INPUT', message: 'bad' } }, ctx);
     expect([out.transition?.outcome, out.comment?.outcome, out.worklog?.outcome]).toEqual(['failed', 'failed', 'failed']);
+  });
+
+  it('says what did not change when Jira refused the account, and who covers the ticket', () => {
+    const refused = { code: 'JIRA_NOT_CONNECTED' as const, message: 'Client B: Jira refused the saved token.' };
+    const writes = [
+      { kind: 'handBackTransition' as const, outcome: 'failed' as const, error: refused, at: 1 },
+      { kind: 'handBackComment' as const, outcome: 'failed' as const, error: refused, at: 1 },
+      { kind: 'worklog' as const, outcome: 'skipped' as const, reason: 'notMapped' as const, at: 1 },
+    ];
+    const none = 'No Jira account covers ORB on client-b.atlassian.net.';
+    const said = (c: Parameters<typeof outcomesOf>[2]) => {
+      const out = outcomesOf(input, { ok: true, data: { writes } }, c);
+      return [out.transition?.text, out.comment?.text, out.worklog?.text];
+    };
+    expect(said({ ...ctx, from: 'In Progress', unmapped: none })).toEqual([`${refused.message} ORB-412 is still In Progress.`, refused.message, none]);
+    // Without the status, or after a timeout (the move may have landed), nothing is claimed.
+    expect(said(ctx)).toEqual([refused.message, refused.message, 'ORB is no longer mapped — Settings › Jira']);
+    const offline = [{ kind: 'handBackTransition' as const, outcome: 'failed' as const, error: { code: 'JIRA_UNREACHABLE' as const, message: 'offline' }, at: 1 }];
+    expect(outcomesOf(input, { ok: true, data: { writes: offline } }, { ...ctx, from: 'In Progress' }).transition?.text).toBe('offline');
   });
 
   it('settles only once every running line has an outcome', () => {

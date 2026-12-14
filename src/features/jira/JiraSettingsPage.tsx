@@ -8,20 +8,20 @@
 // what it saved, which becomes the page's state. With one account its name shows nowhere, and its
 // criteria and statuses sit where they always did.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppError } from '../../../contract/common';
 import type { JiraCohorteSettings } from '../../../contract/jira-cohorte-bridge';
 import type { JiraConnectionId, JiraListInput, JiraProjectMapping, JiraSettings, JiraStatusesData } from '../../../contract/jira-tickets';
 import { cohorteDetect, jiraCohorteSettings, jiraList, jiraProjectStatuses, jiraSaveCohorteSettings, jiraSaveSettings, jiraStatus } from '../../lib/api';
 import { useCohorteStore } from '../../lib/cohorteStore';
-import { firstConnection, severalAccounts } from '../../lib/jira-connections';
+import { severalAccounts } from '../../lib/jira-connections';
 import { optionsOf, withOptions } from '../../lib/jira-resolve';
 import { hydrateJira, loadJiraProjects, useJiraStore } from '../../lib/jiraStore';
 import { useStore } from '../../lib/store';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { SettingsField, SettingsHeader } from '../../ui/Settings';
-import { cohorteSection, mappedRoots, preselectedSettings } from './cohorte-settings';
+import { cohorteSection, mappedRoots } from './cohorte-settings';
 import JiraAccounts, { type AccountPanel } from './JiraAccounts';
 import JiraAccountSettings, { CriteriaField, type OptionsPatch } from './JiraAccountSettings';
 import JiraCohorte from './JiraCohorte';
@@ -196,12 +196,6 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
   }, [roots.join('\n')]);
   const cohorteInfo = settings ? cohorteSection(settings.mappings, projects, detections) : null;
   const showCohorte = cohorteInfo !== null && cohorte !== null;
-
-  // FR-12: the table's first-use preselection from the workflows' own names — SHOWN as a draft,
-  // never saved by opening the page: the user saves it (Save, or editing a row on it), and the
-  // mirror uses only saved names. The bridge still runs with the first account (MJ-9).
-  const bridgeStatuses = statuses[firstConnection({ connections })?.id ?? ''] ?? null;
-  const draftOf = useCallback((s: JiraCohorteSettings) => (bridgeStatuses ? (preselectedSettings(s, bridgeStatuses.byProject) ?? s) : s), [bridgeStatuses]);
 
   function updateCounts(change: (c: RowCounts) => RowCounts): void {
     heldCounts.current = change(heldCounts.current);
@@ -405,7 +399,7 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
           />
 
           {showCohorte && (
-            <JiraCohorte settings={cohorte} draftOf={draftOf} info={cohorteInfo} statuses={bridgeStatuses} error={cohorteError} onSave={(update) => void saveCohorte(update)} />
+            <JiraCohorte settings={cohorte} info={cohorteInfo} statuses={statuses} error={cohorteError} onSave={(update) => void saveCohorte(update)} />
           )}
 
           {only && options ? (

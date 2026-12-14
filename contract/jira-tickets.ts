@@ -138,7 +138,7 @@ export interface JiraWriteResult {
   // noStatus: none picked (FR-11). cohorte: the ticket is driven by cohorte (jira-cohorte-bridge FR-10).
   // backward (additive, JI-10): Jira's status already maps to a later stage group — the mirror never
   // moves a ticket back. `already` on a mirrorComment: the same text is on the issue (no double post).
-  reason?: 'notInWorkflow' | 'already' | 'disabled' | 'notMapped' | 'noStatus' | 'cohorte' | 'backward';
+  reason?: 'notInWorkflow' | 'already' | 'disabled' | 'notMapped' | 'noStatus' | 'cohorte' | 'backward' | 'ambiguous';
   error?: AppError;                               // outcome === 'failed'
   at: number;
 }
