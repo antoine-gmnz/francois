@@ -12,7 +12,7 @@ import { Tag } from '../../ui/Tag';
 import AbandonControl from './AbandonControl';
 import { openFeature, startConfirm } from './actions';
 import ConfirmStrip from './ConfirmStrip';
-import { epicChildren } from './runs';
+import { epicChildren, runOfEpic } from './runs';
 import { EpicRun } from './TicketRunBox';
 import { clock } from './feature-detail';
 import type { TicketRow } from './tickets';
@@ -24,6 +24,7 @@ export default function TicketSummary({ root, row, onTake, onSelect }: { root: s
   const busy = useCohorteStore((s) => s.busy[`${root}\u0000${ticket.id}`] === true);
   const tickets = useCohorteStore((s) => s.roots[root]?.tickets);
   const epic = ticket.type === 'epic';
+  const ran = useCohorteStore((s) => epic && runOfEpic(s.roots[root]?.runs ?? [], ticket.id) !== null);
   const children = epic ? epicChildren(tickets ?? [], ticket.id) : [];
   const titleOf = (id: string) => tickets?.find((t) => t.id === id)?.title ?? id;
   // cohorte-abandon: the strip is mounted here, not in AbandonControl, so Cohorte's result stays
@@ -82,7 +83,8 @@ export default function TicketSummary({ root, row, onTake, onSelect }: { root: s
         </section>
       )}
       {epic && <EpicRun root={root} epic={ticket.id} />}
-      {children.length > 0 && (
+      {/* a run lists the same tickets, with where each one stands */}
+      {!ran && children.length > 0 && (
         <section className="ticket-summary__section">
           <h4 className="ticket-summary__label">Tickets · {children.length}</h4>
           <ul className="ticket-children">

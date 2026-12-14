@@ -83,12 +83,12 @@ export interface RunRowView {
   waits: boolean;
 }
 
-function rowView(t: CohorteTicketRunRow, wait: CohorteTicketRunWait | undefined): Pick<RunRowView, 'line' | 'icon'> {
+function rowView(t: CohorteTicketRunRow, wait: CohorteTicketRunWait | undefined, titleOf: (id: string) => string): Pick<RunRowView, 'line' | 'icon'> {
   if (wait) {
     const icon: StateKind = wait.kind === 'lost' ? 'failed' : wait.kind === 'cp3' || wait.kind === 'merge' ? 'approval' : 'question';
     return { line: WAIT_WORDS[wait.kind] ?? wait.kind, icon };
   }
-  const after = t.waitingOn.join(', ');
+  const after = t.waitingOn.map(titleOf).join(', ');
   switch (t.state) {
     case 'waiting':
       return { line: after ? `waits for ${after}` : 'waiting', icon: 'pending' };
@@ -110,9 +110,10 @@ function rowView(t: CohorteTicketRunRow, wait: CohorteTicketRunWait | undefined)
 }
 
 export function runRows(r: CohorteTicketRun): RunRowView[] {
+  const titleOf = (id: string) => r.tickets.find((t) => t.id === id)?.title ?? id;
   return r.tickets.map((t) => {
     const wait = r.waiting.find((w) => w.ticket === t.id);
-    return { id: t.id, title: t.title, waits: wait !== undefined || t.state === 'you', ...rowView(t, wait) };
+    return { id: t.id, title: t.title, waits: wait !== undefined || t.state === 'you', ...rowView(t, wait, titleOf) };
   });
 }
 

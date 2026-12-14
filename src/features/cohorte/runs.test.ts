@@ -68,9 +68,9 @@ describe('runRows', () => {
     expect(runRows(r).map((x) => [x.id, x.line, x.icon, x.waits])).toEqual([
       ['a', 'checkpoint 1 · the plan', 'question', true],
       ['b', 'autopilot', 'running', false],
-      ['c', 'waits for a, b', 'pending', false],
+      ['c', 'waits for A, A', 'pending', false],
       ['d', 'ready to start', 'pending', false],
-      ['e', 'PR open · waits for b', 'idle', false],
+      ['e', 'PR open · waits for A', 'idle', false],
       ['f', 'take failed', 'failed', false],
       ['g', 'merged', 'done', false],
       ['h', 'paused-by-aliens', 'idle', false],
@@ -102,6 +102,11 @@ describe('runButtons', () => {
     expect(ops(runButtons(cp2, {}, false))).toEqual(['resume']);
     // a question only a terminal may answer is not resumed from here
     expect(ops(runButtons({ ...cp2, waiting: [{ ...cp2.waiting[0], answerAt: 'terminal' }] }, {}, false))).toEqual([]);
+  });
+
+  it('names the tickets a row waits for, by title', () => {
+    const r = ticketRun({ tickets: [runRow({ id: 'a', title: 'Invoice model' }), runRow({ id: 'b', state: 'waiting', waitingOn: ['a', 'gone'] })], waiting: [] });
+    expect(runRows(r)[1].line).toBe('waits for Invoice model, gone');
   });
 
   it('a held queue offers Resume, and nothing that would start a ticket', () => {
