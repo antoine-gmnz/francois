@@ -567,6 +567,7 @@ mod tests {
             root: "/orbit".into(),
             version: Some("1.0.1".into()),
             provider: None,
+            jira: None,
             tickets,
             phases: phases
                 .iter()

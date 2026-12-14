@@ -6,9 +6,10 @@
 //! and at each change (`run`). That summary has no title, reason or PR, so the poller reads
 //! `cohorte run <key> --status --json` for every run that is not done ([`Runs`] says when).
 //!
-//! **Starting one**: `cohorte run` has no `--detach`. [`launch`] leaves it in a process group of its
-//! own with its output in a file, so that it survives the window, and only waits to learn whether it
-//! started or refused (a dependency loop, a run already driven).
+//! **Starting one**: from 1.2.0, `cohorte run --detach` ([`launch_detached`]) leaves an orchestrator
+//! that stays until every ticket has ended. Before, [`launch`] leaves the plain verb in a process group
+//! of its own with its output in a file, so that it survives the window, and only waits to learn
+//! whether it started or refused (a dependency loop, a run already driven); it ends at each rest.
 
 use super::cli;
 use super::documents::{objects, s, s_or};
@@ -28,6 +29,8 @@ const SAFETY_EVERY: Duration = Duration::from_secs(30);
 const AT_MOST_EVERY: Duration = Duration::from_secs(2);
 /// How long [`launch`] waits for a refusal.
 const LAUNCH_WAIT: Duration = Duration::from_secs(6);
+/// `run --detach` answers within 20 s of its own start.
+const DETACH_WAIT: Duration = Duration::from_secs(40);
 /// Once it has said something, a run that is refused exits within this.
 const SETTLE: Duration = Duration::from_millis(500);
 /// Runs kept per project: the newest ones.
@@ -96,9 +99,13 @@ impl TicketRun {
         self.state == "done"
     }
 
-    /// An orchestrator is alive and will start this ticket in its turn.
+    /// An orchestrator is alive and will start this ticket in its turn. Not one it already started:
+    /// if that one failed, the run leaves it there.
     pub fn will_start(&self, ticket: &str) -> bool {
-        self.running && self.order.iter().any(|id| id == ticket)
+        let row = self.tickets.iter().find(|t| t.id == ticket);
+        self.running
+            && self.order.iter().any(|id| id == ticket)
+            && row.is_none_or(|t| matches!(t.state.as_str(), "waiting" | "ready"))
     }
 
     /// A live orchestrator stamps its file twice a second: that alone is not a change.
@@ -331,6 +338,30 @@ impl Runs {
 }
 
 // ---------- starting one ----------
+
+/// The first cohorte whose `run` takes `--detach`.
+const DETACH_SINCE: (u64, u64, u64) = (1, 2, 0);
+
+pub fn detaches(version: Option<&str>) -> bool {
+    version
+        .and_then(super::parse_version)
+        .is_some_and(|v| v >= DETACH_SINCE)
+}
+
+/// Starts `plan` (a `cohorte run`) with `--detach`: Cohorte answers with the run once it has it, and
+/// its orchestrator lives on without us. A run that ended at once (exit 1 or 2) still comes with its
+/// document; `None` when it started but printed nothing usable.
+pub fn launch_detached(program: &Path, plan: &cli::Plan) -> Result<Option<RunDoc>, AppError> {
+    let mut plan = plan.clone();
+    plan.argv.push("--detach".into());
+    plan.timeout = DETACH_WAIT;
+    let out = cli::run_program(program, &plan)?;
+    match (parse_doc(&out.stdout), out.exit) {
+        (Ok(doc), _) => Ok(Some(doc)),
+        (Err(_), 0 | 2) => Ok(None),
+        (Err(_), code) => Err(refusal(code, &out.stdout, &out.stderr)),
+    }
+}
 
 /// The run's output, until it ends. A pipe would break it when the window closes.
 struct Files {

@@ -1,0 +1,142 @@
+{
+  "schema": "cohorte.ticket-list/1",
+  "project": "/sandbox/app",
+  "tracker": {
+    "kind": "local",
+    "dir": "/sandbox/.claude/cohorte-ui/tickets/15a3211ab5",
+    "board": null,
+    "reason": "no cohorte.config.yaml — connect Obsidian in Settings to keep tickets in your vault",
+    "projectName": "app"
+  },
+  "provider": "jira",
+  "jira": {
+    "project": "ORB",
+    "site": "acme"
+  },
+  "tickets": [
+    {
+      "id": "invoice-model",
+      "title": "Invoice model",
+      "type": "tech",
+      "status": "framing",
+      "requester": "",
+      "priority": "medium",
+      "size": "?",
+      "created": "2026-12-14",
+      "updated": "2026-12-14T18:17:15.610Z",
+      "parent": "billing",
+      "pr": null,
+      "dependsOn": [],
+      "conversation": null,
+      "need": "",
+      "value": "",
+      "criteria": [],
+      "outOfScope": [],
+      "notes": "",
+      "feedback": [],
+      "feature": {
+        "v": 1,
+        "id": "invoice-model",
+        "projectId": "15a3211ab5",
+        "ticketId": "invoice-model",
+        "title": "Invoice model",
+        "worktree": "/sandbox/app-invoice-model",
+        "branch": "feature/invoice-model",
+        "phase": "cp1",
+        "checkpoint": {
+          "kind": "cp1",
+          "reason": "the plan is ready",
+          "openedAt": "2026-12-14T18:17:17.874Z"
+        },
+        "leadRunId": "5ac85c0a",
+        "currentRunId": null,
+        "stages": [],
+        "rounds": 0,
+        "decisions": [],
+        "corrections": [],
+        "pr": null,
+        "plan": {
+          "summary": "An export endpoint and a button.",
+          "criteria": [
+            {
+              "id": "C1",
+              "text": "export works"
+            }
+          ],
+          "contract": "GET /export.csv",
+          "surfaces": [
+            {
+              "key": "api",
+              "tasks": [
+                "endpoint"
+              ]
+            }
+          ],
+          "risks": [],
+          "assumptions": [
+            "UTF-8"
+          ],
+          "questions": [],
+          "size": "M"
+        },
+        "error": null,
+        "warning": null,
+        "createdAt": "2026-12-14T18:17:15.591Z",
+        "updatedAt": "2026-12-14T18:17:17.874Z",
+        "costUsd": 0,
+        "reservationsAck": false,
+        "lastBlocking": null,
+        "failures": {},
+        "sessionLead": false,
+        "driver": null
+      }
+    },
+    {
+      "id": "send-invoices",
+      "title": "Send invoices",
+      "type": "tech",
+      "status": "backlog",
+      "requester": "",
+      "priority": "medium",
+      "size": "?",
+      "created": "2026-12-14",
+      "updated": "2026-12-14T18:17:15.382Z",
+      "parent": "billing",
+      "pr": null,
+      "dependsOn": [
+        "invoice-model"
+      ],
+      "conversation": null,
+      "need": "",
+      "value": "",
+      "criteria": [],
+      "outOfScope": [],
+      "notes": "",
+      "feedback": [],
+      "feature": null
+    },
+    {
+      "id": "billing",
+      "title": "Billing",
+      "type": "epic",
+      "status": "backlog",
+      "requester": "",
+      "priority": "medium",
+      "size": "?",
+      "created": "2026-12-14",
+      "updated": "2026-12-14T18:17:15.380Z",
+      "parent": null,
+      "pr": null,
+      "dependsOn": [],
+      "conversation": null,
+      "need": "Invoices the office sends today by hand",
+      "value": "",
+      "criteria": [],
+      "outOfScope": [],
+      "notes": "",
+      "feedback": [],
+      "feature": null
+    }
+  ],
+  "adoptable": []
+}

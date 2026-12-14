@@ -65,8 +65,8 @@ pub enum Action {
         #[serde(default)]
         key: Option<String>,
     },
-    /// cohorte-run FR-6: `run <epic|id…> --parallel N`. Started by `ticket_run::launch`: the verb has
-    /// no `--detach`.
+    /// cohorte-run FR-6: `run <epic|id…> --parallel N`. Started by `ticket_run`, which adds
+    /// `--detach` from 1.2.0.
     Run {
         tickets: Vec<String>,
         #[serde(default)]

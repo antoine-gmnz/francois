@@ -430,6 +430,7 @@ pub fn emit(app: &AppHandle, ev: Event) {
 pub(crate) struct RootDocs {
     /// The project's `tickets.provider`, as the last list said it.
     pub provider: Option<String>,
+    pub jira: Option<JiraTracker>,
     /// cohorte-run: newest first.
     pub runs: Vec<ticket_run::TicketRun>,
     pub tickets: Vec<Ticket>,
@@ -494,6 +495,8 @@ pub struct RootView {
     /// `tickets.provider` of the project (`markdown`, `jira`): where cohorte itself mirrors the
     /// tickets. `None` until the list was read.
     pub provider: Option<String>,
+    /// The Jira project and site they go to, when the list says it (cohorte ≥ 1.2.0).
+    pub jira: Option<JiraTracker>,
     pub tickets: Vec<Ticket>,
     /// ticket id → its feature's phase, for the features the poller has seen.
     pub phases: HashMap<String, String>,
@@ -535,6 +538,7 @@ pub(crate) fn detected_view(inner: &Inner, dir: &str) -> Option<RootView> {
     Some(RootView {
         version: d.cli.as_ref().map(|c| c.version.clone()),
         provider: docs.and_then(|d| d.provider.clone()),
+        jira: docs.and_then(|d| d.jira.clone()),
         tickets: docs.map(|d| d.tickets.clone()).unwrap_or_default(),
         phases: docs
             .map(|d| {

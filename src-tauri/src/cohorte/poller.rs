@@ -103,6 +103,7 @@ pub fn apply_list(
     // The project may be given another provider at any time: the window learns it like the first.
     let moved = docs.snapshotted && docs.provider != list.provider;
     docs.provider = list.provider;
+    docs.jira = list.jira;
     if !docs.snapshotted || moved {
         docs.snapshotted = true;
         docs.tickets = list.tickets;

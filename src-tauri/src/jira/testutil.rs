@@ -291,6 +291,7 @@ pub fn cohorte_view(root: &str, tickets: &[(&str, &str, &str)]) -> crate::cohort
         root: root.into(),
         version: Some("1.0.1".into()),
         provider: None,
+        jira: None,
         tickets: tickets.iter().map(ticket).collect(),
         phases: Default::default(),
         snapshotted: true,

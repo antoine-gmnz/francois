@@ -1,0 +1,110 @@
+{
+  "schema": "cohorte.run/1",
+  "run": {
+    "key": "billing",
+    "project": {
+      "id": "15a3211ab5",
+      "root": "/sandbox/app"
+    },
+    "epic": {
+      "id": "billing",
+      "title": "Billing"
+    },
+    "order": [
+      "invoice-model",
+      "send-invoices"
+    ],
+    "parallel": 2,
+    "startedAt": "2026-12-14T18:17:15.526Z",
+    "updatedAt": "2026-12-14T18:17:20.157Z",
+    "pid": null,
+    "running": false,
+    "paused": true,
+    "state": "waiting",
+    "counts": {
+      "you": 1,
+      "waiting": 1
+    },
+    "tickets": [
+      {
+        "id": "invoice-model",
+        "title": "Invoice model",
+        "dependsOn": [],
+        "status": "framing",
+        "phase": "cp1",
+        "checkpoint": {
+          "kind": "cp1",
+          "reason": "the plan is ready"
+        },
+        "pr": null,
+        "worktree": "/sandbox/app-invoice-model",
+        "drive": null,
+        "startedAt": "2026-12-14T18:17:15.530Z",
+        "startedTick": 1,
+        "waitingOn": [],
+        "state": "you",
+        "error": null
+      },
+      {
+        "id": "send-invoices",
+        "title": "Send invoices",
+        "dependsOn": [
+          "invoice-model"
+        ],
+        "status": "backlog",
+        "phase": null,
+        "checkpoint": null,
+        "pr": null,
+        "worktree": null,
+        "drive": null,
+        "startedAt": null,
+        "startedTick": null,
+        "waitingOn": [
+          "invoice-model"
+        ],
+        "state": "waiting",
+        "error": null
+      }
+    ],
+    "waiting": [
+      {
+        "kind": "cp1",
+        "ticket": "invoice-model",
+        "reason": "the plan is ready"
+      }
+    ],
+    "events": [
+      {
+        "at": "2026-12-14T18:17:15.526Z",
+        "ticket": null,
+        "what": "started — 2 ticket(s), in this order: invoice-model, send-invoices · parallel 2"
+      },
+      {
+        "at": "2026-12-14T18:17:15.530Z",
+        "ticket": "invoice-model",
+        "what": "take — worktree, then the lead frames it (CP1 waits for you)"
+      },
+      {
+        "at": "2026-12-14T18:17:16.140Z",
+        "ticket": "invoice-model",
+        "what": "running · framing"
+      },
+      {
+        "at": "2026-12-14T18:17:18.150Z",
+        "ticket": "invoice-model",
+        "what": "you · cp1 · CP1"
+      },
+      {
+        "at": "2026-12-14T18:17:20.153Z",
+        "ticket": null,
+        "what": "paused — no other ticket starts"
+      }
+    ],
+    "tracker": {
+      "remote": false,
+      "pushed": {
+        "invoice-model": "framing"
+      }
+    }
+  }
+}

@@ -12,6 +12,9 @@ describe('finding a run', () => {
     expect(liveRunOf([live, ended], 'b')).toBe(live);
     expect(liveRunOf([live, ended], 'x')).toBeNull();
     expect(liveRunOf([live], 'other')).toBeNull();
+    // the run leaves a ticket that failed where it is: taking it again is the developer's
+    expect(liveRunOf([ticketRun({ tickets: [runRow({ id: 'a', state: 'failed' })] })], 'a')).toBeNull();
+    expect(liveRunOf([ticketRun({ tickets: [runRow({ id: 'a', state: 'ready' })] })], 'a')).not.toBeNull();
   });
 
   it('names a run by its epic, else by its tickets, and lists the ones not done', () => {
@@ -68,9 +71,9 @@ describe('runRows', () => {
     expect(runRows(r).map((x) => [x.id, x.line, x.icon, x.waits])).toEqual([
       ['a', 'checkpoint 1 · the plan', 'question', true],
       ['b', 'autopilot', 'running', false],
-      ['c', 'waits for A, A', 'pending', false],
+      ['c', 'starts after A, A', 'pending', false],
       ['d', 'ready to start', 'pending', false],
-      ['e', 'PR open · waits for A', 'idle', false],
+      ['e', 'PR open · merges after A', 'idle', false],
       ['f', 'take failed', 'failed', false],
       ['g', 'merged', 'done', false],
       ['h', 'paused-by-aliens', 'idle', false],
@@ -106,13 +109,23 @@ describe('runButtons', () => {
 
   it('names the tickets a row waits for, by title', () => {
     const r = ticketRun({ tickets: [runRow({ id: 'a', title: 'Invoice model' }), runRow({ id: 'b', state: 'waiting', waitingOn: ['a', 'gone'] })], waiting: [] });
-    expect(runRows(r)[1].line).toBe('waits for Invoice model, gone');
+    expect(runRows(r)[1].line).toBe('starts after Invoice model, gone');
   });
 
-  it('a held queue offers Resume, and nothing that would start a ticket', () => {
+  it('a run that stays alive can be paused or stopped while nothing runs', () => {
+    const alive = ticketRun({ paused: false, state: 'waiting', waiting: [{ kind: 'merge', ticket: 'a', reason: 'r' }], tickets: [runRow({ state: 'shipped', phase: 'pr' }), runRow({ id: 'b', state: 'waiting', waitingOn: ['a'] })] });
+    expect(ops(runButtons(alive, {}, false))).toEqual(['pause', 'cancel']);
+    expect(runButtons(alive, {}, true)[1].label).toBe('Stop the run now');
+    expect(ops(runButtons({ ...alive, paused: true }, {}, false))).toEqual(['resume', 'cancel']);
+    // the merge is the developer's; what depends on it is only next in line
+    expect(runHeadline(alive)).toMatchObject({ label: '1 waits on you', tone: 'attention' });
+    expect(runRows(alive)[1]).toMatchObject({ line: 'starts after A', icon: 'pending', waits: false });
+  });
+
+  it('a held queue whose orchestrator is gone offers to continue the run, or Resume alone', () => {
     const held = ticketRun({ running: false, paused: true, state: 'stopped', tickets: [runRow({ state: 'ready' })], waiting: [] });
     expect(runHeadline(held)).toMatchObject({ label: 'Paused', tone: 'idle' });
-    expect(ops(runButtons(held, {}, false))).toEqual(['resume']);
+    expect(ops(runButtons(held, {}, false))).toEqual(['continue', 'resume']);
     expect(ops(runButtons({ ...held, paused: false }, {}, false))).toEqual(['continue']);
   });
 

@@ -1,0 +1,92 @@
+{
+  "schema": "cohorte.run/1",
+  "run": {
+    "key": "billing",
+    "project": {
+      "id": "15a3211ab5",
+      "root": "/sandbox/app"
+    },
+    "epic": {
+      "id": "billing",
+      "title": "Billing"
+    },
+    "order": [
+      "invoice-model",
+      "send-invoices"
+    ],
+    "parallel": 2,
+    "startedAt": "2026-12-14T18:17:15.526Z",
+    "updatedAt": "2026-12-14T18:17:15.526Z",
+    "pid": 78620,
+    "running": true,
+    "paused": false,
+    "state": "running",
+    "counts": {
+      "ready": 1,
+      "waiting": 1
+    },
+    "tickets": [
+      {
+        "id": "invoice-model",
+        "title": "Invoice model",
+        "dependsOn": [],
+        "status": "backlog",
+        "phase": null,
+        "checkpoint": null,
+        "pr": null,
+        "worktree": null,
+        "drive": {
+          "pid": 78640,
+          "running": true,
+          "log": "/sandbox/.claude/cohorte-ui/drives/15a3211ab5/invoice-model.log"
+        },
+        "startedAt": "2026-12-14T18:17:15.530Z",
+        "startedTick": 1,
+        "waitingOn": [],
+        "state": "ready",
+        "error": null
+      },
+      {
+        "id": "send-invoices",
+        "title": "Send invoices",
+        "dependsOn": [
+          "invoice-model"
+        ],
+        "status": "backlog",
+        "phase": null,
+        "checkpoint": null,
+        "pr": null,
+        "worktree": null,
+        "drive": null,
+        "startedAt": null,
+        "startedTick": null,
+        "waitingOn": [
+          "invoice-model"
+        ],
+        "state": "waiting",
+        "error": null
+      }
+    ],
+    "waiting": [],
+    "events": [
+      {
+        "at": "2026-12-14T18:17:15.526Z",
+        "ticket": null,
+        "what": "started — 2 ticket(s), in this order: invoice-model, send-invoices · parallel 2"
+      },
+      {
+        "at": "2026-12-14T18:17:15.530Z",
+        "ticket": "invoice-model",
+        "what": "take — worktree, then the lead frames it (CP1 waits for you)"
+      }
+    ],
+    "tracker": {
+      "remote": false,
+      "pushed": {}
+    }
+  },
+  "detached": {
+    "pid": 78620,
+    "log": "/sandbox/.claude/cohorte-ui/orchestrations/15a3211ab5/billing.log"
+  }
+}

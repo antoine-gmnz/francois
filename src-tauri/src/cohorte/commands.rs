@@ -523,7 +523,7 @@ fn check_not_in_a_run(runs: &[TicketRun], ticket: &str) -> Result<(), AppError> 
     ))
 }
 
-/// cohorte-run FR-6: `cohorte run`, left running. Not under the root's spawn lock: it lives for as
+/// cohorte-run FR-6: `cohorte run`, left running, by Cohorte itself when it can. Not under the root's spawn lock: it lives for as
 /// long as the epic moves, and only reads and starts drives.
 fn start_run(
     app: &AppHandle,
@@ -541,6 +541,19 @@ fn start_run(
         let mut inner = state.lock();
         inner.run_reads.entry(root.into()).or_default().touch(key);
     };
+    let version = {
+        let state = app.state::<CohorteState>();
+        let inner = state.lock();
+        super::detected_view(&inner, root).and_then(|v| v.version)
+    };
+    if ticket_run::detaches(version.as_deref()) {
+        if let Some(doc) = ticket_run::launch_detached(&program, plan)? {
+            touch(app, root, &doc.run.key);
+            run_poll::fold_run(app, root, doc.run);
+        }
+        poller::wake(app, Some(root));
+        return Ok(ActData::bare(0));
+    }
     ticket_run::launch(&program, plan, move || {
         poller::wake(&ended_app, Some(&ended_root));
     })?;

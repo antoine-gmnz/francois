@@ -34,7 +34,7 @@ chain an epic's Cohorte tickets from that orchestrator, has to be reframed and i
 1. **The driver dies.** The card says *The driver stopped*, with Cohorte's reason. *Recover* gives the feature back to
    Cohorte; the next card is whatever Cohorte then asks.
 2. **Run an epic.** Open the epic, choose how many tickets at once, *Run this epic*. Each row opens its ticket, where
-   its checkpoints are answered. When Cohorte has left and a ticket could start, the box says *N tickets can start*
+   its checkpoints are answered. From 1.2.0 the run stays alive until every ticket has ended. When Cohorte has left and a ticket could start, the box says *N tickets can start*
    and offers *Continue the run*.
 3. **Merge.** The PR is open: the card offers *Merge…* (typed `yes`), or *I merged it on GitHub*.
 
@@ -44,27 +44,32 @@ chain an epic's Cohorte tickets from that orchestrator, has to be reframed and i
   waits on you everywhere (card, roster, tickets, notification). *Recover* relays `autopilot <id>`. What follows is
   read from Cohorte, never assumed: CP2, the lead, or `failed`.
 - **FR-2** A `failed` feature offers *Retry* (`autopilot`) and *Take it again* (`take`).
-- **FR-3** Phase `pr` with a pull request is `person` / `merge`. `rest` calls it 0, but only the developer merges, and
-  nothing watches the PR any more. *I merged it on GitHub* relays `autopilot <id>`: Cohorte reads the PR and closes.
+- **FR-3** Phase `pr` with a pull request is `person` / `merge`. `rest` calls it 0, but only the developer merges.
+  Only a live run of 1.2.0 or later watches the PR. *I merged it on GitHub* relays `autopilot <id>`: Cohorte reads the PR and closes.
 - **FR-4** A ticket carries `type: epic`, `parent`, `dependsOn` and `key`. An epic is run, never taken.
 - **FR-5** A ticket's `key`, when it is a Jira key, links it to its issue alone (`jira-cohorte-bridge` FR-5). Where
   `provider` is `jira`, Cohorte is the one writer of Jira: Francois mirrors nothing there. *Through cohorte* passes
-  `--key` (cohorte ≥ 1.1.0; before, it is refused and says to update), after checking in `.claude/profile.json` that
-  the key is of the project, and of the site when one is set, that Cohorte writes to. Cohorte checks neither. Creating
-  a ticket without a key there runs a Claude session: it gets 330 s, outside the root's spawn lock.
-- **FR-6** `run <epic|ids…> --parallel N` (1 to 8, default 2) has no `--detach`: the core leaves it in its own process
-  group, its output in a temporary file, so that it outlives the window. The action resolves once it has started or
+  `--key` (cohorte ≥ 1.1.0; before, it is refused and says to update), after checking
+  that the key is of the project, and of the site when one is set, that Cohorte writes to: the list document's `jira`
+  (cohorte ≥ 1.2.0), else `.claude/profile.json`. Cohorte checks neither. Creating a ticket without a key there runs a Claude session: it gets 330 s, outside the root's spawn lock.
+- **FR-6** `run <epic|ids…> --parallel N` (1 to 8, default 2) is started with `--detach` from 1.2.0:
+  Cohorte keeps its own orchestrator until every ticket has ended, starts what becomes ready and closes a ticket whose
+  PR was merged on GitHub (it looks every 60 s). Before 1.2.0, or with an unknown version, the core leaves the verb
+  in its own process group, its output in a temporary file, so that it outlives the window. The action resolves once it has started or
   refused, with Cohorte's message. Exit 2 is a run that rests on the developer.
 - **FR-7** `run <key> --pause|--cancel|--resume` is relayed, and answers with the run and the tickets it reached.
-- **FR-8** A ticket of a run whose orchestrator is alive cannot be taken from Francois (no button, and the core
-  refuses). Once that orchestrator is gone, it can.
+- **FR-8** A ticket that a live run has still to start (`waiting`, `ready`) cannot be taken from Francois (no button,
+  and the core refuses). Once that orchestrator is gone, it can.
 - **FR-9** Runs are named by `cohorte watch` (`hello.runs[]`, `run`) and read by `run <key> --status`: at each change,
   at most every 2 s, and every 30 s while not done. A run already done when the project opens costs no spawn.
   Without the stream, the latest run is read at the list's pace.
-- **FR-10** A `ready` ticket with no live orchestrator is said and offers *Continue the run*, unless the queue is
-  `paused`. Francois never restarts a run by itself.
+- **FR-10** A `ready` ticket with no live orchestrator is said and offers *Continue the run*. So is a run that was
+  paused or cancelled and whose orchestrator is gone. Francois never restarts a run by itself.
 - **FR-11** `run.paused` is optional: 1.0.x does not send it. There, `--pause` does not hold the queue of a live run,
-  and the button's hint says so.
+  and the button's hint says so. Where it is sent, a live run can be paused or cancelled even while no stage runs;
+  cancelling ends its orchestrator, and *Continue the run* starts it again.
+- **FR-12** A dependent ticket is next in line, not blocked: its row says *starts after …*. When it starts is Cohorte's
+  rule (from 1.2.0, once its dependency is merged).
 
 ## 5. API contract
 
@@ -96,6 +101,8 @@ list. No Figma frame exists for these: they need a design review.
 - [x] A killed driver reads `lost`, and recovering it reopens the feature (fixtures of the real CLI).
 - [x] An epic of two tickets, one depending on the other, is started by the core against the real 1.0.1 CLI with a
       fake `claude`, rests at CP1 and is read back (`live_run_of_an_epic`, local only).
+- [x] Against the real 1.2.0 CLI, the same epic is started with `--detach`, is still alive at CP1, refuses a second
+      start, and ends when cancelled (`live_run_of_an_epic`).
 - [x] A loop or an unknown ticket gives Cohorte's message.
 - [ ] A run up to its merged PRs, on a real project. Not run: shipping and merging are a person's decisions.
 - [ ] The screens, seen in the app.

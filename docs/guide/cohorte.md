@@ -142,8 +142,11 @@ stage, on your account. The run goes on if you close Francois.
 
 - The Run box lists every ticket with what it is doing or waiting for. Click one to open its feature,
   where you answer its checkpoints. A run that is not finished also has a line above the ticket list.
-- A ticket starts when Cohorte says that what it depends on is ready. Its row names what it waits for.
-- Cohorte leaves when nothing can move without you. After your answers, the box may say
+- A ticket that depends on another is next in line: its row says what it starts after. From Cohorte 1.2,
+  that is once the other's pull request is merged.
+- From Cohorte 1.2, the run stays alive until every ticket has ended. It starts what becomes ready, and
+  closes a ticket within about a minute when you merge its pull request on GitHub.
+- Before 1.2, Cohorte leaves when nothing can move without you. After your answers, the box may say
   **N tickets can start**: click **Continue the run**. Francois never restarts a run by itself.
 - **Pause** stops each running autopilot when its stage ends. With Cohorte 1.0 a live run may still
   start its next ticket. **Cancel…** (two clicks) stops the stages in flight. **Resume** continues the tickets that

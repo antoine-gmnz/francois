@@ -22,9 +22,16 @@ export const RUN_LINE = 'Cohorte starts one Claude session per stage, for up to 
 
 export const runTitle = (r: CohorteTicketRun): string => r.epic?.title ?? (r.order.length <= 3 ? r.order.join(', ') : `${r.order.length} tickets`);
 
-/** The run that will start, or is driving, this ticket. One whose orchestrator is gone holds nothing. */
+/**
+ * The run that will start this ticket in its turn. One whose orchestrator is gone holds nothing, and
+ * neither does one that already started it: a ticket that failed there can be taken again.
+ */
 export function liveRunOf(runs: readonly CohorteTicketRun[], ticket: string): CohorteTicketRun | null {
-  return runs.find((r) => r.running && r.order.includes(ticket)) ?? null;
+  const toStart = (r: CohorteTicketRun) => {
+    const state = r.tickets.find((t) => t.id === ticket)?.state ?? 'waiting';
+    return state === 'waiting' || state === 'ready';
+  };
+  return runs.find((r) => r.running && r.order.includes(ticket) && toStart(r)) ?? null;
 }
 
 export function runOfEpic(runs: readonly CohorteTicketRun[], epic: string): CohorteTicketRun | null {
@@ -91,7 +98,7 @@ function rowView(t: CohorteTicketRunRow, wait: CohorteTicketRunWait | undefined,
   const after = t.waitingOn.map(titleOf).join(', ');
   switch (t.state) {
     case 'waiting':
-      return { line: after ? `waits for ${after}` : 'waiting', icon: 'pending' };
+      return { line: after ? `starts after ${after}` : 'waiting', icon: 'pending' };
     case 'ready':
       return { line: 'ready to start', icon: 'pending' };
     case 'running':
@@ -99,7 +106,7 @@ function rowView(t: CohorteTicketRunRow, wait: CohorteTicketRunWait | undefined,
     case 'you':
       return { line: 'waiting on you', icon: 'question' };
     case 'shipped':
-      return { line: after ? `PR open · waits for ${after}` : 'PR open', icon: 'idle' };
+      return { line: after ? `PR open · merges after ${after}` : 'PR open', icon: 'idle' };
     case 'done':
       return { line: 'merged', icon: 'done' };
     case 'failed':
@@ -130,22 +137,25 @@ export function runButtons(r: CohorteTicketRun, features: Readonly<Record<string
   if (r.state === 'done') return [];
   const out: RunButton[] = [];
   const flying = r.tickets.some((t) => t.state === 'running' && t.phase === 'autopilot');
+  // alive, and it holds its queue when told to: from 1.2.0 it stays for as long as the epic is open
+  const held = !r.running && r.paused === true;
+  const holds = r.running && r.paused !== undefined;
   const pausing = r.paused === true || r.order.some((id) => features[id]?.control?.action === 'pause');
   const resting = r.waiting.some((w) => w.kind === 'cp2' && w.answerAt !== 'terminal');
-  if (stranded(r) > 0 || (!r.running && !r.paused && r.state === 'stopped')) {
+  if (held || stranded(r) > 0 || (!r.running && r.state === 'stopped')) {
     out.push({ id: 'continue', label: 'Continue the run', hint: 'Cohorte starts the tickets that can start, in order', tier: 'primary', armed: false });
   }
-  if (flying && !pausing) {
+  if ((flying || holds) && !pausing) {
     out.push({ id: 'pause', label: 'Pause', hint: r.paused === undefined ? 'Stops each running autopilot when its stage ends. The run may still start its next ticket.' : 'Stops each running autopilot when its stage ends, and starts no other ticket until Resume.', tier: 'secondary', armed: false });
   }
   if (pausing || resting) {
     out.push({ id: 'resume', label: 'Resume', hint: 'Takes back a pause, and continues every ticket that rests at checkpoint 2', tier: 'secondary', armed: false });
   }
-  if (flying) {
+  if (flying || holds) {
     out.push({
       id: 'cancel',
-      label: cancelArmed ? 'Stop the stages now' : 'Cancel…',
-      hint: 'Stops the stages in flight; their work is lost and the tickets rest at checkpoint 2',
+      label: cancelArmed ? (flying ? 'Stop the stages now' : 'Stop the run now') : 'Cancel…',
+      hint: flying ? 'Stops the stages in flight; their work is lost and the tickets rest at checkpoint 2' : 'Stops the run: no other ticket starts until you continue it. No stage is running.',
       tier: 'danger',
       armed: cancelArmed,
     });

@@ -382,6 +382,7 @@ pub struct TicketList {
     pub specs: std::collections::HashMap<String, String>,
     /// `tickets.provider` of the project (`markdown`, `jira`).
     pub provider: Option<String>,
+    pub jira: Option<super::JiraTracker>,
 }
 
 pub fn parse_ticket_list(stdout: &str) -> Result<TicketList, AppError> {
@@ -405,6 +406,7 @@ pub fn parse_ticket_list(stdout: &str) -> Result<TicketList, AppError> {
         controls: has_controls(&doc),
         specs: Default::default(),
         provider: s(&doc, "provider"),
+        jira: super::tracker::named_in(&doc),
     })
 }
 

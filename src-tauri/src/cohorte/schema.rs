@@ -365,6 +365,7 @@ mod tests {
             controls: true,
             specs: Default::default(),
             provider: None,
+            jira: None,
         };
         apply_list(&mut docs, "/r", list, None, 2);
         assert!(docs.features["remind-patients"]

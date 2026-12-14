@@ -169,6 +169,39 @@ fn a_key_is_never_a_flag() {
     }
 }
 
+const DETACHED: &str = include_str!("fixtures/v1.2.0/run-detached.json");
+const DETACHED_WAITING: &str = include_str!("fixtures/v1.2.0/run-detached-waiting.json");
+const DETACHED_CANCELLED: &str = include_str!("fixtures/v1.2.0/run-detached-cancelled.json");
+
+#[test]
+fn only_1_2_0_and_later_detach_a_run() {
+    for v in ["1.2.0", "1.3.1", "1.10.0"] {
+        assert!(detaches(Some(v)), "{v}");
+    }
+    for v in [None, Some("unknown"), Some("1.0.1"), Some("1.1.1")] {
+        assert!(!detaches(v), "{v:?}");
+    }
+}
+
+#[test]
+fn a_detached_run_stays_alive_while_it_waits() {
+    assert!(run(DETACHED).running);
+    let r = run(DETACHED_WAITING);
+    assert_eq!((r.state.as_str(), r.running), ("waiting", true));
+    assert_eq!(r.paused, Some(false));
+    assert!(r.will_start("send-invoices"), "after its dependency");
+    assert!(!r.will_start("invoice-model"), "it already did");
+    let r = run(DETACHED_CANCELLED);
+    assert_eq!((r.running, r.paused), (false, Some(true)));
+}
+
+#[test]
+fn a_ticket_that_failed_is_no_longer_the_runs_to_start() {
+    let mut r = run(DETACHED_WAITING);
+    r.tickets[1].state = "failed".into();
+    assert!(!r.will_start("send-invoices"));
+}
+
 #[cfg(unix)]
 mod launching {
     use super::*;
@@ -211,6 +244,38 @@ mod launching {
         let e = r.unwrap_err();
         assert_eq!(e.code, ErrorCode::CohorteCliFailed);
         assert_eq!(e.message, "a loop: a → b → a");
+    }
+
+    fn detached(body: &str) -> Result<Option<RunDoc>, AppError> {
+        let bin = fake(body);
+        let root = std::env::temp_dir().to_string_lossy().into_owned();
+        let plan = cli::Plan::flow(&root, vec!["run".into(), "billing".into()], None);
+        let r = launch_detached(&bin, &plan);
+        let _ = std::fs::remove_file(bin);
+        r
+    }
+
+    #[test]
+    fn a_detached_run_is_asked_for_and_answers_with_itself() {
+        let only_detached = |exit: i32| {
+            format!(
+                "case \"$*\" in *--detach*) ;; *) exit 9;; esac\ncat <<'DOC'\n{DETACHED}\nDOC\nexit {exit}"
+            )
+        };
+        // 1: it ended at once on a ticket that failed. The run says it better than an error.
+        for exit in [0, 1, 2] {
+            let doc = detached(&only_detached(exit)).unwrap().expect("a run");
+            assert_eq!(doc.run.key, "billing");
+        }
+        assert!(detached("exit 0").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_refused_detached_run_keeps_cohortes_message() {
+        let doc = r#"{"schema":"cohorte.error/1","error":{"kind":"error","message":"this run is already being driven (pid 7)"},"exit":1}"#;
+        let e = detached(&format!("echo '{doc}'; exit 1")).unwrap_err();
+        assert_eq!(e.code, ErrorCode::CohorteCliFailed);
+        assert_eq!(e.message, "this run is already being driven (pid 7)");
     }
 
     #[test]

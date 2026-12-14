@@ -664,6 +664,52 @@ fn live_run_of_an_epic() {
     let e = r.unwrap_err();
     assert_eq!(e.code, crate::ipc::ErrorCode::CohorteCliFailed);
     assert!(e.message.contains("nothing-here"), "{}", e.message);
+
+    let version = cli::Plan::version_for(&sb.root);
+    let version = cli::run_program(&sb.program, &version).unwrap().stdout;
+    if !ticket_run::detaches(Some(&version)) {
+        eprintln!("LIVE | no --detach in {version}");
+        return;
+    }
+    let detach = |ticket: &str| {
+        let args = actions::argv(&Action::Run {
+            tickets: vec![ticket.to_string()],
+            parallel: Some(2),
+        });
+        let plan = cli::Plan::flow(&sb.root, args.unwrap(), Some(sb.config.clone()));
+        ticket_run::launch_detached(&sb.program, &plan)
+    };
+    let doc = detach(&epic).expect("started").expect("a run");
+    assert!(doc.run.running && doc.run.key == epic);
+    let e = detach(&epic).unwrap_err();
+    eprintln!("LIVE | detached twice | {}", e.message);
+    assert!(e.message.contains("already being driven"), "{}", e.message);
+    assert!(detach("nothing-here")
+        .unwrap_err()
+        .message
+        .contains("nothing-here"));
+    // longer than its own loop: it rests on the developer and is still there
+    std::thread::sleep(Duration::from_secs(4));
+    let run = status();
+    eprintln!(
+        "LIVE | detached at rest | {} running {}",
+        run.state, run.running
+    );
+    assert_eq!((run.state.as_str(), run.running), ("waiting", true));
+    let (out, _) = sb.act(
+        "cancel the detached run",
+        &Action::RunControl {
+            key: epic.clone(),
+            op: "cancel".into(),
+        },
+    );
+    assert_eq!(out.exit, 0, "{}", out.stderr);
+    let t = Instant::now();
+    while status().running {
+        assert!(t.elapsed() < Duration::from_secs(20), "cancel ends it");
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    assert_eq!(status().paused, Some(true));
 }
 
 /// Points the sandbox's fake `claude` (`COHORTE_CLAUDE_BIN`, inherited by the
