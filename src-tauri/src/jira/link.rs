@@ -1,18 +1,18 @@
 //! jira-cohorte-bridge FR-2–FR-5 (JI-9, FRAN-36): the Jira ↔ cohorte link — pure functions,
-//! no I/O, no state. **The key prefix is the whole link** (spec §10.1): cohorte 4.2 derives a
+//! no I/O, no state. **The key prefix is the whole link** (spec §10.1): cohorte derives a
 //! ticket's id from its title (`slug(title, 48)`, immutable, `-2`, `-3`… on collision) and has no
 //! reference field, so Francois files the cohorte ticket titled `"<KEY> <name>"` and the id starts
 //! with the lowercased key. A **title check** resolves the one ambiguity the normalisation
 //! creates (`A_1-2 …` and `A-1 2 …` both slug to `a-1-2-…`).
 //!
-//! Stable seam for the stack above (JI-10 mirror, JI-11 checkpoints/CP4, JI-12 settings): every
+//! Stable seam for the stack above (JI-10 mirror, JI-11 checkpoints, JI-12 settings): every
 //! "which Jira ticket is this cohorte ticket" / "which cohorte ticket is this Jira ticket" answer
 //! goes through [`jira_key_of`] / [`find_cohorte_ticket`]; callers hand in plain
 //! [`Candidate`]s, never cohorte's own types, so this module has no dependency on `cohorte`.
 //!
 //! FR-5 hook (JI-13, FRAN-40): a cohorte version that exposes a `ref` field puts it in
 //! [`Candidate::jira_ref`]. When it holds a Jira key it wins over the prefix rule, both ways
-//! (`Via::Ref`). cohorte 4.2.0 has no such field, so today every caller passes `None` — the
+//! (`Via::Ref`). cohorte has no such field, so today every caller passes `None` — the
 //! documents parser fills it only once a schema advertises it.
 
 use super::bridge::StageGroup;
@@ -76,7 +76,7 @@ pub fn cohorte_title(key: &str, name: &str) -> String {
     format!("{key} {}", cut.trim_end())
 }
 
-/// cohorte 4.2.0's `slug(s, max)` (`ui/dist-server/shared/blocks.js`): NFKD with the combining
+/// cohorte's `slug(s, max)` (`engine/shared/blocks.ts`): NFKD with the combining
 /// marks dropped, lowercase, every run of non-`[a-z0-9]` → `-`, dashes trimmed, cut at `max`,
 /// trailing dashes trimmed, `ticket` when nothing is left. The NFKD step is approximated by
 /// folding the Latin-1/Latin Extended-A letters a title realistically carries (`é` → `e`); any
@@ -157,7 +157,7 @@ pub struct Candidate<'a> {
     pub status: &'a str,
     /// `CohorteTicket.updated` (ISO 8601 — compares as text).
     pub updated: &'a str,
-    /// FR-5 hook: a `ref` field, when a cohorte version exposes one (never in 4.2.0).
+    /// FR-5 hook: a `ref` field, when a cohorte version exposes one.
     pub jira_ref: Option<&'a str>,
 }
 
@@ -244,7 +244,7 @@ pub fn linkable(mappings: &[RootMapping]) -> Vec<RootMapping> {
     out
 }
 
-/// `<site>/<KEY>`: how the mirror's memory and the CP4 watch name a linked ticket.
+/// `<site>/<KEY>`: how the mirror's memory names a linked ticket.
 pub fn site_key(site: &str, key: &str) -> String {
     format!("{site}/{key}")
 }
@@ -301,7 +301,6 @@ pub fn stage_group(status: &str, feature_phase: Option<&str>) -> StageGroup {
         "backlog" => StageGroup::Backlog,
         "framing" | "building" | "checkpoint" => StageGroup::Working,
         "pr" => StageGroup::Review,
-        "acceptance" => StageGroup::Acceptance,
         "done" => StageGroup::Done,
         "rejected" => StageGroup::Rejected,
         _ => StageGroup::Intake,
@@ -375,7 +374,7 @@ mod tests {
         assert!(long.starts_with("ORB-412 x"));
     }
 
-    /// The slug is cohorte's: pinned by the 4.2.0 fixture (`ORB-412 OAuth state retry` →
+    /// The slug is cohorte's: pinned by a captured fixture (`ORB-412 OAuth state retry` →
     /// `orb-412-oauth-state-retry`, `A_1-7 Under score key` → `a-1-7-under-score-key`).
     #[test]
     fn the_expected_id_is_cohortes_slug_cut_at_48() {
@@ -560,7 +559,6 @@ mod tests {
         assert_eq!(stage_group("backlog", None), StageGroup::Backlog);
         assert_eq!(stage_group("checkpoint", None), StageGroup::Working);
         assert_eq!(stage_group("pr", None), StageGroup::Review);
-        assert_eq!(stage_group("acceptance", None), StageGroup::Acceptance);
         assert_eq!(stage_group("done", None), StageGroup::Done);
         assert_eq!(
             stage_group("building", Some("abandoned")),

@@ -127,7 +127,7 @@ impl Plan {
 
     /// `doctor` / `metrics`: the root is POSITIONAL, the days flag is `--days=N`,
     /// and neither verb knows `--no-interactive` or `--project` (verified
-    /// against cohorte@4.2.0: "unknown flag").
+    /// against the real CLI: "unknown flag").
     pub fn report(root: &str, verb: &str, extra: &[&str], config_dir: Option<String>) -> Plan {
         let t = target(root);
         let mut argv = vec![verb.to_string(), t.root_arg, "--json".to_string()];
@@ -211,7 +211,7 @@ pub fn program() -> Result<PathBuf, AppError> {
 fn missing() -> AppError {
     AppError::new(
         ErrorCode::CohorteCliMissing,
-        "The `cohorte` CLI is not installed (npm i -g cohorte).",
+        "The `cohorte` CLI is not installed (npm i -g @plica/cohorte && cohorte install).",
     )
 }
 
@@ -357,7 +357,7 @@ pub fn failed(exit: i32, stderr: &str) -> AppError {
 }
 
 /// `failed`, with the message a `cohorte.error/1` document on stdout gave
-/// (cohorte 4.3) preferred over stderr's first line — the document is the
+/// preferred over stderr's first line — the document is the
 /// structured form of the same text, without the `error:` prefix. stderr stays
 /// in the detail either way.
 pub fn failed_with(exit: i32, stderr: &str, message: Option<&str>) -> AppError {

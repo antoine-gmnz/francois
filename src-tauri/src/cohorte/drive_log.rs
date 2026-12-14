@@ -107,9 +107,9 @@ mod tests {
     }
 
     fn status() -> FeatureState {
-        let mut st = parse_status(include_str!("fixtures/v4.2.0/status-framing.json"), None, 0)
-            .unwrap()
-            .state;
+        let doc =
+            include_str!("fixtures/v1.0.1/status-framing.json").replace("export-csv", "add-login");
+        let mut st = parse_status(&doc, None, 0).unwrap().state;
         st.drive = None;
         st.feature.project_id = Some("p1".into());
         st

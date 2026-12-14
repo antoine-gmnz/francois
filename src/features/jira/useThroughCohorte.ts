@@ -20,7 +20,7 @@ import { sessionRoot } from '../cohorte/linkage';
 import { linksSession } from '../cohorte/ticket-link';
 import { useTicketLink } from '../cohorte/useTicketLink';
 import { tableOf } from './cohorte-settings';
-import { bridgeOffer, cohorteReading, defaultWorkMode, drivesTicket, fileThroughCohorte, filingView, type BridgeOffer, type FilingResult, type FilingStep, type WorkMode } from './through-cohorte';
+import { bridgeOffer, cohorteReading, defaultWorkMode, drivesTicket, fileThroughCohorte, filingBlocker, filingView, type BridgeOffer, type FilingResult, type FilingStep, type WorkMode } from './through-cohorte';
 import { ticketRef, type JiraSegmentState } from './ticket-picker';
 
 /**
@@ -86,7 +86,7 @@ export function useCohorteDrives(session: Pick<SessionMeta, 'cwd' | 'ticket'>): 
 
 /**
  * FR-19 for a session working a ticket: its cohorte link whether or not cohorte still drives it
- * (a ticket accepted at CP4 keeps its checkpoints view), when Jira and the bridge are on and the
+ * (a merged ticket keeps its checkpoints view), when Jira and the bridge are on and the
  * session's folder has cohorte detected. Null otherwise — and for a ticket cohorte rejected or
  * abandoned, whose checkpoints would never be passed: the Ticket tab is then jira-tickets' again.
  */
@@ -134,6 +134,8 @@ export interface ThroughCohorte {
   draft: DraftState;
   title: string;
   expectedId: string;
+  /** Cohorte would refuse the ticket as it is: why, in one line. Nothing is sent. */
+  blocked: string | null;
   step: FilingStep | null;
   /** FR-23: the CP0 strip is part of the filing (default on). */
   todoCountsAsValidated: boolean;
@@ -189,9 +191,10 @@ export function useThroughCohorte(segment: JiraSegmentState, ticket: JiraTicketD
     };
   }, [filing, site, key, offer?.root]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const blocked = draft.phase === 'ok' ? filingBlocker(draft.data) : null;
   const title = key ? cohorteTitle(key, sessionName) : '';
   const run = async (): Promise<SessionMeta | null> => {
-    if (!filing || !ticket || !offer || draft.phase !== 'ok' || runningRef.current) return null;
+    if (!filing || !ticket || !offer || draft.phase !== 'ok' || blocked || runningRef.current) return null;
     runningRef.current = true;
     setRunning(true);
     const root = offer.root;
@@ -230,6 +233,7 @@ export function useThroughCohorte(segment: JiraSegmentState, ticket: JiraTicketD
     draft,
     title,
     expectedId: expectedCohorteId(title),
+    blocked,
     step,
     todoCountsAsValidated: bridge?.todoCountsAsValidated ?? true,
     result,

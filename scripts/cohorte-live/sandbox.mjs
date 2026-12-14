@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Local-only (never run by CI): builds a throw-away Cohorte 4 project for the
+// Local-only (never run by CI): builds a throw-away Cohorte project for the
 // cohorte-native-v4 live checks (src-tauri/src/cohorte/live_tests.rs).
 //
 // It reuses Cohorte's own stand-ins (a fake `claude` that never talks to a
@@ -7,15 +7,16 @@
 // company-flow verbs write into that sandbox's CLAUDE_CONFIG_DIR and never into
 // ~/.claude*. Prints the shell exports the Rust live tests read.
 //
-//   eval "$(node scripts/cohorte-live/sandbox.mjs --cohorte-repo ~/dev-perso/cohorte)"
-//   cd src-tauri && cargo test cohorte::live_tests -- --ignored --nocapture --test-threads=1
+//   eval "$(node scripts/cohorte-live/sandbox.mjs --cohorte-repo /tmp/cohorte-src)"
+//
+// The whole recipe (isolated HOME, the CLI in its own npm prefix) is at the top of live_tests.rs.
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const i = process.argv.indexOf("--cohorte-repo");
 if (i < 0 || !process.argv[i + 1]) {
-  console.error("usage: sandbox.mjs --cohorte-repo <path to a cohorte 4.2.x checkout>");
+  console.error("usage: sandbox.mjs --cohorte-repo <path to a plica-app/cohorte checkout>");
   process.exit(2);
 }
 const repo = resolve(process.argv[i + 1]);

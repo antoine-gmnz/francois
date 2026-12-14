@@ -70,7 +70,7 @@ describe('runRelay', () => {
   it('words a driven-elsewhere failure and keeps the draft', async () => {
     api.cohorteAct.mockResolvedValue({ ok: false, error: { code: 'COHORTE_DRIVEN_ELSEWHERE', message: 'm', detail: { by: 'ui', pid: 812 } } });
     get().setDraft(`${ROOT}\u0000T-42`, 'keep me');
-    expect(await runRelay(ROOT, 'T-42', { verb: 'autopilot', ticket: 'T-42' })).toMatch(/cohorte ui \(pid 812\)/);
+    expect(await runRelay(ROOT, 'T-42', { verb: 'autopilot', ticket: 'T-42' })).toMatch(/another app \(pid 812\)/);
     expect(get().drafts[`${ROOT}\u0000T-42`]).toBe('keep me');
     expect(get().busy).toEqual({});
   });
@@ -203,9 +203,9 @@ describe('the slash launcher (FR-37)', () => {
   it('starts a session in the folder and sends the command as its first message', async () => {
     api.sessionCreate.mockResolvedValue({ ok: true, data: { id: 'new1' } });
     sendPrompt.mockResolvedValue(true);
-    expect(await launchSlash(ROOT, '/cohorte-po', { projectId: 'p1', accountId: 'acct' })).toBe(true);
+    expect(await launchSlash(ROOT, '/cohorte-ticket', { projectId: 'p1', accountId: 'acct' })).toBe(true);
     expect(api.sessionCreate).toHaveBeenCalledWith(expect.objectContaining({ cwd: ROOT, projectId: 'p1', accountId: 'acct' }));
-    expect(sendPrompt).toHaveBeenCalledWith('new1', '/cohorte-po');
+    expect(sendPrompt).toHaveBeenCalledWith('new1', '/cohorte-ticket');
   });
 
   it('every menu item sends exactly its command (ticket items with the picked id)', async () => {
@@ -219,7 +219,7 @@ describe('the slash launcher (FR-37)', () => {
   });
 
   it('refuses a ticket item with no ticket, and sends nothing', async () => {
-    expect(await runItem(MENU_ITEMS.find((i) => i.id === 'lead')!, ROOT)).toBe(false);
+    expect(await runItem(MENU_ITEMS.find((i) => i.id === 'plan')!, ROOT)).toBe(false);
     expect(sendPrompt).not.toHaveBeenCalled();
     expect(api.sessionCreate).not.toHaveBeenCalled();
   });
@@ -229,7 +229,7 @@ describe('the slash launcher (FR-37)', () => {
     sendPrompt.mockResolvedValue(true);
     await runItem(MENU_ITEMS[0], ROOT, { alt: true });
     expect(api.sessionCreate).not.toHaveBeenCalled();
-    expect(sendPrompt).toHaveBeenCalledWith('idle1', '/cohorte-po');
+    expect(sendPrompt).toHaveBeenCalledWith('idle1', '/cohorte-ticket');
     useStore.setState({ sessions: [], lastFocusedSessionId: null });
   });
 });

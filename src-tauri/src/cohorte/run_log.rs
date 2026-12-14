@@ -246,12 +246,12 @@ pub fn read_run(
 mod tests {
     use super::*;
 
-    const LEAD_RUN: &str = include_str!("fixtures/v4.2.0/run-lead-question.json");
+    const LEAD_RUN: &str = include_str!("fixtures/v1.0.1/run-lead-question.synthetic.json");
 
     #[test]
     fn a_lead_run_keeps_its_words_its_question_and_the_reply() {
         let r = parse_run(LEAD_RUN).unwrap();
-        assert_eq!(r.command, "/cohorte-lead fix-cohorte-menu");
+        assert_eq!(r.command, "/cohorte-plan fix-cohorte-menu");
         assert_eq!(r.model.as_deref(), Some("opus"));
         let q = r
             .entries
@@ -273,7 +273,10 @@ mod tests {
 
     #[test]
     fn a_permission_nobody_answered_is_kept_with_its_command() {
-        let r = parse_run(include_str!("fixtures/v4.2.0/run-lead-permission.json")).unwrap();
+        let r = parse_run(include_str!(
+            "fixtures/v1.0.1/run-lead-permission.synthetic.json"
+        ))
+        .unwrap();
         assert_eq!(r.status, "stopped");
         let Some(Entry::Approval {
             tool,

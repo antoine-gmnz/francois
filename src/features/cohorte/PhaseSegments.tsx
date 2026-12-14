@@ -1,4 +1,4 @@
-// FRAN-79 (CL-4) — the ten segments of the phase bar, one per Cohorte phase, named on hover.
+// FRAN-79 (CL-4) — the segments of the phase bar, one per Cohorte phase, named on hover.
 // Shared by the feature view and the session panel (CL-6).
 
 import type { CohorteFeature } from '../../../contract/cohorte-native-v4';

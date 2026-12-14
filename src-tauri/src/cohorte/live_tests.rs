@@ -1,4 +1,4 @@
-//! cohorte-native-v4 §9 — live checks against a REAL `cohorte` 4.2.x CLI.
+//! cohorte-native-v4 §9 — live checks against a REAL `cohorte` 1.x CLI.
 //!
 //! `#[ignore]`d and env-gated: they need a throw-away Cohorte project built by
 //! `scripts/cohorte-live/sandbox.mjs` (Cohorte's own fake `claude`, nothing
@@ -9,19 +9,17 @@
 //! and print a journal line per step (`LIVE | …`) that the spec cites.
 //!
 //! ```sh
-//! eval "$(node scripts/cohorte-live/sandbox.mjs --cohorte-repo ~/dev-perso/cohorte)"
-//! cd src-tauri && cargo test cohorte::live_tests -- --ignored --nocapture --test-threads=1
+//! npm i -g --prefix /tmp/cohorte-cli @plica/cohorte@1.0.1
+//! git clone https://github.com/plica-app/cohorte /tmp/cohorte-src      # its stand-ins only
+//! cd src-tauri && cargo test --lib --no-run                            # prints the test binary
+//! eval "$(node ../scripts/cohorte-live/sandbox.mjs --cohorte-repo /tmp/cohorte-src)"
+//! unset CLAUDE_CONFIG_DIR
+//! HOME=$FRANCOIS_COHORTE_LIVE_HOME FRANCOIS_COHORTE_LIVE_PROGRAM=/tmp/cohorte-cli/bin/cohorte \
+//!   <test binary> cohorte::live_tests --ignored --nocapture --test-threads=1
 //! ```
 //!
-//! Against a cohorte that is not the one on the login-shell PATH (a 4.3
-//! checkout while 4.2.0 is installed globally), point the TEST-ONLY override
-//! at a wrapper — production code never reads it:
-//!
-//! ```sh
-//! printf '#!/bin/sh\nexec node ~/dev-perso/cohorte-wt/verify/bin/cli.js "$@"\n' > /tmp/c43 && chmod +x /tmp/c43
-//! eval "$(node scripts/cohorte-live/sandbox.mjs --cohorte-repo ~/dev-perso/cohorte-wt/verify)"
-//! FRANCOIS_COHORTE_LIVE_PROGRAM=/tmp/c43 cargo test cohorte::live_tests -- --ignored --nocapture --test-threads=1
-//! ```
+//! `FRANCOIS_COHORTE_LIVE_PROGRAM` is TEST-ONLY (production code never reads it): without it the
+//! `cohorte` of the login-shell PATH runs.
 //!
 //! Not covered here on purpose: steps that make Cohorte call `gh` (CP3 ship,
 //! merge). The login-shell PATH that every spawn gets is put in FRONT of the
@@ -51,7 +49,7 @@ fn sandbox() -> Option<Sandbox> {
         config.contains("francois-cohorte-live-"),
         "FRANCOIS_COHORTE_LIVE_CONFIG must be a sandbox from sandbox.mjs, got {config}"
     );
-    // Test-only: run a specific cohorte (e.g. an unreleased 4.3 checkout)
+    // Test-only: run a specific cohorte (e.g. an unreleased checkout)
     // instead of the one the login-shell PATH resolves.
     let program = match std::env::var("FRANCOIS_COHORTE_LIVE_PROGRAM") {
         Ok(p) if !p.is_empty() => PathBuf::from(p),
@@ -248,12 +246,17 @@ fn fake_cli(dir: &Path, name: &str, version: &str) -> PathBuf {
 }
 
 /// §9 criteria 1 and 2: detection on the main checkout and a linked worktree;
-/// absent / 3.0.0 / 5.0.0 read as their own states.
+/// absent / 2.0.0 / the old 4.3.0 read as their own states.
 #[test]
 #[ignore = "needs a sandbox from scripts/cohorte-live/sandbox.mjs"]
 fn live_detection_main_worktree_and_versions() {
     let Some(sb) = sandbox() else { return };
-    let real = detect::probe_cli_for(&sb.root);
+    let out = cli::run_program(&sb.program, &cli::Plan::version_for(&sb.root)).unwrap();
+    let version = detect::parse_version(&out.stdout).expect("a version");
+    let real = CliProbe::Found {
+        version: format!("{}.{}.{}", version.0, version.1, version.2),
+        path: sb.program.to_string_lossy().into(),
+    };
     let d = detect::detect(&sb.root, |_| real.clone());
     eprintln!(
         "LIVE | detect main | {:?} root {:?} worktree {:?} cli {:?}",
@@ -283,7 +286,7 @@ fn live_detection_main_worktree_and_versions() {
     let missing = detect::detect(&sb.root, |_| CliProbe::Missing);
     eprintln!("LIVE | detect absent | {:?}", missing.state);
     assert_eq!(missing.state, DetectState::CliMissing);
-    for v in ["3.0.0", "5.0.0", "4.2.0"] {
+    for v in ["2.0.0", "4.3.0", "1.4.0"] {
         let bin = fake_cli(&tmp, &format!("cohorte-{v}"), v);
         let out = cli::run_program(&bin, &cli::Plan::version_for(&sb.root)).unwrap();
         let parsed = detect::parse_version(&out.stdout).map(|(a, b, c)| format!("{a}.{b}.{c}"));
@@ -293,7 +296,7 @@ fn live_detection_main_worktree_and_versions() {
         };
         let st = detect::detect(&sb.root, |_| probe).state;
         eprintln!("LIVE | detect fake {v} | parsed {parsed:?} | {st:?}");
-        let want = if v == "4.2.0" {
+        let want = if v == "1.4.0" {
             DetectState::Detected
         } else {
             DetectState::CliIncompatible
@@ -304,7 +307,7 @@ fn live_detection_main_worktree_and_versions() {
 }
 
 /// §9 criteria 3–6 and 11 on real documents: relays, the person-only PTY,
-/// "driven elsewhere", and the parsers on what 4.2.x actually prints.
+/// "driven elsewhere", and the parsers on what the CLI actually prints.
 #[test]
 #[ignore = "needs a sandbox from scripts/cohorte-live/sandbox.mjs"]
 fn live_flow_relays_confirmations_and_waiting_states() {
@@ -385,7 +388,7 @@ fn live_flow_relays_confirmations_and_waiting_states() {
         cp2.state.waiting.questions
     );
 
-    // Reframe (CP2): cohorte 4.2 relays only continue|correct from a pipe,
+    // Reframe (CP2): cohorte relays only continue|correct from a pipe,
     // so Francois no longer relays it at all (it is a `Decision::Cp2Reframe`
     // through the confirmation PTY). The relay is refused before any spawn.
     let relayed = actions::argv(&Action::Checkpoint {
@@ -489,8 +492,8 @@ fn live_driven_elsewhere() {
         "new ticket (elsewhere)",
         &Action::TicketCreate {
             title: "Driven elsewhere".into(),
-            need: None,
-            kind: None,
+            need: Some("n".into()),
+            kind: Some("tech".into()),
             criteria: None,
             requester: None,
             priority: None,
@@ -623,22 +626,15 @@ impl Sandbox {
     }
 }
 
-/// cohorte-drive-control + the 4.3 `answerAt` marker, against a REAL 4.3 CLI
-/// (`FRANCOIS_COHORTE_LIVE_PROGRAM`). With a 4.2 CLI it proves only that the
-/// capability reads false, and stops.
+/// cohorte-drive-control + the `answerAt` marker.
 #[test]
 #[ignore = "needs a sandbox from scripts/cohorte-live/sandbox.mjs"]
-fn cohorte_4_3_drive_controls_and_answer_at() {
+fn live_drive_controls_and_answer_at() {
     let Some(sb) = sandbox() else { return };
     let (_, lout) = sb.flow(vec!["ticket".into(), "list".into()]);
     let list = documents::parse_ticket_list(&lout.stdout).expect("ticket list parses");
     eprintln!("LIVE | capability | ticket list controls {}", list.controls);
-    if !list.controls {
-        eprintln!(
-            "LIVE | capability | no drive controls on this CLI (4.2): nothing to drive, no buttons"
-        );
-        return;
-    }
+    assert!(list.controls);
     let home = std::env::var("FRANCOIS_COHORTE_LIVE_HOME").expect("sandbox home");
     let slow = SlowStages::install(&home);
     slow.set(0);
@@ -647,9 +643,9 @@ fn cohorte_4_3_drive_controls_and_answer_at() {
         "new ticket (drive control)",
         &Action::TicketCreate {
             title: "Remind patients".into(),
-            need: None,
+            need: Some("They forget their appointments.".into()),
             kind: Some("feature".into()),
-            criteria: None,
+            criteria: Some(vec!["a reminder is sent".into()]),
             requester: None,
             priority: None,
         },

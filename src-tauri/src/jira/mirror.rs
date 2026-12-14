@@ -53,6 +53,7 @@ pub const PLAN_MAX_BYTES: usize = 4 * 1024;
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Memo {
+    #[serde(deserialize_with = "kept_group")]
     pub last_group: StageGroup,
     /// The status the mirror last put (or found) the ticket in; `None` until it mirrored one.
     #[serde(default)]
@@ -65,6 +66,17 @@ pub struct Memo {
     /// entered: posted once it does, while the group holds (still checked for duplicates).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub comment_owed: bool,
+}
+
+/// A memory written against cohorte 4 may say `acceptance`, a stage 1.0 no longer has: merged, not
+/// accepted yet. It reads as `review`, the last stage before it, so that the ticket's move to
+/// `done` is still one change. Refusing it would drop the whole memory.
+fn kept_group<'de, D: serde::Deserializer<'de>>(d: D) -> Result<StageGroup, D::Error> {
+    let word = String::deserialize(d)?;
+    if word == "acceptance" {
+        return Ok(StageGroup::Review);
+    }
+    StageGroup::deserialize(serde::de::value::StringDeserializer::new(word))
 }
 
 impl Memo {
@@ -162,16 +174,14 @@ pub struct Linked {
     pub group: StageGroup,
     /// `CohorteTicket.pr` / `CohorteFeature.pr`.
     pub pr: Option<String>,
-    /// `ticket.acceptance.summary` (cohorte 4.2's acceptance note).
-    pub acceptance: Option<String>,
     /// `feature.plan.summary` (CP1).
     pub plan: Option<String>,
     /// The person's words recorded with an `abandon` decision, when they gave any.
     pub reason: Option<String>,
 }
 
-/// FR-15, pinned against cohorte 4.2.0 (`flow.checkpoint`): an abandon is recorded as a decision
-/// `{ chosen: "abandon", rationale: "<in cohorte ui|typed at a terminal>[: <their words>]" }`.
+/// FR-15, pinned against cohorte (`flow.checkpoint`): an abandon is recorded as a decision
+/// `{ chosen: "abandon", rationale: "<from a host|typed at a terminal>[: <their words>]" }`.
 /// The reason is the words after the first `": "` — none typed ⇒ no reason, nothing posted.
 pub fn abandon_reason(feature: &crate::cohorte::Feature) -> Option<String> {
     feature
@@ -223,7 +233,6 @@ pub fn linked_tickets(view: &crate::cohorte::RootView, mapped: &[RootMapping]) -
                     .clone()
                     .or_else(|| feature.and_then(|f| f.pr.clone()))
                     .filter(|p| !p.trim().is_empty()),
-                acceptance: ticket.acceptance.clone(),
                 plan: feature
                     .and_then(|f| f.plan.as_ref())
                     .map(|p| p.summary.trim().to_string())
@@ -244,8 +253,7 @@ fn rank(group: StageGroup) -> u8 {
         StageGroup::Backlog => 1,
         StageGroup::Working => 2,
         StageGroup::Review => 3,
-        StageGroup::Acceptance => 4,
-        StageGroup::Done | StageGroup::Rejected => 5,
+        StageGroup::Done | StageGroup::Rejected => 4,
     }
 }
 
@@ -289,7 +297,6 @@ pub fn comment_for(table: &JiraCohorteTable, l: &Linked) -> Option<String> {
             l.pr.as_deref()
                 .map(|p| format!("Pull request: {}", p.trim()))
         }
-        StageGroup::Acceptance => l.acceptance.clone(),
         StageGroup::Rejected => l.reason.clone(),
         _ => None,
     }?;

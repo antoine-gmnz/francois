@@ -23,7 +23,6 @@ import { driveCaption, panelWaits } from './panel-model';
 import PhaseSegments from './PhaseSegments';
 import { costLabel } from './settings';
 import { linksSession } from './ticket-link';
-import { useHeldCp4 } from './useHeldCp4';
 import { useTicketLink } from './useTicketLink';
 import WaitingCard from './WaitingCard';
 import './cohorte.css';
@@ -76,10 +75,7 @@ export default function CohortePanelSection({ session }: SessionPanelSectionProp
 function LinkedFeature({ root, state, sessionId, now }: { root: string; state: CohorteFeatureState; sessionId: SessionId; now: number }) {
   const f = state.feature;
   const id = f.ticketId;
-  // jira-cohorte-bridge FR-20c: a CP4 proposal held from Jira shows its card even when cohorte's
-  // own `waiting` does not say the person is needed.
-  const held = useHeldCp4(root, id);
-  const cardShown = isWaitingOnYou(state.waiting.code) || state.waiting.code === 'elsewhere' || held != null;
+  const cardShown = isWaitingOnYou(state.waiting.code) || state.waiting.code === 'elsewhere';
   const head = headline(state, now);
   const line = phaseLine(state, now);
   const tail = driveTail(state.drive);

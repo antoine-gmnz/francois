@@ -7,7 +7,7 @@
 //!  * `detect`    — root walk + CLI probe (FR-4, FR-5).
 //!  * `documents` — CLI JSON → contract types, tolerant of unknown fields (FR-3).
 //!  * `poller`    — per-root polling + change diffing (FR-7, FR-8).
-//!  * `schema`    — the versioned 4.3 documents (drive-control capability,
+//!  * `schema`    — the versioned documents (drive-control capability,
 //!    pending control, control reply, error document).
 //!  * `actions`   — `CohorteAction` → argv (FR-11, FR-12).
 //!  * `confirm`   — the confirmation PTY and its single write path (FR-14…16).
@@ -32,7 +32,6 @@ mod live_tests;
 mod open;
 pub use open::*;
 mod poller;
-pub(crate) use poller::window_hidden;
 mod run_log;
 mod schema;
 mod spec_path;
@@ -51,7 +50,7 @@ use tauri::{AppHandle, Emitter};
 /// `francois:cohorte:event` on Tauri (conventions: `francois://<domain>/event`).
 pub const EVENT_CHANNEL: &str = "francois://cohorte/event";
 /// FR-5; mirrored literally in `CohorteDetection.supportedRange`.
-pub const SUPPORTED_RANGE: &str = ">=4.2.0 <5.0.0";
+pub const SUPPORTED_RANGE: &str = ">=1.0.0 <2.0.0";
 
 // ---------- shared vocabulary (contract/cohorte-native-v4.ts) ----------
 
@@ -99,15 +98,6 @@ pub struct Ticket {
     pub parent: Option<String>,
     pub pr: Option<String>,
     pub updated: String,
-    /// The acceptance note's `summary` (`ticket.acceptance`, set by cohorte 4.2's
-    /// `onAcceptanceEnd`). Core only — not on the wire: jira-cohorte-bridge FR-15 posts it.
-    #[serde(skip)]
-    pub acceptance: Option<String>,
-    /// When the ticket entered acceptance: `ticket.acceptance.at` (cohorte 4.2's
-    /// `onAcceptanceEnd` stamps it with the note). Core only — jira-cohorte-bridge FR-20 watches
-    /// Jira's changelog from there.
-    #[serde(skip)]
-    pub acceptance_at: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -247,9 +237,9 @@ pub struct Waiting {
     pub questions: Option<Vec<serde_json::Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub driver: Option<Driver>,
-    /// cohorte 4.3.0+: `"terminal"` when this checkpoint takes its answer only
+    /// `"terminal"` when this checkpoint takes its answer only
     /// at an interactive `cohorte autopilot <id>` (`rest.answerAt` /
-    /// `feature.checkpoint.answerAt`). Absent on 4.2.0, which says it in prose.
+    /// `feature.checkpoint.answerAt`).
     #[serde(rename = "answerAt", skip_serializing_if = "Option::is_none")]
     pub answer_at: Option<String>,
 }
@@ -278,8 +268,8 @@ pub struct FeatureState {
     /// `autopilot --pause|--cancel|--resume` (`documents::has_controls`).
     pub controls: bool,
     /// cohorte-drive-control: the pause / cancel the status document says is
-    /// pending (`control`, cohorte 4.3 after the pending-control change).
-    /// `None` = the document did not say (4.2.0, an older 4.3, a list or action
+    /// pending (`control`).
+    /// `None` = the document did not say (a list or action
     /// document) → omitted on the wire; `Some(None)` = nothing pending → `null`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub control: Option<Option<PendingControl>>,
@@ -301,7 +291,7 @@ impl FeatureState {
     ///
     /// `controls` IS compared: one CLI prints the same `schema` on every
     /// document (list, status, action), so it never flips between polls; it
-    /// changes only when the CLI itself is swapped (4.2 ↔ 4.3), and then the
+    /// changes only when the CLI itself is swapped, and then the
     /// buttons must appear or go — one event, which is a real change. So is
     /// `control`: a pause becoming pending (or withdrawn) changes the view.
     pub fn same_content(&self, other: &FeatureState) -> bool {
@@ -420,6 +410,8 @@ pub fn emit(app: &AppHandle, ev: Event) {
 /// `cohorte_tickets` (which never spawns).
 #[derive(Default)]
 pub(crate) struct RootDocs {
+    /// The project's `tickets.provider`, as the last list said it.
+    pub provider: Option<String>,
     pub tickets: Vec<Ticket>,
     pub features: HashMap<String, FeatureState>,
     pub health: Option<Health>,
@@ -475,8 +467,11 @@ impl CohorteState {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RootView {
     pub root: String,
-    /// The detected CLI version (`4.2.0`), for UI strings (spec §10.4).
+    /// The detected CLI version (`1.0.1`), for UI strings (spec §10.4).
     pub version: Option<String>,
+    /// `tickets.provider` of the project (`markdown`, `jira`): where cohorte itself mirrors the
+    /// tickets. `None` until the list was read.
+    pub provider: Option<String>,
     pub tickets: Vec<Ticket>,
     /// ticket id → its feature's phase, for the features the poller has seen.
     pub phases: HashMap<String, String>,
@@ -499,7 +494,7 @@ fn trim_sep(p: &str) -> &str {
 
 /// The detected root a directory resolves to, read from the detection cache only: the entry for
 /// `dir` itself, else a detection whose root is `dir`. `None` unless `detected` — a missing or
-/// incompatible CLI (< 4.2 / ≥ 5) is no root (jira-cohorte-bridge FR-1).
+/// incompatible CLI (the old `cohorte` package, a future major) is no root (jira-cohorte-bridge FR-1).
 pub(crate) fn detected_view(inner: &Inner, dir: &str) -> Option<RootView> {
     let want = trim_sep(dir);
     let d = inner
@@ -517,6 +512,7 @@ pub(crate) fn detected_view(inner: &Inner, dir: &str) -> Option<RootView> {
     let docs = inner.docs.get(&root);
     Some(RootView {
         version: d.cli.as_ref().map(|c| c.version.clone()),
+        provider: docs.and_then(|d| d.provider.clone()),
         tickets: docs.map(|d| d.tickets.clone()).unwrap_or_default(),
         phases: docs
             .map(|d| {
@@ -560,7 +556,7 @@ mod tests {
             root: Some(root.into()),
             via_worktree: None,
             cli: Some(CliInfo {
-                version: "4.2.0".into(),
+                version: "1.0.1".into(),
                 path: "/bin/cohorte".into(),
             }),
             supported_range: SUPPORTED_RANGE,
@@ -581,7 +577,7 @@ mod tests {
         let v = detected_view(&inner, "/p/sub/").unwrap();
         assert_eq!(
             (v.root.as_str(), v.version.as_deref()),
-            ("/p", Some("4.2.0"))
+            ("/p", Some("1.0.1"))
         );
         assert!(v.tickets.is_empty());
         // By its root too, and never for an incompatible CLI.
@@ -638,7 +634,7 @@ mod tests {
                 json!({"type": "detection", "startDir": "/s", "detection": {
                     "state": "cli-incompatible", "root": "/r", "viaWorktree": true,
                     "cli": {"version": "3.0.0", "path": "/bin/cohorte"},
-                    "supportedRange": ">=4.2.0 <5.0.0"}}),
+                    "supportedRange": ">=1.0.0 <2.0.0"}}),
             ),
             (
                 Event::Snapshot {
@@ -706,7 +702,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_value(&d).unwrap(),
-            json!({"state": "not-detected", "supportedRange": ">=4.2.0 <5.0.0"})
+            json!({"state": "not-detected", "supportedRange": ">=1.0.0 <2.0.0"})
         );
     }
 

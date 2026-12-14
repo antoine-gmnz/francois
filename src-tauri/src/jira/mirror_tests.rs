@@ -90,7 +90,6 @@ fn table() -> JiraCohorteTable {
             StageGroup::Backlog => Some("To Do".into()),
             StageGroup::Working => Some("In Progress".into()),
             StageGroup::Review => Some("In Review".into()),
-            StageGroup::Acceptance => Some("Acceptance".into()),
             StageGroup::Done => Some("Done".into()),
             StageGroup::Rejected => Some("Won't Do".into()),
         };
@@ -108,7 +107,6 @@ fn linked(status: &str) -> Linked {
         stage: status.into(),
         group: link::stage_group(status, None),
         pr: None,
-        acceptance: None,
         plan: None,
         reason: None,
     }
@@ -215,16 +213,15 @@ fn several_stages_of_one_group_write_once_and_autopilot_rounds_write_nothing() {
 fn two_groups_mapped_to_one_status_do_not_write_again() {
     let mut b = table();
     for r in &mut b.stages {
-        if r.group == StageGroup::Acceptance {
+        if r.group == StageGroup::Done {
             r.status = Some("In Review".into());
-            r.post = Some(false);
         }
     }
     let j = jira("In Review", &[]);
     let mut m = memo(StageGroup::Review, Some("In Review"));
-    assert!(pass(&j, &b, &linked("acceptance"), &mut m).is_empty());
+    assert!(pass(&j, &b, &linked("done"), &mut m).is_empty());
     assert!(j.calls().is_empty());
-    assert_eq!(m[AT].last_group, StageGroup::Acceptance);
+    assert_eq!(m[AT].last_group, StageGroup::Done);
 }
 
 // ---------- FR-14: skips, never guessed ----------
@@ -339,14 +336,33 @@ fn startup_catches_up_once_to_the_current_group_only() {
 
 #[test]
 fn startup_reconciliation_never_moves_a_ticket_backward() {
-    // The memory says acceptance; cohorte is back at building (CP4 not-quite) and Jira sits at
-    // Acceptance: the catch-up does not pull Jira back to In Progress.
-    let j = jira("Acceptance", &[]);
-    let mut m = memo(StageGroup::Acceptance, Some("Acceptance"));
+    // The memory says review; cohorte is back at building (CP3 correct) and Jira sits at
+    // In Review: the catch-up does not pull Jira back to In Progress.
+    let j = jira("In Review", &[]);
+    let mut m = memo(StageGroup::Review, Some("In Review"));
     let out = pass(&j, &table(), &linked("building"), &mut m);
     assert_eq!(out[0].writes[0].reason, Some(WriteReason::Backward));
     assert!(writes_called(&j).is_empty());
     assert_eq!(m[AT].last_group, StageGroup::Working);
+}
+
+/// cohorte 1.0 has no acceptance: the ticket a version before left there is merged, and `done` is
+/// its one change left. The rest of the memory is kept.
+#[test]
+fn a_memory_that_says_acceptance_moves_on_to_done() {
+    let doc = json!({"tickets": {
+        AT: {"lastGroup": "acceptance", "lastMirroredStatus": "Recette", "issueId": ID},
+        "acme.atlassian.net/ORB-9": {"lastGroup": "working", "lastMirroredStatus": "In Progress"}}});
+    let mut m = serde_json::from_value::<MemoryDoc>(doc).unwrap().tickets;
+    assert_eq!(
+        m["acme.atlassian.net/ORB-9"].last_group,
+        StageGroup::Working
+    );
+    let j = jira("Recette", &[]);
+    let out = pass(&j, &table(), &linked("done"), &mut m);
+    assert_eq!(out.len(), 1);
+    assert_eq!(writes_called(&j), vec!["transition 10042 to-Done"]);
+    assert_eq!(m[AT].last_group, StageGroup::Done);
 }
 
 #[test]
@@ -403,11 +419,11 @@ fn memory_migration_writes_nothing() {
     // And "many stages, one status" still knows what was mirrored.
     let mut same_status = table();
     for r in &mut same_status.stages {
-        if r.group == StageGroup::Acceptance {
+        if r.group == StageGroup::Done {
             r.status = Some("in review".into());
         }
     }
-    assert!(pass(&j, &same_status, &linked("acceptance"), &mut m).is_empty());
+    assert!(pass(&j, &same_status, &linked("done"), &mut m).is_empty());
     assert!(j.calls().is_empty(), "{:?}", j.calls());
 }
 
@@ -415,8 +431,7 @@ fn memory_migration_writes_nothing() {
 
 fn ticket(id: &str, title: &str, status: &str) -> crate::cohorte::Ticket {
     crate::cohorte::parse_ticket(&json!({"id": id, "title": title, "status": status,
-        "updated": "2026-12-10T10:00:00.000Z", "pr": "https://github.com/o/r/pull/9",
-        "acceptance": {"summary": "Logins survive a restart."}}))
+        "updated": "2026-12-10T10:00:00.000Z", "pr": "https://github.com/o/r/pull/9"}))
     .unwrap()
 }
 
@@ -430,7 +445,8 @@ fn view(tickets: Vec<crate::cohorte::Ticket>, features: Vec<Value>) -> crate::co
         .collect();
     crate::cohorte::RootView {
         root: "/orbit".into(),
-        version: Some("4.2.0".into()),
+        version: Some("1.0.1".into()),
+        provider: None,
         phases: features
             .iter()
             .map(|(k, f)| (k.clone(), f.phase.clone()))
@@ -484,7 +500,6 @@ fn linked_tickets_carry_their_group_and_the_post_sources() {
     assert_eq!(a.stage, "abandoned");
     assert_eq!(a.plan.as_deref(), Some("Retry the state."));
     assert_eq!(a.reason.as_deref(), Some("duplicate of ORB-9"));
-    assert_eq!(a.acceptance.as_deref(), Some("Logins survive a restart."));
     let b = got.iter().find(|l| l.key == "ORB-9").unwrap();
     assert_eq!(
         (b.group, b.pr.as_deref()),
@@ -495,7 +510,7 @@ fn linked_tickets_carry_their_group_and_the_post_sources() {
 #[test]
 fn an_abandon_without_words_has_no_reason() {
     let f = crate::cohorte::parse_feature(&json!({"id": "a", "phase": "abandoned",
-        "decisions": [{"chosen": "abandon", "rationale": "in cohorte ui"}]}))
+        "decisions": [{"chosen": "abandon", "rationale": "from a host"}]}))
     .unwrap();
     assert_eq!(abandon_reason(&f), None);
 }
@@ -539,12 +554,7 @@ fn a_comment_without_a_source_or_switched_off_is_not_posted() {
         None,
         "no PR link, nothing made up"
     );
-    let mut l = linked("acceptance");
-    l.acceptance = Some("Logins survive a restart.".into());
-    assert_eq!(
-        comment_for(&b, &l).as_deref(),
-        Some("cohorte · acceptance\n\nLogins survive a restart.")
-    );
+    assert_eq!(comment_for(&b, &linked("done")), None, "done posts nothing");
     // CP1 plan: off by default
     let mut w = linked("framing");
     w.plan = Some("plan".into());
@@ -738,7 +748,7 @@ fn a_mirror_transition_skips_equal_ahead_and_missing_and_never_guesses() {
         (WriteOutcome::Skipped, Some(WriteReason::Backward))
     );
     assert!(f.calls().is_empty(), "{:?}", f.calls());
-    let r = writes::mirror_transition(&f, "10042", "In Review", "Acceptance", false, 1);
+    let r = writes::mirror_transition(&f, "10042", "In Progress", "In Review", false, 1);
     assert_eq!(r.reason, Some(WriteReason::NotInWorkflow));
     assert_eq!(f.calls(), vec!["transitions 10042"]);
 }
@@ -801,32 +811,6 @@ fn a_failed_mirror_comment_names_its_kind() {
         r.error.unwrap().detail.unwrap()["kind"],
         serde_json::json!("mirrorComment")
     );
-}
-
-// ---------- cohorte's documents: the acceptance note (FR-15) ----------
-
-/// jira-cohorte-bridge FR-15, pinned against cohorte 4.2.0's `flow.onAcceptanceEnd`: the
-/// acceptance note is the ticket's `acceptance.summary` (with `changes`, `howToTest`, …).
-#[test]
-fn a_ticket_keeps_its_acceptance_note_summary_off_the_wire() {
-    let t = crate::cohorte::parse_ticket(&serde_json::json!({"id":"orb-412-x","title":"ORB-412 x","status":"acceptance",
-        "acceptance":{"summary":"  Logins survive a restart. ","changes":["a"],"howToTest":["b"],"at":"2026-12-11T10:00:00.000Z"}}))
-    .unwrap();
-    assert_eq!(t.acceptance.as_deref(), Some("Logins survive a restart."));
-    assert!(serde_json::to_value(&t)
-        .unwrap()
-        .get("acceptance")
-        .is_none());
-    for bare in [
-        serde_json::json!({"id":"a","title":"t","status":"pr"}),
-        serde_json::json!({"id":"a","title":"t","status":"pr","acceptance":{"summary":""}}),
-        serde_json::json!({"id":"a","title":"t","status":"pr","acceptance":"text"}),
-    ] {
-        assert_eq!(
-            crate::cohorte::parse_ticket(&bare).unwrap().acceptance,
-            None
-        );
-    }
 }
 
 // ---------- failures: only an unreachable Jira is queued (§7) ----------

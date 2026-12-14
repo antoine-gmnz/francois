@@ -3,14 +3,14 @@ import type { CohorteActData, CohorteDetection } from '../../../contract/cohorte
 import type { Result, SessionMeta } from '../../../contract/common';
 import type { CohorteDraftData, JiraCohorteSettings } from '../../../contract/jira-cohorte-bridge';
 import { featureState, ticket } from '../cohorte/cohorte.testutil';
-import { bridgeOffer, cohorteLine, cohorteReading, cohorteRowLine, filingView, defaultWorkMode, drivesTicket, fileThroughCohorte, previewRows, type FilingDeps } from './through-cohorte';
+import { bridgeOffer, cohorteLine, cohorteReading, cohorteRowLine, filingView, defaultWorkMode, drivesTicket, fileThroughCohorte, filingBlocker, previewRows, type FilingDeps } from './through-cohorte';
 
-const bridge: JiraCohorteSettings = { enabled: true, tables: [], todoCountsAsValidated: true, offerCohorteFirst: true, cp4FromJira: true };
-const detected: CohorteDetection = { state: 'detected', root: '/orbit', cli: { version: '4.2.0', path: '/bin/cohorte' }, supportedRange: '>=4.2.0 <5.0.0' };
+const bridge: JiraCohorteSettings = { enabled: true, tables: [], todoCountsAsValidated: true, offerCohorteFirst: true };
+const detected: CohorteDetection = { state: 'detected', root: '/orbit', cli: { version: '1.0.1', path: '/bin/cohorte' }, supportedRange: '>=1.0.0 <2.0.0' };
 
 describe('bridgeOffer (FR-1)', () => {
   it('offers Through cohorte only when Jira is ready, the bridge is on and cohorte is detected', () => {
-    expect(bridgeOffer('ready', bridge, detected, 'ORB-412')).toEqual({ root: '/orbit', version: '4.2.0' });
+    expect(bridgeOffer('ready', bridge, detected, 'ORB-412')).toEqual({ root: '/orbit', version: '1.0.1' });
     expect(bridgeOffer('no-mapping', bridge, detected, 'ORB-412')).toBeNull();
     expect(bridgeOffer('ready', { ...bridge, enabled: false }, detected, 'ORB-412')).toBeNull();
     expect(bridgeOffer('ready', null, detected, 'ORB-412')).toBeNull();
@@ -30,7 +30,7 @@ describe('bridgeOffer (FR-1)', () => {
 });
 
 describe('filingView', () => {
-  const offer = { root: '/orbit', version: '4.2.0' };
+  const offer = { root: '/orbit', version: '1.0.1' };
   it('files when offered, unlinked and chosen', () => {
     expect(filingView(offer, null, 'cohorte', false)).toEqual({ filing: true, linked: null });
     expect(filingView(offer, null, 'session', false).filing).toBe(false);
@@ -43,11 +43,11 @@ describe('filingView', () => {
 });
 
 describe('cohorteLine (FR-7, Figma 67)', () => {
-  it('reads the autopilot round, CP4 on the requester, and an ask on you', () => {
+  it('reads the autopilot round, a merged ticket, and an ask on you', () => {
     const t = ticket({ id: 'orb-398-x', status: 'building', requester: 'Léa M.' });
     const running = featureState({}, { phase: 'autopilot', rounds: 1 }, { drive: { pid: 1, log: '/l', running: true, tail: [] } });
     expect(cohorteLine(t, running)).toEqual({ text: 'cohorte · autopilot · review round 1', tone: 'running' });
-    expect(cohorteLine({ ...t, status: 'acceptance' }, featureState({ code: 'none' }))).toEqual({ text: 'cohorte · CP4 · waiting on Léa M.', tone: 'neutral' });
+    expect(cohorteLine({ ...t, status: 'done' }, featureState({ code: 'none' }, { phase: 'done' }))).toEqual({ text: 'cohorte · done', tone: 'neutral' });
     expect(cohorteLine(t, featureState({ code: 'checkpoint' }, { checkpoint: { kind: 'cp1', reason: null, openedAt: '' } })).tone).toBe('attention');
     expect(cohorteLine({ ...t, status: 'backlog' }, undefined)).toEqual({ text: 'cohorte · backlog', tone: 'neutral' });
   });
@@ -78,17 +78,30 @@ describe('cohorteLine (FR-7, Figma 67)', () => {
 });
 
 describe('cohorteRowLine (Figma 67)', () => {
-  const t = ticket({ id: 'orb-405-cap', title: 'ORB-405 Cap the backoff', status: 'acceptance', requester: 'Léa M.' });
+  const t = ticket({ id: 'orb-405-cap', title: 'ORB-405 Cap the backoff', status: 'pr', requester: 'Léa M.' });
   const roots = { '/orbit': { tickets: [t], features: {}, health: null, metrics: null, pollError: null, loaded: true } };
   it("replaces the session status with the linked ticket's cohorte line", () => {
     const on = (key: string) => ({ site: 'acme.atlassian.net', key });
     const link = (_root: string, t: { site?: string }) => t.site === 'acme.atlassian.net';
-    expect(cohorteRowLine(on('ORB-405'), '/orbit', roots, link)).toEqual({ text: 'cohorte · CP4 · waiting on Léa M.', kind: 'idle', sessionId: '' });
+    expect(cohorteRowLine(on('ORB-405'), '/orbit', roots, link)).toEqual({ text: 'cohorte · pr', kind: 'idle', sessionId: '' });
     expect(cohorteRowLine(on('ORB-406'), '/orbit', roots, link)).toBeNull();
     expect(cohorteRowLine(on('ORB-405'), null, roots, link)).toBeNull();
     // The same key on another site is another ticket; with the bridge off there is no link at all.
     expect(cohorteRowLine({ site: 'client-b.atlassian.net', key: 'ORB-405' }, '/orbit', roots, link)).toBeNull();
     expect(cohorteRowLine(on('ORB-405'), '/orbit', roots, null)).toBeNull();
+  });
+});
+
+describe('filingBlocker', () => {
+  const of = (over: Partial<CohorteDraftData['action']>): CohorteDraftData => ({
+    action: { verb: 'ticket-create', title: 'ORB-412 x', need: 'Jira ORB-412', type: 'feature', ...over },
+    expectedId: 'orb-412-x',
+    folded: [],
+  });
+  it('says what cohorte would refuse before anything is sent, and lets a complete or tech ticket through', () => {
+    expect(filingBlocker(of({}))).toMatch(/at least one acceptance criterion on a feature\. Add it in Jira/);
+    expect(filingBlocker(of({ criteria: ['a'] }))).toBeNull();
+    expect(filingBlocker(of({ type: 'tech' }))).toBeNull();
   });
 });
 
@@ -103,7 +116,7 @@ describe('previewRows (FR-8)', () => {
     expect(rows.map((r) => r.field)).toEqual(['type', 'need', 'criteria', 'requester', 'priority', 'value · out of scope', 'status']);
     expect(rows[0].value).toBe('bug ← Jira Bug');
     expect(rows[2].value).toBe('← the 3 acceptance criteria');
-    expect(rows[3].value).toBe('Léa M. ← reporter (accepts at CP4)');
+    expect(rows[3].value).toBe('Léa M. ← reporter');
     expect(rows[5]).toEqual({ field: 'value · out of scope', value: 'left empty — the lead asks you at CP1', muted: true });
     expect(rows[6].value).toMatch(/^backlog/);
     expect(previewRows(draft, { type: 'Bug' }, false).slice(-1)[0].value).toMatch(/^validate/);

@@ -15,7 +15,7 @@ import { StateIcon } from '../../ui/StateIcon';
 import type { StateKind } from '../../ui/state-kind';
 import { Tag } from '../../ui/Tag';
 import { openTickets } from './actions';
-import { clock, decisionRows, headline, RUN_KIND, stageRows, type RunState, type Tone } from './feature-detail';
+import { clock, decisionRows, headline, LEAD_PHASES, RUN_KIND, stageRows, type RunState, type Tone } from './feature-detail';
 import { phaseLine, phaseTone } from './feature-layout';
 import { DRIVE_TAIL_MAX, driveTail } from './feature-view';
 import { leadDecisions } from './lead-decisions';
@@ -30,7 +30,6 @@ import DriveOutput, { TailModeSwitch } from './DriveOutput';
 import AgentOutput from './AgentOutput';
 import { RunBox, TicketCard } from './FeatureAside';
 import PhaseSegments from './PhaseSegments';
-import { useHeldCp4 } from './useHeldCp4';
 import { useOpenFile } from './useOpenFile';
 import WaitingCard from './WaitingCard';
 import './cohorte.css';
@@ -45,8 +44,6 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
   const ticket = useCohorteStore((s) => s.roots[root]?.tickets.find((t) => t.id === ticketId));
   const loaded = useCohorteStore((s) => s.roots[root]?.loaded === true);
   const now = useElapsedClock(state != null, state?.drive?.running ? 1000 : 30_000);
-  // jira-cohorte-bridge FR-20c: a CP4 proposal held from Jira shows its card.
-  const held = useHeldCp4(root, ticketId);
   const readable = useTailModeStore((s) => s.mode === 'readable');
 
   const back = (
@@ -87,7 +84,7 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
 
   const f = state.feature;
   const head = headline(state, now);
-  const cardShown = isWaitingOnYou(state.waiting.code) || state.waiting.code === 'elsewhere' || held != null;
+  const cardShown = isWaitingOnYou(state.waiting.code) || state.waiting.code === 'elsewhere';
   // each thing once (FR-15): the CP1 card lists the lead's decisions, the output its stages
   const onCard = cardShown && cardKind(state) === 'cp1' ? leadDecisions(f) : [];
   const stagesDrawn = readable && drawsStage(stagedLines(parseDriveTail(driveTail(state.drive)), state, now));
@@ -205,7 +202,7 @@ function DriveBlock({ root, state, now }: { root: string; state: CohorteFeatureS
 function PlanSection({ state }: { state: CohorteFeatureState }) {
   const plan = state.feature.plan;
   if (!plan) {
-    if (!['provisioning', 'framing', 'freezing'].includes(state.feature.phase)) return null;
+    if (!LEAD_PHASES.has(state.feature.phase)) return null;
     return (
       <section className="cohorte-block">
         <h3 className="cohorte-block__title">Plan</h3>

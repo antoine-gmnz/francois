@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Button } from '../../ui/Button';
 import { SettingsField, SettingsSelect } from '../../ui/Settings';
 import { runRelay } from './actions';
-import { newTicketAction } from './tickets';
+import { missingForValidation, newTicketAction } from './tickets';
 import './cohorte.css';
 
 type TicketType = 'feature' | 'bug' | 'tech';
@@ -18,9 +18,11 @@ export default function NewTicketForm({ root, onDone }: { root: string; onDone: 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const action = newTicketAction({ title, need, type, criteria });
+  const missing = missingForValidation({ type, need, criteria: criteria.split('\n') });
+  const ready = action !== null && missing === null;
 
   const submit = () => {
-    if (!action || busy) return;
+    if (!ready || busy) return;
     setBusy(true);
     void runRelay(root, '__new__', action).then((err) => {
       setBusy(false);
@@ -48,8 +50,9 @@ export default function NewTicketForm({ root, onDone }: { root: string; onDone: 
         <textarea className="settings-input" rows={3} value={criteria} onChange={(e) => setCriteria(e.target.value)} />
       </SettingsField>
       {error && <p className="cohorte-card__error" role="alert">{error}</p>}
+      {action && missing && <p className="cohorte-card__hint">{missing}</p>}
       <div className="cohorte-card__actions">
-        <Button size="sm" variant="primary" busy={busy} disabled={!action || busy} onClick={submit}>
+        <Button size="sm" variant="primary" busy={busy} disabled={!ready || busy} onClick={submit}>
           Create ticket
         </Button>
         <Button size="sm" variant="ghost" onClick={onDone}>

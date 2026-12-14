@@ -1,12 +1,12 @@
 // FRAN-78 (CL-3): the drive's tail read line by line — typed by prefix, nothing lost.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import framing from '../../../src-tauri/src/cohorte/fixtures/v4.2.0/status-framing.json';
-import noControl from '../../../src-tauri/src/cohorte/fixtures/v4.3.0/status-no-control.json';
+import framing from '../../../src-tauri/src/cohorte/fixtures/v1.0.1/status-framing.json';
+import noControl from '../../../src-tauri/src/cohorte/fixtures/v1.0.1/status-no-control.json';
 import { compactLines, parseDriveLine, parseDriveTail, parseTailMode, speakerHue, TAIL_MODE_KEY } from './drive-lines';
 
 const FIXTURE_TAILS: [string, string[]][] = [
-  ['v4.2.0 status-framing', framing.drive.tail],
-  ['v4.3.0 status-no-control', noControl.drive.tail],
+  ['status-framing', framing.drive.tail],
+  ['status-no-control', noControl.drive.tail],
 ];
 
 describe('parseDriveTail — the fixtures', () => {
@@ -15,16 +15,17 @@ describe('parseDriveTail — the fixtures', () => {
     expect(lines.map((l) => l.raw)).toEqual(tail.filter((l) => l.trim() !== ''));
   });
 
-  it('v4.2.0: a header without --no-interactive / --project, then an error line', () => {
-    const [head, err] = parseDriveTail(framing.drive.tail);
-    expect(head).toMatchObject({ kind: 'header', verb: 'take', args: 'add-login', at: '2026-12-03T11:39:21.111Z' });
+  it('a header without --no-interactive / --project, then an error line', () => {
+    const [head] = parseDriveTail(framing.drive.tail);
+    expect(head).toMatchObject({ kind: 'header', verb: 'take', args: 'export-csv', at: '2026-12-14T14:17:19.138Z' });
+    const err = parseDriveLine('error: only a backlog ticket can be taken (this one is validate)');
     expect(err).toMatchObject({ kind: 'error', text: 'only a backlog ticket can be taken (this one is validate)' });
   });
 
-  it('v4.3.0: header, plain line, speaker, step, and an indented speaker line that is a decision', () => {
+  it('header, plain line, speaker, step, and an indented speaker line that is a decision', () => {
     const lines = parseDriveTail(noControl.drive.tail);
-    expect(lines.map((l) => l.kind)).toEqual(['header', 'plain', 'speaker', 'step', 'speaker']);
-    expect(lines[0]).toMatchObject({ verb: 'checkpoint', args: 'remind-patients approve --note go', at: '2026-12-07T17:06:39.614Z' });
+    expect(lines.map((l) => l.kind)).toEqual(['header', 'plain', 'speaker', 'step', 'speaker', 'plain', 'step']);
+    expect(lines[0]).toMatchObject({ verb: 'checkpoint', args: 'remind-patients approve --note=go', at: '2026-12-14T14:17:31.073Z' });
     expect(lines[1]).toMatchObject({ text: 'CP1 · approve — the lead freezes the spec, then the autopilot runs' });
     expect(lines[2]).toMatchObject({ who: 'lead', text: 'Frozen.', decision: null });
     expect(lines[3]).toMatchObject({ name: 'build', model: 'sonnet' });
@@ -70,7 +71,7 @@ describe('parseDriveLine — each prefix', () => {
 describe('compactLines', () => {
   it('keeps the last three readable lines (blanks already gone)', () => {
     const lines = compactLines(parseDriveTail(noControl.drive.tail));
-    expect(lines.map((l) => l.kind)).toEqual(['speaker', 'step', 'speaker']);
+    expect(lines.map((l) => l.kind)).toEqual(['speaker', 'plain', 'step']);
     expect(compactLines(parseDriveTail(['# cohorte lead T-1', 'a']))).toHaveLength(1); // the header is the caption
   });
 });

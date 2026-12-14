@@ -14,6 +14,10 @@ design_files:
 
 # Cohorte lisible — the waiting card
 
+> **Amended 2026-12-14 by [`cohorte-1x`](cohorte-1x.md)**: Francois follows `@plica/cohorte` 1.x. Where this
+> spec names cohorte 4.x, CP4, `accept`, the `acceptance` stage or a `/cohorte-*` command that was renamed,
+> `cohorte-1x` wins.
+
 Epic FRAN-75. Frontend only: no contract change, no core change. Mock-ups are **pending validation**.
 
 ## 1. Summary

@@ -1,5 +1,5 @@
 // cohorte-drive-control — Pause / Cancel… / Resume on a running autopilot, for
-// a CLI that has them (cohorte ≥ 4.3; `state.controls`). Each click is one
+// a CLI that has them (`state.controls`). Each click is one
 // relayed `cohorte_act` — Cohorte takes these from a pipe, no confirmation PTY.
 // Cancel loses the stage in flight, so it takes two clicks in place.
 

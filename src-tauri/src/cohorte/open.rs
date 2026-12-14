@@ -104,7 +104,7 @@ mod tests {
 
     fn state_with(log: &str, spec: Option<String>) -> FeatureState {
         let mut st = parse_status(
-            include_str!("fixtures/v4.3.0/status-no-control.json"),
+            include_str!("fixtures/v1.0.1/status-no-control.json"),
             None,
             0,
         )

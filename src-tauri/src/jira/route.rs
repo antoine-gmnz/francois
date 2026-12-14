@@ -59,7 +59,7 @@ impl Routes {
         &self.saved
     }
 
-    /// Every account, for the passes that go over all of them (cohorte's mirror, CP4).
+    /// Every account, for the passes that go over all of them (cohorte's mirror).
     pub fn each(&self) -> impl Iterator<Item = Route> + '_ {
         let all = self.saved.iter().zip(&self.clients);
         all.map(|(connection, client)| Route {

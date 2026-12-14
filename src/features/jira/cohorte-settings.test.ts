@@ -24,14 +24,14 @@ import {
 
 const st = (name: string, category: JiraStatus['category']): JiraStatus => ({ name, category });
 
-/** The FRAN project's real workflow: three statuses, French names, nothing for review/acceptance. */
+/** The FRAN project's real workflow: three statuses, French names, nothing for review. */
 const FRAN = { FRAN: [st('À faire', 'todo'), st('En cours', 'inProgress'), st('Terminé', 'done')] };
 /** The epic's English site. */
 const ORB = {
   ORB: [st('To Do', 'todo'), st('In Progress', 'inProgress'), st('In Review', 'inProgress'), st('Acceptance', 'inProgress'), st('Done', 'done'), st("Won't Do", 'done')],
 };
 
-const GROUPS: StageGroup[] = ['intake', 'backlog', 'working', 'review', 'acceptance', 'done', 'rejected'];
+const GROUPS: StageGroup[] = ['intake', 'backlog', 'working', 'review', 'done', 'rejected'];
 
 function defaults(): JiraCohorteTable {
   return {
@@ -41,7 +41,6 @@ function defaults(): JiraCohorteTable {
       { group: 'backlog', status: null },
       { group: 'working', status: null, post: false },
       { group: 'review', status: null, post: true },
-      { group: 'acceptance', status: null, post: true },
       { group: 'done', status: null },
       { group: 'rejected', status: null, post: true },
     ],
@@ -49,25 +48,24 @@ function defaults(): JiraCohorteTable {
   };
 }
 
-const bridge = (tables: JiraCohorteTable[] = []): JiraCohorteSettings => ({ enabled: true, tables, todoCountsAsValidated: true, offerCohorteFirst: true, cp4FromJira: true });
+const bridge = (tables: JiraCohorteTable[] = []): JiraCohorteSettings => ({ enabled: true, tables, todoCountsAsValidated: true, offerCohorteFirst: true });
 
 describe('STAGE_ROWS (FR-12)', () => {
-  it('lists the seven groups in order with their cohorte stages and also-posts', () => {
+  it('lists the six groups in order with their cohorte stages and also-posts', () => {
     expect(STAGE_ROWS.map((r) => r.group)).toEqual(GROUPS);
     expect(STAGE_ROWS[2].stages).toEqual(['framing', 'building', 'checkpoint']);
-    expect(STAGE_ROWS[6].stages).toEqual(['rejected', 'abandoned']);
-    expect(STAGE_ROWS.filter((r) => r.posts !== null).map((r) => r.group)).toEqual(['working', 'review', 'acceptance', 'rejected']);
+    expect(STAGE_ROWS[5].stages).toEqual(['rejected', 'abandoned']);
+    expect(STAGE_ROWS.filter((r) => r.posts !== null).map((r) => r.group)).toEqual(['working', 'review', 'rejected']);
   });
 });
 
 describe('preselectStages — defaults by name, then by category (FR-12)', () => {
-  it('FRAN: À faire / En cours / Terminé by name; no En revue nor Recette ⇒ those rows start not mirrored', () => {
+  it('FRAN: À faire / En cours / Terminé by name; no En revue ⇒ that row starts not mirrored', () => {
     expect(preselectStages(FRAN)).toEqual({
       intake: null,
       backlog: 'À faire',
       working: 'En cours',
       review: null,
-      acceptance: null,
       done: 'Terminé',
       rejected: null,
     });
@@ -79,7 +77,6 @@ describe('preselectStages — defaults by name, then by category (FR-12)', () =>
       backlog: 'To Do',
       working: 'In Progress',
       review: 'In Review',
-      acceptance: 'Acceptance',
       done: 'Done',
       rejected: "Won't Do",
     });
@@ -91,7 +88,7 @@ describe('preselectStages — defaults by name, then by category (FR-12)', () =>
     expect(preselectStages(custom)).toMatchObject({ backlog: 'Ouvert', working: 'Dev', done: 'Livré' });
   });
 
-  it('never guesses between two statuses of one category, nor for review / acceptance / rejected', () => {
+  it('never guesses between two statuses of one category, nor for review / rejected', () => {
     const two = { X: [st('Dev', 'inProgress'), st('QA', 'inProgress'), st('Livré', 'done'), st('Annulé', 'done')] };
     const pre = preselectStages(two);
     expect(pre.working).toBeNull();
@@ -146,15 +143,15 @@ describe('shownTable — first use only, a draft the user saves (FR-12)', () => 
 describe('table edits', () => {
   it('many stages may point at one status', () => {
     let s = defaults();
-    for (const g of ['working', 'review', 'acceptance'] as StageGroup[]) s = setStageStatus(s, g, 'En cours');
-    expect(GROUPS.filter((g) => stageStatus(s, g) === 'En cours')).toEqual(['working', 'review', 'acceptance']);
+    for (const g of ['working', 'review'] as StageGroup[]) s = setStageStatus(s, g, 'En cours');
+    expect(GROUPS.filter((g) => stageStatus(s, g) === 'En cours')).toEqual(['working', 'review']);
     expect(s.tableSaved).toBe(true);
   });
 
   it('null is not mirrored; other rows are untouched', () => {
     const s = setStageStatus(setStageStatus(defaults(), 'done', 'Done'), 'done', null);
     expect(stageStatus(s, 'done')).toBeNull();
-    expect(s.stages).toHaveLength(7);
+    expect(s.stages).toHaveLength(6);
   });
 
   it('also-posts switches only exist where the group posts; Post the CP1 plan is working.post', () => {
@@ -188,7 +185,7 @@ describe('stageOptions (FR-21)', () => {
 describe('cohorteSection — shown only when a mapped project has cohorte ≥ 4.2', () => {
   const project = (id: string, name: string, root: string) => ({ id, name, root }) as ProjectMeta;
   const projects = [project('p1', 'orbit', '/code/orbit'), project('p2', 'docs', '/code/docs')];
-  const detected = (root: string, version = '4.2.0'): CohorteDetection => ({ state: 'detected', root, cli: { version, path: '/bin/cohorte' }, supportedRange: '>=4.2.0 <5.0.0' });
+  const detected = (root: string, version = '1.0.1'): CohorteDetection => ({ state: 'detected', root, cli: { version, path: '/bin/cohorte' }, supportedRange: '>=1.0.0 <2.0.0' });
 
   it('lists the mapped project roots to detect', () => {
     expect(mappedRoots([{ jiraProjectKey: 'ORB', projectId: 'p1' }, { jiraProjectKey: 'X', projectId: 'gone' }], projects)).toEqual(['/code/orbit']);
@@ -197,7 +194,7 @@ describe('cohorteSection — shown only when a mapped project has cohorte ≥ 4.
   it('is null without cohorte — the screen stays JI-3', () => {
     const mappings = [{ jiraProjectKey: 'ORB', projectId: 'p1' }];
     expect(cohorteSection(mappings, projects, {})).toBeNull();
-    expect(cohorteSection(mappings, projects, { '/code/orbit': { state: 'not-detected', supportedRange: '>=4.2.0 <5.0.0' } })).toBeNull();
+    expect(cohorteSection(mappings, projects, { '/code/orbit': { state: 'not-detected', supportedRange: '>=1.0.0 <2.0.0' } })).toBeNull();
     expect(cohorteSection([], projects, { '/code/orbit': detected('/code/orbit') })).toBeNull();
     // An unmapped project with cohorte does not count.
     expect(cohorteSection(mappings, projects, { '/code/docs': detected('/code/docs') })).toBeNull();
@@ -208,7 +205,7 @@ describe('cohorteSection — shown only when a mapped project has cohorte ≥ 4.
       { jiraProjectKey: 'ORB', projectId: 'p1' },
       { jiraProjectKey: 'DOC', projectId: 'p2' },
     ];
-    expect(cohorteSection(mappings, projects, { '/code/orbit': detected('/code/orbit', '4.2.1') })).toEqual({ projects: ['orbit'], version: '4.2.1', keys: ['ORB'], accounts: [] });
+    expect(cohorteSection(mappings, projects, { '/code/orbit': detected('/code/orbit', '1.1.0') })).toEqual({ projects: ['orbit'], version: '1.1.0', keys: ['ORB'], accounts: [] });
   });
 
   it('names the accounts of the detected projects, once each', () => {
@@ -241,7 +238,7 @@ describe('one table per account (jira-multi-account FR-52, FR-53)', () => {
     s = updateTable(s, 'a', (t) => setStagePost(t, 'review', false));
     expect(tableOf(s, 'b')).toBe(b);
     expect(stagePost(tableOf(s, 'a'), 'review')).toBe(false);
-    expect(s).toMatchObject({ enabled: true, cp4FromJira: true });
+    expect(s).toMatchObject({ enabled: true });
   });
 
   it('a table is shown for each account with a cohorte project, in the accounts’ order', () => {

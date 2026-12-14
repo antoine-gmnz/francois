@@ -39,11 +39,6 @@ pub struct JiraState {
     mirror: super::mirror::MemoryStore,
     /// jira-multi-account FR-51: the connections the mirror leaves alone for now.
     mirror_resting: std::sync::Mutex<super::mirror::Resting>,
-    /// jira-cohorte-bridge FR-20 (JI-11): the CP4 watch, memory only.
-    cp4: std::sync::Mutex<super::cp4::Watch>,
-    /// The watch's readings as of its last pass — what `jira_cp4_proposals` answers, so the
-    /// command never waits on a pass's Jira reads.
-    cp4_states: std::sync::Mutex<Vec<super::cp4::Cp4State>>,
 }
 
 pub(super) fn config_dir(app: &AppHandle) -> Result<std::path::PathBuf, AppError> {
@@ -346,7 +341,7 @@ pub fn jira_cohorte_draft(
             .ok_or_else(|| {
                 AppError::new(
                     ErrorCode::CohorteNotDetected,
-                    "cohorte 4.2 or later is not detected for this ticket's project.",
+                    "cohorte 1.x is not detected for this ticket's project.",
                 )
             })?;
         if let Some(sites) = cohorte.ambiguous(project) {
@@ -362,6 +357,7 @@ pub fn jira_cohorte_draft(
         if let Some(link) = bridge::drive_in(key, &cohorte.view)? {
             return Err(bridge::already_filed(&link));
         }
+        bridge::check_provider(&cohorte.view)?;
         let issue = route.client.issue(key)?;
         let mut src = bridge::DraftSource::from_issue(&issue, &route.settings.criteria_source);
         src.key = key.to_string();
@@ -652,57 +648,4 @@ pub(super) fn mirror_root(app: &AppHandle, root: &str) -> bool {
         );
     }
     pass.pending
-}
-
-// ---------- jira-cohorte-bridge JI-11 (FRAN-38): the CP4 watch ----------
-
-/// FR-20 / FR-20b: one pass of the CP4 watch on its own thread — reads only, then one
-/// `cp4.proposal` event per changed reading. Nothing here runs cohorte or writes Jira.
-pub(super) fn cp4_tick(app: &AppHandle, hidden: bool) {
-    use super::cp4;
-    let Ok(routes) = routes(app) else {
-        return;
-    };
-    let bridge = cohorte_settings(app);
-    let on = cp4::watch_on(routes.settings().enabled, &bridge);
-    let lines = if on {
-        cp4::lines(&routes, &roots(app, &routes), &bridge)
-    } else {
-        Vec::new()
-    };
-    let state = app.state::<Arc<JiraState>>();
-    let changed = {
-        let mut watch = state.cp4.lock().unwrap_or_else(|p| p.into_inner());
-        let changed = cp4::pass(&mut watch, &lines, on, now_ms(), hidden);
-        *state.cp4_states.lock().unwrap_or_else(|p| p.into_inner()) = watch.states();
-        changed
-    };
-    for s in changed {
-        let _ = app.emit(
-            EVENT_CHANNEL,
-            JiraEvent::Cp4Proposal {
-                proposal: s.proposal,
-                ticket: TicketIdentity::new(Some(&s.site), &s.ticket_id),
-                key: s.key,
-                other_move: s.other_move,
-            },
-        );
-    }
-}
-
-/// `francois:jira:cp4Proposals` — the watch's current readings (memory only, FR-20): a held
-/// proposal or a *moved by someone else* note per linked ticket in `acceptance`.
-#[tauri::command(async)]
-pub fn jira_cp4_proposals(
-    app: AppHandle,
-    state: State<'_, Arc<JiraState>>,
-) -> IpcResult<Vec<super::cp4::Cp4State>> {
-    let held = || {
-        state
-            .cp4_states
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clone()
-    };
-    check_connections(&app).map(|()| held()).into()
 }

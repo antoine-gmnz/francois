@@ -6,7 +6,6 @@
 import type { ReactNode } from 'react';
 import type { SessionMeta } from '../../../contract/common';
 import { useJiraStore } from '../../lib/jiraStore';
-import { refUid } from '../../lib/ticket-uid';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { SidePanelLabel } from '../../ui/SidePanel';
@@ -29,9 +28,8 @@ export interface TicketCheckpointsProps {
 
 export default function TicketCheckpoints({ ticket, linked, summary, jiraCriteria, onRefresh, account, problem }: TicketCheckpointsProps): JSX.Element {
   const settings = useJiraStore((s) => s.cohorte);
-  const cp4 = useJiraStore((s) => s.cp4[refUid(ticket)]);
   const table = useTicketTable(ticket);
-  const v = checkpointsView({ key: ticket.key, cohorte: linked, settings, table, cp4, jiraCriteria });
+  const v = checkpointsView({ key: ticket.key, cohorte: linked, settings, table, jiraCriteria });
   return (
     <>
       <div className="ticket-tab__head">
@@ -64,7 +62,7 @@ export default function TicketCheckpoints({ ticket, linked, summary, jiraCriteri
         {v.rows.map((r) => (
           <div
             key={r.id}
-            className={`ticket-cp__row ticket-cp__row--${r.glyph}${r.held ? ' ticket-cp__row--held' : ''}${r.glyph === 'running' ? ' ticket-cp__row--live' : ''}`}
+            className={`ticket-cp__row ticket-cp__row--${r.glyph}${r.glyph === 'running' ? ' ticket-cp__row--live' : ''}`}
           >
             <StateIcon kind={r.glyph} size={16} />
             <div className="ticket-cp__text">
@@ -74,7 +72,6 @@ export default function TicketCheckpoints({ ticket, linked, summary, jiraCriteri
             <span className={r.mirrored && r.id !== 'autopilot' ? 'ticket-cp__status' : 'ticket-cp__status ticket-cp__status--faint'}>{r.jira}</span>
           </div>
         ))}
-        {v.otherMove && <div className="ticket-cp__other">{v.otherMove}</div>}
       </div>
 
       <p className="ticket-cp__mirror">{v.mirror}</p>

@@ -98,6 +98,7 @@ pub fn apply_list(
         features.insert(id.clone(), from_list);
     }
 
+    docs.provider = list.provider;
     if !docs.snapshotted {
         docs.snapshotted = true;
         docs.tickets = list.tickets;
@@ -389,9 +390,8 @@ pub fn poll_ticket_now(
 
 // ---------- the thread ----------
 
-/// Every window hidden (minimised to the tray): pollers slow down. Shared with
-/// jira-cohorte-bridge's CP4 watch (FR-20 ×4).
-pub(crate) fn window_hidden(app: &AppHandle) -> bool {
+/// Every window hidden (minimised to the tray): pollers slow down.
+fn window_hidden(app: &AppHandle) -> bool {
     let wins = app.webview_windows();
     !wins.is_empty() && !wins.values().any(|w| w.is_visible().unwrap_or(true))
 }
@@ -705,10 +705,26 @@ mod tests {
     use super::*;
     use crate::cohorte::documents::{parse_status, parse_ticket_list};
 
-    const LIST: &str = include_str!("fixtures/v4.2.0/ticket-list.json");
-    const FRAMING: &str = include_str!("fixtures/v4.2.0/status-framing.json");
-    const CP2: &str = include_str!("fixtures/v4.2.0/status-cp2.json");
-    const QUESTION: &str = include_str!("fixtures/v4.2.0/status-question.synthetic.json");
+    const LIST: &str = include_str!("fixtures/v1.0.1/ticket-list.json");
+    const FRAMING: &str = include_str!("fixtures/v1.0.1/status-framing.json");
+    const QUESTION: &str = include_str!("fixtures/v1.0.1/status-question.synthetic.json");
+
+    /// The question's feature, its question answered: a plain CP2.
+    fn cp2() -> documents::StatusDoc {
+        let mut doc: serde_json::Value = serde_json::from_str(QUESTION).unwrap();
+        doc["waiting"] = serde_json::json!([]);
+        doc["rest"] = serde_json::json!({"code": 2, "waiting": "cp2", "reason": "r"});
+        parse_status(&doc.to_string(), None, 2).unwrap()
+    }
+
+    /// The status document of the list's own ticket, with the drive a list never carries.
+    fn framing() -> documents::StatusDoc {
+        let list: serde_json::Value = serde_json::from_str(LIST).unwrap();
+        let mut doc: serde_json::Value = serde_json::from_str(FRAMING).unwrap();
+        doc["ticket"] = list["tickets"][0].clone();
+        doc["feature"] = doc["ticket"]["feature"].clone();
+        parse_status(&doc.to_string(), None, 2).unwrap()
+    }
 
     fn list() -> documents::TicketList {
         parse_ticket_list(LIST).unwrap()
@@ -756,7 +772,7 @@ mod tests {
         let mut docs = RootDocs::default();
         apply_list(&mut docs, "/r", list(), None, 1);
         // status says CP2: framing/none -> checkpoint
-        let ev = apply_status(&mut docs, "/r", parse_status(CP2, None, 2).unwrap());
+        let ev = apply_status(&mut docs, "/r", cp2());
         let Some(Event::FeatureChanged {
             state,
             previous_waiting,
@@ -770,7 +786,7 @@ mod tests {
         assert_eq!(state.waiting.code, WaitingCode::Checkpoint);
         assert_eq!(*previous_waiting, Some(WaitingCode::None));
         // same document again: nothing
-        let again = apply_status(&mut docs, "/r", parse_status(CP2, None, 3).unwrap());
+        let again = apply_status(&mut docs, "/r", cp2());
         assert!(again.is_empty(), "{again:?}");
         // a parked question on top of the checkpoint is a new change
         let q = apply_status(&mut docs, "/r", parse_status(QUESTION, None, 4).unwrap());
@@ -783,7 +799,7 @@ mod tests {
     fn a_poorer_list_document_does_not_downgrade_a_richer_status_one() {
         let mut docs = RootDocs::default();
         apply_list(&mut docs, "/r", list(), None, 1);
-        apply_status(&mut docs, "/r", parse_status(FRAMING, None, 2).unwrap());
+        apply_status(&mut docs, "/r", framing());
         assert!(docs.features["add-login"].drive.is_some());
         let ev = apply_list(&mut docs, "/r", list(), None, 3);
         assert!(ev.is_empty(), "{ev:?}");
@@ -807,7 +823,7 @@ mod tests {
 
     #[test]
     fn health_changes_ignore_the_poll_stamp() {
-        let doc = include_str!("fixtures/v4.2.0/doctor.json");
+        let doc = include_str!("fixtures/v1.0.1/doctor.json");
         let h1 = documents::parse_health(doc, 1).unwrap();
         let h2 = documents::parse_health(doc, 2).unwrap();
         let mut docs = RootDocs::default();
@@ -889,7 +905,7 @@ mod tests {
             || false,
             |id| match id {
                 "broken" => Err(AppError::new(crate::ipc::ErrorCode::CohorteCliFailed, "x")),
-                _ => parse_status(CP2, None, 2),
+                _ => Ok(cp2()),
             },
             |doc| applied.extend(apply_status(&mut docs, "/r", doc)),
         );

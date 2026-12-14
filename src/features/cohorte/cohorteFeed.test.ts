@@ -85,7 +85,7 @@ describe('initCohorteFeed', () => {
 
 describe('detectDir (FR-22)', () => {
   it('detects each directory once, then hydrates the detected root', async () => {
-    api.cohorteDetect.mockResolvedValue({ ok: true, data: { state: 'detected', root: ROOT, supportedRange: '>=4.2.0 <5.0.0' } });
+    api.cohorteDetect.mockResolvedValue({ ok: true, data: { state: 'detected', root: ROOT, supportedRange: '>=1.0.0 <2.0.0' } });
     api.cohorteTickets.mockResolvedValue({ ok: true, data: { tickets: [ticket()], features: {} } });
     await detectDir('/repo/orbit/sub');
     await detectDir('/repo/orbit/sub');
@@ -95,7 +95,7 @@ describe('detectDir (FR-22)', () => {
   });
 
   it('forgets a directory no longer open, so re-adding it detects again', async () => {
-    api.cohorteDetect.mockResolvedValue({ ok: true, data: { state: 'not-detected', supportedRange: '>=4.2.0 <5.0.0' } });
+    api.cohorteDetect.mockResolvedValue({ ok: true, data: { state: 'not-detected', supportedRange: '>=1.0.0 <2.0.0' } });
     await detectDir('/repo/gone');
     await detectDir('/repo/kept');
     forgetClosedDirs(['/repo/kept']);

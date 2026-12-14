@@ -1,7 +1,7 @@
 // Settings › App › Jira — jira-tickets FR-6–FR-12 (JI-3) and jira-multi-account FR-36–FR-40 (MJ-6,
 // FRAN-99). Figma 75 `465:55706` (several accounts), 75b `465:56169` (one), 75c `468:57348` (none),
 // light twins from `468:57698`. In order: the accounts, Projects ↔ repositories, With cohorte when a
-// mapped project has cohorte ≥ 4.2 (jira-cohorte-bridge FR-21–FR-23), each account's settings, the
+// mapped project has a supported cohorte (jira-cohorte-bridge FR-21–FR-23), each account's settings, the
 // default query, branch and session names, what Francois may write.
 //
 // Every edit saves when its field is left (`jira_saveSettings`); the core re-validates and returns
@@ -178,7 +178,7 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
       .catch(() => {});
   }, [enabled]);
 
-  // FR-21: is cohorte ≥ 4.2 in a mapped project? Ask once for each mapped root not yet detected.
+  // FR-21: is a supported cohorte in a mapped project? Ask once for each mapped root not yet detected.
   const roots = settings ? mappedRoots(settings.mappings, projects) : [];
   useEffect(() => {
     for (const root of roots) {

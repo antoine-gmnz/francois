@@ -1,0 +1,88 @@
+{
+  "schema": "cohorte.autopilot-status/1",
+  "ticket": {
+    "id": "export-csv",
+    "title": "Export CSV",
+    "type": "tech",
+    "status": "framing",
+    "requester": "",
+    "priority": "medium",
+    "size": "?",
+    "created": "2026-12-14",
+    "updated": "2026-12-14T14:17:19.202Z",
+    "parent": null,
+    "pr": null,
+    "dependsOn": [],
+    "conversation": null,
+    "need": "The office exports by hand",
+    "value": "",
+    "criteria": [],
+    "outOfScope": [],
+    "notes": "",
+    "feedback": []
+  },
+  "feature": {
+    "v": 1,
+    "id": "export-csv",
+    "projectId": "70b7536f1f",
+    "ticketId": "export-csv",
+    "title": "Export CSV",
+    "worktree": "/sandbox/app-export-csv",
+    "branch": "feature/export-csv",
+    "phase": "cp1",
+    "checkpoint": {
+      "kind": "cp1",
+      "reason": "the plan is ready",
+      "openedAt": "2026-12-14T14:17:21.399Z"
+    },
+    "leadRunId": "e6baf4f7",
+    "currentRunId": null,
+    "stages": [],
+    "rounds": 0,
+    "decisions": [],
+    "corrections": [],
+    "pr": null,
+    "plan": {
+      "summary": "An export endpoint and a button.",
+      "criteria": [
+        {
+          "id": "C1",
+          "text": "export works"
+        }
+      ],
+      "contract": "GET /export.csv",
+      "surfaces": [
+        {
+          "key": "api",
+          "tasks": [
+            "endpoint"
+          ]
+        }
+      ],
+      "risks": [],
+      "assumptions": [
+        "UTF-8"
+      ],
+      "questions": [],
+      "size": "M"
+    },
+    "error": null,
+    "warning": null,
+    "createdAt": "2026-12-14T14:17:19.192Z",
+    "updatedAt": "2026-12-14T14:17:21.400Z",
+    "costUsd": 0,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {},
+    "sessionLead": false,
+    "driver": null
+  },
+  "waiting": [],
+  "drive": null,
+  "rest": {
+    "code": 2,
+    "waiting": "cp1",
+    "reason": "the plan is ready"
+  },
+  "control": null
+}

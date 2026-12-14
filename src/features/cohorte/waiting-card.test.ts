@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { featureState } from './cohorte.testutil';
 import { actErrorMessage, answeredAtTerminal, askLine, buttonKind, canRun, cardActions, cardHeading, cardKind, cardReason, confirmHintBefore, decisionFor, drivenByLine, noteRule, orderActions, permissionCommand, phaseNote, questionText, splitReason, takesNote, terminalCommand, waitingAge } from './waiting-card';
 
-const cp = (kind: 'cp0' | 'cp1' | 'cp2' | 'cp3' | 'cp4', code: 'checkpoint' | 'person' = 'checkpoint') =>
-  featureState({ code, word: 'checkpoint' }, { phase: 'checkpoint', checkpoint: { kind, reason: 'why', openedAt: 'x' } });
+const cp = (kind: 'cp0' | 'cp1' | 'cp2' | 'cp3', code: 'checkpoint' | 'person' = 'checkpoint') =>
+  featureState({ code, word: 'checkpoint' }, { phase: kind, checkpoint: { kind, reason: 'why', openedAt: 'x' } });
 
 describe('cardKind', () => {
   it('derives the kind from the waiting code and the open checkpoint', () => {
@@ -16,18 +16,18 @@ describe('cardKind', () => {
     expect(cardKind(cp('cp0', 'person'))).toBe('cp0');
   });
 
-  it('reads the words the 4.2.0 CLI really sends (phase-0 fixtures: code 2, waiting "cp2" / "framing")', () => {
-    expect(cardKind(featureState({ code: 'checkpoint', word: 'cp2', reason: 'Which auth provider?' }, { phase: 'checkpoint' }))).toBe('cp2');
+  it('reads the words the CLI really sends (fixtures: code 2, waiting "cp2" / "framing")', () => {
+    expect(cardKind(featureState({ code: 'checkpoint', word: 'cp2', reason: 'Which auth provider?' }, { phase: 'cp2' }))).toBe('cp2');
     // exit 0 with the word `framing`: nothing waits on the person
     expect(cardKind(featureState({ code: 'none', word: 'framing' }))).toBe('none');
-    expect(cardKind(featureState({ code: 'elsewhere', word: 'elsewhere', reason: 'driven by cohorte ui (pid 65712)' }))).toBe('elsewhere');
+    expect(cardKind(featureState({ code: 'elsewhere', word: 'elsewhere', reason: 'driven by another process (pid 65712)' }))).toBe('elsewhere');
   });
 
   it('falls back to the word, then the phase, then `other`', () => {
     expect(cardKind(featureState({ code: 'checkpoint', word: 'CP1' }))).toBe('cp1');
     expect(cardKind(featureState({ code: 'person', word: 'merge' }))).toBe('merge');
     expect(cardKind(featureState({ code: 'person', word: 'x' }, { phase: 'merging' }))).toBe('merge');
-    expect(cardKind(featureState({ code: 'person', word: 'x' }, { phase: 'closing' }))).toBe('cp4');
+    expect(cardKind(featureState({ code: 'person', word: 'x' }, { phase: 'closing' }))).toBe('other');
     expect(cardKind(featureState({ code: 'person', word: 'x' }))).toBe('other');
   });
 });
@@ -41,7 +41,7 @@ describe('labels and body', () => {
     expect(cardHeading('merge')).toEqual({ label: 'Ready to merge', icon: 'approval' });
     expect(cardHeading('elsewhere')).toEqual({ label: 'Driven elsewhere', icon: 'idle' });
     expect(cardHeading('failed')).toEqual({ label: 'Failed', icon: 'failed' });
-    for (const k of ['cp0', 'cp4', 'other', 'none'] as const) expect(cardHeading(k).label).not.toMatch(/WAITING|[A-Z]{4}/);
+    for (const k of ['cp0', 'other', 'none'] as const) expect(cardHeading(k).label).not.toMatch(/WAITING|[A-Z]{4}/);
   });
 
   it('words the roster ask', () => {
@@ -55,7 +55,7 @@ describe('labels and body', () => {
   });
 
   it('names who drives it', () => {
-    expect(drivenByLine({ code: 'elsewhere', word: '', reason: null, driver: { by: 'ui', pid: 812 } })).toBe('Driven by cohorte ui (pid 812)');
+    expect(drivenByLine({ code: 'elsewhere', word: '', reason: null, driver: { by: 'ui', pid: 812 } })).toBe('Driven by another app (pid 812)');
     expect(drivenByLine({ code: 'elsewhere', word: '', reason: null, driver: { by: 'terminal', pid: 9 } })).toBe('Driven by another terminal (pid 9)');
   });
 });
@@ -97,7 +97,7 @@ describe('cardActions', () => {
     expect(canRun(acts[0], ' ')).toBe(false);
   });
 
-  it('CP2 reframe is a person-only decision carrying the typed note (cohorte 4.2.0 refuses it from a pipe)', () => {
+  it('CP2 reframe is a person-only decision carrying the typed note (cohorte refuses it from a pipe)', () => {
     const reframe = cardActions('cp2', 'T-1').find((a) => a.id === 'reframe')!;
     expect(reframe.label).toBe('Reframe…');
     expect(reframe.run.mode).toBe('confirm');
@@ -119,7 +119,7 @@ describe('cardActions', () => {
   });
 
   it('every person-only decision is a confirmation, never a relay', () => {
-    for (const kind of ['cp0', 'cp3', 'cp4', 'merge', 'elsewhere'] as const) {
+    for (const kind of ['cp0', 'cp3', 'merge', 'elsewhere'] as const) {
       for (const a of cardActions(kind, 'T-1')) expect(a.run.mode).toBe('confirm');
     }
   });
@@ -135,14 +135,14 @@ describe('cardActions', () => {
 
 describe('actErrorMessage', () => {
   it('words the dedicated errors and passes the rest through', () => {
-    expect(actErrorMessage({ code: 'COHORTE_DRIVEN_ELSEWHERE', message: 'm', detail: { by: 'ui', pid: 3 } })).toMatch(/cohorte ui \(pid 3\)/);
+    expect(actErrorMessage({ code: 'COHORTE_DRIVEN_ELSEWHERE', message: 'm', detail: { by: 'ui', pid: 3 } })).toMatch(/another app \(pid 3\)/);
     expect(actErrorMessage({ code: 'COHORTE_PERSON_ONLY', message: 'm' })).toMatch(/confirmed by you/);
     expect(actErrorMessage({ code: 'COHORTE_CLI_FAILED', message: 'raw' })).toBe('raw');
   });
 });
 
 describe('a CP2 question Cohorte answers only at a terminal', () => {
-  // the reason cohorte 4.2.0 really writes (fixture status-cp2-terminal-question.json)
+  // the prose cohorte writes beside the field: on its own it decides nothing
   const REASON =
     'fix asks: Should the export require the admin role? — a security question is answered only at the terminal that runs it: run `cohorte autopilot export-csv` in a terminal';
   const parked = (reason: string | null, cpReason: string | null = reason) =>
@@ -151,23 +151,15 @@ describe('a CP2 question Cohorte answers only at a terminal', () => {
       { ticketId: 'export-csv', phase: 'cp2', checkpoint: { kind: 'cp2', reason: cpReason, openedAt: '2026-12-07T14:36:36.881Z' } },
     );
 
-  it('is recognised from the reason, on the rest or on the checkpoint', () => {
-    expect(answeredAtTerminal(parked(REASON))).toBe(true);
-    expect(answeredAtTerminal(parked(null, REASON))).toBe(true);
-    // either of Cohorte's two signals is enough
-    expect(answeredAtTerminal(parked('a cost question is answered only at the terminal that runs it'))).toBe(true);
-    expect(answeredAtTerminal(parked('Pick one — run `cohorte autopilot export-csv` in a terminal'))).toBe(true);
-  });
-
-  it('is not recognised without the phrase, or outside CP2', () => {
+  it('is not guessed from the prose, nor outside CP2', () => {
+    expect(answeredAtTerminal(parked(REASON))).toBe(false);
     expect(answeredAtTerminal(parked('Which auth provider?'))).toBe(false);
     expect(answeredAtTerminal(parked(null))).toBe(false);
     expect(answeredAtTerminal(featureState({ code: 'lead', word: 'lead', reason: REASON }))).toBe(false);
     expect(answeredAtTerminal(featureState({ code: 'error', word: 'failed', reason: REASON }))).toBe(false);
   });
 
-  it('reads cohorte 4.3.0 `answerAt: "terminal"` first, whatever the prose says', () => {
-    // fixture v4.3.0/status-cp2-answer-at-terminal.json carries the field; the reason may change wording
+  it('reads `answerAt: "terminal"`, whatever the prose says', () => {
     expect(answeredAtTerminal(featureState(
       { code: 'checkpoint', word: 'cp2', reason: 'Should the export require the admin role?', answerAt: 'terminal' },
       { phase: 'cp2', checkpoint: { kind: 'cp2', reason: null, openedAt: 'x' } },
@@ -175,12 +167,6 @@ describe('a CP2 question Cohorte answers only at a terminal', () => {
     expect(answeredAtTerminal(featureState({ code: 'checkpoint', word: 'cp2', reason: null, answerAt: 'terminal' }, { phase: 'cp2' }))).toBe(true);
     // still a CP2-only notion
     expect(answeredAtTerminal(featureState({ code: 'lead', word: 'lead', reason: null, answerAt: 'terminal' }))).toBe(false);
-  });
-
-  it('falls back to the 4.2.0 prose when the field is absent', () => {
-    const s = parked(REASON);
-    expect(s.waiting.answerAt).toBeUndefined();
-    expect(answeredAtTerminal(s)).toBe(true);
   });
 
   it('drops Continue (it re-parks forever) and keeps Correct and Abandon', () => {
@@ -202,7 +188,6 @@ describe('phaseNote (CL-1 FR-1)', () => {
   it('shows the phase in grey unless it only repeats the checkpoint', () => {
     expect(phaseNote('framing')).toBe('framing');
     expect(phaseNote('freezing')).toBe('freezing');
-    expect(phaseNote('checkpoint')).toBeNull();
     expect(phaseNote('cp2')).toBeNull();
     expect(phaseNote('')).toBeNull();
   });
@@ -269,7 +254,7 @@ describe('the answer zone (CL-1 FR-4/5/7)', () => {
   });
 
   it('answers in violet: the primary action of a waiting kind is `attention`', () => {
-    for (const kind of ['lead', 'cp0', 'cp1', 'cp2', 'cp3', 'cp4', 'merge'] as const) {
+    for (const kind of ['lead', 'cp0', 'cp1', 'cp2', 'cp3', 'merge'] as const) {
       const [first] = cardActions(kind, 'T-1');
       expect(buttonKind(kind, first)).toBe('attention');
     }

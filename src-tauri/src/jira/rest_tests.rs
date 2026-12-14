@@ -348,7 +348,7 @@ fn changelog_keeps_items_since_the_cutoff() {
     let got = c.changelog("10087", since).unwrap();
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].to.as_deref(), Some("Terminé"));
-    // jira-cohorte-bridge FR-20: the history's author is who moved it.
+    // The history's author is who moved it.
     let author = got[0].author.as_ref().unwrap();
     assert_eq!(
         (author.account_id.as_str(), author.display_name.as_str()),

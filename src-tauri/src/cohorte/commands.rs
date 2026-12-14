@@ -640,8 +640,8 @@ mod tests {
         documents::parse_action(text, None, 0)
     }
 
-    const ELSEWHERE: &str = include_str!("fixtures/v4.2.0/autopilot-elsewhere.json");
-    const CP2: &str = include_str!("fixtures/v4.2.0/autopilot-cp2.json");
+    const ELSEWHERE: &str = include_str!("fixtures/v1.0.1/autopilot-elsewhere.json");
+    const CP2: &str = include_str!("fixtures/v1.0.1/autopilot-cp2.json");
 
     #[test]
     fn exits_0_2_3_mean_the_verb_ran() {
@@ -657,7 +657,7 @@ mod tests {
         let d = e.detail.expect("detail");
         assert_eq!(
             (d["by"].as_str(), d["pid"].as_u64()),
-            (Some("ui"), Some(65712))
+            (Some("terminal"), Some(3469))
         );
     }
 
@@ -695,8 +695,8 @@ mod tests {
 
     // ---------- cohorte-drive-control ----------
 
-    const NOT_RUNNING: &str = include_str!("fixtures/v4.3.0/control-not-running.json");
-    const PAUSE: &str = include_str!("fixtures/v4.3.0/control-pause-requested.json");
+    const NOT_RUNNING: &str = include_str!("fixtures/v1.0.1/control-not-running.json");
+    const PAUSE: &str = include_str!("fixtures/v1.0.1/control-pause-requested.json");
 
     #[test]
     fn exit_1_prefers_the_error_documents_message_over_stderr() {

@@ -132,9 +132,6 @@ fn main() {
             // jira-cohorte-bridge FR-11 (JI-10): the stage → status mirror listens to cohorte's
             // documents in-process, on its own thread (no spawn, no request until a stage moves).
             francois::jira::mirror::start(app.handle());
-            // jira-cohorte-bridge FR-20 (JI-11): the CP4 watch — reads Jira only for linked
-            // tickets in cohorte's `acceptance` stage, on its own thread.
-            francois::jira::cp4::start(app.handle());
             // FR-9: transcripts hydrate off the main thread, one session at a
             // time, each landing via its own `session.meta` — `.setup()`
             // itself performs no transcript read, so the window paints first.
@@ -376,7 +373,6 @@ fn main() {
             francois::jira::jira_set_criterion,
             francois::jira::jira_cohorte_settings,
             francois::jira::jira_save_cohorte_settings,
-            francois::jira::jira_cp4_proposals,
             francois::jira::jira_cohorte_draft,
             session::jira_start,
             session::jira_ticket_sessions,

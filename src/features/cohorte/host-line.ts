@@ -3,8 +3,8 @@
 // line (`<branch> / cohorte · <stage>`) and the Ticket tab's Autopilot row. Pure.
 //
 // ASSUMPTION (cohorte does not pin these words): the stage is the feature's running agent stage
-// (`feature.stages`, the last record wins), else its last one — only while the phase is autopilot /
-// building; otherwise the phase itself; review / fix carry
+// (`feature.stages`, the last record wins), else its last one — only while the phase is
+// autopilot; otherwise the phase itself; review / fix carry
 // `round <feature.rounds>` once a round has started. The drive state is `autopilot` while the
 // drive runs, `waiting on you` while the feature waits on the person, otherwise nothing.
 
@@ -23,7 +23,7 @@ function lastRecord(stages: readonly CohorteStage[], name?: string): CohorteStag
 }
 
 /** The phases in which cohorte's agent stages are the news (outside them, the phase is). */
-const DRIVING_PHASES = new Set(['autopilot', 'building']);
+const DRIVING_PHASES = new Set(['autopilot']);
 
 /**
  * FR-10's "still driven": a host whose feature is done or abandoned is no longer driven by
@@ -57,9 +57,9 @@ export function hostHeaderLine(f: CohorteFeature): string | null {
   return f.branch ? `${f.branch} / cohorte · ${stageLabel(f)}` : null;
 }
 
-/** cohorte's autopilot pipeline, in order (ASSUMPTION: 4.2's `autopilot` runs these). */
+/** cohorte's autopilot pipeline, in order (ASSUMPTION: `autopilot` runs these). */
 export const AUTOPILOT_STAGES = ['build', 'review', 'fix', 'verify'] as const;
-const AFTER_AUTOPILOT = new Set(['pr', 'merging', 'closing', 'done']);
+const AFTER_AUTOPILOT = new Set(['cp3', 'shipping', 'pr', 'merging', 'closing', 'done']);
 
 /** FR-19's Autopilot row: `build ✓ · review round 1 · then fix, verify`. */
 export function autopilotLine(f: CohorteFeature): string {

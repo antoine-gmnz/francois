@@ -19,6 +19,10 @@ design_files:
 
 # Jira × cohorte — Jira is the business side, cohorte the developer side, Francois the seam
 
+> **Amended 2026-12-14 by [`cohorte-1x`](cohorte-1x.md)**: Francois follows `@plica/cohorte` 1.x. Where this
+> spec names cohorte 4.x, CP4, `accept`, the `acceptance` stage or a `/cohorte-*` command that was renamed,
+> `cohorte-1x` wins.
+
 > **Status: frozen (2026-12-10)**, from Jira FRAN-28 (JI-1) for epic FRAN-26. Builds on
 > `jira-tickets` (frozen the same day) and `cohorte-native-v4` (**in-review**). It also names
 > `cohorte-watch-stream`, which is still a **draft**: this spec works with polling alone and

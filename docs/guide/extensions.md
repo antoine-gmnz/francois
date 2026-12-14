@@ -31,7 +31,7 @@ The extension's **id is its directory name** (`my-plugin`), never something the 
 so nothing can impersonate an id you already trust.
 
 ::: info Cohorte is built in
-The `francois-plugin-cohorte` extension is **retired** (December 2026): Cohorte 4 is integrated
+The `francois-plugin-cohorte` extension is **retired** (December 2026): Cohorte is integrated
 natively (see [Cohorte](/guide/cohorte)). If you installed the plugin, remove it with
 `francois ext remove cohorte`.
 :::

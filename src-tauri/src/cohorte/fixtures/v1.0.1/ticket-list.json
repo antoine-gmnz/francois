@@ -1,0 +1,91 @@
+{
+  "schema": "cohorte.ticket-list/1",
+  "project": "/sandbox/app",
+  "tracker": {
+    "kind": "local",
+    "dir": "/sandbox/.claude/cohorte-ui/tickets/70b7536f1f",
+    "board": null,
+    "reason": "no cohorte.config.yaml — connect Obsidian in Settings to keep tickets in your vault",
+    "projectName": "app"
+  },
+  "provider": "markdown",
+  "tickets": [
+    {
+      "id": "add-login",
+      "title": "Add login",
+      "type": "feature",
+      "status": "framing",
+      "requester": "",
+      "priority": "medium",
+      "size": "?",
+      "created": "2026-12-14",
+      "updated": "2026-12-14T14:17:18.557Z",
+      "parent": null,
+      "pr": null,
+      "dependsOn": [],
+      "conversation": null,
+      "need": "users sign in",
+      "value": "",
+      "criteria": [
+        "can sign in"
+      ],
+      "outOfScope": [],
+      "notes": "",
+      "feedback": [],
+      "feature": {
+        "v": 1,
+        "id": "add-login",
+        "projectId": "70b7536f1f",
+        "ticketId": "add-login",
+        "title": "Add login",
+        "worktree": "/sandbox/app-add-login",
+        "branch": "feature/add-login",
+        "phase": "framing",
+        "checkpoint": null,
+        "leadRunId": null,
+        "currentRunId": null,
+        "stages": [],
+        "rounds": 0,
+        "decisions": [],
+        "corrections": [],
+        "pr": null,
+        "plan": null,
+        "error": null,
+        "warning": null,
+        "createdAt": "2026-12-14T14:17:18.547Z",
+        "updatedAt": "2026-12-14T14:17:18.586Z",
+        "costUsd": 0,
+        "reservationsAck": false,
+        "lastBlocking": null,
+        "failures": {},
+        "sessionLead": true,
+        "driver": null
+      }
+    },
+    {
+      "id": "reset-password",
+      "title": "Reset password",
+      "type": "feature",
+      "status": "validate",
+      "requester": "",
+      "priority": "medium",
+      "size": "?",
+      "created": "2026-12-14",
+      "updated": "2026-12-14T14:17:18.461Z",
+      "parent": null,
+      "pr": null,
+      "dependsOn": [],
+      "conversation": null,
+      "need": "A user who forgot it is locked out",
+      "value": "",
+      "criteria": [
+        "a reset link is emailed"
+      ],
+      "outOfScope": [],
+      "notes": "",
+      "feedback": [],
+      "feature": null
+    }
+  ],
+  "adoptable": []
+}

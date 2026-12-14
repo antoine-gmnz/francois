@@ -17,6 +17,10 @@ design_files:
 
 # Cohorte lisible — second wave (FRAN-81 · FRAN-82 · FRAN-83)
 
+> **Amended 2026-12-14 by [`cohorte-1x`](cohorte-1x.md)**: Francois follows `@plica/cohorte` 1.x. Where this
+> spec names cohorte 4.x, CP4, `accept`, the `acceptance` stage or a `/cohorte-*` command that was renamed,
+> `cohorte-1x` wins.
+
 Epic FRAN-75. Frontend only: the contract and the core are those of `cohorte-lisible-core`.
 
 ## 1. Summary

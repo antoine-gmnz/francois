@@ -17,7 +17,7 @@ const initial = useCohorteStore.getInitialState();
 
 function seed(states: CohorteFeatureState[]) {
   Object.assign(initial, {
-    detections: { '/wt/a': { state: 'detected', root: ROOT, supportedRange: '>=4.2.0 <5.0.0' } },
+    detections: { '/wt/a': { state: 'detected', root: ROOT, supportedRange: '>=1.0.0 <2.0.0' } },
     roots: { [ROOT]: { tickets: [], features: Object.fromEntries(states.map((s) => [s.feature.id, s])), health: null, metrics: null, pollError: null, loaded: true } },
   });
 }

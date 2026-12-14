@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CohorteFeature, CohorteQuestion, CohorteRun, CohorteRunEntry } from '../../../contract/cohorte-native-v4';
-import leadPermission from '../../../src-tauri/src/cohorte/fixtures/v4.2.0/run-lead-permission.json';
+import leadPermission from '../../../src-tauri/src/cohorte/fixtures/v1.0.1/run-lead-permission.synthetic.json';
 import { askedCommand, defaultRun, isPicked, outputItems, pendingApproval, pendingQuestions, runChoices, toolsLine, withPick } from './agent-output';
 
 const surface: CohorteQuestion = {
@@ -14,7 +14,7 @@ const surface: CohorteQuestion = {
 };
 const extras: CohorteQuestion = { question: 'Which extras?', header: 'Extras', multiSelect: true, options: [{ label: 'A', description: null }, { label: 'B', description: null }] };
 
-const run = (entries: CohorteRunEntry[]): CohorteRun => ({ id: 'r', command: '/cohorte-lead x', model: 'opus', status: 'done', startedAt: null, endedAt: null, dropped: 0, entries });
+const run = (entries: CohorteRunEntry[]): CohorteRun => ({ id: 'r', command: '/cohorte-plan x', model: 'opus', status: 'done', startedAt: null, endedAt: null, dropped: 0, entries });
 
 describe('pendingQuestions', () => {
   it('returns the last question while no reply follows it', () => {

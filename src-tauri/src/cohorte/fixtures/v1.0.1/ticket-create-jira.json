@@ -1,0 +1,26 @@
+{
+  "schema": "cohorte.ticket/1",
+  "ticket": {
+    "id": "orb-412-oauth-state-retry",
+    "title": "ORB-412 OAuth state retry",
+    "type": "bug",
+    "status": "validate",
+    "requester": "Léa M.",
+    "priority": "high",
+    "size": "?",
+    "created": "2026-12-14",
+    "updated": "2026-12-14T14:17:18.773Z",
+    "parent": null,
+    "pr": null,
+    "conversation": null,
+    "need": "Jira ORB-412",
+    "value": "",
+    "criteria": [
+      "a lost state is retried"
+    ],
+    "outOfScope": [],
+    "notes": "",
+    "feedback": [],
+    "dependsOn": []
+  }
+}

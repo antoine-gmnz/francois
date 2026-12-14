@@ -7,8 +7,8 @@ import { create } from 'zustand';
 import type { AppError, Result, SessionId, TicketIdentity, TicketRef } from '../../contract/common';
 import type { ProjectId } from '../../contract/projects';
 import type { JiraConnectInput, JiraConnection, JiraConnectionId, JiraEvent, JiraProjectRef, JiraSettings, JiraWriteResult, TicketWork } from '../../contract/jira-tickets';
-import type { Cp4State, JiraCohorteSettings, StageGroup } from '../../contract/jira-cohorte-bridge';
-import { jiraCohorteSettings, jiraConnect, jiraCp4Proposals, jiraProjects, jiraRemoveConnection, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
+import type { JiraCohorteSettings, StageGroup } from '../../contract/jira-cohorte-bridge';
+import { jiraCohorteSettings, jiraConnect, jiraProjects, jiraRemoveConnection, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
 import { withReading, withStatus } from './jira-connections';
 import { identityOf, identityUid, refUid } from './ticket-uid';
 
@@ -52,14 +52,6 @@ export interface JiraStoreState {
    * the stage group it acted on and each write done / skipped / failed. Memory only.
    */
   mirror: Readonly<Record<string, MirrorState>>;
-  /**
-   * jira-cohorte-bridge FR-20 (JI-11): the CP4 watch's reading per `ticketUid` — a held proposal,
-   * or a move by someone else (`otherMove`). Filled by `jira_cp4_proposals` once, then kept by the
-   * `cp4.proposal` event. Memory only (the core re-derives it after a restart).
-   */
-  cp4: Readonly<Record<string, Cp4State>>;
-  /** The initial fetch: fills what no event has set yet (an event is always the fresher reading). */
-  hydrateCp4: (list: readonly Cp4State[]) => void;
   clearHandBackDraft: (sessionId: SessionId) => void;
   setConnection: (c: JiraConnection) => void;
   setConnections: (answer: readonly JiraConnection[]) => void;
@@ -96,13 +88,6 @@ export const useJiraStore = create<JiraStoreState>((set, get) => ({
   markReportPending: (sessionId) => set((s) => ({ reports: { ...s.reports, [sessionId]: { state: 'pending' } } })),
   handBackDrafts: {},
   mirror: {},
-  cp4: {},
-  hydrateCp4: (list) =>
-    set((s) => {
-      const fetched: Record<string, Cp4State> = {};
-      for (const c of Array.isArray(list) ? list : []) if (c.proposal || c.otherMove) fetched[identityUid(c)] = c;
-      return { cp4: { ...fetched, ...s.cp4 } };
-    }),
   clearHandBackDraft: (sessionId) =>
     set((s) => {
       const { [sessionId]: _gone, ...rest } = s.handBackDrafts;
@@ -140,16 +125,6 @@ export const useJiraStore = create<JiraStoreState>((set, get) => ({
     } else if (e.type === 'mirror') {
       const m: MirrorState = { group: e.group, writes: e.writes };
       set((s) => ({ mirror: { ...s.mirror, [identityUid(e)]: m } }));
-    } else if (e.type === 'cp4.proposal') {
-      const uid = identityUid(e);
-      set((s) => {
-        const { [uid]: prev, ...rest } = s.cp4;
-        if (!e.proposal && !e.otherMove) return { cp4: rest };
-        // `key` is additive on the event (JI-11): fall back to the one already known for the ticket.
-        const key = e.proposal?.key ?? e.key ?? prev?.key ?? s.work[uid]?.key ?? '';
-        const next: Cp4State = { site: e.site ?? '', ticketId: e.ticketId, key, proposal: e.proposal, ...(e.otherMove ? { otherMove: e.otherMove } : {}) };
-        return { cp4: { ...rest, [uid]: next } };
-      });
     } else if (e.type === 'report.failed') {
       const draft: HandBackDraft = { failed: e.reason, at: Date.now() };
       set((s) => ({
@@ -274,29 +249,13 @@ let started = false;
  * count and FR-11b's gating need. The connection probe (a network call) waits for a surface
  * that shows it.
  */
-export function initJiraFeed(onEvent?: (e: JiraEvent, before: JiraStoreState) => void): void {
+export function initJiraFeed(): void {
   if (started) return;
   started = true;
-  // `onEvent` (JI-11): what a feature does with an event once the store has it — the CP4
-  // notice — through this same subscription, never a second listener. `before` is the store as
-  // it was, so a feature can tell a new reading from one it already held.
-  void onJiraEvent((e) => {
-    const before = useJiraStore.getState();
-    before.applyEvent(e);
-    onEvent?.(e, before);
-  }).catch(() => {});
+  void onJiraEvent((e) => useJiraStore.getState().applyEvent(e)).catch(() => {});
   void jiraSettings()
     .then((r) => {
-      if (!r.ok) return;
-      useJiraStore.getState().setSettings(r.data);
-      // FR-20: the watch's current reading — FR-11b, never asked with Jira off.
-      if (r.data.enabled) return hydrateCp4();
+      if (r.ok) useJiraStore.getState().setSettings(r.data);
     })
     .catch(() => {});
-}
-
-/** `jira_cp4_proposals` once: the proposals held before this window subscribed (a reload). */
-export async function hydrateCp4(): Promise<void> {
-  const r = await jiraCp4Proposals().catch(() => null);
-  if (r?.ok && Array.isArray(r.data)) useJiraStore.getState().hydrateCp4(r.data);
 }

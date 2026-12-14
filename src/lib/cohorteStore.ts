@@ -120,7 +120,7 @@ export interface CohorteStoreState {
   /**
    * cohorte-drive-control: pauses Cohorte answered `requested` and that have not applied yet, by
    * root+ticket. FALLBACK only — the status document's `control` wins when it has the key
-   * (`pendingControl`); older 4.3 builds lack it, and then the control's own reply is all there is.
+   * (`pendingControl`); a list- or action-derived state lacks it, and then the control's own reply is all there is.
    * Memory only, gone when the feature leaves `autopilot` or after a withdraw.
    */
   pausePending: Record<string, true>;

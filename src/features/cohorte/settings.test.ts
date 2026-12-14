@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CohorteDetection, CohorteHealth } from '../../../contract/cohorte-native-v4';
 import { costFigure, costLabel, detectionLine, healthSummaryLine, pageMode, problemChecks, unsupportedLine } from './settings';
 
-const det: CohorteDetection = { state: 'detected', root: '/repo/orbit', cli: { version: '4.2.0', path: '/bin/cohorte' }, supportedRange: '>=4.2.0 <5.0.0' };
+const det: CohorteDetection = { state: 'detected', root: '/repo/orbit', cli: { version: '1.0.1', path: '/bin/cohorte' }, supportedRange: '>=1.0.0 <2.0.0' };
 const health: CohorteHealth = {
   checks: [
     { id: 'a', label: 'A', status: 'ok', detail: '' },
@@ -22,9 +22,9 @@ describe('settings view model', () => {
   });
 
   it('words the detection and unsupported lines', () => {
-    expect(detectionLine(det, 'work')).toBe('/repo/orbit · cohorte 4.2.0 · account work');
-    expect(detectionLine(det, null)).toBe('/repo/orbit · cohorte 4.2.0');
-    expect(unsupportedLine({ ...det, cli: { version: '3.0.0', path: 'x' } })).toBe('cohorte 3.0.0 is not supported — Francois needs >=4.2.0 <5.0.0.');
+    expect(detectionLine(det, 'work')).toBe('/repo/orbit · cohorte 1.0.1 · account work');
+    expect(detectionLine(det, null)).toBe('/repo/orbit · cohorte 1.0.1');
+    expect(unsupportedLine({ ...det, cli: { version: '3.0.0', path: 'x' } })).toBe('cohorte 3.0.0 is not supported — Francois needs >=1.0.0 <2.0.0.');
   });
 
   it('summarises health and lists only the non-ok checks, worst first', () => {

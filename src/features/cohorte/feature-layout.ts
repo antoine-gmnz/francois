@@ -21,9 +21,6 @@ export interface PhaseLine {
 const cap = (s: string): string => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const uncap = (s: string): string => (s ? s[0].toLowerCase() + s.slice(1) : s);
 
-/** Where Cohorte's generic `checkpoint` phase sits on the bar, by the checkpoint that is open. */
-const CHECKPOINT_PHASE: Record<string, (typeof PHASES)[number]> = { cp0: 'framing', cp1: 'freezing', cp2: 'checkpoint', cp3: 'checkpoint', cp4: 'closing' };
-
 export type SegmentState = 'done' | 'live' | 'todo' | 'failed' | 'abandoned';
 export interface PhaseSegment {
   id: (typeof PHASES)[number];
@@ -37,11 +34,10 @@ function position(f: CohorteFeature): { at: number; end: 'failed' | 'abandoned' 
     const stopped = track(f).findIndex((s) => s.state === 'failed' || s.state === 'abandoned');
     return { at: PHASES.indexOf(TRACK[Math.max(0, stopped)].phases[0]), end: f.phase === 'failed' ? 'failed' : 'abandoned' };
   }
-  const phase = f.phase === 'checkpoint' && f.checkpoint ? (CHECKPOINT_PHASE[f.checkpoint.kind.toLowerCase()] ?? 'checkpoint') : f.phase;
-  return { at: PHASES.indexOf(phase as (typeof PHASES)[number]), end: null };
+  return { at: PHASES.indexOf(f.phase as (typeof PHASES)[number]), end: null };
 }
 
-/** The ten segments under the header: done up to the current phase, which is live (or failed / abandoned). */
+/** The segments under the header: done up to the current phase, which is live (or failed / abandoned). */
 export function phaseSegments(f: CohorteFeature): PhaseSegment[] {
   const { at, end } = position(f);
   return PHASES.map((id, i): PhaseSegment => ({
@@ -57,7 +53,7 @@ export function phaseTone(f: CohorteFeature, tone: Tone): string {
 
 export function phaseLine(state: CohorteFeatureState, now: number): PhaseLine {
   const f = state.feature;
-  const cp = f.phase === 'checkpoint' && f.checkpoint ? /^cp(\d)$/i.exec(f.checkpoint.kind) : null;
+  const cp = /^cp(\d)$/.exec(f.phase);
   const { at, end } = position(f);
   const head = headline(state, now);
   const doing = head.tone === 'attention' && cardKind(state) === 'lead' ? 'the lead is waiting on you' : uncap(head.label);

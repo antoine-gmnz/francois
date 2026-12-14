@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import STATUS_QUESTION from '../../../src-tauri/src/cohorte/fixtures/v4.2.0/status-question.synthetic.json';
+import STATUS_QUESTION from '../../../src-tauri/src/cohorte/fixtures/v1.0.1/status-question.synthetic.json';
 import { cardActions, canRun } from './waiting-card';
 import { askedBesideChoices, choicesOf, choicesSignature, composeNote, isChosen, noteFor, pickOption, picksFor, readQuestions, type Picks } from './question-choices';
 

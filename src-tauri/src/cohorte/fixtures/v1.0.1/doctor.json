@@ -1,0 +1,132 @@
+{
+  "schema": "cohorte.doctor/1",
+  "project": "/sandbox/app",
+  "runtimes": [],
+  "versions": {
+    "cli": "1.0.1",
+    "latest": null,
+    "global": {
+      "present": false,
+      "version": null,
+      "dir": "/sandbox/.claude/cohorte"
+    },
+    "pointer": {
+      "present": true,
+      "core_version": null
+    },
+    "installMode": "none",
+    "installedVersion": null,
+    "freshness": null,
+    "globalFreshness": null
+  },
+  "profile": {
+    "name": "app",
+    "surfaces": []
+  },
+  "specs": [],
+  "checks": [
+    {
+      "id": "core",
+      "label": "Core & pointer",
+      "status": "bad",
+      "detail": "cohorte is not installed on this machine",
+      "fix": "npm i -g @plica/cohorte && cohorte install"
+    },
+    {
+      "id": "profile",
+      "label": "Profile (PIPELINE.md)",
+      "status": "warn",
+      "detail": "app · 0 surfaces",
+      "fix": "add at least one surface to §surfaces"
+    },
+    {
+      "id": "profile-json",
+      "label": "Profile cache (.claude/profile.json)",
+      "status": "warn",
+      "detail": "differs from a fresh parse of PIPELINE.md (hand-edited?) — agents read the wrong machine block",
+      "fix": "cohorte sync   (regenerates .claude/profile.json — commit it)"
+    },
+    {
+      "id": "agents",
+      "label": "Surfaces ↔ agents",
+      "status": "skip",
+      "detail": "no surfaces to reconcile"
+    },
+    {
+      "id": "gate",
+      "label": "Gate config",
+      "status": "skip",
+      "detail": "no gate block in the profile"
+    },
+    {
+      "id": "artifacts",
+      "label": "Local artifacts",
+      "status": "bad",
+      "detail": "not gitignored: .claude/preflight.ok, .claude/pipeline-metrics.jsonl — the phase-gate stamp — a versioned one breaks the gate in every clone and worktree",
+      "fix": "add .claude/preflight.ok + .claude/pipeline-metrics.jsonl to .gitignore, then `git rm --cached --ignore-unmatch .claude/preflight.ok`"
+    },
+    {
+      "id": "hooks",
+      "label": "Gate hook",
+      "status": "bad",
+      "detail": "gate not registered in .claude/settings.json",
+      "fix": "cohorte sync   (copies and registers the project gate — then commit .claude/)"
+    },
+    {
+      "id": "trust",
+      "label": "Folder trust",
+      "status": "skip",
+      "detail": "no Claude Code user store found (never run on this machine?)"
+    },
+    {
+      "id": "retrieval",
+      "label": "Code retrieval",
+      "status": "skip",
+      "detail": "provider: none"
+    },
+    {
+      "id": "design",
+      "label": "Design system",
+      "status": "skip",
+      "detail": "design.enabled: false"
+    },
+    {
+      "id": "isolation",
+      "label": "Isolation",
+      "status": "skip",
+      "detail": "isolation.enabled: false"
+    },
+    {
+      "id": "workflows",
+      "label": "Workflows",
+      "status": "skip",
+      "detail": "no core installed"
+    },
+    {
+      "id": "claude",
+      "label": "Claude Code",
+      "status": "warn",
+      "detail": "`/sandbox/claude-wrapper.js --version` did not answer — the autopilot cannot run without it",
+      "fix": "install Claude Code and put `claude` on PATH"
+    },
+    {
+      "id": "identity",
+      "label": "Git identity",
+      "status": "bad",
+      "detail": "no user.name and no user.email are set — git would invent one from the OS user and hostname — commits would be authored \"Enzo Viry <enzo@Enzos-MBP.lan>\"",
+      "fix": "git config user.name \"Octo Cat\" && git config user.email \"583231+octo@users.noreply.github.com\"   (your GitHub identity, this repo only)"
+    },
+    {
+      "id": "specs",
+      "label": "Specs",
+      "status": "skip",
+      "detail": "no specs yet"
+    }
+  ],
+  "summary": {
+    "ok": 0,
+    "warn": 3,
+    "bad": 4,
+    "skip": 8
+  }
+}
