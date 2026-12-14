@@ -27,6 +27,7 @@
 use super::bridge::{JiraCohorteSettings, StageGroup};
 use super::client::{ChangelogEntry, Comment, Issue, JiraClient};
 use super::link::{site_key, RootMapping};
+use super::list_gate::account_down;
 use super::roots::CohorteRoot;
 use super::route::Routes;
 use super::{StatusCategory, UserRef};
@@ -176,6 +177,7 @@ pub fn lines(routes: &Routes, roots: &[CohorteRoot], bridge: &JiraCohorteSetting
             (!watched.is_empty()).then(|| Line {
                 acceptance: acceptance.map(str::to_string),
                 connection_id: id,
+                token_saved_at: r.connection.token_saved_at,
                 client: r.client,
                 watched,
             })
@@ -274,6 +276,8 @@ pub fn poll(
 struct Entry {
     connection_id: String,
     due: i64,
+    /// In a row, on this ticket alone.
+    failures: u32,
     /// The Jira ticket is gone (or unreadable for good): no more reads for it.
     stopped: bool,
     last: Option<Cp4State>,
@@ -284,6 +288,8 @@ struct Entry {
 struct Backoff {
     failures: u32,
     until: i64,
+    /// The token it failed with.
+    token_saved_at: Option<i64>,
 }
 
 /// Memory-only state of the watch, keyed by `<site>/<KEY>`.
@@ -298,6 +304,8 @@ pub struct Watch {
 /// acceptance to.
 pub struct Line {
     pub connection_id: String,
+    /// When its token was saved: another one ends a wait the last one earned.
+    pub token_saved_at: Option<i64>,
     pub client: Arc<dyn JiraClient>,
     pub acceptance: Option<String>,
     pub watched: Vec<Watched>,
@@ -347,12 +355,17 @@ impl Watch {
             }
             keep
         });
-        self.down
-            .retain(|id, _| lines.iter().any(|l| l.connection_id == *id));
+        // §7: an account gone, or with a new token, has nothing to wait for.
+        self.down.retain(|id, b| {
+            lines
+                .iter()
+                .any(|l| l.connection_id == *id && l.token_saved_at == b.token_saved_at)
+        });
         for (k, id) in wanted {
             let entry = self.entries.entry(k).or_insert(Entry {
                 connection_id: String::new(),
                 due: now,
+                failures: 0,
                 stopped: false,
                 last: None,
             });
@@ -360,6 +373,7 @@ impl Watch {
             if entry.connection_id != id {
                 entry.connection_id = id.to_string();
                 entry.stopped = false;
+                entry.failures = 0;
                 entry.due = now;
             }
         }
@@ -367,11 +381,12 @@ impl Watch {
     }
 
     /// Records one reading; returns the state to emit when it changed. A connection that did not
-    /// answer is left alone for `every` × 2, 4, 8…
+    /// answer is left alone for `every` × 2, 4, 8… — and so is a ticket Jira fails on, alone.
     fn record(
         &mut self,
         key: &str,
         result: Result<Cp4State, AppError>,
+        token_saved_at: Option<i64>,
         now: i64,
         every: i64,
     ) -> Option<Cp4State> {
@@ -379,6 +394,7 @@ impl Watch {
         match result {
             Ok(state) => {
                 self.down.remove(&e.connection_id);
+                e.failures = 0;
                 e.due = now + every;
                 let changed = e.last.as_ref() != Some(&state);
                 let worth =
@@ -387,12 +403,23 @@ impl Watch {
                 (changed && worth).then_some(state)
             }
             Err(err) if retryable(&err) => {
-                let before = self.down.get(&e.connection_id).map_or(0, |b| b.failures);
-                let failures = before.saturating_add(1);
-                let factor = 1i64 << failures.min(10);
-                let until = now + (every * factor).min(BACKOFF_MAX_MS.max(every));
-                self.down
-                    .insert(e.connection_id.clone(), Backoff { failures, until });
+                let until = |failures: u32| {
+                    let factor = 1i64 << failures.min(10);
+                    now + (every * factor).min(BACKOFF_MAX_MS.max(every))
+                };
+                if account_down(&err) {
+                    let before = self.down.get(&e.connection_id).map_or(0, |b| b.failures);
+                    let failures = before.saturating_add(1);
+                    let backoff = Backoff {
+                        failures,
+                        until: until(failures),
+                        token_saved_at,
+                    };
+                    self.down.insert(e.connection_id.clone(), backoff);
+                } else {
+                    e.failures = e.failures.saturating_add(1);
+                    e.due = until(e.failures);
+                }
                 None
             }
             Err(_) => {
@@ -435,7 +462,7 @@ pub fn pass(watch: &mut Watch, lines: &[Line], on: bool, now: i64, hidden: bool)
                 continue;
             }
             let result = poll(line.client.as_ref(), w, line.acceptance.as_deref());
-            if let Some(state) = watch.record(&key, result, now, every) {
+            if let Some(state) = watch.record(&key, result, line.token_saved_at, now, every) {
                 out.push(state);
             }
         }

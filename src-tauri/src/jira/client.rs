@@ -114,6 +114,8 @@ pub mod fake {
         pub search: Option<Result<SearchPage, AppError>>,
         pub issues: HashMap<String, Issue>,
         pub issue_error: Option<AppError>,
+        /// The same, for one issue alone (by the name it is asked under).
+        pub issue_errors: HashMap<String, AppError>,
         pub comments: HashMap<String, Vec<Comment>>,
         /// Changelog per issue id or key (entries filtered by `since` like the REST client).
         pub changelog: HashMap<String, Vec<ChangelogEntry>>,
@@ -163,7 +165,11 @@ pub mod fake {
         }
         fn issue(&self, id_or_key: &str) -> Result<Issue, AppError> {
             self.record(format!("issue {id_or_key}"));
-            if let Some(e) = &self.issue_error {
+            if let Some(e) = self
+                .issue_error
+                .as_ref()
+                .or(self.issue_errors.get(id_or_key))
+            {
                 return Err(e.clone());
             }
             self.issues

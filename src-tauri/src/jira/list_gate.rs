@@ -96,9 +96,9 @@ impl Drop for Permit<'_> {
     }
 }
 
-/// `401`, `429`, or no answer at all: every other query of the account would end the same way.
-/// Anything else — a refused JQL, a `500` on one query — says nothing about the next one.
-fn account_down(e: &AppError) -> bool {
+/// `401`, `429`, or no answer at all: every other request of the account would end the same way.
+/// Anything else — a refused JQL, a `500` on one ticket — says nothing about the next one.
+pub fn account_down(e: &AppError) -> bool {
     let status = e.detail.as_ref().and_then(|d| d.get("status"));
     match e.code {
         ErrorCode::JiraNotConnected => true,

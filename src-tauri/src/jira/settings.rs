@@ -268,6 +268,14 @@ pub fn validate(
         }
         out.connections[i] = clean_options(o).map_err(|e| about(e, &[("connectionId", id)]))?;
     }
+    // Nothing but *Remove* deletes a row: one the caller does not name is one it never saw.
+    for o in &previous.connections {
+        let known = accounts.all.iter().any(|c| c.id == o.connection_id);
+        let named = |x: &JiraConnectionOptions| x.connection_id == o.connection_id;
+        if known && !out.connections.iter().any(named) {
+            out.connections.push(o.clone());
+        }
+    }
     Ok(out)
 }
 
@@ -733,5 +741,26 @@ mod tests {
             statuses_query(&["A_1".into()]),
             "project in (\"A_1\") ORDER BY updated DESC"
         );
+    }
+
+    /// A page that read the settings before an account got its options does not delete them.
+    #[test]
+    fn options_the_caller_does_not_name_are_kept() {
+        let who = accounts();
+        let row = |id: &str| JiraConnectionOptions {
+            connection_id: id.into(),
+            start_status: Some("En cours".into()),
+            ..JiraConnectionOptions::default()
+        };
+        let before = JiraSettings {
+            connections: vec![row("a"), row("gone")],
+            ..JiraSettings::default()
+        };
+        let stale = JiraSettings {
+            connections: vec![row("b")],
+            ..JiraSettings::default()
+        };
+        let out = validate(&stale, &before, &[], &who).unwrap();
+        assert_eq!(out.connections, vec![row("b"), row("a")]);
     }
 }

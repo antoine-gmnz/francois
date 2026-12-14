@@ -192,6 +192,33 @@ fn an_unreachable_site_does_not_stop_the_other() {
     assert_eq!(writes_called(&b).len(), 2);
 }
 
+/// Jira answers `500` for one ticket only: that is its own trouble, and the account is there.
+#[test]
+fn a_ticket_jira_fails_on_does_not_hold_the_others_of_its_account() {
+    let mut a = web(&[12, 13]);
+    let broken = json!({ "status": 500 });
+    a.issue_errors.insert(
+        "WEB-12".into(),
+        AppError::with_detail(ErrorCode::JiraUnreachable, "HTTP 500", broken),
+    );
+    let (a, b) = (Arc::new(a), Arc::new(web(&[])));
+    let (routes, bridge) = two_accounts(&a, &b);
+    let tickets = [
+        ("web-12-login", "WEB-12 login", "pr"),
+        ("web-13-logout", "WEB-13 logout", "pr"),
+    ];
+    let roots = roots_of(&routes, false, &tickets);
+    let all = lines(&routes, &roots[0], &bridge);
+    let (mut m, mut resting) = (working(&[12, 13]), Resting::new());
+    let pass = run(&all, &mut m, &mut resting, 0);
+    assert_eq!(writes_called(&a), vec!["transition 13 to-In Review"]);
+    assert!(pass.pending, "the broken one is still queued");
+    assert!(resting.is_empty());
+    let memo = |n: u32| &m[&link::site_key(A, &format!("WEB-{n}"))];
+    assert_eq!(memo(12).last_group, StageGroup::Working);
+    assert_eq!(memo(13).last_group, StageGroup::Review);
+}
+
 /// An account without a saved table mirrors nothing — and not with the other one's names.
 #[test]
 fn an_account_without_a_table_mirrors_nothing() {

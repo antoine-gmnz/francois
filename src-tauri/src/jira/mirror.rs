@@ -21,7 +21,8 @@
 //!    queued in memory and is replayed every [`RETRY_MS`] until Jira answers. The listener only
 //!    queues a root; the work runs on the mirror's own thread, so cohorte is never blocked.
 //!  * **One account down** (jira-multi-account FR-51): each linked ticket is written with its own
-//!    connection and that one's table. The first failure rests that connection for [`RETRY_MS`]:
+//!    connection and that one's table. The first sign that it is down (no answer, `401`,
+//!    `429`) rests that connection for [`RETRY_MS`]:
 //!    the rest of its tickets stay queued without a request, and the other accounts' go through.
 //!
 //! Nothing here logs ticket text; the only file written is `jira-bridge.json`.
@@ -29,6 +30,7 @@
 use super::bridge::{JiraCohorteSettings, JiraCohorteTable, StageGroup};
 use super::client::JiraClient;
 use super::link::{self, Candidate, RootMapping};
+use super::list_gate::account_down;
 use super::roots::CohorteRoot;
 use super::route::Routes;
 use super::{writes, ConnectionSettings, JiraWriteResult, WriteOutcome};
@@ -495,7 +497,10 @@ fn reconcile(line: &Line, memory: &mut Memory, down: &mut bool, now: i64) -> Pas
         }
         let pending = writes_out.iter().any(retryable);
         queued |= pending;
-        *down |= pending;
+        // A `500` on this ticket alone is its own trouble: only it waits.
+        *down |= writes_out
+            .iter()
+            .any(|r| failed(r) && r.error.as_ref().is_some_and(account_down));
         // The transition went through and only the comment is queued: the move is remembered and
         // the comment is owed, so the replay posts it alone — a retry never re-transitions over a
         // manual move made in between (review N1, FR-17).

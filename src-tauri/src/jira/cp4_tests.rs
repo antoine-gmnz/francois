@@ -130,6 +130,7 @@ fn pass(
     let acceptance = bridge.table("a");
     let line = Line {
         connection_id: "a".into(),
+        token_saved_at: None,
         client: Arc::new(c.clone()),
         acceptance: acceptance
             .status_for(StageGroup::Acceptance)
@@ -577,6 +578,7 @@ fn cp4_is_kept_per_site() {
     );
     let of = |id: &str, site: &str, c: &Arc<FakeClient>, keys: &[&str]| Line {
         connection_id: id.into(),
+        token_saved_at: None,
         client: Arc::new(c.clone()),
         acceptance: Some("Acceptance".into()),
         watched: keys
@@ -636,6 +638,7 @@ fn cp4_is_kept_per_site() {
 fn a_ticket_one_account_could_not_read_is_read_by_the_next_one() {
     let line = |id: &str, c: &Arc<FakeClient>| Line {
         connection_id: id.into(),
+        token_saved_at: None,
         client: Arc::new(c.clone()),
         acceptance: Some("Acceptance".into()),
         watched: vec![Watched {
@@ -652,4 +655,54 @@ fn a_ticket_one_account_could_not_read_is_read_by_the_next_one() {
     let out = super::pass(&mut w, &[line("a2", &sees)], true, 5_000, false);
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].proposal.as_ref().unwrap().verdict, Verdict::Ok);
+}
+
+/// Jira answers `500` for one ticket: it alone is asked less and less, the next one on time.
+#[test]
+fn a_ticket_jira_fails_on_does_not_hold_the_others_of_its_account() {
+    let mut a = done_by_lea();
+    let other = a.issues[KEY].clone();
+    edit(&mut a).issues.insert("ORB-413".into(), other);
+    let broken = serde_json::json!({ "status": 500 });
+    edit(&mut a).issue_errors.insert(
+        KEY.into(),
+        AppError::with_detail(ErrorCode::JiraUnreachable, "HTTP 500", broken),
+    );
+    let next = Watched {
+        key: "ORB-413".into(),
+        ..watched()
+    };
+    let list = [watched(), next];
+    let mut w = Watch::default();
+    let out = run(&mut w, &a, &list, 0);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].key, "ORB-413");
+    assert_eq!(w.next_due(SITE, KEY), Some(2 * POLL_MS));
+    assert_eq!(w.next_due(SITE, "ORB-413"), Some(POLL_MS));
+    run(&mut w, &a, &list, 2 * POLL_MS);
+    assert_eq!(w.next_due(SITE, KEY), Some(6 * POLL_MS));
+    edit(&mut a).issue_errors.clear();
+    assert_eq!(run(&mut w, &a, &list, 6 * POLL_MS).len(), 1);
+}
+
+/// §7: *Replace token* resumes everything, at once.
+#[test]
+fn a_new_token_ends_the_wait_of_its_account() {
+    let mut a = done_by_lea();
+    edit(&mut a).issue_error = Some(AppError::new(ErrorCode::JiraNotConnected, "refused"));
+    let line = |c: &Arc<FakeClient>, token_saved_at| Line {
+        connection_id: "a".into(),
+        token_saved_at: Some(token_saved_at),
+        client: Arc::new(c.clone()),
+        acceptance: Some("Acceptance".into()),
+        watched: vec![watched()],
+    };
+    let mut w = Watch::default();
+    assert!(super::pass(&mut w, &[line(&a, 1)], true, 0, false).is_empty());
+    edit(&mut a).issue_error = None;
+    assert!(super::pass(&mut w, &[line(&a, 1)], true, 5_000, false).is_empty());
+    assert_eq!(
+        super::pass(&mut w, &[line(&a, 2)], true, 10_000, false).len(),
+        1
+    );
 }

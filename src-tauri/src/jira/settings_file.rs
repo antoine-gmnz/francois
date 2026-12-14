@@ -242,16 +242,20 @@ pub fn migrate(dir: &Path, accounts: &Accounts) -> Result<(), AppError> {
     let Some(doc) = read_doc(dir)? else {
         return Ok(());
     };
-    let mut stored = decode(doc)?;
+    let mut stored = decode(doc.clone())?;
     if accounts.all.is_empty() {
         return Ok(());
     }
     let attached = attach(&mut stored, accounts)
         | bridge_settings::attach(&mut stored.cohorte, accounts.heir());
-    if stored.migrated && !attached {
+    let next = encode(&stored, accounts)?;
+    // FR-27: an older version that went to another account left the projection of the last one.
+    let same = |key: &&str| next.get(*key) == doc.get(*key);
+    let projected = ["mappings", "criteriaSource", "writes", "cohorte"];
+    if stored.migrated && !attached && projected.iter().all(same) {
         return Ok(());
     }
-    write_doc(dir, encode(&stored, accounts)?)
+    write_doc(dir, next)
 }
 
 /// FR-7: replaces the settings, atomically. The `cohorte` key (jira-cohorte-bridge, JI-12), which
@@ -545,6 +549,31 @@ mod tests {
         assert_eq!(doc["mappings"], json!([]));
         assert_eq!(doc["writes"]["startStatus"], Value::Null);
         assert_eq!(load_settings(dir.path()).unwrap(), s);
+    }
+
+    /// An older version that connected to B, and saved no settings, names B in `connection.json`:
+    /// A's projects would be mirrored to B's site if it found them in the old keys.
+    #[test]
+    fn the_old_keys_follow_the_old_connection() {
+        let dir = Tmp::new();
+        let both = |old| accounts(&[("a", A), ("b", B)], Some(old));
+        let s = JiraSettings {
+            mappings: vec![mapped("a", "ORB", "p1"), mapped("b", "WEB", "p2")],
+            connections: vec![options("a", "En cours"), options("b", "Doing")],
+            ..JiraSettings::default()
+        };
+        save_settings(dir.path(), &s, &both("a")).unwrap();
+        assert_eq!(on_disk(dir.path())["mappings"][0]["jiraProjectKey"], "ORB");
+        migrate(dir.path(), &both("b")).unwrap();
+        let doc = on_disk(dir.path());
+        assert_eq!(
+            doc["mappings"],
+            json!([{ "jiraProjectKey": "WEB", "projectId": "p2" }])
+        );
+        assert_eq!(doc["writes"]["startStatus"], "Doing");
+        assert_eq!(load_settings(dir.path()).unwrap(), s);
+        migrate(dir.path(), &both("b")).unwrap();
+        assert_eq!(on_disk(dir.path()), doc);
     }
 
     #[test]
