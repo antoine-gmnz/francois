@@ -24,14 +24,16 @@ export type CohorteTicketStatus =
 export interface CohorteTicket {
   id: string;
   title: string;
-  type: 'feature' | 'bug' | 'tech';
+  type: 'epic' | 'feature' | 'bug' | 'tech';   // an epic groups tickets (their `parent`); it is run, never taken
   status: CohorteTicketStatus;
   priority: 'high' | 'medium' | 'low';
   size: 'S' | 'M' | 'L' | '?';
   requester: string;
   need: string;
   criteria: string[];
-  parent: string | null;
+  parent: string | null;         // the epic it belongs to
+  dependsOn: string[];           // the tickets that go first
+  key: string | null;            // its key on the team's tracker (`COH-12`); null = none
   pr: string | null;
   updated: string;               // ISO, as Cohorte writes it
 }
@@ -122,7 +124,9 @@ export interface CohorteDecisionSource {
   quote: string | null;
 }
 
-export type CohorteWaitingCode = 'none' | 'lead' | 'checkpoint' | 'question' | 'elsewhere' | 'person' | 'error';
+/** `lost` (cohorte-run FR-1): the process driving the feature died mid-run. `autopilot <id>` reopens it at CP2.
+ *  `person` + word `merge` (FR-3): the PR is open, the merge is yours. */
+export type CohorteWaitingCode = 'none' | 'lead' | 'checkpoint' | 'question' | 'elsewhere' | 'person' | 'error' | 'lost';
 
 export interface CohorteWaiting {
   code: CohorteWaitingCode;
@@ -178,6 +182,54 @@ export interface CohorteMetrics {
   byCommand: { command: string; runs: number; costUsd: number; minutes: number }[];
 }
 
+// ---------- `cohorte run` (specs/cohorte-run.md) ----------
+// The orchestrator's plan and where each ticket stands: `cohorte.run/1`, read through
+// `cohorte run <key> --status --json`. Not to be confused with `CohorteRun`, one agent's record.
+
+/** Where a ticket of a run stands; an unknown future word is kept as it is. */
+export type CohorteTicketRunState =
+  | 'waiting'                    // what it depends on has not shipped (`waitingOn`)
+  | 'ready' | 'running'
+  | 'you'                        // rests on the developer
+  | 'shipped'                    // its PR is open
+  | 'done' | 'abandoned' | 'failed' | (string & {});
+
+export interface CohorteTicketRunRow {
+  id: string;
+  title: string;
+  state: CohorteTicketRunState;
+  phase: CohortePhase | null;
+  dependsOn: string[];
+  waitingOn: string[];           // not shipped yet (state `waiting`), or not merged yet (state `shipped`)
+  pr: string | null;             // URL
+  error: string | null;
+}
+
+/** Something of the run that waits on the developer. Answer it on the ticket's own feature. */
+export interface CohorteTicketRunWait {
+  kind: 'cp1' | 'cp2' | 'cp3' | 'lead' | 'question' | 'merge' | 'lost' | (string & {});
+  ticket: string;
+  reason: string;
+  answerAt?: 'terminal';
+}
+
+export interface CohorteTicketRun {
+  key: string;                   // the epic's id, or a key made of the ticket ids
+  epic: { id: string; title: string } | null;
+  /** `waiting`: only the developer can move it · `stopped`: its orchestrator is gone. */
+  state: 'running' | 'waiting' | 'done' | 'stopped' | (string & {});
+  /** An orchestrator process is alive. When false, a `ready` ticket starts only once the run is started again. */
+  running: boolean;
+  parallel: number;
+  order: string[];               // the dependency order
+  startedAt: string | null;      // ISO
+  updatedAt: string | null;
+  tickets: CohorteTicketRunRow[];   // in `order`
+  waiting: CohorteTicketRunWait[];
+  /** The last push to the remote tracker failed (provider `jira`); absent = none. */
+  trackerError?: string;
+}
+
 // ---------- francois:cohorte:detect ----------
 export interface CohorteDetectPayload { startDir: string }
 // invoke('cohorte_detect', p): Promise<Result<CohorteDetection>>
@@ -189,7 +241,13 @@ export interface CohorteRefreshPayload { root?: string }   // omit = every root
 
 // ---------- francois:cohorte:tickets ----------
 export interface CohorteTicketsPayload { root: string }
-export interface CohorteTicketsData { tickets: CohorteTicket[]; features: Record<string, CohorteFeatureState> }
+export interface CohorteTicketsData {
+  tickets: CohorteTicket[];
+  features: Record<string, CohorteFeatureState>;
+  runs: CohorteTicketRun[];      // newest first
+  /** Where the project's tickets live: `jira` = cohorte itself mirrors them to Jira. null = not read yet. */
+  provider: 'markdown' | 'jira' | (string & {}) | null;
+}
 // invoke('cohorte_tickets', p): Promise<Result<CohorteTicketsData>>   — last kept documents, no spawn
 // errors: COHORTE_NOT_DETECTED
 
@@ -254,13 +312,20 @@ export type CohorteAction =
       verb: 'ticket-create';
       title: string;
       need?: string;
-      type?: 'feature' | 'bug' | 'tech';
+      type?: 'epic' | 'feature' | 'bug' | 'tech';   // an epic needs its `need`, and has no parent
       criteria?: string[];
+      parent?: string;           // an epic's id
+      dependsOn?: string[];      // ticket ids
       // jira-cohorte-bridge FR-8: cohorte takes both as flags (pinned by
       // src-tauri/src/cohorte/fixtures/v1.0.1/ticket-create-jira.json).
       requester?: string;
       priority?: 'high' | 'medium' | 'low';
-    };
+    }
+  /** `cohorte run <epic|ids…> [--parallel N]`, left running in the background (it outlives the window). Starting a run
+   *  that stopped resumes it. Resolves once it has started, or refused to: COHORTE_CLI_FAILED carries Cohorte's message. */
+  | { verb: 'run'; tickets: string[]; parallel?: number }   // 1..8, default 2
+  /** `cohorte run <key> --pause|--cancel|--resume`, on every ticket of the run that is in the autopilot. */
+  | { verb: 'run-control'; key: string; op: CohorteControlOp };
 export interface CohorteActPayload { root: string; sessionId?: SessionId; action: CohorteAction }
 /** cohorte-drive-control — the drive controls of cohorte and their reply (`cohorte.autopilot-control/1`). */
 export type CohorteControlOp = 'pause' | 'cancel' | 'resume';
@@ -271,6 +336,8 @@ export interface CohorteActData {
   feature: CohorteFeatureState | null;
   ticket: CohorteTicket | null;
   control?: CohorteControlReply;  // present iff the action was a `control` and Cohorte answered with its document
+  run?: CohorteTicketRun;         // `run-control`: the run after it. A `run` action answers through `runs.changed`
+  applied?: { ticket: string; state: string }[];   // `run-control`: the tickets it reached; [] = none was in the autopilot
 }
 // invoke('cohorte_act', p): Promise<Result<CohorteActData>>
 // errors: COHORTE_NOT_DETECTED, COHORTE_DRIVEN_ELSEWHERE {by, pid}, COHORTE_PERSON_ONLY,
@@ -298,7 +365,8 @@ export interface CohorteConfirmCancelPayload { confirmId: string }
 // ---------- francois:cohorte:event (core → frontend) ----------
 export type CohorteEvent =
   | { type: 'detection'; startDir: string; detection: CohorteDetection }
-  | { type: 'snapshot'; root: string; tickets: CohorteTicket[]; features: Record<string, CohorteFeatureState> }
+  | { type: 'snapshot'; root: string; tickets: CohorteTicket[]; features: Record<string, CohorteFeatureState>; provider: string | null }
+  | { type: 'runs.changed'; root: string; runs: CohorteTicketRun[] }              // the whole list, newest first
   | { type: 'ticket.changed'; root: string; ticket: CohorteTicket }
   | { type: 'ticket.removed'; root: string; ticketId: string }
   | { type: 'feature.changed'; root: string; state: CohorteFeatureState; previousWaiting: CohorteWaitingCode | null }
