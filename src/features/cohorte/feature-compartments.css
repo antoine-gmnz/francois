@@ -10,7 +10,7 @@
 }
 .cohorte-phases__bar {
   display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: var(--space-4);
   margin: 0;
   padding: 0;
