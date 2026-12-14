@@ -31,11 +31,6 @@ export function withStatus(
   return [...known, ...held.filter((h) => !answer.some((c) => c.id === h.id))];
 }
 
-/** FR-11: the connection every surface shows until it handles several. */
-export function firstConnection(s: { connections: readonly JiraConnection[] | null }): JiraConnection | null {
-  return s.connections?.[0] ?? null;
-}
-
 /** More than one account listed in Settings, in any state: from then on a surface names the account. */
 export function severalAccounts(connections: readonly JiraConnection[] | null): boolean {
   return (connections?.length ?? 0) > 1;

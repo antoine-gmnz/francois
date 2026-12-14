@@ -28,17 +28,16 @@ const settings = (mappings: JiraSettings['mappings']): JiraSettings => ({
 });
 const nothing = () => {};
 
-const accounts = (connections: JiraConnection[], over: { panel?: AccountPanel; secondAccount?: boolean } = {}) =>
+const accounts = (connections: JiraConnection[], over: { panel?: AccountPanel } = {}) =>
   renderToStaticMarkup(createElement(JiraAccounts, { settings: settings([web]), connections, projects, now: 1, panel: null, onPanel: nothing, ...over }));
 
 describe('JiraAccounts', () => {
-  it('one account: no name, no list words, and no second one until it is ready', () => {
+  it('one account: no name, no list words, and a second one can be added (FR-39, FR-40)', () => {
     const html = accounts([acme]);
     expect(html).toContain('Connected as you');
     expect(html).not.toContain('Acme');
     expect(html).not.toContain('Accounts');
-    expect(html).not.toContain('Add a Jira account');
-    expect(accounts([acme], { secondAccount: true })).toContain('Add a Jira account');
+    expect(html).toContain('Add a Jira account');
   });
   it('several: each with its name; one in error says it alone', () => {
     const html = accounts([acme, conn('Northwind', { state: 'signed-out' })]);

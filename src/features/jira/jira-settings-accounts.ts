@@ -9,19 +9,12 @@ import type { ProjectMeta } from '../../../contract/projects';
 import { optionsOf, projectKeyOf, resolveMapping } from '../../lib/jira-resolve';
 import { checkedAgo, connectErrorField, connectionView } from './jira-settings';
 
-/**
- * FR-40: *Add a Jira account* waits until MJ-5, MJ-7, MJ-8 and MJ-9 are all on `main`. Whoever
- * merges last turns this on, and then deletes `connectReplacingFirst`, which the page uses until
- * then so that changing the one account's site keeps its mappings (FR-11).
- */
-export const SECOND_ACCOUNT_READY: boolean = false;
-
 /** FR-1. */
 const MAX_ACCOUNTS = 10;
 
 /** With no account the connect form is the page itself, so there is nothing to add yet. */
-export function canAddAccount(count: number, ready: boolean = SECOND_ACCOUNT_READY): boolean {
-  return ready && count > 0 && count < MAX_ACCOUNTS;
+export function canAddAccount(count: number): boolean {
+  return count > 0 && count < MAX_ACCOUNTS;
 }
 
 export type AccountAction = 'test' | 'rename' | 'replaceToken' | 'reconnect' | 'disconnect' | 'remove';

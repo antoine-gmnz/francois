@@ -11,10 +11,8 @@
 // per account that has a project with cohorte, under its name, its CP1 plan switch on its own row.
 // `StageTable` stands alone, so that a page that folds each account's settings can place it there.
 
-import { useEffect, useState } from 'react';
 import type { JiraCohorteSettings, JiraCohorteTable, StageGroup } from '../../../contract/jira-cohorte-bridge';
 import type { JiraConnectionId, JiraStatusesData } from '../../../contract/jira-tickets';
-import { jiraProjectStatuses } from '../../lib/api';
 import { ambiguousKeys, ambiguousLine } from '../../lib/cohorte-jira-root';
 import { useCohorteStore } from '../../lib/cohorteStore';
 import { useJiraStore } from '../../lib/jiraStore';
@@ -43,13 +41,13 @@ import './jira.css';
 
 export type CohorteUpdate = (s: JiraCohorteSettings) => JiraCohorteSettings;
 
-/** Null = not read (signed out, failed): each dropdown then offers its saved name only. */
-export type StatusesByAccount = Readonly<Record<JiraConnectionId, JiraStatusesData | null>>;
+/** An account that is not there was not read (signed out, failed): its dropdowns offer the saved names only. */
+export type StatusesByAccount = Readonly<Partial<Record<JiraConnectionId, JiraStatusesData>>>;
 
 export interface JiraCohorteProps {
   settings: JiraCohorteSettings;
   info: CohorteSectionInfo;
-  /** What the page read already; the statuses of an account it does not name are read here. */
+  /** Read by the page, the only one to ask: a second reader would supersede its request (JT FR-5). */
   statuses: StatusesByAccount;
   error: string | null;
   onSave: (update: CohorteUpdate) => void;
@@ -68,27 +66,6 @@ function intro(info: CohorteSectionInfo): string {
   );
 }
 
-/** The workflow names of each account in `ids`: the page's, else read here once it is connected. */
-function useStatuses(ids: readonly JiraConnectionId[], given: StatusesByAccount): StatusesByAccount {
-  const connections = useJiraStore((s) => s.connections);
-  const mapped = useJiraStore((s) => s.settings?.mappings.map((m) => `${m.connectionId}:${m.jiraProjectKey}`).join(',') ?? '');
-  const [read, setRead] = useState<StatusesByAccount>({});
-  const missing = ids.filter((id) => !(id in given) && connections?.some((c) => c.id === id && c.state === 'connected'));
-  useEffect(() => {
-    let live = true;
-    for (const id of missing) {
-      void jiraProjectStatuses(id)
-        .then((r) => live && r.ok && setRead((all) => ({ ...all, [id]: r.data })))
-        .catch(() => {});
-    }
-    return () => {
-      live = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per account, and when the mapped set changes
-  }, [missing.join(','), mapped]);
-  return { ...read, ...given };
-}
-
 export default function JiraCohorte({ settings, info, statuses, error, onSave }: JiraCohorteProps): JSX.Element {
   const on = settings.enabled;
   const connections = useJiraStore((s) => s.connections);
@@ -97,7 +74,6 @@ export default function JiraCohorte({ settings, info, statuses, error, onSave }:
   const detections = useCohorteStore((s) => s.detections);
   const accounts = tableAccounts(info, connections);
   const several = (connections?.length ?? 0) > 1;
-  const known = useStatuses(on ? accounts.map((a) => a.id) : [], statuses);
   const ambiguous = ambiguousKeys({ mappings: mappings ?? [], connections, projects, detections });
   const onTable = (id: JiraConnectionId) => (update: TableUpdate) => onSave((s) => updateTable(s, id, update));
   const only = several ? undefined : accounts[0]?.id;
@@ -120,7 +96,7 @@ export default function JiraCohorte({ settings, info, statuses, error, onSave }:
             </p>
           ))}
           {accounts.map((a) => (
-            <StageTable key={a.id} label={several ? a.label : null} table={tableOf(settings, a.id)} statuses={known[a.id] ?? null} onChange={onTable(a.id)} />
+            <StageTable key={a.id} label={several ? a.label : null} table={tableOf(settings, a.id)} statuses={statuses[a.id] ?? null} onChange={onTable(a.id)} />
           ))}
           <p className="jira-settings__hint">
             Many stages, one status: Francois writes Jira only when the mapped status actually changes — the autopilot’s rounds never touch it. A

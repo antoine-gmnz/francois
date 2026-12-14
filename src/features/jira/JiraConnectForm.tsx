@@ -5,7 +5,7 @@
 
 import { useState } from 'react';
 import type { JiraConnection } from '../../../contract/jira-tickets';
-import { connectAccount, connectReplacingFirst } from '../../lib/jiraStore';
+import { connectAccount } from '../../lib/jiraStore';
 import { Button } from '../../ui/Button';
 import { SettingsField } from '../../ui/Settings';
 import { connectProblem, EMPTY_DRAFT, submission, type ConnectDraft, type ConnectField } from './jira-settings-accounts';
@@ -15,8 +15,6 @@ export interface JiraConnectFormProps {
   title?: string;
   /** The account whose token is replaced; absent for a new one. */
   account?: JiraConnection;
-  /** FR-11, until a second account can be added: another site or email takes this account's place. */
-  canChangeAccount?: boolean;
   withName?: boolean;
   submitLabel: string;
   onDone?: () => void;
@@ -24,19 +22,19 @@ export interface JiraConnectFormProps {
   onCancel?: () => void;
 }
 
-export default function JiraConnectForm({ title, account, canChangeAccount = false, withName = false, submitLabel, onDone, onCancel }: JiraConnectFormProps): JSX.Element {
+export default function JiraConnectForm({ title, account, withName = false, submitLabel, onDone, onCancel }: JiraConnectFormProps): JSX.Element {
   const [draft, setDraft] = useState<ConnectDraft>({ ...EMPTY_DRAFT, site: account?.site ?? '', email: account?.email ?? '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ field: ConnectField | null; message: string } | null>(null);
-  const fixed = account !== undefined && !canChangeAccount;
+  const fixed = account !== undefined;
 
   async function submit(): Promise<void> {
-    const { input, cleared } = submission(draft, fixed ? account.id : null);
+    const { input, cleared } = submission(draft, account?.id ?? null);
     setDraft(cleared);
     setBusy(true);
     setError(null);
     try {
-      const r = await (canChangeAccount ? connectReplacingFirst(input) : connectAccount(input));
+      const r = await connectAccount(input);
       if (r.ok) onDone?.();
       else setError(connectProblem(r.error, input.site));
     } catch {

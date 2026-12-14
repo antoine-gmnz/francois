@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { SessionMeta } from '../../../contract/common';
 import type { JiraConnection, JiraSettings } from '../../../contract/jira-tickets';
 import type { ProjectMeta } from '../../../contract/projects';
-import { accountRow, accountsLine, canAddAccount, connectProblem, EMPTY_DRAFT, labelProblem, opensByDefault, removalOf, SECOND_ACCOUNT_READY, settingsSummary, submission, transitionLine, withoutLabel } from './jira-settings-accounts';
+import { accountRow, accountsLine, canAddAccount, connectProblem, EMPTY_DRAFT, labelProblem, opensByDefault, removalOf, settingsSummary, submission, transitionLine, withoutLabel } from './jira-settings-accounts';
 
 const conn = (id: string, over: Partial<JiraConnection> = {}): JiraConnection => ({
   id,
@@ -22,17 +22,12 @@ const nw = conn('Northwind');
 const now = 120_000;
 const row = (c: JiraConnection, over: Partial<Parameters<typeof accountRow>[1]> = {}) => accountRow(c, { several: true, now, testing: false, mapped: 2, ...over });
 
-describe('add_account_is_hidden_until_ready (FR-40)', () => {
-  it('waits for MJ-5, MJ-7, MJ-8 and MJ-9 to be on main', () => {
-    expect(SECOND_ACCOUNT_READY).toBe(false);
-    expect(canAddAccount(1)).toBe(false);
-    expect(canAddAccount(2)).toBe(false);
-  });
-  it('then follows the first account, up to ten', () => {
-    expect(canAddAccount(0, true)).toBe(false);
-    expect(canAddAccount(1, true)).toBe(true);
-    expect(canAddAccount(9, true)).toBe(true);
-    expect(canAddAccount(10, true)).toBe(false);
+describe('canAddAccount (FR-1, FR-40)', () => {
+  it('follows the first account, up to ten', () => {
+    expect(canAddAccount(0)).toBe(false);
+    expect(canAddAccount(1)).toBe(true);
+    expect(canAddAccount(9)).toBe(true);
+    expect(canAddAccount(10)).toBe(false);
   });
 });
 

@@ -1,7 +1,7 @@
 // jira-multi-account FR-11 / FR-22 / FR-24.
 import { describe, expect, it } from 'vitest';
 import type { JiraConnection, JiraProjectMapping, JiraSettings } from '../../contract/jira-tickets';
-import { handedOver, optionsOf, optionsOfTicket, projectKeyOf, resolveMapping, withOptions } from './jira-resolve';
+import { optionsOf, optionsOfTicket, projectKeyOf, resolveMapping, withOptions } from './jira-resolve';
 
 const ACME = 'acme.atlassian.net';
 const CLIENT = 'client-b.atlassian.net';
@@ -81,23 +81,5 @@ describe('optionsOfTicket', () => {
   it('before the connections are read, answers only when the key says it all', () => {
     expect(status(null, ACME, 'ORB-1')).toBe('En revue');
     expect(status(null, ACME, 'WEB-1')).toBeNull();
-  });
-});
-
-describe('handedOver (FR-11)', () => {
-  it('gives the mappings, their queries and the options to the new account', () => {
-    let s = settings({ mappings: [{ ...map('a', 'ORB', 'p1'), jql: 'x = 1' }, map(undefined, 'OLD', 'p2')] });
-    s = withOptions(s, 'a', { startStatus: 'En cours' });
-    const next = handedOver(s, 'a', 'b');
-    expect(next.mappings).toEqual([{ ...map('b', 'ORB', 'p1'), jql: 'x = 1' }, map(undefined, 'OLD', 'p2')]);
-    expect(next.connections).toEqual([{ ...optionsOf(s, 'a'), connectionId: 'b' }]);
-  });
-
-  it('never overwrites what the new account already has', () => {
-    let s = settings({ mappings: [map('a', 'ORB', 'p1'), map('a', 'DOC', 'p1'), map('b', 'ORB', 'p2')] });
-    s = withOptions(withOptions(s, 'a', { startStatus: 'En cours' }), 'b', { startStatus: 'Doing' });
-    const next = handedOver(s, 'a', 'b');
-    expect(next.mappings).toEqual([map('b', 'DOC', 'p1'), map('b', 'ORB', 'p2')]);
-    expect(next.connections.map((o) => o.startStatus)).toEqual(['Doing']);
   });
 });

@@ -3,7 +3,6 @@
 // a surface will use and decides nothing: the core resolves again before each read and write.
 
 import type { JiraSite } from '../../contract/common';
-import type { JiraCohorteSettings } from '../../contract/jira-cohorte-bridge';
 import type { JiraConnection, JiraConnectionId, JiraConnectionOptions, JiraProjectMapping, JiraSettings } from '../../contract/jira-tickets';
 
 export interface ResolvedMapping {
@@ -70,33 +69,5 @@ export function withOptions(settings: JiraSettings, connectionId: JiraConnection
   return {
     ...settings,
     connections: had ? settings.connections.map((o) => (o.connectionId === connectionId ? next : o)) : [...settings.connections, next],
-  };
-}
-
-/**
- * FR-11: everything of `from` given to `to`, before `from` is removed — on a page that shows one
- * account, a change of account keeps the mappings and the options, as it did when there was only
- * one. What `to` already has stays its own.
- */
-export function handedOver(settings: JiraSettings, from: JiraConnectionId, to: JiraConnectionId): JiraSettings {
-  const own = settings.mappings.filter((m) => m.connectionId === to).map((m) => m.jiraProjectKey);
-  const hasOptions = settings.connections.some((o) => o.connectionId === to);
-  return {
-    ...settings,
-    mappings: settings.mappings
-      .filter((m) => m.connectionId !== from || !own.includes(m.jiraProjectKey))
-      .map((m) => (m.connectionId === from ? { ...m, connectionId: to } : m)),
-    connections: settings.connections
-      .filter((o) => o.connectionId !== from || !hasOptions)
-      .map((o) => (o.connectionId === from ? { ...o, connectionId: to } : o)),
-  };
-}
-
-/** [`handedOver`] for the cohorte stage table (FR-52). */
-export function tableHandedOver(bridge: JiraCohorteSettings, from: JiraConnectionId, to: JiraConnectionId): JiraCohorteSettings {
-  const has = bridge.tables.some((t) => t.connectionId === to);
-  return {
-    ...bridge,
-    tables: bridge.tables.filter((t) => t.connectionId !== from || !has).map((t) => (t.connectionId === from ? { ...t, connectionId: to } : t)),
   };
 }

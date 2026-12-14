@@ -8,9 +8,8 @@ import type { AppError, Result, SessionId, TicketIdentity, TicketRef } from '../
 import type { ProjectId } from '../../contract/projects';
 import type { JiraConnectInput, JiraConnection, JiraConnectionId, JiraEvent, JiraProjectRef, JiraSettings, JiraWriteResult, TicketWork } from '../../contract/jira-tickets';
 import type { Cp4State, JiraCohorteSettings, StageGroup } from '../../contract/jira-cohorte-bridge';
-import { jiraCohorteSettings, jiraConnect, jiraCp4Proposals, jiraProjects, jiraRemoveConnection, jiraSaveCohorteSettings, jiraSaveSettings, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
+import { jiraCohorteSettings, jiraConnect, jiraCp4Proposals, jiraProjects, jiraRemoveConnection, jiraSettings, jiraStatus, jiraWork, onJiraEvent } from './api';
 import { withReading, withStatus } from './jira-connections';
-import { handedOver, tableHandedOver } from './jira-resolve';
 import { identityOf, identityUid, refUid } from './ticket-uid';
 
 /** FR-27: where a session's last report request stands. */
@@ -258,46 +257,11 @@ export async function removeAccount(id: JiraConnectionId): Promise<Result<null>>
   return r;
 }
 
+/** The core may have given an account the mappings, or the stage table (FR-52), or have deleted them. */
 async function rereadSettings(): Promise<void> {
-  const r = await jiraSettings().catch(() => null);
-  if (r?.ok) useJiraStore.getState().setSettings(r.data);
-}
-
-/**
- * jira-multi-account FR-11: Connect on a page that shows one account. The core keeps the other
- * accounts; this page has nowhere to show a second, so connecting another site or email replaces
- * the first one, as it always did: the mappings, the options and the stage table are saved under the new account,
- * then the first is removed. The first is read from the core, not from what is on screen.
- */
-export async function connectReplacingFirst(input: JiraConnectInput): Promise<Result<JiraConnection>> {
-  const status = await jiraStatus();
-  if (!status.ok) return status;
-  const first = status.data[0];
-  const connected = await jiraConnect(input);
-  if (!connected.ok) return connected;
-  const store = useJiraStore.getState();
-  store.setConnection(connected.data);
-  if (first?.id === connected.data.id) return connected;
-
-  const settings = await jiraSettings();
-  if (!settings.ok) return settings;
-  // Without a first account, the core gave this one the mappings saved before there was any.
-  store.setSettings(settings.data);
-  if (!first) return connected;
-  const saved = await jiraSaveSettings(handedOver(settings.data, first.id, connected.data.id));
-  if (!saved.ok) return saved;
-  store.setSettings(saved.data);
-  const bridge = await jiraCohorteSettings();
-  if (!bridge.ok) return bridge;
-  if (bridge.data.tables.some((t) => t.connectionId === first.id)) {
-    const tables = await jiraSaveCohorteSettings(tableHandedOver(bridge.data, first.id, connected.data.id));
-    if (!tables.ok) return tables;
-    store.setCohorte(tables.data);
-  }
-  const removed = await jiraRemoveConnection(first.id);
-  if (!removed.ok) return removed;
-  store.removeConnection(first.id);
-  return connected;
+  const [settings, cohorte] = await Promise.all([jiraSettings().catch(() => null), jiraCohorteSettings().catch(() => null)]);
+  if (settings?.ok) useJiraStore.getState().setSettings(settings.data);
+  if (cohorte?.ok) useJiraStore.getState().setCohorte(cohorte.data);
 }
 
 let started = false;

@@ -13,7 +13,7 @@ import { removeAccount, useJiraStore } from '../../lib/jiraStore';
 import { useStore } from '../../lib/store';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
-import { accountRow, ACTION_LABEL, canAddAccount, labelProblem, removalOf, SECOND_ACCOUNT_READY, withoutLabel, type AccountAction } from './jira-settings-accounts';
+import { accountRow, ACTION_LABEL, canAddAccount, labelProblem, removalOf, withoutLabel, type AccountAction } from './jira-settings-accounts';
 import JiraConnectForm from './JiraConnectForm';
 import RowMenu from './RowMenu';
 import { TicketKey } from './TicketKey';
@@ -29,11 +29,9 @@ export interface JiraAccountsProps {
   now: number;
   panel: AccountPanel | null;
   onPanel: (panel: AccountPanel | null) => void;
-  /** Whether a second account can be added (FR-40). */
-  secondAccount?: boolean;
 }
 
-export default function JiraAccounts({ settings, connections, projects, now, panel, onPanel, secondAccount = SECOND_ACCOUNT_READY }: JiraAccountsProps): JSX.Element {
+export default function JiraAccounts({ settings, connections, projects, now, panel, onPanel }: JiraAccountsProps): JSX.Element {
   const [testing, setTesting] = useState<readonly JiraConnectionId[]>([]);
   const [failed, setFailed] = useState<{ id: JiraConnectionId; message: string } | null>(null);
   const several = severalAccounts(connections);
@@ -85,7 +83,6 @@ export default function JiraAccounts({ settings, connections, projects, now, pan
               key="token"
               title={reconnecting ? (several ? `Reconnect ${c.label}` : undefined) : several ? `Replace the token for ${c.label}` : undefined}
               account={c}
-              canChangeAccount={!secondAccount && !several}
               submitLabel={reconnecting ? 'Reconnect' : 'Replace token'}
               onDone={close}
               onCancel={cancel ? close : undefined}
@@ -124,7 +121,7 @@ export default function JiraAccounts({ settings, connections, projects, now, pan
         {panel?.kind === 'add' ? (
           <JiraConnectForm title="Add a Jira account" withName submitLabel="Connect" onDone={() => onPanel(null)} onCancel={() => onPanel(null)} />
         ) : (
-          canAddAccount(connections.length, secondAccount) && (
+          canAddAccount(connections.length) && (
             <button type="button" className="jira-add" onClick={() => onPanel({ kind: 'add' })}>
               <Icon name="plus" size={12} />
               Add a Jira account
