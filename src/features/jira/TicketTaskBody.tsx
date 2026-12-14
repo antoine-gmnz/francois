@@ -1,6 +1,7 @@
-// New task › From a ticket — Figma 63 (`338:32123`, light L63 `343:33101`), jira-tickets
-// FR-22–FR-24. NewTaskDialog owns the modal and its header segment; this is the body: the ticket
-// list on the left (filter, rows, the JQL), the selected ticket on the right (meta, Open in Jira,
+// New task › From a ticket — Figma 77 (`466:56237`, light `468:58356`), jira-tickets FR-22–FR-24 and
+// jira-multi-account FR-41–FR-45. NewTaskDialog owns the modal and its header segment; this is the
+// body: the ticket list on the left (filter, one section per mapped project, the JQL —
+// TicketPickerSections.tsx, ticket-picker-sections.ts), the selected ticket on the right (meta, Open in Jira,
 // the editable brief, project / branch / model, the short name, the one start write) and the
 // footer with **Start work on <KEY> ⌘⏎**. Every rule is in ticket-picker.ts.
 //
@@ -14,16 +15,19 @@
 // cohorte's own CP0 strip above the footer for the user to type `yes`, takes it, and opens the host
 // session (useThroughCohorte.ts). A ticket cohorte already drives has its Start write hidden (FR-10).
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AppError, SessionMeta } from '../../../contract/common';
-import type { JiraListData, JiraTicketDetail } from '../../../contract/jira-tickets';
+import type { JiraTicketDetail } from '../../../contract/jira-tickets';
 import { DEFAULT_ACCOUNT_ID } from '../../../contract/multi-account';
 import { modelPickerProviderHeading } from '../../lib/account-selection';
-import { jiraGet, jiraList, jiraStart } from '../../lib/api';
+import { jiraGet, jiraStart } from '../../lib/api';
 import { useModelCatalog } from '../../lib/hooks/useModelCatalog';
 import { useMounted } from '../../lib/hooks/useMounted';
 import { useCohorteStore } from '../../lib/cohorteStore';
+import { severalAccounts } from '../../lib/jira-connections';
+import { projectKeyOf, resolveMapping } from '../../lib/jira-resolve';
 import { useJiraStore } from '../../lib/jiraStore';
+import { refUid } from '../../lib/ticket-uid';
 import { useStore } from '../../lib/store';
 import { showToast } from '../../lib/toast';
 import { Button } from '../../ui/Button';
@@ -32,22 +36,25 @@ import { ModelCatalogStatus } from '../../ui/ModelCatalogStatus';
 import { Switch } from '../../ui/Switch';
 import ConfirmStrip from '../cohorte/ConfirmStrip';
 import { openFeature } from '../cohorte/actions';
+import { useTicketLink } from '../cohorte/useTicketLink';
 import ModelPicker from '../sessions/ModelPicker';
 import { isStartChord } from '../sessions/new-task';
 import { isValidBranchName } from '../sessions/worktree';
-import { requestJiraSettings } from './settings-request';
+import { requestJiraSettings, type JiraSettingsTarget } from './settings-request';
+import type { PickedTicket } from './ticket-task-request';
 import { TicketKey } from './TicketKey';
-import { TicketRow } from './TicketRow';
+import { TicketPickerSections } from './TicketPickerSections';
 import { ThroughCohorte } from './ThroughCohorte';
 import { cohorteRowLine, filingFooter } from './through-cohorte';
 import { useThroughCohorte } from './useThroughCohorte';
+import { useTicketPickerSections } from './useTicketPickerSections';
+import { cursorIn, detailErrorLine, listOf, queryLine } from './ticket-picker-sections';
 import {
   briefProblem,
   detailMetaLine,
-  filterTickets,
-  listErrorLine,
   listKey,
   moveCursor,
+  noMappingLine,
   segmentStateLine,
   sessionNameProblem,
   startInput,
@@ -55,7 +62,6 @@ import {
   startWriteToast,
   ticketDraft,
   ticketMetaLine,
-  truncatedLine,
   withSessionName,
   workedLine,
   type JiraSegmentState,
@@ -64,9 +70,6 @@ import {
 } from './ticket-picker';
 import './ticket-picker.css';
 
-const SKELETON_MS = 300;
-
-type ListState = { phase: 'loading' } | { phase: 'ok'; data: JiraListData } | { phase: 'error'; error: AppError };
 type DetailState = { phase: 'loading' } | { phase: 'ok'; data: JiraTicketDetail } | { phase: 'error'; error: AppError };
 
 function isSuperseded(e: AppError): boolean {
@@ -81,43 +84,62 @@ export interface TicketTaskBodyProps {
   onCreated: (meta: SessionMeta) => void;
   onSubmittingChange: (busy: boolean) => void;
   /** A ticket to select on open (ticket-task-request.ts — FR-21 / FR-25d). */
-  initialKey?: string;
+  initial?: PickedTicket;
 }
 
-export function TicketTaskBody({ state, onClose, onCreated, onSubmittingChange, initialKey }: TicketTaskBodyProps): JSX.Element {
+export function TicketTaskBody({ state, onClose, onCreated, onSubmittingChange, initial }: TicketTaskBodyProps): JSX.Element {
   const settings = useJiraStore((s) => s.settings);
-  const site = useJiraStore((s) => s.connection?.site);
+  const connections = useJiraStore((s) => s.connections);
   if (state !== 'ready' || !settings) {
-    return <SegmentState state={state} site={site} onClose={onClose} />;
+    const only = connections?.length === 1 ? connections[0].site : undefined;
+    return <SegmentState state={state} site={only} noAccount={connections?.length === 0} onClose={onClose} />;
   }
-  return <TicketPicker onClose={onClose} onCreated={onCreated} onSubmittingChange={onSubmittingChange} initialKey={initialKey} />;
+  return <TicketPicker onClose={onClose} onCreated={onCreated} onSubmittingChange={onSubmittingChange} initial={initial} />;
 }
 
 /** FR-22: not connected / no mapping — the state and **Set up Jira**, nothing else. */
-function SegmentState({ state, site, onClose }: { state: JiraSegmentState; site?: string; onClose: () => void }): JSX.Element {
+function SegmentState({ state, site, noAccount, onClose }: { state: JiraSegmentState; site?: string; noAccount: boolean; onClose: () => void }): JSX.Element {
+  const setUp = (
+    <Button
+      variant={noAccount ? 'primary' : 'secondary'}
+      onClick={() => {
+        onClose();
+        requestJiraSettings();
+      }}
+    >
+      Set up Jira
+    </Button>
+  );
+  // Figma 77e `466:57162`: where the list will be, with nothing beside it yet.
+  if (noAccount) {
+    return (
+      <div className="ticket-task">
+        <div className="ticket-task__list-pane">
+          <div className="ticket-task__none">
+            <p className="ticket-task__none-title">No Jira account yet</p>
+            <p className="ticket-task__hint">Connect one to pick up a ticket here. Blank task works without Jira.</p>
+            {setUp}
+          </div>
+        </div>
+        <div className="ticket-task__detail-pane" />
+      </div>
+    );
+  }
   return (
     <div className="ticket-task ticket-task--state">
       <div className="ticket-task__empty">
         <Icon name="plug" size={16} className="ticket-task__empty-icon" />
         <p className="ticket-task__empty-line">{segmentStateLine(state, site)}</p>
-        {state !== 'probing' && (
-          <Button
-            onClick={() => {
-              onClose();
-              requestJiraSettings();
-            }}
-          >
-            Set up Jira
-          </Button>
-        )}
+        {state !== 'probing' && setUp}
       </div>
     </div>
   );
 }
 
-function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Omit<TicketTaskBodyProps, 'state'>): JSX.Element {
+function TicketPicker({ onClose, onCreated, onSubmittingChange, initial }: Omit<TicketTaskBodyProps, 'state'>): JSX.Element {
   const settings = useJiraStore((s) => s.settings)!;
-  const site = useJiraStore((s) => s.connection?.site);
+  const connections = useJiraStore((s) => s.connections);
+  const several = severalAccounts(connections);
   const projects = useStore((s) => s.projects);
   const sessions = useStore((s) => s.sessions);
   const accounts = useStore((s) => s.accounts);
@@ -125,52 +147,29 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
   // FR-16: the list follows the project switcher; null = All projects, every mapped Jira project.
   const scopeId = useStore((s) => s.activeProjectId);
 
-  // ---- list (FR-23)
-  const [list, setList] = useState<ListState>({ phase: 'loading' });
-  const [showSkeleton, setShowSkeleton] = useState(false);
+  // ---- list (FR-23; jira-multi-account FR-41: each account answers for its own sections)
+  const { defs, states, refresh, retry } = useTicketPickerSections(scopeId);
   const [query, setQuery] = useState('');
-  const [cursor, setCursor] = useState(0);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  /** The ticket the arrows are on, by uid: a section that arrives above does not move it. */
+  const [cursorUid, setCursorUid] = useState<string | null>(null);
+  const [selected, setSelected] = useState<PickedTicket | null>(null);
   const filterRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-
-  const latestLoad = useRef(0);
-
-  const load = (refresh: boolean) => {
-    const me = ++latestLoad.current;
-    setList({ phase: 'loading' });
-    setShowSkeleton(false);
-    const timer = setTimeout(() => mounted.current && latestLoad.current === me && setShowSkeleton(true), SKELETON_MS);
-    void jiraList({ ...(refresh && { refresh: true }), ...(scopeId && { projectId: scopeId }) })
-      .catch((e: unknown) => ({ ok: false as const, error: asError(e) }))
-      .then((res) => {
-        clearTimeout(timer);
-        if (!mounted.current || latestLoad.current !== me) return;
-        if (!res.ok) {
-          if (!isSuperseded(res.error)) setList({ phase: 'error', error: res.error });
-          return;
-        }
-        useJiraStore.getState().setLastListCount(scopeId, res.data.tickets.length);
-        setList({ phase: 'ok', data: res.data });
-      });
-  };
-  useEffect(() => {
-    load(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeId]);
   useEffect(() => {
     filterRef.current?.focus();
-    if (initialKey) fetchDetail(initialKey);
+    if (initial) fetchDetail(initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const tickets = useMemo(() => (list.phase === 'ok' ? list.data.tickets : []), [list]);
-  const visible = useMemo(() => filterTickets(tickets, query), [tickets, query]);
+  const list = listOf(defs, states, query);
+  const visible = list.rows;
+  const cursor = cursorIn(visible, cursorUid);
   const now = Date.now();
   const projectName = (id: string) => projects.find((p) => p.id === id)?.name ?? null;
   // Figma 67: a row cohorte already has shows its cohorte line (bridge on, project detected).
   const bridgeOn = useJiraStore((s) => s.cohorte?.enabled ?? false);
   const cohorteRoots = useCohorteStore((s) => s.roots);
+  const ticketLink = useTicketLink();
   const detections = useCohorteStore((s) => s.detections);
   const cohorteRootOf = (projectId: string): string | null => {
     const root = projects.find((p) => p.id === projectId)?.root;
@@ -178,45 +177,44 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
     return bridgeOn && d?.state === 'detected' && d.root ? d.root : null;
   };
 
-  useEffect(() => {
-    setCursor((c) => (visible.length === 0 ? -1 : Math.min(Math.max(c, 0), visible.length - 1)));
-  }, [visible.length]);
-
   // ---- detail (FR-24)
   const [detail, setDetail] = useState<DetailState | null>(null);
   const [draft, setDraft] = useState<TicketDraft | null>(null);
   const [editingBrief, setEditingBrief] = useState(false);
   const [startTicked, setStartTicked] = useState(true);
   const [modelTouched, setModelTouched] = useState(false);
-  const latestKey = useRef<string | null>(null);
+  const latestUid = useRef<string | null>(null);
 
-  const fetchDetail = (key: string) => {
+  const fetchDetail = (t: PickedTicket) => {
+    const uid = refUid(t);
     // Re-selecting the loaded ticket keeps its edited draft.
-    if (latestKey.current === key && detail?.phase !== 'error') return;
-    latestKey.current = key;
+    if (latestUid.current === uid && detail?.phase !== 'error') return;
+    latestUid.current = uid;
     setModelTouched(false);
-    setSelectedKey(key);
+    setSelected(t);
     setDetail({ phase: 'loading' });
     setDraft(null);
     setEditingBrief(false);
-    void jiraGet(key)
+    void jiraGet({ site: t.site, key: t.key })
       .catch((e: unknown) => ({ ok: false as const, error: asError(e) }))
       .then((res) => {
-        if (!mounted.current || latestKey.current !== key) return;
+        if (!mounted.current || latestUid.current !== uid) return;
         if (!res.ok) {
           if (!isSuperseded(res.error)) setDetail({ phase: 'error', error: res.error });
           return;
         }
         setDetail({ phase: 'ok', data: res.data });
         setDraft(ticketDraft(res.data, settings, useStore.getState().sessions));
-        setStartTicked(startWritePlan(settings, res.data).defaultOn);
+        setStartTicked(startWritePlan(settings, useJiraStore.getState().connections, res.data).defaultOn);
       });
   };
 
   const ticket = detail?.phase === 'ok' ? detail.data : null;
   const project = ticket ? (projects.find((p) => p.id === ticket.projectId) ?? null) : null;
-  const mapping = ticket ? settings.mappings.find((m) => m.projectId === ticket.projectId) : undefined;
-  const plan = ticket ? startWritePlan(settings, ticket) : null;
+  // The account that reads this ticket and writes to it. The core resolves it again (FR-24).
+  const account = ticket && resolveMapping(settings, connections, ticket.site, projectKeyOf(ticket.key))?.connection;
+  const accountName = several ? (account?.label ?? null) : null;
+  const plan = ticket ? startWritePlan(settings, connections, ticket) : null;
 
   // The model: the project's default on its default account (FR-24); sent only when changed.
   const accountId = project?.defaults.accountId ?? DEFAULT_ACCOUNT_ID;
@@ -273,7 +271,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
     };
     // The session exists before `jira_start` returns (the brief, then the write, follow).
     const unsubscribe = useStore.subscribe((st) => {
-      const meta = st.sessions.find((s) => s.ticket?.id === ticket.id && !before.has(s.id));
+      const meta = st.sessions.find((s) => s.ticket && refUid(s.ticket) === refUid(ticket) && !before.has(s.id));
       if (meta) hand(meta);
     });
     const res = await jiraStart(input).catch((e: unknown) => ({ ok: false as const, error: asError(e) }));
@@ -312,8 +310,11 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
       if (!action) return;
       e.preventDefault();
       if (action === 'filter') filterRef.current?.focus();
-      else if (action === 'up' || action === 'down') setCursor((c) => moveCursor(c, action === 'up' ? -1 : 1, visible.length));
-      else if (cursor >= 0 && visible[cursor]) fetchDetail(visible[cursor].key);
+      else if (action === 'up' || action === 'down') {
+        const to = visible[moveCursor(cursor, action === 'up' ? -1 : 1, visible.length)];
+        if (to) setCursorUid(refUid(to));
+      }
+      else if (cursor >= 0 && visible[cursor]) fetchDetail(visible[cursor]);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
@@ -332,6 +333,13 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
     document.getElementById(`ticket-row-${cursor}`)?.scrollIntoView?.({ block: 'nearest' });
   }, [cursor]);
 
+  const openSettings = (target: JiraSettingsTarget | null) => {
+    onClose();
+    requestJiraSettings(target);
+  };
+  const selectedAccount = connections?.find((c) => c.id === (selected && resolveMapping(settings, connections, selected.site, projectKeyOf(selected.key))?.connection.id));
+  const listed = queryLine(defs, selected ?? visible[cursor] ?? null);
+
   const providerHeading = modelPickerProviderHeading(accounts, accountId);
 
   return (
@@ -349,7 +357,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
               aria-controls="ticket-list"
               onChange={(e) => setQuery(e.target.value)}
             />
-            <button type="button" className="ticket-task__refresh" title="Refresh" aria-label="Refresh" onClick={() => load(true)}>
+            <button type="button" className="ticket-task__refresh" title="Refresh" aria-label="Refresh" onClick={refresh}>
               <Icon name="refresh" size={12} />
             </button>
           </label>
@@ -362,61 +370,40 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
             aria-activedescendant={cursor >= 0 && visible[cursor] ? `ticket-row-${cursor}` : undefined}
             className="ticket-task__list"
           >
-            {list.phase === 'loading' &&
-              showSkeleton &&
-              [0, 1, 2, 3].map((i) => (
-                <div key={i} className="ticket-row ticket-row--skeleton" aria-hidden="true">
-                  <span className="ticket-task__bar ticket-task__bar--short" />
-                  <span className="ticket-task__bar" />
-                  <span className="ticket-task__bar ticket-task__bar--mid" />
-                </div>
-              ))}
-            {list.phase === 'error' && (
+            {defs.length === 0 && (
               <div className="ticket-task__notice">
-                <p className="ticket-task__notice-line">{listErrorLine(list.error.code, site, scopeId ? (projectName(scopeId) ?? undefined) : undefined)}</p>
-                <p className="ticket-task__notice-detail">{list.error.message}</p>
+                <p className="ticket-task__notice-line">{noMappingLine(scopeId ? projectName(scopeId) : null)}</p>
                 <div className="ticket-task__notice-actions">
-                  <Button size="sm" onClick={() => load(true)}>
-                    Retry
+                  <Button size="sm" onClick={() => openSettings(null)}>
+                    Edit in Settings
                   </Button>
-                  {list.error.code !== 'JIRA_UNREACHABLE' && <EditInSettings onClose={onClose} />}
                 </div>
               </div>
             )}
-            {list.phase === 'ok' && visible.length === 0 && (
-              <div className="ticket-task__notice">
-                <p className="ticket-task__notice-line">{tickets.length === 0 ? 'No tickets match your query' : 'No ticket matches this filter'}</p>
-                {tickets.length === 0 && (
-                  <div className="ticket-task__notice-actions">
-                    <EditInSettings onClose={onClose} />
-                  </div>
-                )}
-              </div>
-            )}
-            {visible.map((t, i) => (
-              <TicketRow
-                key={t.id}
-                id={`ticket-row-${i}`}
-                ticket={t}
-                meta={ticketMetaLine(t, projectName(t.projectId))}
-                worked={cohorteRowLine(t.key, cohorteRootOf(t.projectId), cohorteRoots) ?? workedLine(t.id, sessions, now)}
-                selected={t.key === selectedKey}
-                cursor={i === cursor}
-                onSelect={() => {
-                  setCursor(i);
-                  fetchDetail(t.key);
-                }}
-              />
-            ))}
+            {list.noMatch && <p className="ticket-task__notice ticket-task__notice-line">No ticket matches this filter.</p>}
+            <TicketPickerSections
+              sections={list.sections}
+              single={defs.length === 1}
+              row={(t, i) => ({
+                id: `ticket-row-${i}`,
+                meta: ticketMetaLine(t, projectName(t.projectId)),
+                worked: cohorteRowLine(t, cohorteRootOf(t.projectId), cohorteRoots, ticketLink) ?? workedLine(t, sessions, now),
+                selected: selected !== null && refUid(t) === refUid(selected),
+                cursor: i === cursor,
+                onSelect: () => {
+                  setCursorUid(refUid(t));
+                  fetchDetail(t);
+                },
+              })}
+              onRetry={retry}
+              onSettings={openSettings}
+            />
           </div>
-          {list.phase === 'ok' && list.data.truncated && (
-            <p className="ticket-task__truncated">
-              {truncatedLine(list.data.tickets.length, list.data.total)}
+          {listed && (
+            <p className="ticket-task__jql truncate" title={listed}>
+              {listed}
             </p>
           )}
-          <p className="ticket-task__jql" title="The query Settings › Jira lists">
-            {settings.jql}
-          </p>
         </div>
 
         <div className="ticket-task__detail-pane">
@@ -431,19 +418,18 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
           {detail?.phase === 'error' && (
             <div className="ticket-task__notice">
               <p className="ticket-task__notice-line">
-                {detail.error.code === 'JIRA_TICKET_NOT_FOUND'
-                  ? `${selectedKey} no longer exists in Jira (or you lost access)`
-                  : detail.error.code === 'JIRA_PROJECT_NOT_MAPPED'
-                    ? `${selectedKey?.split('-')[0]} is not mapped to a project — Settings › Jira`
-                    : site
-                      ? `Couldn't reach ${site}`
-                      : "Couldn't reach Jira"}
+                {selected && detailErrorLine(detail.error, selected, selectedAccount, several)}
               </p>
               <p className="ticket-task__notice-detail">{detail.error.message}</p>
               <div className="ticket-task__notice-actions">
-                {selectedKey && (
-                  <Button size="sm" onClick={() => fetchDetail(selectedKey)}>
+                {selected && (
+                  <Button size="sm" onClick={() => fetchDetail(selected)}>
                     Retry
+                  </Button>
+                )}
+                {detail.error.code === 'JIRA_NOT_CONNECTED' && selectedAccount && (
+                  <Button size="sm" onClick={() => openSettings({ kind: 'reconnect', connectionId: selectedAccount.id })}>
+                    Reconnect
                   </Button>
                 )}
               </div>
@@ -453,7 +439,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
             <div className="ticket-task__detail">
               <div className="ticket-task__detail-head">
                 <TicketKey value={ticket.key} />
-                <span className="ticket-task__detail-meta truncate">{detailMetaLine(ticket, now)}</span>
+                <span className="ticket-task__detail-meta truncate">{detailMetaLine(ticket, now, accountName)}</span>
                 <a className="ticket-task__open" href={ticket.url} target="_blank" rel="noreferrer">
                   Open in Jira <Icon name="external" size={12} />
                 </a>
@@ -538,7 +524,8 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
               {project && !project.rootExists && <p className="ticket-task__error">The project's folder is missing — fix it in Settings › Projects.</p>}
 
               <p className="ticket-task__hint ticket-task__mapping">
-                {mapping?.jiraProjectKey ?? ticket.key.split('-')[0]} is mapped to {project?.name ?? 'a project'} in Settings › Jira. The session is named{' '}
+                {projectKeyOf(ticket.key)}
+                {accountName && ` (${accountName})`} is mapped to {project?.name ?? 'a project'} in Settings › Jira. The session is named{' '}
                 <input
                   className="ticket-task__name"
                   aria-label="Session name"
@@ -558,7 +545,10 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
                       <span className="ticket-task__write-title">
                         Move {ticket.key} to {plan.to}
                       </span>
-                      <span className="ticket-task__write-sub">{plan.note ?? `${plan.from} → ${plan.to}`}</span>
+                      <span className="ticket-task__write-sub">
+                        {plan.note ?? `${plan.from} → ${plan.to}`}
+                        {accountName && ` · posted as ${account?.user?.displayName ?? 'you'} · ${accountName}`}
+                      </span>
                     </div>
                     <Switch
                       on={!plan.disabled && startTicked}
@@ -610,20 +600,5 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initialKey }: Om
         </Button>
       </div>
     </>
-  );
-}
-
-function EditInSettings({ onClose }: { onClose: () => void }): JSX.Element {
-  return (
-    <Button
-      size="sm"
-      variant="ghost"
-      onClick={() => {
-        onClose();
-        requestJiraSettings();
-      }}
-    >
-      Edit in Settings
-    </Button>
   );
 }

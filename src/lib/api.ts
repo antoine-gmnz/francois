@@ -20,18 +20,22 @@ import type {
 } from '../../contract/cohorte-native-v4';
 import type {
   JiraConnection,
+  JiraConnectionId,
   JiraConnectInput,
   JiraEvent,
   JiraHandBackData,
   JiraHandBackInput,
+  JiraKeyInput,
   JiraListData,
   JiraListInput,
   JiraProjectRef,
+  JiraRenameConnectionInput,
   JiraSettings,
   JiraStartData,
   JiraStartInput,
   JiraStatusesData,
   JiraTicketDetail,
+  JiraTicketInput,
   RequestReportInput,
   SetCriterionInput,
   TicketWork,
@@ -832,29 +836,35 @@ export function onCohorteEvent(cb: (e: CohorteEvent) => void): Promise<UnlistenF
 
 // ---------- jira-tickets (francois:jira:*) ----------
 
-export const jiraStatus = () => ipc<Result<JiraConnection>>('jira_status');
+/** Every connection, at once; one still `checking` reports by a `connection` event. */
+export const jiraStatus = () => ipc<Result<JiraConnection[]>>('jira_status');
 /** Re-probe (the connection card's Test). */
-export const jiraTest = () => ipc<Result<JiraConnection>>('jira_test');
+export const jiraTest = (connectionId: JiraConnectionId) => ipc<Result<JiraConnection>>('jira_test', { connectionId });
 /** FR-6b: the one call that carries the API token (frontend → core, once; never echoed). */
 export const jiraConnect = (input: JiraConnectInput) => ipc<Result<JiraConnection>>('jira_connect', { input });
 /** FR-6b: forgets the saved token; mappings and options are kept. */
-export const jiraDisconnect = () => ipc<Result<JiraConnection>>('jira_disconnect');
+export const jiraDisconnect = (connectionId: JiraConnectionId) => ipc<Result<JiraConnection>>('jira_disconnect', { connectionId });
+/** jira-multi-account FR-8: forgets the connection itself. No session is touched. */
+export const jiraRemoveConnection = (connectionId: JiraConnectionId) => ipc<Result<null>>('jira_remove_connection', { connectionId });
+export const jiraRenameConnection = (input: JiraRenameConnectionInput) => ipc<Result<JiraConnection>>('jira_rename_connection', input);
 export const jiraSettings = () => ipc<Result<JiraSettings>>('jira_settings');
 /** Validates, writes jira.json, returns what was saved (FR-7). */
 export const jiraSaveSettings = (settings: JiraSettings) => ipc<Result<JiraSettings>>('jira_save_settings', { settings });
-export const jiraProjects = () => ipc<Result<JiraProjectRef[]>>('jira_projects');
-export const jiraProjectStatuses = () => ipc<Result<JiraStatusesData>>('jira_project_statuses');
+/** The Jira projects one account can see. */
+export const jiraProjects = (connectionId: JiraConnectionId) => ipc<Result<JiraProjectRef[]>>('jira_projects', { connectionId });
+/** The status names of the projects mapped with one account. */
+export const jiraProjectStatuses = (connectionId: JiraConnectionId) => ipc<Result<JiraStatusesData>>('jira_project_statuses', { connectionId });
 export const jiraList = (input: JiraListInput = {}) => ipc<Result<JiraListData>>('jira_list', input);
 /** FR-17: one ticket's detail and the core's brief draft (fetched when a picker row is selected). */
-export const jiraGet = (key: string) => ipc<Result<JiraTicketDetail>>('jira_get', { key });
+export const jiraGet = (input: JiraKeyInput) => ipc<Result<JiraTicketDetail>>('jira_get', input);
 /** FR-18 (JI-4): create the worktree session with `ticket`, send the brief as its first turn, then the start write. */
 export const jiraStart = (input: JiraStartInput) => ipc<Result<JiraStartData>>('jira_start', input);
-/** JI-4: the sessions working one ticket, matched on Jira's issue id, oldest first. */
-export const jiraTicketSessions = (ticketId: string) =>
-  ipc<Result<SessionMeta[]>>('jira_ticket_sessions', { ticketId });
+/** JI-4: the sessions working one ticket (site + issue id), oldest first. */
+export const jiraTicketSessions = (ticket: JiraTicketInput) =>
+  ipc<Result<SessionMeta[]>>('jira_ticket_sessions', ticket);
 
 /** FR-20: the ticket's work record (criteria checks, sessions). */
-export const jiraWork = (ticketId: string) => ipc<Result<TicketWork>>('jira_work', { ticketId });
+export const jiraWork = (ticket: JiraTicketInput) => ipc<Result<TicketWork>>('jira_work', ticket);
 /** FR-26: the only way a criterion is ticked — a user click. */
 export const jiraSetCriterion = (input: SetCriterionInput) => ipc<Result<TicketWork>>('jira_set_criterion', input);
 /** FR-27: ask the session for evidence; its reply arrives as a `report` event. */

@@ -23,6 +23,9 @@ need it. Desktop only, minimum window 720px.
 | 69 | CP4 — accepted in Jira | `349:34495` | `349:35624` |
 | 70 | Settings / Jira — with cohorte | `349:34913` | `349:35867` |
 
+**Several accounts (FRAN-94):** frames 75–79 amend 63–66 and 70 — see
+`specs/design/jira-multi-account.md`.
+
 Light twins sit at x + 6800. 64–65 are schematic outside the new parts: the roster's filter
 chips and footer strip, the panel's Context tab and its Review / Create PR footer are unchanged
 from `01` and omitted there.

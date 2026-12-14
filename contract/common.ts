@@ -28,7 +28,7 @@ export interface AppError {
 
 // The ErrorCode union lives in ./error-code.ts (re-exported here, so imports from common keep working).
 export type { ErrorCode } from './error-code';
-export type { JiraIssueId, JiraKey, TicketRef } from './ticket-ref';
+export type { JiraIssueId, JiraKey, JiraSite, TicketIdentity, TicketRef } from './ticket-ref';
 
 // ---------- sessions ----------
 

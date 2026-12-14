@@ -8,7 +8,6 @@ import type { SessionId, SessionMeta } from '../../../contract/common';
 import type { SessionPanelSectionProps } from '../../app/session-panel/sections';
 import { useCohorteStore, featureStates } from '../../lib/cohorteStore';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
-import { useJiraStore } from '../../lib/jiraStore';
 import { Button } from '../../ui/Button';
 import { SidePanelBody, SidePanelEmpty, SidePanelFooter, SidePanelLabel } from '../../ui/SidePanel';
 import { Tag } from '../../ui/Tag';
@@ -23,7 +22,9 @@ import { isWaitingOnYou, linkedFeature, sessionRoot } from './linkage';
 import { driveCaption, panelWaits } from './panel-model';
 import PhaseSegments from './PhaseSegments';
 import { costLabel } from './settings';
+import { linksSession } from './ticket-link';
 import { useHeldCp4 } from './useHeldCp4';
+import { useTicketLink } from './useTicketLink';
 import WaitingCard from './WaitingCard';
 import './cohorte.css';
 import './cohorte-panel.css';
@@ -42,8 +43,8 @@ export default function CohortePanelSection({ session }: SessionPanelSectionProp
   const root = sessionRoot(session, detections);
   const rootState = useCohorteStore((s) => (root ? s.roots[root] : undefined));
   // jira-cohorte-bridge FR-9b: a host's Cohorte tab shows its ticket's feature (bridge on only).
-  const ticketLink = useJiraStore((s) => (s.settings?.enabled ?? false) && (s.cohorte?.enabled ?? false));
-  const linked = root ? linkedFeature(session, rootState, ticketLink) : null;
+  const ticketLink = useTicketLink();
+  const linked = root ? linkedFeature(session, rootState, linksSession(ticketLink, root, session)) : null;
   const now = useElapsedClock(root !== null, linked?.drive?.running ? 1000 : 30_000);
   if (!root) return <SidePanelEmpty>This session is not in a Cohorte project.</SidePanelEmpty>;
   if (linked) return <LinkedFeature root={root} state={linked} sessionId={session.id} now={now} />;

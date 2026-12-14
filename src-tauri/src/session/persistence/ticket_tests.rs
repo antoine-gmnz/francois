@@ -20,6 +20,7 @@ fn ticket() -> TicketRef {
         url: "https://acme.atlassian.net/browse/ORB-412".into(),
         summary: "OAuth state lost when the callback is retried".into(),
         kind: "Bug".into(),
+        site: Some("acme.atlassian.net".into()),
     }
 }
 
@@ -49,11 +50,46 @@ fn a_ticket_round_trips_through_save_and_load_unchanged() {
             "key": "ORB-412",
             "url": "https://acme.atlassian.net/browse/ORB-412",
             "summary": "OAuth state lost when the callback is retried",
-            "type": "Bug"
+            "type": "Bug",
+            "site": "acme.atlassian.net"
         })
     );
     let again = persisted_session_records(&load(saved.clone()));
     assert_eq!(saved, again);
+}
+
+/// jira-multi-account FR-17: the record as the version before wrote it.
+fn old_record(url: &str) -> Value {
+    let mut rec = base("old");
+    rec["ticket"] = json!({
+        "id": "10042", "key": "ORB-412", "url": url,
+        "summary": "OAuth state lost when the callback is retried", "type": "Bug"
+    });
+    rec
+}
+
+#[test]
+fn an_old_ticket_takes_its_urls_host() {
+    let engine = load(vec![old_record(
+        "https://acme.atlassian.net/browse/ORB-412",
+    )]);
+    engine
+        .with_session("old", |s| assert_eq!(s.ticket, Some(ticket())))
+        .unwrap();
+    let saved = persisted_session_records(&engine);
+    assert_eq!(saved[0]["ticket"]["site"], "acme.atlassian.net");
+}
+
+#[test]
+fn an_unreadable_url_keeps_the_ticket() {
+    for url in ["", "orbit/ORB-412", "http://acme.atlassian.net/x"] {
+        let engine = load(vec![old_record(url)]);
+        let t = engine.with_session("old", |s| s.ticket.clone()).unwrap();
+        let t = t.unwrap();
+        assert_eq!((t.key.as_str(), t.site), ("ORB-412", None), "{url}");
+        let saved = persisted_session_records(&engine);
+        assert_eq!(saved[0]["ticket"], old_record(url)["ticket"]);
+    }
 }
 
 #[test]

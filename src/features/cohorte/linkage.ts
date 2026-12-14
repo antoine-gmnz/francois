@@ -5,10 +5,12 @@
 import type { CohorteDetection, CohorteFeatureState, CohorteWaitingCode } from '../../../contract/cohorte-native-v4';
 import type { SessionMeta } from '../../../contract/common';
 import { findCohorteTicket } from '../../lib/cohorte-jira-link';
+import type { TicketLink } from '../../lib/cohorte-jira-root';
 import { pathKey } from '../../lib/path';
 import type { CohorteRootState } from '../../lib/cohorteStore';
 import { hostActive, hostRosterLine } from './host-line';
 import { askLine } from './waiting-card';
+import { linksSession } from './ticket-link';
 
 /** Blocked on the person: a failure counts (it needs a decision); `elsewhere` does not (someone else holds it). */
 export function isWaitingOnYou(code: CohorteWaitingCode): boolean {
@@ -24,7 +26,8 @@ export function sessionRoot(session: Pick<SessionMeta, 'cwd'>, detections: Reado
 /** FR-21: linked when the session's cwd is the feature's worktree or its branch equals the feature's branch. */
 /**
  * `ticketLink` (jira-cohorte-bridge FR-1/FR-9b): also link a Jira-ticket session through its key —
- * only while the bridge is on (`jiraStore.cohorte.enabled`); off, linkage is cohorte-native-v4's alone.
+ * only while the bridge is on and the root's keys are of the ticket's site (`linksSession`); else
+ * linkage is cohorte-native-v4's alone.
  */
 export function linkedFeature(session: SessionMeta, root: CohorteRootState | undefined, ticketLink = false): CohorteFeatureState | null {
   if (!root) return null;
@@ -73,8 +76,8 @@ export function rosterModel(
   sessions: readonly SessionMeta[],
   detections: Readonly<Record<string, CohorteDetection>>,
   roots: Readonly<Record<string, CohorteRootState>>,
-  /** jira-cohorte-bridge FR-1: the bridge is on — Jira-ticket sessions link through their key. */
-  ticketLink = false,
+  /** jira-cohorte-bridge FR-1: while the bridge is on, which Jira-ticket sessions link through their key. */
+  ticketLink: TicketLink | null = null,
 ): CohorteRosterModel {
   const bySession = new Map<string, CohorteRosterAsk>();
   const driving = new Set<string>();
@@ -83,10 +86,11 @@ export function rosterModel(
   for (const s of sessions) {
     const root = sessionRoot(s, detections);
     if (!root) continue;
-    const f = linkedFeature(s, roots[root], ticketLink);
+    const byTicket = linksSession(ticketLink, root, s);
+    const f = linkedFeature(s, roots[root], byTicket);
     if (!f) continue;
     // FR-9c is about hosts: only a session linked through its Jira ticket follows the feature.
-    const viaTicket = ticketLink && roots[root] ? ticketFeature(s, roots[root]) === f : false;
+    const viaTicket = byTicket && roots[root] ? ticketFeature(s, roots[root]) === f : false;
     if (viaTicket && hostActive(f.feature)) hostLines.set(s.id, hostRosterLine(f));
     if (!isWaitingOnYou(f.waiting.code)) {
       if (viaTicket && f.drive?.running) driving.add(s.id);

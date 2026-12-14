@@ -76,8 +76,9 @@ describe('linked', () => {
       session('a', { startedAt: 1, worktree: { branch: 'feat/ORB-412-x' } as SessionMeta['worktree'] }),
       session('c', { startedAt: 3, status: 'done' }),
       session('other', { ticket: undefined }),
+      session('homonym', { ticket: { ...ORB, site: 'client-b.atlassian.net' } }),
     ];
-    const linked = linkedSessions(all, ORB.id, 'a');
+    const linked = linkedSessions(all, ORB, 'a');
     expect(linked.map((l) => [l.id, l.label])).toEqual([
       ['a', 'this one'],
       ['b', 'running'],

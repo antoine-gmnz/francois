@@ -4,18 +4,22 @@
 // core, and waits on the confirmation strip.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AppError, SessionMeta } from '../../../contract/common';
+import type { AppError, SessionMeta, TicketRef } from '../../../contract/common';
 import type { CohorteFeatureState, CohorteTicket } from '../../../contract/cohorte-native-v4';
-import type { CohorteDraftData } from '../../../contract/jira-cohorte-bridge';
+import type { CohorteDraftData, JiraCohorteTable } from '../../../contract/jira-cohorte-bridge';
 import type { JiraTicketDetail } from '../../../contract/jira-tickets';
 import type { ProjectMeta } from '../../../contract/projects';
 import { cohorteAct, jiraCohorteDraft, jiraCohorteHost } from '../../lib/api';
 import { cohorteTitle, expectedCohorteId, findCohorteTicket } from '../../lib/cohorte-jira-link';
 import { useCohorteStore } from '../../lib/cohorteStore';
+import { optionsOfTicket } from '../../lib/jira-resolve';
 import { useJiraStore } from '../../lib/jiraStore';
 import { startConfirm } from '../cohorte/actions';
 import { detectDir } from '../cohorte/cohorteFeed';
 import { sessionRoot } from '../cohorte/linkage';
+import { linksSession } from '../cohorte/ticket-link';
+import { useTicketLink } from '../cohorte/useTicketLink';
+import { tableOf } from './cohorte-settings';
 import { bridgeOffer, cohorteReading, defaultWorkMode, drivesTicket, fileThroughCohorte, filingView, type BridgeOffer, type FilingResult, type FilingStep, type WorkMode } from './through-cohorte';
 import { ticketRef, type JiraSegmentState } from './ticket-picker';
 
@@ -72,10 +76,10 @@ export function useLinkedCohorte(key: string | null, root: string | null): Linke
 export function useCohorteDrives(session: Pick<SessionMeta, 'cwd' | 'ticket'>): { root: string; linked: LinkedCohorte } | 'reading' | null {
   const jiraOn = useJiraStore((s) => s.settings?.enabled ?? false);
   const bridge = useJiraStore((s) => s.cohorte);
-  const bridgeOn = jiraOn && (bridge?.enabled ?? false);
+  const link = useTicketLink();
   const root = useCohorteStore((s) => sessionRoot(session, s.detections));
   const loaded = useCohorteStore((s) => (root ? s.roots[root]?.loaded : undefined));
-  const linked = useLinkedCohorte(bridgeOn && session.ticket ? session.ticket.key : null, root);
+  const linked = useLinkedCohorte(linksSession(link, root, session) ? (session.ticket?.key ?? null) : null, root);
   if (cohorteReading(jiraOn, bridge, session.ticket?.key ?? null, root, loaded)) return 'reading';
   return root && linked?.active ? { root, linked } : null;
 }
@@ -87,21 +91,35 @@ export function useCohorteDrives(session: Pick<SessionMeta, 'cwd' | 'ticket'>): 
  * abandoned, whose checkpoints would never be passed: the Ticket tab is then jira-tickets' again.
  */
 export function useCohorteLink(session: Pick<SessionMeta, 'cwd' | 'ticket'>): { root: string; linked: LinkedCohorte } | null {
-  const bridgeOn = useJiraStore((s) => (s.settings?.enabled ?? false) && (s.cohorte?.enabled ?? false));
+  const link = useTicketLink();
   const root = useCohorteStore((s) => sessionRoot(session, s.detections));
-  const linked = useLinkedCohorte(bridgeOn && session.ticket ? session.ticket.key : null, root);
+  const linked = useLinkedCohorte(linksSession(link, root, session) ? (session.ticket?.key ?? null) : null, root);
   if (!root || !linked || linked.ticket.status === 'rejected' || linked.state?.feature.phase === 'abandoned') return null;
   return { root, linked };
 }
 
-/** The bridge offer for a project (FR-1), detecting its root on first need. */
-export function useBridgeOffer(segment: JiraSegmentState, project: ProjectMeta | null, key: string | null): BridgeOffer | null {
+/** The stage table a ticket is mirrored with: its own account's (jira-multi-account FR-52). */
+export function useTicketTable(ticket: Pick<TicketRef, 'site' | 'key'>): JiraCohorteTable | null {
+  const { site, key } = ticket;
+  const settings = useJiraStore((s) => s.settings);
+  const connections = useJiraStore((s) => s.connections);
+  const bridge = useJiraStore((s) => s.cohorte);
+  return useMemo(() => bridge && settings && tableOf(bridge, optionsOfTicket(settings, connections, { site, key }).connectionId), [bridge, settings, connections, site, key]);
+}
+
+/**
+ * The bridge offer for a ticket in a project (FR-1), detecting its root on first need. None when the
+ * root cannot say the key is this ticket's (jira-multi-account FR-49): the core would refuse it.
+ */
+export function useBridgeOffer(segment: JiraSegmentState, project: ProjectMeta | null, ticket: Pick<TicketRef, 'site' | 'key'> | null): BridgeOffer | null {
   const bridge = useJiraStore((s) => s.cohorte);
   const detection = useCohorteStore((s) => (project ? s.detections[project.root] : undefined));
   useEffect(() => {
     if (project?.rootExists) void detectDir(project.root);
   }, [project?.root, project?.rootExists]);
-  return key ? bridgeOffer(segment, bridge, detection, key) : null;
+  const link = useTicketLink();
+  const offer = ticket ? bridgeOffer(segment, bridge, detection, ticket.key) : null;
+  return offer && ticket && link?.(offer.root, ticket) ? offer : null;
 }
 
 export type DraftState = { phase: 'idle' } | { phase: 'loading' } | { phase: 'ok'; data: CohorteDraftData } | { phase: 'error'; error: AppError };
@@ -125,7 +143,8 @@ export interface ThroughCohorte {
 
 export function useThroughCohorte(segment: JiraSegmentState, ticket: JiraTicketDetail | null, project: ProjectMeta | null, sessionName: string): ThroughCohorte {
   const key = ticket?.key ?? null;
-  const offer = useBridgeOffer(segment, project, key);
+  const offer = useBridgeOffer(segment, project, ticket);
+  const site = ticket?.site;
   const linkedNow = useLinkedCohorte(offer ? key : null, offer?.root ?? null);
   const bridge = useJiraStore((s) => s.cohorte);
   const [mode, setMode] = useState<WorkMode>('session');
@@ -154,13 +173,13 @@ export function useThroughCohorte(segment: JiraSegmentState, ticket: JiraTicketD
 
   const { filing, linked } = filingView(offer, linkedNow, mode, running);
   useEffect(() => {
-    if (!filing || !key || !offer) {
+    if (!filing || !key || !site || !offer) {
       setDraft({ phase: 'idle' });
       return;
     }
     let live = true;
     setDraft({ phase: 'loading' });
-    void jiraCohorteDraft({ key, root: offer.root })
+    void jiraCohorteDraft({ site, key, root: offer.root })
       .catch((e: unknown) => ({ ok: false as const, error: { code: 'INTERNAL', message: String(e) } as AppError }))
       .then((r) => {
         if (live) setDraft(r.ok ? { phase: 'ok', data: r.data } : { phase: 'error', error: r.error });
@@ -168,7 +187,7 @@ export function useThroughCohorte(segment: JiraSegmentState, ticket: JiraTicketD
     return () => {
       live = false;
     };
-  }, [filing, key, offer?.root]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filing, site, key, offer?.root]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const title = key ? cohorteTitle(key, sessionName) : '';
   const run = async (): Promise<SessionMeta | null> => {

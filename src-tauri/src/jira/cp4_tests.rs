@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::ipc::{AppError, ErrorCode};
-use crate::jira::bridge::{JiraCohorteSettings, StageGroup};
+use crate::jira::bridge::{JiraCohorteSettings, JiraCohorteTable, StageGroup};
 use crate::jira::client::fake::FakeClient;
 use crate::jira::client::{ChangelogEntry, Comment, Issue, Status};
 use crate::jira::{StatusCategory, UserRef};
@@ -11,6 +11,7 @@ use std::collections::HashMap;
 
 const KEY: &str = "ORB-412";
 const ID: &str = "10042";
+const SITE: &str = "acme.atlassian.net";
 const SINCE: i64 = 1_000_000;
 
 fn user(id: &str, name: &str) -> UserRef {
@@ -72,6 +73,8 @@ fn comment(at: i64, by: &UserRef, text: &str) -> Comment {
 
 fn watched() -> Watched {
     Watched {
+        site: SITE.into(),
+        connection_id: "a".into(),
         key: KEY.into(),
         cohorte_id: "orb-412-oauth-state-retry".into(),
         root: "/w/orbit".into(),
@@ -93,8 +96,8 @@ fn fake(current: &str, category: StatusCategory, log: Vec<ChangelogEntry>) -> Fa
 
 /// The saved table maps acceptance to *Acceptance* (the mirror's own move lands there).
 fn bridge() -> JiraCohorteSettings {
-    let mut b = JiraCohorteSettings::default();
-    for s in &mut b.stages {
+    let mut t = JiraCohorteTable::unsaved("a");
+    for s in &mut t.stages {
         s.status = match s.group {
             StageGroup::Backlog => Some("To Do".into()),
             StageGroup::Working => Some("In Progress".into()),
@@ -104,11 +107,46 @@ fn bridge() -> JiraCohorteSettings {
             _ => None,
         };
     }
-    b
+    JiraCohorteSettings {
+        tables: vec![t],
+        ..JiraCohorteSettings::default()
+    }
+}
+
+/// The fake between two passes: nothing else holds it then.
+fn edit(c: &mut Arc<FakeClient>) -> &mut FakeClient {
+    Arc::get_mut(c).expect("no pass is running")
+}
+
+/// One pass over one account's tickets, as the app makes it.
+fn pass(
+    w: &mut Watch,
+    c: &Arc<FakeClient>,
+    list: &[Watched],
+    bridge: &JiraCohorteSettings,
+    now: i64,
+    hidden: bool,
+) -> Vec<Cp4State> {
+    let acceptance = bridge.table("a");
+    let line = Line {
+        connection_id: "a".into(),
+        token_saved_at: None,
+        client: Arc::new(c.clone()),
+        acceptance: acceptance
+            .status_for(StageGroup::Acceptance)
+            .map(str::to_string),
+        watched: list.to_vec(),
+    };
+    super::pass(w, &[line], watch_on(true, bridge), now, hidden)
 }
 
 fn read(c: &FakeClient) -> Cp4State {
-    poll(c, &watched(), bridge().status_for(StageGroup::Acceptance)).unwrap()
+    poll(
+        c,
+        &watched(),
+        bridge().table("a").status_for(StageGroup::Acceptance),
+    )
+    .unwrap()
 }
 
 // ---------- derive: who moved it, to what ----------
@@ -258,7 +296,11 @@ fn a_ticket_without_a_reporter_never_yields_a_proposal() {
 
 // ---------- the watch: once per change, only in acceptance ----------
 
-fn done_by_lea() -> FakeClient {
+fn done_by_lea() -> Arc<FakeClient> {
+    Arc::new(done())
+}
+
+fn done() -> FakeClient {
     fake(
         "Done",
         StatusCategory::Done,
@@ -266,7 +308,7 @@ fn done_by_lea() -> FakeClient {
     )
 }
 
-fn run(w: &mut Watch, c: &FakeClient, list: &[Watched], now: i64) -> Vec<Cp4State> {
+fn run(w: &mut Watch, c: &Arc<FakeClient>, list: &[Watched], now: i64) -> Vec<Cp4State> {
     pass(w, c, list, &bridge(), now, false)
 }
 
@@ -294,7 +336,8 @@ fn a_new_reporter_comment_on_the_same_move_updates_the_proposal() {
     let mut c = done_by_lea();
     let mut w = Watch::default();
     assert_eq!(run(&mut w, &c, &[watched()], 0).len(), 1);
-    c.comments
+    edit(&mut c)
+        .comments
         .insert(ID.into(), vec![comment(SINCE + 60, &lea(), "Merci !")]);
     let out = run(&mut w, &c, &[watched()], POLL_MS);
     assert_eq!(out.len(), 1);
@@ -305,7 +348,7 @@ fn a_new_reporter_comment_on_the_same_move_updates_the_proposal() {
 
 #[test]
 fn nothing_to_say_on_the_first_reading_emits_nothing() {
-    let c = fake("Acceptance", StatusCategory::InProgress, vec![]);
+    let c = Arc::new(fake("Acceptance", StatusCategory::InProgress, vec![]));
     let mut w = Watch::default();
     assert!(run(&mut w, &c, &[watched()], 0).is_empty());
     assert!(w.states().is_empty());
@@ -376,12 +419,12 @@ fn an_unreachable_jira_backs_off_doubling_to_ten_minutes_and_keeps_the_proposal(
     let mut c = done_by_lea();
     let mut w = Watch::default();
     assert_eq!(run(&mut w, &c, &[watched()], 0).len(), 1);
-    c.issue_error = Some(AppError::new(ErrorCode::JiraUnreachable, "down"));
+    edit(&mut c).issue_error = Some(AppError::new(ErrorCode::JiraUnreachable, "down"));
     let mut now = POLL_MS;
     let mut gaps = Vec::new();
     for _ in 0..6 {
         assert!(run(&mut w, &c, &[watched()], now).is_empty());
-        let next = w.next_due(KEY).unwrap();
+        let next = w.next_due(SITE, KEY).unwrap();
         gaps.push(next - now);
         now = next;
     }
@@ -390,9 +433,9 @@ fn an_unreachable_jira_backs_off_doubling_to_ten_minutes_and_keeps_the_proposal(
         vec![120_000, 240_000, 480_000, 600_000, 600_000, 600_000]
     );
     assert_eq!(w.states().len(), 1, "a failure is not a withdrawal");
-    c.issue_error = None;
+    edit(&mut c).issue_error = None;
     assert!(run(&mut w, &c, &[watched()], now).is_empty());
-    assert_eq!(w.next_due(KEY), Some(now + POLL_MS));
+    assert_eq!(w.next_due(SITE, KEY), Some(now + POLL_MS));
 }
 
 #[test]
@@ -400,7 +443,7 @@ fn a_deleted_ticket_stops_the_watch_for_it() {
     let mut c = done_by_lea();
     let mut w = Watch::default();
     assert_eq!(run(&mut w, &c, &[watched()], 0).len(), 1);
-    c.issues.clear(); // JIRA_TICKET_NOT_FOUND
+    edit(&mut c).issues.clear(); // JIRA_TICKET_NOT_FOUND
     let out = run(&mut w, &c, &[watched()], POLL_MS);
     assert_eq!(out.len(), 1);
     assert!(out[0].proposal.is_none());
@@ -416,7 +459,7 @@ fn a_deleted_ticket_stops_the_watch_for_it() {
 #[test]
 fn the_event_and_the_state_match_the_contract() {
     let c = {
-        let mut c = done_by_lea();
+        let mut c = done();
         c.comments
             .insert(ID.into(), vec![comment(SINCE + 49, &lea(), "Works")]);
         c
@@ -424,21 +467,21 @@ fn the_event_and_the_state_match_the_contract() {
     let s = read(&c);
     let v = serde_json::to_value(crate::jira::JiraEvent::Cp4Proposal {
         proposal: s.proposal.clone(),
-        ticket_id: ID.into(),
+        ticket: crate::jira::TicketIdentity::new(Some(SITE), ID),
         key: KEY.into(),
         other_move: None,
     })
     .unwrap();
     assert_eq!(
         v,
-        json!({"type":"cp4.proposal","ticketId":ID,"key":KEY,"proposal":{
-            "ticketId":ID,"key":KEY,"cohorteId":"orb-412-oauth-state-retry","root":"/w/orbit",
+        json!({"type":"cp4.proposal","site":SITE,"ticketId":ID,"key":KEY,"proposal":{
+            "site":SITE,"ticketId":ID,"key":KEY,"cohorteId":"orb-412-oauth-state-retry","root":"/w/orbit",
             "verdict":"ok","movedTo":"Done","by":{"accountId":"acc-lea","displayName":"Léa M."},
             "at":SINCE + 50,"comment":{"body":"Works","at":SINCE + 49}}})
     );
     let withdrawn = serde_json::to_value(crate::jira::JiraEvent::Cp4Proposal {
         proposal: None,
-        ticket_id: ID.into(),
+        ticket: crate::jira::TicketIdentity::new(Some(SITE), ID),
         key: KEY.into(),
         other_move: Some(Cp4OtherMove {
             moved_to: "Done".into(),
@@ -451,6 +494,7 @@ fn the_event_and_the_state_match_the_contract() {
     assert_eq!(withdrawn["otherMove"]["movedTo"], "Done");
     let state = serde_json::to_value(&s).unwrap();
     assert_eq!(state["ticketId"], ID);
+    assert_eq!(state["site"], SITE);
     assert_eq!(state["key"], KEY);
     assert!(state.get("otherMove").is_none());
     assert_eq!(
@@ -495,7 +539,12 @@ fn only_linked_tickets_in_acceptance_are_watched_from_when_acceptance_began() {
         // a project that is not mapped is never tested
         ticket("abc-1-y", "ABC-1 Y", "acceptance", Value::Null),
     ]);
-    let got = watched_in(&v, &["ORB".to_string()]);
+    let orb = RootMapping {
+        project: "ORB".into(),
+        site: SITE.into(),
+        connection_id: "a".into(),
+    };
+    let got = watched_in(&v, &[orb]);
     let keys: Vec<(&str, i64)> = got.iter().map(|w| (w.key.as_str(), w.since)).collect();
     let at = |s: &str| crate::jira::json::parse_time(s).unwrap();
     assert_eq!(
@@ -507,5 +556,153 @@ fn only_linked_tickets_in_acceptance_are_watched_from_when_acceptance_began() {
     );
     assert_eq!(got[0].cohorte_id, "orb-412-oauth-state-retry");
     assert_eq!(got[0].root, "/w/orbit");
+    assert_eq!(
+        (got[0].site.as_str(), got[0].connection_id.as_str()),
+        (SITE, "a")
+    );
     assert!(watched_in(&v, &[]).is_empty());
+}
+
+// ---------- several accounts (jira-multi-account FR-50, FR-51) ----------
+
+const OTHER: &str = "client-b.atlassian.net";
+
+/// Two sites, one `ORB-412` each, both in acceptance: A's was accepted, B's was reopened — and
+/// each account reads its own.
+#[test]
+fn cp4_is_kept_per_site() {
+    let reopened = vec![moved(SINCE + 50, "Acceptance", "To Do", Some(lea()))];
+    let (mut a, mut b) = (
+        done_by_lea(),
+        Arc::new(fake("To Do", StatusCategory::Todo, reopened)),
+    );
+    let of = |id: &str, site: &str, c: &Arc<FakeClient>, keys: &[&str]| Line {
+        connection_id: id.into(),
+        token_saved_at: None,
+        client: Arc::new(c.clone()),
+        acceptance: Some("Acceptance".into()),
+        watched: keys
+            .iter()
+            .map(|k| Watched {
+                site: site.into(),
+                connection_id: id.into(),
+                key: (*k).into(),
+                ..watched()
+            })
+            .collect(),
+    };
+    let both = |a: &Arc<FakeClient>, b: &Arc<FakeClient>| {
+        vec![
+            of("a", SITE, a, &[KEY, "ORB-413"]),
+            of("b", OTHER, b, &[KEY]),
+        ]
+    };
+    let mut w = Watch::default();
+    let out = super::pass(&mut w, &both(&a, &b), true, 0, false);
+    let said: Vec<(&str, Verdict)> = out
+        .iter()
+        .map(|s| (s.site.as_str(), s.proposal.as_ref().unwrap().verdict))
+        .collect();
+    assert_eq!(said, vec![(SITE, Verdict::Ok), (OTHER, Verdict::NotQuite)]);
+    assert_eq!(w.states().len(), 2);
+
+    // A stops answering: one request for its two tickets, and B is read on time.
+    edit(&mut a).issues.insert(
+        "ORB-413".into(),
+        issue("Acceptance", StatusCategory::InProgress),
+    );
+    edit(&mut a).issue_error = Some(AppError::new(ErrorCode::JiraUnreachable, "down"));
+    let (calls_a, calls_b) = (a.calls().len(), b.calls().len());
+    for i in 1..=2 {
+        assert!(super::pass(&mut w, &both(&a, &b), true, POLL_MS * i, false).is_empty());
+    }
+    assert_eq!(a.calls().len(), calls_a + 1);
+    assert_eq!(b.calls().len(), calls_b + 6);
+    assert_eq!(w.next_due(SITE, KEY), Some(POLL_MS * 3));
+    assert_eq!(w.next_due(OTHER, KEY), Some(POLL_MS * 3));
+    assert_eq!(w.states().len(), 2, "a failure is not a withdrawal");
+
+    // B's account is removed: its proposal goes, A's stays.
+    edit(&mut b).issues.clear();
+    let only_a = vec![of("a", SITE, &a, &[KEY])];
+    let out = super::pass(&mut w, &only_a, true, POLL_MS * 2, false);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].site, OTHER);
+    assert!(out[0].proposal.is_none());
+    assert_eq!(w.states().len(), 1);
+}
+
+/// FR-37's account menu: the row moves to the other account of the same site. What the first one
+/// could not read says nothing about the second.
+#[test]
+fn a_ticket_one_account_could_not_read_is_read_by_the_next_one() {
+    let line = |id: &str, c: &Arc<FakeClient>| Line {
+        connection_id: id.into(),
+        token_saved_at: None,
+        client: Arc::new(c.clone()),
+        acceptance: Some("Acceptance".into()),
+        watched: vec![Watched {
+            connection_id: id.into(),
+            ..watched()
+        }],
+    };
+    let mut blind = done_by_lea();
+    edit(&mut blind).issues.clear(); // JIRA_TICKET_NOT_FOUND: no access to it
+    let sees = done_by_lea();
+    let mut w = Watch::default();
+    assert!(super::pass(&mut w, &[line("a", &blind)], true, 0, false).is_empty());
+    assert_eq!(w.next_due(SITE, KEY), None);
+    let out = super::pass(&mut w, &[line("a2", &sees)], true, 5_000, false);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].proposal.as_ref().unwrap().verdict, Verdict::Ok);
+}
+
+/// Jira answers `500` for one ticket: it alone is asked less and less, the next one on time.
+#[test]
+fn a_ticket_jira_fails_on_does_not_hold_the_others_of_its_account() {
+    let mut a = done_by_lea();
+    let other = a.issues[KEY].clone();
+    edit(&mut a).issues.insert("ORB-413".into(), other);
+    let broken = serde_json::json!({ "status": 500 });
+    edit(&mut a).issue_errors.insert(
+        KEY.into(),
+        AppError::with_detail(ErrorCode::JiraUnreachable, "HTTP 500", broken),
+    );
+    let next = Watched {
+        key: "ORB-413".into(),
+        ..watched()
+    };
+    let list = [watched(), next];
+    let mut w = Watch::default();
+    let out = run(&mut w, &a, &list, 0);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].key, "ORB-413");
+    assert_eq!(w.next_due(SITE, KEY), Some(2 * POLL_MS));
+    assert_eq!(w.next_due(SITE, "ORB-413"), Some(POLL_MS));
+    run(&mut w, &a, &list, 2 * POLL_MS);
+    assert_eq!(w.next_due(SITE, KEY), Some(6 * POLL_MS));
+    edit(&mut a).issue_errors.clear();
+    assert_eq!(run(&mut w, &a, &list, 6 * POLL_MS).len(), 1);
+}
+
+/// §7: *Replace token* resumes everything, at once.
+#[test]
+fn a_new_token_ends_the_wait_of_its_account() {
+    let mut a = done_by_lea();
+    edit(&mut a).issue_error = Some(AppError::new(ErrorCode::JiraNotConnected, "refused"));
+    let line = |c: &Arc<FakeClient>, token_saved_at| Line {
+        connection_id: "a".into(),
+        token_saved_at: Some(token_saved_at),
+        client: Arc::new(c.clone()),
+        acceptance: Some("Acceptance".into()),
+        watched: vec![watched()],
+    };
+    let mut w = Watch::default();
+    assert!(super::pass(&mut w, &[line(&a, 1)], true, 0, false).is_empty());
+    edit(&mut a).issue_error = None;
+    assert!(super::pass(&mut w, &[line(&a, 1)], true, 5_000, false).is_empty());
+    assert_eq!(
+        super::pass(&mut w, &[line(&a, 2)], true, 10_000, false).len(),
+        1
+    );
 }

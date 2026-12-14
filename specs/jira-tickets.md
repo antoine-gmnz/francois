@@ -27,6 +27,15 @@ design_files:
 > FRAN-29 L8, 2026-12-10 — §10.0): `RestClient` is the only implementation; the first build
 > shipped `acli`, which cannot list transitions or log work, and is removed. Decisions 2–4 of the
 > epic are settled in §10.
+>
+> **Amended 2026-12-13 (FRAN-93, `jira-multi-account`, *MA*)**: several Jira accounts at once. The text below
+> describes one account. Where the two differ, MA wins, from the MJ-n ticket that builds each part on:
+> FR-3b, FR-4, FR-5 → MA FR-1 to FR-10 (a registry; a token, probe and gates per connection) · FR-7, FR-8 → MA
+> FR-20, FR-22, FR-27, FR-28 (a mapping names its connection; file shape) · FR-9 → MA FR-21 (a query per
+> mapping, this one as the default) · FR-11, FR-12 → MA FR-22, FR-23 (statuses and criteria source per
+> connection) · FR-16 → MA FR-29 to FR-34 (one query per mapping, answers in groups) · FR-17 → MA FR-15, FR-46
+> (site + key) · FR-20 → MA FR-16, FR-18 (a record per site + id). What follows from these for the pages, the
+> roster and the writes: MA §12. `TicketRef` gains `site` (MA FR-14).
 
 ## 1. Summary
 

@@ -10,7 +10,7 @@
 //!
 //! The steps are supplied by `session::commands::ticket`, so this module never names `session`.
 
-use super::{is_issue_key, project_of, JiraSettings, JiraWriteResult, TicketRef};
+use super::{is_issue_key, project_of, ConnectionSettings, JiraWriteResult, TicketRef};
 use crate::ipc::{AppError, ErrorCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -62,7 +62,10 @@ fn field(name: &str, message: &str) -> AppError {
 
 /// FR-18's checks, in field order. The branch rule is `git check-ref-format --branch` plus no
 /// leading `-` (FR-15, session-worktree FR-3), checked without spawning git.
-pub fn validate(input: JiraStartInput, settings: &JiraSettings) -> Result<StartPlan, AppError> {
+pub fn validate(
+    input: JiraStartInput,
+    settings: &ConnectionSettings,
+) -> Result<StartPlan, AppError> {
     if !settings.enabled {
         return Err(super::tickets::not_enabled());
     }
@@ -76,6 +79,12 @@ pub fn validate(input: JiraStartInput, settings: &JiraSettings) -> Result<StartP
     if !is_issue_key(&t.key) {
         return Err(field("ticket.key", "Not a Jira issue key."));
     }
+    if t.site.as_deref().is_none_or(|s| s.trim().is_empty()) {
+        return Err(field(
+            "ticket.site",
+            "The Jira site of this ticket is unknown.",
+        ));
+    }
     for (name, value) in [
         ("ticket.url", &t.url),
         ("ticket.summary", &t.summary),
@@ -85,13 +94,9 @@ pub fn validate(input: JiraStartInput, settings: &JiraSettings) -> Result<StartP
             return Err(field(name, "This ticket field is empty."));
         }
     }
-    let mapping = settings.project_for(project_of(&t.key)).ok_or_else(|| {
-        AppError::with_detail(
-            ErrorCode::JiraProjectNotMapped,
-            "This Jira project is not mapped in Settings › Jira.",
-            json!({ "projectKey": project_of(&t.key) }),
-        )
-    })?;
+    let mapping = settings
+        .project_for(project_of(&t.key))
+        .ok_or_else(|| super::route::not_mapped(t.site.as_deref(), project_of(&t.key)))?;
     if input.brief.trim().is_empty() {
         return Err(field("brief", "The brief is empty."));
     }
@@ -160,6 +165,7 @@ mod tests {
             url: "https://acme.atlassian.net/browse/ORB-412".into(),
             summary: "OAuth state lost when the callback is retried".into(),
             kind: "Bug".into(),
+            site: Some("acme.atlassian.net".into()),
         }
     }
 
@@ -174,21 +180,22 @@ mod tests {
         }
     }
 
-    fn settings() -> JiraSettings {
-        JiraSettings {
+    fn settings() -> ConnectionSettings {
+        ConnectionSettings {
             mappings: vec![
                 JiraProjectMapping {
                     jira_project_key: "ORB".into(),
                     project_id: "p-orbit".into(),
                     base_branch: Some("develop".into()),
+                    ..JiraProjectMapping::default()
                 },
                 JiraProjectMapping {
                     jira_project_key: "A_1".into(),
                     project_id: "p-a1".into(),
-                    base_branch: None,
+                    ..JiraProjectMapping::default()
                 },
             ],
-            ..JiraSettings::default()
+            ..ConnectionSettings::default()
         }
     }
 
@@ -227,6 +234,8 @@ mod tests {
         let cases: Vec<(&str, Box<dyn Fn(&mut JiraStartInput)>)> = vec![
             ("ticket.id", Box::new(|i| i.ticket.id = "ORB-412".into())),
             ("ticket.key", Box::new(|i| i.ticket.key = "orb-412".into())),
+            ("ticket.site", Box::new(|i| i.ticket.site = None)),
+            ("ticket.site", Box::new(|i| i.ticket.site = Some("".into()))),
             (
                 "ticket.summary",
                 Box::new(|i| i.ticket.summary = " ".into()),
@@ -261,7 +270,7 @@ mod tests {
         let e = validate(i, &settings()).unwrap_err();
         assert_eq!(e.code, ErrorCode::JiraProjectNotMapped);
         assert_eq!(e.detail.unwrap()["projectKey"], "INF");
-        let off = JiraSettings {
+        let off = ConnectionSettings {
             enabled: false,
             ..settings()
         };

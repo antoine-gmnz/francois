@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { SessionMeta, SessionStatus, TicketRef } from '../../../contract/common';
+import { refUid } from '../../lib/ticket-uid';
 import { placeOrchestratorChildren } from './orchestrator-placement';
 import { flattenStateGroups, groupSessionsByState } from './state-groups';
 import { placeTicketSessions, ticketLeads } from './ticket-placement';
@@ -26,8 +27,8 @@ function session(id: string, over: Partial<SessionMeta> = {}): SessionMeta {
   } as SessionMeta;
 }
 
-const ORB: TicketRef = { id: '10042', key: 'ORB-412', url: 'u', summary: 'OAuth state lost', type: 'Bug' };
-const ORB2: TicketRef = { id: '10050', key: 'ORB-398', url: 'u', summary: 'Honour retry', type: 'Story' };
+const ORB: TicketRef = { id: '10042', key: 'ORB-412', url: 'u', summary: 'OAuth state lost', type: 'Bug', site: 'acme.atlassian.net' };
+const ORB2: TicketRef = { id: '10050', key: 'ORB-398', url: 'u', summary: 'Honour retry', type: 'Story', site: 'acme.atlassian.net' };
 const on = (id: string, ticket: TicketRef, status: SessionStatus, startedAt: number) => session(id, { ticket, status, startedAt });
 
 function place(sessions: SessionMeta[]) {
@@ -43,12 +44,28 @@ describe('ticketLeads', () => {
       on('older', ORB, 'idle', 3),
       on('only-done', ORB2, 'done', 9),
     ]);
-    expect(leads.get(ORB.id)).toBe('older');
-    expect(leads.get(ORB2.id)).toBe('only-done');
+    expect(leads.get(refUid(ORB))).toBe('older');
+    expect(leads.get(refUid(ORB2))).toBe('only-done');
   });
 });
 
 describe('placeTicketSessions', () => {
+  it('never nests two tickets with the same id and key of two sites (jira-multi-account FR-19)', () => {
+    const B: TicketRef = { ...ORB, site: 'client-b.atlassian.net' };
+    const old: TicketRef = { ...ORB, site: undefined };
+    const sessions = [
+      on('a', ORB, 'running', 1),
+      on('b', B, 'running', 2),
+      on('siteless', old, 'running', 3),
+      on('b2', B, 'running', 4),
+      on('a2', ORB, 'running', 5),
+    ];
+    expect(ticketLeads(sessions).size).toBe(3);
+    const { nodes, placement } = place(sessions);
+    expect(flattenStateGroups(nodes).map((s) => s.id)).toEqual(['a', 'a2', 'b', 'b2', 'siteless']);
+    expect([...placement.nested]).toEqual(['a2', 'b2']);
+  });
+
   it('nests a second session on the same ticket right under the lead, in the same band', () => {
     const sessions = [
       on('lead', ORB, 'running', 1),

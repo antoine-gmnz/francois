@@ -70,6 +70,13 @@ pub trait Http: Send + Sync {
     fn send(&self, req: &HttpRequest) -> Result<HttpResponse, TransportFailure>;
 }
 
+/// The connections share one HTTP layer; each still has its own client (jira-multi-account FR-5).
+impl<T: Http + ?Sized> Http for Arc<T> {
+    fn send(&self, req: &HttpRequest) -> Result<HttpResponse, TransportFailure> {
+        (**self).send(req)
+    }
+}
+
 pub struct UreqHttp {
     agent: ureq::Agent,
 }
@@ -337,7 +344,7 @@ impl RestClient {
     /// `jira_connect`'s probe: the candidate credentials, before anything is saved (FR-3b).
     pub fn probe_with(http: &dyn Http, creds: Credentials) -> Result<Whoami, AppError> {
         let slot = CredentialSlot::default();
-        slot.set(Some(creds), None);
+        slot.set(Some(creds));
         RestClientRef { http, creds: &slot }.whoami()
     }
 

@@ -2,23 +2,23 @@
 //!
 //!  * **Settings** (FR-21–FR-23): the model and its save are `bridge_settings` (JI-12),
 //!    re-exported here.
-//!  * **FR-1's gate** + **the "driven by cohorte" query** (FR-10), [`driven_by_cohorte`]: the one
-//!    question JI-10 (mirror), JI-11 (checkpoints, CP4) and the write gates ask. It reads the
-//!    cohorte caches only ([`crate::cohorte::view_for_dir`]) — never spawns, never calls Jira.
+//!  * **One key in one root** (FR-3, FR-10), [`link_in`] / [`drive_in`]: the cohorte ticket that
+//!    carries it, and whether it drives it. Which root a ticket is of, and FR-1's gate, are
+//!    `roots`' (jira-multi-account FR-49). Nothing spawns, nothing calls Jira.
 //!  * **The draft** (FR-8), [`draft`]: a Jira ticket → cohorte's relayed `ticket create`.
 //!
 //! The link itself is `link.rs` (pure). Nothing here writes a file or logs ticket text.
 
 use super::client::Issue;
 use super::link::{self, Candidate, Found};
-use super::{project_of, CriteriaSource, JiraSettings};
+use super::{project_of, ConnectionSettings, CriteriaSource};
 use crate::ipc::{AppError, ErrorCode};
 use serde::{Deserialize, Serialize};
 
 // The settings model, its validation, its save and the per-concern accessors live in
 // `bridge_settings` (JI-12); re-exported here so `bridge::StageGroup` etc. stay the stable paths.
 pub use super::bridge_settings::{
-    load_cohorte_settings, JiraCohorteSettings, StageGroup, StageMapping,
+    load_cohorte_settings, JiraCohorteSettings, JiraCohorteTable, StageGroup, StageMapping,
 };
 
 // ---------- FR-1 + FR-10: is this ticket driven by cohorte ----------
@@ -80,47 +80,6 @@ pub fn reading() -> AppError {
         ErrorCode::JiraCohorteReading,
         "Reading cohorte's tickets for this project — try again in a moment.",
     )
-}
-
-/// FR-1 without the connection (a disconnected Jira takes no write anyway): the bridge is on,
-/// the key's project is mapped, and the mapped project's root has cohorte `detected`.
-pub fn bridge_root(
-    settings: &JiraSettings,
-    bridge: &JiraCohorteSettings,
-    key: &str,
-    root_of_project: impl Fn(&str) -> Option<String>,
-    view_of: impl Fn(&str) -> Option<crate::cohorte::RootView>,
-) -> Option<crate::cohorte::RootView> {
-    if !settings.enabled || !bridge.enabled {
-        return None;
-    }
-    let mapping = settings.project_for(project_of(key.trim()))?;
-    view_of(&root_of_project(&mapping.project_id)?)
-}
-
-/// **The "driven by cohorte" query** (FR-10) — stable seam for JI-10/JI-11: the key's active
-/// cohorte link when FR-1 holds, `Ok(None)` when it does not (and `jira-tickets` behaves
-/// unchanged), `JIRA_COHORTE_READING` while FR-1 holds but the root is not read yet.
-pub fn driven_by_cohorte(
-    app: &tauri::AppHandle,
-    settings: &JiraSettings,
-    key: &str,
-) -> Result<Option<KeyLink>, AppError> {
-    use tauri::Manager;
-    let bridge = super::commands::cohorte_settings(app);
-    let Some(state) = app.try_state::<crate::cohorte::CohorteState>() else {
-        return Ok(None);
-    };
-    match bridge_root(
-        settings,
-        &bridge,
-        key,
-        |id| crate::project::name_and_root(app, id).ok().map(|(_, r)| r),
-        |dir| crate::cohorte::view_for_dir(&state, dir),
-    ) {
-        Some(view) => drive_in(key, &view),
-        None => Ok(None),
-    }
 }
 
 // ---------- FR-8: the draft ----------
@@ -291,12 +250,14 @@ fn field(name: &str, message: &str) -> AppError {
     )
 }
 
-/// FR-9b's checks, in order: the short name (1..60), the ticket key, the mapping, the id (FR-3:
+/// FR-9b's checks, in order: the short name (1..60), the ticket key and its site, the mapping, the id (FR-3:
 /// it must carry the key's prefix — and, when cohorte's kept documents already list it, its title
 /// must carry the key too), the root (the mapped project's detected cohorte root).
+/// `view` is that root's, read from the cohorte caches only; `None` while Jira or the bridge is
+/// off, so that a host is never created whose band and Cohorte tab would not link (review N5).
 pub fn validate_host(
     input: CohorteHostInput,
-    settings: &JiraSettings,
+    settings: &ConnectionSettings,
     view: Option<&crate::cohorte::RootView>,
 ) -> Result<HostPlan, AppError> {
     let session_name = input.session_name.trim().to_string();
@@ -311,13 +272,20 @@ pub fn validate_host(
     if !super::is_issue_key(key) || input.ticket.id.trim().is_empty() {
         return Err(field("ticket", "That is not a Jira ticket."));
     }
-    let mapping = settings.project_for(project_of(key)).ok_or_else(|| {
-        AppError::with_detail(
-            ErrorCode::JiraProjectNotMapped,
-            "This Jira project is not mapped in Settings › Jira.",
-            serde_json::json!({ "projectKey": project_of(key) }),
-        )
-    })?;
+    if input
+        .ticket
+        .site
+        .as_deref()
+        .is_none_or(|s| s.trim().is_empty())
+    {
+        return Err(field(
+            "ticket.site",
+            "The Jira site of this ticket is unknown.",
+        ));
+    }
+    let mapping = settings
+        .project_for(project_of(key))
+        .ok_or_else(|| super::route::not_mapped(input.ticket.site.as_deref(), project_of(key)))?;
     let id = input.cohorte_id.trim();
     crate::cohorte::check_ticket_id(id)
         .map_err(|_| field("cohorteId", "That is not a cohorte ticket id."))?;
@@ -341,31 +309,6 @@ pub fn validate_host(
         session_name,
         cohorte_id: id.to_string(),
     })
-}
-
-/// [`validate_host`] with the mapped project's cohorte view read from the app (the cohorte caches
-/// only). The session side calls this, so `session` names `jira`, never `cohorte` (no cycle:
-/// `cohorte` already names `session`).
-pub fn validate_host_in_app(
-    app: &tauri::AppHandle,
-    input: CohorteHostInput,
-    settings: &JiraSettings,
-) -> Result<HostPlan, AppError> {
-    use tauri::Manager;
-    // FR-1: through `bridge_root`, so a host is never created while Jira or the bridge is off —
-    // its band and Cohorte tab would not link (review N5).
-    let view = app
-        .try_state::<crate::cohorte::CohorteState>()
-        .and_then(|state| {
-            bridge_root(
-                settings,
-                &super::commands::cohorte_settings(app),
-                input.ticket.key.trim(),
-                |id| crate::project::name_and_root(app, id).ok().map(|(_, r)| r),
-                |dir| crate::cohorte::view_for_dir(&state, dir),
-            )
-        });
-    validate_host(input, settings, view.as_ref())
 }
 
 #[cfg(test)]
@@ -503,37 +446,15 @@ mod tests {
         }
     }
 
-    fn settings() -> JiraSettings {
-        JiraSettings {
+    fn settings() -> ConnectionSettings {
+        ConnectionSettings {
             mappings: vec![JiraProjectMapping {
                 jira_project_key: "ORB".into(),
                 project_id: "p-orbit".into(),
-                base_branch: None,
+                ..JiraProjectMapping::default()
             }],
-            ..JiraSettings::default()
+            ..ConnectionSettings::default()
         }
-    }
-
-    /// FR-1: every condition gates the bridge; when it holds, the view of the mapped project's
-    /// root is what the link reads.
-    #[test]
-    fn the_bridge_needs_jira_on_a_mapping_the_switch_and_a_detected_root() {
-        let roots = |id: &str| (id == "p-orbit").then(|| "/orbit".to_string());
-        let detected = |dir: &str| (dir == "/orbit").then(|| view(vec![], &[]));
-        let on = JiraCohorteSettings::default();
-        assert!(bridge_root(&settings(), &on, "ORB-412", roots, detected).is_some());
-        assert!(bridge_root(&settings(), &on, "DOC-7", roots, detected).is_none());
-        assert!(bridge_root(&settings(), &on, "ORB-412", roots, |_| None).is_none());
-        let off = JiraCohorteSettings {
-            enabled: false,
-            ..on.clone()
-        };
-        assert!(bridge_root(&settings(), &off, "ORB-412", roots, detected).is_none());
-        let jira_off = JiraSettings {
-            enabled: false,
-            ..settings()
-        };
-        assert!(bridge_root(&jira_off, &on, "ORB-412", roots, detected).is_none());
     }
 
     /// FR-10: active while neither done nor rejected and the feature is not abandoned.
@@ -589,6 +510,7 @@ mod tests {
                 url: "https://acme.atlassian.net/browse/ORB-412".into(),
                 summary: "OAuth state lost".into(),
                 kind: "Bug".into(),
+                site: Some("acme.atlassian.net".into()),
             },
             root: "/orbit/".into(),
             cohorte_id: "orb-412-oauth-state-retry-2".into(),
@@ -652,6 +574,12 @@ mod tests {
         assert_eq!(
             field_of(validate_host(i, &settings(), Some(&v)).unwrap_err()),
             "sessionName"
+        );
+        let mut i = host_input();
+        i.ticket.site = None;
+        assert_eq!(
+            field_of(validate_host(i, &settings(), Some(&v)).unwrap_err()),
+            "ticket.site"
         );
         let mut i = host_input();
         i.root = "/elsewhere".into();

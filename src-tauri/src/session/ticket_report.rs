@@ -14,7 +14,7 @@ use tauri::{AppHandle, Manager};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PendingReport {
-    pub ticket_id: String,
+    pub ticket: crate::jira::TicketIdentity,
     /// The block id the report turn's user message was sent with.
     pub block_id: String,
     /// FR-37: the turn also asked for the hand-back draft.
@@ -92,7 +92,7 @@ pub(crate) fn on_progress(app: &AppHandle, session_id: &str) {
     }
     crate::jira::report_arrived(
         app,
-        &request.ticket_id,
+        &request.ticket,
         session_id,
         text.as_deref(),
         request.hand_back,
@@ -167,7 +167,7 @@ mod tests {
         park(
             "s-report-test",
             PendingReport {
-                ticket_id: "1".into(),
+                ticket: crate::jira::TicketIdentity::new(None, "1"),
                 block_id: "b".into(),
                 hand_back: false,
             },
