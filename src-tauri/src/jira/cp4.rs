@@ -356,7 +356,12 @@ impl Watch {
                 stopped: false,
                 last: None,
             });
-            entry.connection_id = id.to_string();
+            // Mapped with another account now: what the last one could not read, this one may.
+            if entry.connection_id != id {
+                entry.connection_id = id.to_string();
+                entry.stopped = false;
+                entry.due = now;
+            }
         }
         out
     }

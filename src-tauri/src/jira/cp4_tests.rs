@@ -629,3 +629,27 @@ fn cp4_is_kept_per_site() {
     assert!(out[0].proposal.is_none());
     assert_eq!(w.states().len(), 1);
 }
+
+/// FR-37's account menu: the row moves to the other account of the same site. What the first one
+/// could not read says nothing about the second.
+#[test]
+fn a_ticket_one_account_could_not_read_is_read_by_the_next_one() {
+    let line = |id: &str, c: &Arc<FakeClient>| Line {
+        connection_id: id.into(),
+        client: Arc::new(c.clone()),
+        acceptance: Some("Acceptance".into()),
+        watched: vec![Watched {
+            connection_id: id.into(),
+            ..watched()
+        }],
+    };
+    let mut blind = done_by_lea();
+    edit(&mut blind).issues.clear(); // JIRA_TICKET_NOT_FOUND: no access to it
+    let sees = done_by_lea();
+    let mut w = Watch::default();
+    assert!(super::pass(&mut w, &[line("a", &blind)], true, 0, false).is_empty());
+    assert_eq!(w.next_due(SITE, KEY), None);
+    let out = super::pass(&mut w, &[line("a2", &sees)], true, 5_000, false);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].proposal.as_ref().unwrap().verdict, Verdict::Ok);
+}

@@ -397,7 +397,16 @@ pub fn save_cohorte_settings(
             _ => None,
         };
         let previous = old.map(decode).unwrap_or_default();
-        let clean = validate(input, &previous, accounts)?;
+        let mut clean = validate(input, &previous, accounts)?;
+        // Nothing but *Remove* deletes a table: one the caller does not name is one it never saw,
+        // having read these settings before the table was migrated or another window added it.
+        for t in previous.tables {
+            let known = accounts.all.iter().any(|c| c.id == t.connection_id);
+            let named = |o: &JiraCohorteTable| o.connection_id == t.connection_id;
+            if known && !clean.tables.iter().any(named) {
+                clean.tables.push(t);
+            }
+        }
         let mut value = serde_json::to_value(&clean)
             .map_err(|_| AppError::new(ErrorCode::Internal, "Could not encode the settings."))?;
         if let Some(waiting) = waiting {
@@ -803,6 +812,25 @@ mod tests {
         assert_eq!(s.table("n").status_for(StageGroup::Done), Some("Terminé"));
         assert!(s.table("n").table_saved);
         assert!(on_disk(&dir)["cohorte"].get(UNATTACHED).is_none());
+    }
+
+    /// A page that read the settings before the table was migrated — or before another window
+    /// added one — toggles a switch: it never saw that table, so it is not deleting it.
+    #[test]
+    fn a_save_that_does_not_know_a_table_keeps_it() {
+        let dir = TempDir::new();
+        put_file(&dir, &json!({ "cohorte": before() }));
+        let mut stale = load_cohorte_settings(&dir.0);
+        assert!(stale.tables.is_empty());
+        stale.offer_cohorte_first = false;
+        let saved = save_cohorte_settings(&dir.0, &stale, &who()).unwrap();
+        assert!(!saved.offer_cohorte_first);
+        assert_eq!(
+            saved.table("a").status_for(StageGroup::Done),
+            Some("Terminé")
+        );
+        assert!(saved.table("a").table_saved);
+        assert_eq!(load_cohorte_settings(&dir.0), saved);
     }
 
     #[test]
