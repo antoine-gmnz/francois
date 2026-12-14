@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CohorteDetection } from '../../contract/cohorte-native-v4';
-import { featureState, ticket } from '../features/cohorte/cohorte.testutil';
+import type { CohorteDetection, CohorteTicketsData } from '../../contract/cohorte-native-v4';
+import { featureState, ticket, ticketRun } from '../features/cohorte/cohorte.testutil';
 import { appendBounded, detectedRoots, DISMISSED_MAX, draftKey, MAX_CONFIRM_OUTPUT, PENDING_CONFIRM_MAX, PENDING_CONFIRM_TTL_MS, useCohorteStore } from './cohorteStore';
 
 const ROOT = '/repo/orbit';
@@ -21,7 +21,7 @@ describe('document events', () => {
 
   it('snapshot replaces, then ticket/feature changes patch', () => {
     const s = featureState({ code: 'checkpoint', word: 'cp2' });
-    get().applyEvent({ type: 'snapshot', root: ROOT, tickets: [ticket()], features: { 'T-42': s } });
+    get().applyEvent({ type: 'snapshot', root: ROOT, tickets: [ticket()], features: { 'T-42': s }, provider: 'markdown' });
     expect(get().roots[ROOT].loaded).toBe(true);
     get().applyEvent({ type: 'ticket.changed', root: ROOT, ticket: ticket({ title: 'x' }) });
     get().applyEvent({ type: 'ticket.changed', root: ROOT, ticket: ticket({ id: 'T-43' }) });
@@ -31,7 +31,7 @@ describe('document events', () => {
   });
 
   it('ticket.removed drops the ticket and its feature', () => {
-    get().applyEvent({ type: 'snapshot', root: ROOT, tickets: [ticket()], features: { 'T-42': featureState() } });
+    get().applyEvent({ type: 'snapshot', root: ROOT, tickets: [ticket()], features: { 'T-42': featureState() }, provider: 'markdown' });
     get().applyEvent({ type: 'ticket.removed', root: ROOT, ticketId: 'T-42' });
     expect(get().roots[ROOT].tickets).toEqual([]);
     expect(get().roots[ROOT].features).toEqual({});
@@ -45,8 +45,8 @@ describe('document events', () => {
   });
 
   it('a late tickets read never overwrites a snapshot event', () => {
-    get().applyEvent({ type: 'snapshot', root: ROOT, tickets: [ticket({ title: 'new' })], features: {} });
-    get().hydrate(ROOT, { tickets: [ticket({ title: 'old' })], features: {} });
+    get().applyEvent({ type: 'snapshot', root: ROOT, tickets: [ticket({ title: 'new' })], features: {}, provider: 'markdown' });
+    get().hydrate(ROOT, { tickets: [ticket({ title: 'old' })], features: {}, runs: [], provider: null });
     expect(get().roots[ROOT].tickets[0].title).toBe('new');
   });
 
@@ -207,7 +207,7 @@ describe('pending pause (cohorte-drive-control)', () => {
   });
 
   it('survives polls while the feature stays in autopilot', () => {
-    get().applyEvent({ type: 'snapshot', root: ROOT, tickets: [ticket()], features: { 'T-42': running } });
+    get().applyEvent({ type: 'snapshot', root: ROOT, tickets: [ticket()], features: { 'T-42': running }, provider: 'markdown' });
     get().setPausePending(ROOT, 'T-42', true);
     get().applyEvent({ type: 'feature.changed', root: ROOT, state: { ...running, polledAt: 9 }, previousWaiting: 'none' });
     expect(get().pausePending[key]).toBe(true);
@@ -223,7 +223,7 @@ describe('pending pause (cohorte-drive-control)', () => {
   it('is cleared by a snapshot that no longer shows the feature in autopilot, and by ticket.removed', () => {
     get().setPausePending(ROOT, 'T-42', true);
     get().setPausePending(ROOT, 'T-43', true);
-    get().applyEvent({ type: 'snapshot', root: ROOT, tickets: [ticket()], features: { 'T-42': running } });
+    get().applyEvent({ type: 'snapshot', root: ROOT, tickets: [ticket()], features: { 'T-42': running }, provider: 'markdown' });
     expect(Object.keys(get().pausePending)).toEqual([key]);
     get().applyEvent({ type: 'ticket.removed', root: ROOT, ticketId: 'T-42' });
     expect(get().pausePending).toEqual({});
@@ -233,5 +233,24 @@ describe('pending pause (cohorte-drive-control)', () => {
     get().setPausePending('/other', 'T-42', true);
     get().applyEvent({ type: 'feature.changed', root: ROOT, state: featureState({ code: 'none' }, { phase: 'done' }), previousWaiting: 'none' });
     expect(get().pausePending[draftKey('/other', 'T-42')]).toBe(true);
+  });
+});
+
+describe('runs and provider (cohorte-run)', () => {
+  const data = (over: Partial<CohorteTicketsData> = {}): CohorteTicketsData => ({ tickets: [], features: {}, runs: [], provider: null, ...over });
+  it('keeps the runs of each root, whole list by whole list', () => {
+    get().applyEvent({ type: 'snapshot', root: ROOT, tickets: [], features: {}, provider: 'jira' });
+    get().applyEvent({ type: 'runs.changed', root: ROOT, runs: [ticketRun()] });
+    expect(get().roots[ROOT]).toMatchObject({ provider: 'jira', runs: [{ key: 'billing' }] });
+    get().applyEvent({ type: 'runs.changed', root: ROOT, runs: [] });
+    expect(get().roots[ROOT].runs).toEqual([]);
+  });
+  it('a late read fills the runs a snapshot does not carry, and never replaces newer ones', () => {
+    get().applyEvent({ type: 'snapshot', root: ROOT, tickets: [ticket()], features: {}, provider: 'markdown' });
+    get().hydrate(ROOT, data({ runs: [ticketRun()] }));
+    expect(get().roots[ROOT].runs).toHaveLength(1);
+    expect(get().roots[ROOT].tickets).toHaveLength(1);
+    get().hydrate(ROOT, data({ runs: [ticketRun({ key: 'old' })] }));
+    expect(get().roots[ROOT].runs[0].key).toBe('billing');
   });
 });

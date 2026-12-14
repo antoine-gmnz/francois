@@ -69,10 +69,18 @@ pub fn parse_ticket(v: &Value) -> Result<Ticket, AppError> {
                     .collect()
             })
             .unwrap_or_default(),
-        parent: s(v, "parent"),
+        parent: s(v, "parent").filter(|p| !p.is_empty()),
+        depends_on: strings(v, "dependsOn"),
+        key: s(v, "key").filter(|k| !k.is_empty()),
         pr: s(v, "pr"),
         updated: s_or(v, "updated", ""),
     })
+}
+
+/// `feature.pr` is `{number, url, state}`; a ticket's is the bare URL.
+fn pr_url(feature: &Value) -> Option<String> {
+    let pr = feature.get("pr").and_then(|p| s(p, "url"));
+    pr.or_else(|| s(feature, "pr"))
 }
 
 pub fn parse_feature(v: &Value) -> Result<Feature, AppError> {
@@ -92,8 +100,7 @@ pub fn parse_feature(v: &Value) -> Result<Feature, AppError> {
         checkpoint,
         worktree: s(v, "worktree"),
         branch: s(v, "branch"),
-        // `{number, url, state}` on a feature; a ticket keeps the bare URL
-        pr: v.get("pr").and_then(|p| s(p, "url")).or_else(|| s(v, "pr")),
+        pr: pr_url(v),
         rounds: v.get("rounds").and_then(Value::as_u64).unwrap_or(0),
         cost_usd: v.get("costUsd").and_then(Value::as_f64).unwrap_or(0.0),
         error: s(v, "error"),
@@ -216,12 +223,14 @@ fn answer_at(rest: Option<&Value>, checkpoint: Option<&Value>) -> Option<String>
 /// polled document the code is derived from the document itself:
 ///
 ///  1. `rest.code` 4 / 5 (action documents) → `elsewhere` / `person`;
-///  2. a parked question (`waiting[]` non-empty, or `rest.code` 3) → `question`;
+///  2. `rest.waiting` `lost` → `lost`: its driver is dead, whatever it was asking;
+///  2b. a parked question (`waiting[]` non-empty, or `rest.code` 3) → `question`;
 ///  3. an open checkpoint, or the lead waiting → `checkpoint` / `lead` — except a
 ///     lead wait while our own drive still runs (a reply is being worked on) → `none`;
 ///  4. phase `failed` (or `rest.code` 1) → `error`;
 ///  5. a foreign `driver` that no detached drive of ours explains → `elsewhere`;
-///  6. otherwise `none`.
+///  6. an open pull request → `person` / `merge`;
+///  7. otherwise `none`.
 pub fn derive_waiting(
     rest: Option<&Value>,
     parked: &[Value],
@@ -256,6 +265,9 @@ pub fn derive_waiting(
             rest_word.unwrap_or_else(|| "person".into()),
             rest_reason,
         );
+    }
+    if rest_word.as_deref() == Some("lost") {
+        return mk(WaitingCode::Lost, "lost".into(), rest_reason);
     }
     if !parked.is_empty() || rest_code == Some(3) {
         let mut w = mk(
@@ -307,6 +319,12 @@ pub fn derive_waiting(
         let mut w = mk(WaitingCode::Elsewhere, "elsewhere".into(), None);
         w.driver = driver;
         return w;
+    }
+    // cohorte-run FR-3: the PR is open. `rest` calls that 0, "nothing waits", yet only the developer
+    // merges it, and nothing else watches it any more.
+    if phase == "pr" && pr_url(feature).is_some() && !drive.is_some_and(|d| d.running) {
+        let reason = "The pull request is open. Merge it when you are ready.";
+        return mk(WaitingCode::Person, "merge".into(), Some(reason.into()));
     }
     mk(WaitingCode::None, rest_word.unwrap_or(phase), None)
 }
@@ -675,6 +693,55 @@ mod tests {
         let rest = serde_json::json!({"code":2,"waiting":"cp2","answerAt":"anywhere"});
         assert_eq!(derive_waiting(Some(&rest), &[], &f, None).answer_at, None);
         assert_eq!(derive_waiting(None, &[], &f, None).answer_at, None);
+    }
+
+    /// cohorte-run FR-1.
+    #[test]
+    fn a_dead_driver_is_lost_not_driven_elsewhere() {
+        let d = parse_status(include_str!("fixtures/v1.0.1/status-lost.json"), None, 0).unwrap();
+        let w = d.state.waiting;
+        assert_eq!((w.code, w.word.as_str()), (WaitingCode::Lost, "lost"));
+        assert!(w.reason.unwrap().contains("died"));
+        assert!(w.driver.is_none());
+        assert_eq!(serde_json::to_value(w.code).unwrap(), "lost");
+        // `autopilot <id> --detach` reopens it at CP2
+        let after = include_str!("fixtures/v1.0.1/autopilot-after-lost.json");
+        let f = parse_action(after, None, 0).unwrap().feature.unwrap();
+        assert_eq!(f.waiting.code, WaitingCode::Checkpoint);
+    }
+
+    /// cohorte-run FR-3.
+    #[test]
+    fn an_open_pull_request_waits_for_the_merge() {
+        let pr = serde_json::json!({"number": 7, "url": "https://example.test/pr/7"});
+        let f = serde_json::json!({"id":"a","phase":"pr","pr":pr});
+        let rest = serde_json::json!({"code":0,"waiting":"pr"});
+        for rest in [Some(&rest), None] {
+            let w = derive_waiting(rest, &[], &f, None);
+            assert_eq!((w.code, w.word.as_str()), (WaitingCode::Person, "merge"));
+        }
+        let bare = serde_json::json!({"id":"a","phase":"pr","pr":null});
+        assert_eq!(
+            derive_waiting(None, &[], &bare, None).code,
+            WaitingCode::None
+        );
+    }
+
+    /// cohorte-run FR-4.
+    #[test]
+    fn a_ticket_carries_its_epic_its_dependencies_and_its_key() {
+        let l = parse_ticket_list(include_str!("fixtures/v1.0.1/ticket-list-epic.json")).unwrap();
+        let t = |id: &str| l.tickets.iter().find(|t| t.id == id).unwrap();
+        assert_eq!(t("billing").kind, "epic");
+        assert_eq!(t("send-invoices").parent.as_deref(), Some("billing"));
+        assert_eq!(t("send-invoices").depends_on, ["invoice-model"]);
+        assert_eq!(t("send-invoices").key, None);
+        let v = serde_json::json!({"id":"a","title":"t","status":"pr","key":"COH-12"});
+        let v = serde_json::to_value(parse_ticket(&v).unwrap()).unwrap();
+        assert_eq!(
+            (&v["key"], &v["dependsOn"]),
+            (&"COH-12".into(), &serde_json::json!([]))
+        );
     }
 
     #[test]

@@ -1,8 +1,9 @@
 // cohorte-native-v4 FR-37 — the Cohorte actions menu: each item is a `/cohorte-*`
 // slash command sent as the first message of a session. Pure data + two guards.
 
-import type { CohorteTicket } from '../../../contract/cohorte-native-v4';
+import type { CohorteTicket, CohorteTicketRun } from '../../../contract/cohorte-native-v4';
 import type { CohorteStoreState } from '../../lib/cohorteStore';
+import { liveRunOf } from './runs';
 
 export interface CohorteMenuItem {
   id: 'ticket' | 'plan' | 'spec' | 'check' | 'init';
@@ -32,8 +33,11 @@ export function slashCommand(item: CohorteMenuItem, ticket?: string | null): str
 }
 
 /** The tickets a ticket-taking item offers. */
-export function pickableTickets(item: CohorteMenuItem, tickets: readonly CohorteTicket[]): CohorteTicket[] {
-  if (item.id === 'plan') return tickets.filter((t) => t.status === 'validate' || t.status === 'backlog' || t.status === 'framing');
+export function pickableTickets(item: CohorteMenuItem, tickets: readonly CohorteTicket[], runs: readonly CohorteTicketRun[] = []): CohorteTicket[] {
+  if (item.id === 'plan') {
+    const open = (t: CohorteTicket) => t.status === 'validate' || t.status === 'backlog' || t.status === 'framing';
+    return tickets.filter((t) => t.type !== 'epic' && open(t) && !liveRunOf(runs, t.id));
+  }
   return [];
 }
 
@@ -47,8 +51,15 @@ export function targetMode(opts: { alt: boolean; focusedIdleSession: boolean }):
   return opts.alt && opts.focusedIdleSession ? 'focused' : 'new';
 }
 
-/** Shared empty list: a per-call `[]` is a new snapshot every render, which zustand v5 loops on. */
+/** Shared empty lists: a per-call `[]` is a new snapshot every render, which zustand v5 loops on. */
 const NO_TICKETS: CohorteTicket[] = [];
+const NO_RUNS: CohorteTicketRun[] = [];
+
+/** Store selector: the runs of the menu's root, as stable as its tickets. */
+export function selectMenuRuns(s: Pick<CohorteStoreState, 'menu' | 'roots'>): CohorteTicketRun[] {
+  const root = s.menu?.root;
+  return (root ? s.roots[root]?.runs : undefined) ?? NO_RUNS;
+}
 
 /** Store selector: the tickets of the menu's root — a stable reference whenever there are none. */
 export function selectMenuTickets(s: Pick<CohorteStoreState, 'menu' | 'roots'>): CohorteTicket[] {

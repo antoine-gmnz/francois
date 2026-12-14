@@ -14,6 +14,7 @@ import type { JiraTicketDetail } from '../../../contract/jira-tickets';
 import { findCohorteTicket, idMatchesKey, isActiveLink, isFileableKey, titleMatchesKey } from '../../lib/cohorte-jira-link';
 import type { TicketLink } from '../../lib/cohorte-jira-root';
 import type { CohorteRootState } from '../../lib/cohorteStore';
+import { isWaitingOnYou } from '../cohorte/linkage';
 import { missingForValidation } from '../cohorte/tickets';
 import type { JiraSegmentState, WorkedLine } from './ticket-picker';
 
@@ -66,10 +67,10 @@ export type LineTone = 'attention' | 'running' | 'neutral';
  */
 export function cohorteLine(ticket: CohorteTicket, state: CohorteFeatureState | undefined): { text: string; tone: LineTone } {
   const w = state?.waiting.code ?? 'none';
-  const onYou = w === 'lead' || w === 'checkpoint' || w === 'question' || w === 'person' || w === 'error';
+  const onYou = isWaitingOnYou(w);
   const cp = state?.feature.checkpoint?.kind;
   if (onYou) {
-    const what = w === 'lead' ? 'lead asks' : w === 'error' ? 'failed' : cp ? cp.toUpperCase() : w;
+    const what = w === 'lead' ? 'lead asks' : w === 'error' ? 'failed' : w === 'lost' ? 'driver stopped' : cp ? cp.toUpperCase() : w;
     return { text: `cohorte · ${what} · waiting on you`, tone: 'attention' };
   }
   const phase = state?.feature.phase;
@@ -149,6 +150,15 @@ export function previewRows(draft: CohorteDraftData, detail: Pick<JiraTicketDeta
 export function filingBlocker(draft: CohorteDraftData): string | null {
   const missing = missingForValidation(draft.action);
   return missing && `${missing} Add it in Jira, then pick the ticket again — or work it in a session.`;
+}
+
+/**
+ * A project whose tickets Cohorte itself keeps in Jira (`tickets.provider: jira`): it sends every
+ * ticket it creates to Jira, so filing one that is already there would make a second issue.
+ */
+export function pullInstead(provider: string | null | undefined, key: string): string | null {
+  if (provider !== 'jira') return null;
+  return `Cohorte keeps this project's tickets in Jira itself. Run "cohorte ticket pull" in the project to bring ${key} in, then take it from the Cohorte tickets.`;
 }
 
 export function filingFooter(title: string): string {

@@ -11,7 +11,7 @@ const root = (...fs: ReturnType<typeof featureState>[]): CohorteRootState => ({
   features: Object.fromEntries(fs.map((f) => [f.feature.id, f])),
   health: null,
   metrics: null,
-  pollError: null,
+  pollError: null, runs: [], provider: null,
   loaded: true,
 });
 const det: CohorteDetection = { state: 'detected', root: '/repo', supportedRange: '>=1.0.0 <2.0.0' };

@@ -4,6 +4,7 @@
 
 use super::actions::{self, Action, Decision};
 use super::documents;
+use super::ticket_run::{self, TicketRun};
 use super::{cli, confirm, detect, emit, poller, run_log};
 use super::{
     CohorteState, ControlReply, DetectState, Detection, Event, FeatureState, Health, Metrics,
@@ -173,6 +174,8 @@ pub fn cohorte_refresh(
 pub struct TicketsData {
     pub tickets: Vec<Ticket>,
     pub features: HashMap<String, FeatureState>,
+    pub runs: Vec<TicketRun>,
+    pub provider: Option<String>,
 }
 
 /// francois:cohorte:tickets — the last kept documents; never spawns.
@@ -188,10 +191,14 @@ pub fn cohorte_tickets(state: State<'_, CohorteState>, root: String) -> IpcResul
         .map(|d| TicketsData {
             tickets: d.tickets.clone(),
             features: d.features.clone(),
+            runs: d.runs.clone(),
+            provider: d.provider.clone(),
         })
         .unwrap_or(TicketsData {
             tickets: Vec::new(),
             features: HashMap::new(),
+            runs: Vec::new(),
+            provider: None,
         });
     ok(data)
 }
@@ -275,6 +282,24 @@ pub struct ActData {
     /// cohorte-drive-control: the reply of a `control` action.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub control: Option<ControlReply>,
+    /// cohorte-run: the run after a `run-control`, and the tickets it reached.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run: Option<TicketRun>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub applied: Option<Vec<ticket_run::Applied>>,
+}
+
+impl ActData {
+    fn bare(exit_code: i32) -> ActData {
+        ActData {
+            exit_code,
+            feature: None,
+            ticket: None,
+            control: None,
+            run: None,
+            applied: None,
+        }
+    }
 }
 
 /// The ticket an action is about, for the immediate re-poll.
@@ -285,13 +310,13 @@ fn ticket_of(action: &Action) -> Option<&str> {
         | Action::Checkpoint { ticket, .. }
         | Action::Autopilot { ticket }
         | Action::Control { ticket, .. } => Some(ticket),
-        Action::TicketCreate { .. } => None,
+        Action::TicketCreate { .. } | Action::Run { .. } | Action::RunControl { .. } => None,
     }
 }
 
 /// How long the spawn for `action` (with its final `argv`) may run.
 pub(super) fn timeout_for(action: &Action, argv: &[String]) -> Duration {
-    if matches!(action, Action::Control { .. }) {
+    if matches!(action, Action::Control { .. } | Action::RunControl { .. }) {
         CONTROL_TIMEOUT
     } else if argv.iter().any(|a| a == "--detach") {
         DETACH_TIMEOUT
@@ -394,6 +419,15 @@ fn act(
     plan.timeout = timeout_for(&action, &plan.argv);
     // §9: every relayed verb is one argv-only call, visible in the debug log.
     eprintln!("francois: cohorte act {:?}", plan.argv);
+    match &action {
+        Action::Run { tickets, .. } => return start_run(app, &root, tickets, &plan),
+        Action::RunControl { .. } => return control_run(app, state, &root, &plan),
+        Action::Take { ticket } => {
+            let runs = state.lock().docs.get(&root).map(|d| d.runs.clone());
+            check_not_in_a_run(&runs.unwrap_or_default(), ticket)?;
+        }
+        _ => {}
+    }
     let out = {
         let lock = state.spawn_lock(&root);
         let _g = lock.lock().unwrap_or_else(|p| p.into_inner());
@@ -409,12 +443,7 @@ fn act(
 
     let Some(doc) = act_doc(out.exit, &out.stderr, &plan.argv, doc)? else {
         poller::wake(app, Some(&root));
-        return Ok(ActData {
-            exit_code: out.exit,
-            feature: None,
-            ticket: None,
-            control: None,
-        });
+        return Ok(ActData::bare(out.exit));
     };
     let ticket_id = ticket_of(&action)
         .map(str::to_owned)
@@ -458,6 +487,73 @@ fn act(
         feature: polled.or(doc.feature),
         ticket: doc.ticket,
         control: doc.control,
+        ..ActData::bare(out.exit)
+    })
+}
+
+/// cohorte-run FR-8: a ticket of a run in progress is started by that run, in its turn.
+fn check_not_in_a_run(runs: &[TicketRun], ticket: &str) -> Result<(), AppError> {
+    let Some(run) = runs.iter().find(|r| r.will_start(ticket)) else {
+        return Ok(());
+    };
+    let name = run.epic.as_ref().map_or(&run.key, |e| &e.title);
+    Err(AppError::new(
+        ErrorCode::InvalidInput,
+        format!("The run \"{name}\" is in progress and starts this ticket in its turn."),
+    ))
+}
+
+/// cohorte-run FR-6: `cohorte run`, left running. Not under the root's spawn lock: it lives for as
+/// long as the epic moves, and only reads and starts drives.
+fn start_run(
+    app: &AppHandle,
+    root: &str,
+    tickets: &[String],
+    plan: &cli::Plan,
+) -> Result<ActData, AppError> {
+    let program = match plan.wsl {
+        Some(_) => cli::wsl_program(),
+        None => cli::program()?,
+    };
+    let (ended_app, ended_root) = (app.clone(), root.to_string());
+    let touch = move |app: &AppHandle, root: &str, key: &str| {
+        let state = app.state::<CohorteState>();
+        let mut inner = state.lock();
+        inner.run_reads.entry(root.into()).or_default().touch(key);
+    };
+    ticket_run::launch(&program, plan, move || {
+        poller::wake(&ended_app, Some(&ended_root));
+    })?;
+    // An epic's id is its run's key. A list's key is Cohorte's to make: the stream names it.
+    if let [only] = tickets {
+        touch(app, root, only);
+    }
+    poller::wake(app, Some(root));
+    Ok(ActData::bare(0))
+}
+
+/// cohorte-run FR-7.
+fn control_run(
+    app: &AppHandle,
+    state: &CohorteState,
+    root: &str,
+    plan: &cli::Plan,
+) -> Result<ActData, AppError> {
+    let out = {
+        let lock = state.spawn_lock(root);
+        let _g = lock.lock().unwrap_or_else(|p| p.into_inner());
+        cli::run(plan)?
+    };
+    if out.exit != 0 {
+        return Err(ticket_run::refusal(out.exit, &out.stdout, &out.stderr));
+    }
+    let doc = ticket_run::parse_doc(&out.stdout)?;
+    poller::fold_run(app, root, doc.run.clone());
+    poller::wake(app, Some(root));
+    Ok(ActData {
+        run: Some(doc.run),
+        applied: Some(doc.applied),
+        ..ActData::bare(out.exit)
     })
 }
 
@@ -693,6 +789,21 @@ mod tests {
         assert!(classify_exit(1, "", &[], &doc(failed)).is_ok());
     }
 
+    // ---------- cohorte-run ----------
+
+    #[test]
+    fn a_ticket_of_a_run_in_progress_is_not_taken_a_second_time() {
+        let run = |doc| vec![ticket_run::parse_doc(doc).unwrap().run];
+        let running = run(include_str!("fixtures/v1.0.1/run-running.json"));
+        let e = check_not_in_a_run(&running, "send-invoices").unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput);
+        assert!(e.message.contains("Billing"), "{}", e.message);
+        assert!(check_not_in_a_run(&running, "other").is_ok());
+        // nobody drives a run at rest: the ticket may be taken on its own
+        let resting = run(include_str!("fixtures/v1.0.1/run-waiting.json"));
+        assert!(check_not_in_a_run(&resting, "send-invoices").is_ok());
+    }
+
     // ---------- cohorte-drive-control ----------
 
     const NOT_RUNNING: &str = include_str!("fixtures/v1.0.1/control-not-running.json");
@@ -726,18 +837,14 @@ mod tests {
             feature: d.feature,
             ticket: d.ticket,
             control: d.control,
+            ..ActData::bare(0)
         };
         let v = serde_json::to_value(&data).unwrap();
         assert_eq!(
             v["control"],
             json!({"action": "pause", "state": "requested"})
         );
-        let none = ActData {
-            exit_code: 0,
-            feature: None,
-            ticket: None,
-            control: None,
-        };
+        let none = ActData::bare(0);
         assert!(serde_json::to_value(&none)
             .unwrap()
             .get("control")

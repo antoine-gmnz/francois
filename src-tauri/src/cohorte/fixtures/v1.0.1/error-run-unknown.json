@@ -1,0 +1,8 @@
+{
+  "schema": "cohorte.error/1",
+  "error": {
+    "kind": "error",
+    "message": "no run of nothing-here in /sandbox/app — start it with: cohorte run nothing-here"
+  },
+  "exit": 1
+}

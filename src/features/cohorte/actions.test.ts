@@ -21,8 +21,8 @@ vi.mock('../../lib/send-prompt', () => ({ sendPrompt }));
 import type { CohorteFeatureState } from '../../../contract/cohorte-native-v4';
 import { useCohorteStore } from '../../lib/cohorteStore';
 import { useStore } from '../../lib/store';
-import { closeConfirm, launchSlash, openFile, runControl, runRelay, startConfirm } from './actions';
-import { featureState, ticket } from './cohorte.testutil';
+import { closeConfirm, launchSlash, openFile, runControl, runRelay, startConfirm, runTicketRun } from './actions';
+import { featureState, ticket, ticketRun } from './cohorte.testutil';
 import { atOrUnder, focusedIdleSession, runItem } from './menu-run';
 import { MENU_ITEMS } from './actions-menu';
 
@@ -263,5 +263,24 @@ describe('atOrUnder', () => {
     expect(atOrUnder('/work/app/x', '/work/app')).toBe(true);
     expect(atOrUnder('/work/app2', '/work/app')).toBe(false);
     expect(atOrUnder('/work', '/work/app')).toBe(false);
+  });
+});
+
+describe('runTicketRun (cohorte-run)', () => {
+  it('one cohorte_act; a control’s run replaces the one shown', async () => {
+    get().applyEvent({ type: 'runs.changed', root: ROOT, runs: [ticketRun()] });
+    const after = ticketRun({ running: false, state: 'waiting' });
+    api.cohorteAct.mockResolvedValue({ ok: true, data: { exitCode: 0, feature: null, ticket: null, run: after, applied: [{ ticket: 'a', state: 'requested' }] } });
+    expect(await runTicketRun(ROOT, 'billing', { verb: 'run-control', key: 'billing', op: 'pause' })).toBeNull();
+    expect(api.cohorteAct).toHaveBeenCalledWith({ root: ROOT, action: { verb: 'run-control', key: 'billing', op: 'pause' } });
+    expect(get().roots[ROOT].runs).toEqual([after]);
+    expect(get().busy).toEqual({});
+  });
+
+  it('says it when a control reached nothing, and shows Cohorte’s own refusal', async () => {
+    api.cohorteAct.mockResolvedValue({ ok: true, data: { exitCode: 0, feature: null, ticket: null, applied: [] } });
+    expect(await runTicketRun(ROOT, 'billing', { verb: 'run-control', key: 'billing', op: 'cancel' })).toMatch(/no ticket of this run is in the autopilot/);
+    api.cohorteAct.mockResolvedValue({ ok: false, error: { code: 'COHORTE_CLI_FAILED', message: 'these tickets depend on each other in a loop: a → b → a' } });
+    expect(await runTicketRun(ROOT, 'billing', { verb: 'run', tickets: ['billing'], parallel: 2 })).toMatch(/in a loop/);
   });
 });

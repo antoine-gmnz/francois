@@ -20,7 +20,7 @@ import type { AppError } from '../../../contract/common';
 import type { ButtonKind } from '../../ui/Button';
 import type { StateKind } from '../../ui/state-kind';
 
-export type CardKind = CohorteCheckpointKind | 'lead' | 'merge' | 'elsewhere' | 'failed' | 'other' | 'none';
+export type CardKind = CohorteCheckpointKind | 'lead' | 'merge' | 'elsewhere' | 'failed' | 'lost' | 'other' | 'none';
 export type ActionTier = 'primary' | 'secondary' | 'danger';
 export type NoteRule = 'none' | 'optional' | 'required';
 
@@ -55,6 +55,8 @@ export function cardKind(state: CohorteFeatureState): CardKind {
       return 'elsewhere';
     case 'error':
       return 'failed';
+    case 'lost':
+      return 'lost';
     case 'lead':
       return 'lead';
     case 'question':
@@ -94,6 +96,8 @@ export function cardHeading(kind: CardKind): CardHeading {
       return { label: 'Driven elsewhere', icon: 'idle' };
     case 'failed':
       return { label: 'Failed', icon: 'failed' };
+    case 'lost':
+      return { label: 'The driver stopped', icon: 'failed' };
     case 'none':
       return { label: 'Waiting on you', icon: 'idle' };
     case 'other':
@@ -230,6 +234,8 @@ export function askLine(state: CohorteFeatureState): string {
       return `${id} · driven elsewhere`;
     case 'failed':
       return `${id} · failed`;
+    case 'lost':
+      return `${id} · driver stopped`;
     case 'other':
     case 'none':
       return `${id} · waiting`;
@@ -338,15 +344,28 @@ export function cardActions(kind: CardKind, ticket: string, opts: CardActionOpti
         { id: 'reject', label: 'Reject…', tier: 'danger', note: 'none', run: { mode: 'confirm', decision: { kind: 'cp0', ticket, to: 'rejected' } } },
       ];
     case 'merge':
-      return [{ id: 'merge', label: 'Merge…', tier: 'primary', note: 'none', run: { mode: 'confirm', decision: { kind: 'merge', ticket } } }];
+      return [
+        { id: 'merge', label: 'Merge…', tier: 'primary', note: 'none', run: { mode: 'confirm', decision: { kind: 'merge', ticket } } },
+        // nothing watches the PR: `autopilot <id>` makes Cohorte read it, and close the feature once merged
+        { id: 'merged', label: 'I merged it on GitHub', tier: 'secondary', note: 'none', run: { mode: 'relay', build: () => ({ verb: 'autopilot', ticket }) } },
+      ];
+    case 'lost':
+      return [{ id: 'recover', label: 'Recover', tier: 'primary', note: 'none', run: { mode: 'relay', build: () => ({ verb: 'autopilot', ticket }) } }];
     case 'elsewhere':
       return [{ id: 'take-over', label: 'Take over…', tier: 'secondary', note: 'none', run: { mode: 'confirm', decision: { kind: 'take-over', ticket } } }];
     case 'failed':
-      return [{ id: 'retry', label: 'Retry', tier: 'primary', note: 'none', run: { mode: 'relay', build: () => ({ verb: 'autopilot', ticket }) } }];
+      return [
+        { id: 'retry', label: 'Retry', tier: 'primary', note: 'none', run: { mode: 'relay', build: () => ({ verb: 'autopilot', ticket }) } },
+        // a lead that died before it had a session cannot be resumed: Cohorte wants the ticket taken again
+        { id: 'take', label: 'Take it again', tier: 'secondary', note: 'none', run: { mode: 'relay', build: () => ({ verb: 'take', ticket }) } },
+      ];
     default:
       return [];
   }
 }
+
+/** What Recover does, under the reason of a dead driver. */
+export const RECOVER_LINE = 'Recover hands the feature back to Cohorte, which then says here what it needs from you.';
 
 /** The decision a confirm button starts, with the reply box's current text. */
 export function decisionFor(run: Extract<CardRun, { mode: 'confirm' }>, note: string): CohortePersonDecision {

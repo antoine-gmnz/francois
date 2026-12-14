@@ -20,7 +20,7 @@ import { sessionRoot } from '../cohorte/linkage';
 import { linksSession } from '../cohorte/ticket-link';
 import { useTicketLink } from '../cohorte/useTicketLink';
 import { tableOf } from './cohorte-settings';
-import { bridgeOffer, cohorteReading, defaultWorkMode, drivesTicket, fileThroughCohorte, filingBlocker, filingView, type BridgeOffer, type FilingResult, type FilingStep, type WorkMode } from './through-cohorte';
+import { bridgeOffer, cohorteReading, defaultWorkMode, drivesTicket, fileThroughCohorte, filingBlocker, filingView, pullInstead, type BridgeOffer, type FilingResult, type FilingStep, type WorkMode } from './through-cohorte';
 import { ticketRef, type JiraSegmentState } from './ticket-picker';
 
 /**
@@ -129,6 +129,8 @@ export interface ThroughCohorte {
   linked: LinkedCohorte | null;
   mode: WorkMode;
   setMode: (m: WorkMode) => void;
+  /** Cohorte keeps this project's tickets in Jira itself: pull, do not file. Why, in one line. */
+  pull: string | null;
   /** Through cohorte is chosen and the ticket is not linked yet: ⌘⏎ files it. */
   filing: boolean;
   draft: DraftState;
@@ -153,7 +155,11 @@ export function useThroughCohorte(segment: JiraSegmentState, ticket: JiraTicketD
   const [draft, setDraft] = useState<DraftState>({ phase: 'idle' });
   const [step, setStep] = useState<FilingStep | null>(null);
   const [result, setResult] = useState<Extract<FilingResult, { ok: false }> | null>(null);
-  const offered = offer !== null;
+  const provider = useCohorteStore((s) => (offer ? s.roots[offer.root]?.provider : null));
+  const pull = offer && key ? pullInstead(provider, key) : null;
+  // What can be filed: an already linked ticket still shows its line when nothing can.
+  const fileable = pull ? null : offer;
+  const offered = fileable !== null;
   // The run is latched (filingView): `running` re-renders, the ref closes the double-⌘⏎ window.
   const [running, setRunning] = useState(false);
   const runningRef = useRef(false);
@@ -168,12 +174,12 @@ export function useThroughCohorte(segment: JiraSegmentState, ticket: JiraTicketD
 
   // A new ticket (or an offer appearing) resets the choice to Settings' default (FR-23).
   useEffect(() => {
-    setMode(defaultWorkMode(offer, bridge));
+    setMode(defaultWorkMode(fileable, bridge));
     setResult(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, offered]);
 
-  const { filing, linked } = filingView(offer, linkedNow, mode, running);
+  const { filing, linked } = filingView(fileable, linkedNow, mode, running);
   useEffect(() => {
     if (!filing || !key || !site || !offer) {
       setDraft({ phase: 'idle' });
@@ -227,6 +233,7 @@ export function useThroughCohorte(segment: JiraSegmentState, ticket: JiraTicketD
   return {
     offer,
     linked,
+    pull,
     mode,
     setMode,
     filing,

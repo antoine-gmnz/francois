@@ -1,0 +1,113 @@
+{
+  "schema": "cohorte.run/1",
+  "run": {
+    "key": "billing",
+    "project": {
+      "id": "70b7536f1f",
+      "root": "/sandbox/app"
+    },
+    "epic": {
+      "id": "billing",
+      "title": "Billing"
+    },
+    "order": [
+      "customer-emails",
+      "invoice-model",
+      "send-invoices"
+    ],
+    "parallel": 2,
+    "startedAt": "2026-12-14T14:17:43.055Z",
+    "updatedAt": "2026-12-14T14:17:43.055Z",
+    "pid": 6288,
+    "running": true,
+    "state": "running",
+    "counts": {
+      "running": 2,
+      "waiting": 1
+    },
+    "tickets": [
+      {
+        "id": "customer-emails",
+        "title": "Customer emails",
+        "dependsOn": [],
+        "status": "framing",
+        "phase": "framing",
+        "checkpoint": null,
+        "pr": null,
+        "worktree": "/sandbox/app-customer-emails",
+        "drive": {
+          "pid": 6455,
+          "running": true,
+          "log": "/sandbox/.claude/cohorte-ui/drives/70b7536f1f/customer-emails.log"
+        },
+        "startedAt": "2026-12-14T14:17:43.056Z",
+        "startedTick": 1,
+        "waitingOn": [],
+        "state": "running",
+        "error": null
+      },
+      {
+        "id": "invoice-model",
+        "title": "Invoice model",
+        "dependsOn": [],
+        "status": "framing",
+        "phase": "provisioning",
+        "checkpoint": null,
+        "pr": null,
+        "worktree": null,
+        "drive": {
+          "pid": 6525,
+          "running": true,
+          "log": "/sandbox/.claude/cohorte-ui/drives/70b7536f1f/invoice-model.log"
+        },
+        "startedAt": "2026-12-14T14:17:43.160Z",
+        "startedTick": 1,
+        "waitingOn": [],
+        "state": "running",
+        "error": null
+      },
+      {
+        "id": "send-invoices",
+        "title": "Send invoices",
+        "dependsOn": [
+          "invoice-model"
+        ],
+        "status": "backlog",
+        "phase": null,
+        "checkpoint": null,
+        "pr": null,
+        "worktree": null,
+        "drive": null,
+        "startedAt": null,
+        "startedTick": null,
+        "waitingOn": [
+          "invoice-model"
+        ],
+        "state": "waiting",
+        "error": null
+      }
+    ],
+    "waiting": [],
+    "events": [
+      {
+        "at": "2026-12-14T14:17:43.055Z",
+        "ticket": null,
+        "what": "started — 3 ticket(s), in this order: customer-emails, invoice-model, send-invoices · parallel 2"
+      },
+      {
+        "at": "2026-12-14T14:17:43.056Z",
+        "ticket": "customer-emails",
+        "what": "take — worktree, then the lead frames it (CP1 waits for you)"
+      },
+      {
+        "at": "2026-12-14T14:17:43.160Z",
+        "ticket": "invoice-model",
+        "what": "take — worktree, then the lead frames it (CP1 waits for you)"
+      }
+    ],
+    "tracker": {
+      "remote": false,
+      "pushed": {}
+    }
+  }
+}

@@ -14,6 +14,8 @@ import { closeCohorteTab, openFeature, runRelay } from './actions';
 import { refreshCohorte } from './cohorteFeed';
 import { groupTickets, moveSelection, resolveSelection, visibleTicketIds, type TicketGroupKey, type TicketRow } from './tickets';
 import NewTicketForm from './NewTicketForm';
+import { openRuns } from './runs';
+import { RunLine } from './TicketRunBox';
 import TicketSummary from './TicketSummary';
 import './cohorte.css';
 import './tickets-panel.css';
@@ -28,9 +30,10 @@ function ownsKey(target: EventTarget | null, key: string): boolean {
 export default function TicketsView({ root }: { root: string }): JSX.Element {
   const tickets = useCohorteStore((s) => s.roots[root]?.tickets);
   const features = useCohorteStore((s) => s.roots[root]?.features);
+  const runs = useCohorteStore((s) => s.roots[root]?.runs);
   const loaded = useCohorteStore((s) => s.roots[root]?.loaded === true);
   const pollError = useCohorteStore((s) => s.roots[root]?.pollError ?? null);
-  const groups = useMemo(() => groupTickets(tickets ?? [], features ?? {}), [tickets, features]);
+  const groups = useMemo(() => groupTickets(tickets ?? [], features ?? {}, runs ?? []), [tickets, features, runs]);
   const [collapsed, setCollapsed] = useState<Partial<Record<TicketGroupKey, boolean>>>({});
   const [chosen, setChosen] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -78,6 +81,13 @@ export default function TicketsView({ root }: { root: string }): JSX.Element {
     listRef.current?.querySelector(`[data-ticket="${CSS.escape(selectedId)}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [selectedId]);
 
+  /** Select a ticket named elsewhere on the screen, opening its group when it is folded. */
+  const reveal = (id: string) => {
+    const g = groups.find((x) => x.rows.some((r) => r.ticket.id === id));
+    if (g) setCollapsed((c) => ({ ...c, [g.key]: false }));
+    setChosen(id);
+  };
+
   const take = (t: CohorteTicket) => void runRelay(root, t.id, { verb: 'take', ticket: t.id }).then(setError);
 
   return (
@@ -105,6 +115,9 @@ export default function TicketsView({ root }: { root: string }): JSX.Element {
       {creating && <NewTicketForm root={root} onDone={() => setCreating(false)} />}
       <div className="tickets-split">
         <div ref={listRef} className="cohorte-view__body tickets-split__list scz" role="listbox" aria-label="Tickets">
+          {openRuns(runs ?? []).map((r) => (
+            <RunLine key={r.key} root={root} run={r} onEpic={reveal} />
+          ))}
           {groups.length === 0 && <EmptyPane>{loaded ? 'No tickets yet — press n to create one.' : 'Loading tickets…'}</EmptyPane>}
           {groups.map((g) => {
             const isCollapsed = collapsed[g.key] ?? g.collapsed;
@@ -124,7 +137,7 @@ export default function TicketsView({ root }: { root: string }): JSX.Element {
           })}
         </div>
         <aside className="tickets-split__panel scz" aria-label="Ticket summary">
-          {selected ? <TicketSummary key={selected.ticket.id} root={root} row={selected} onTake={take} /> : <EmptyPane>Select a ticket to read it here.</EmptyPane>}
+          {selected ? <TicketSummary key={selected.ticket.id} root={root} row={selected} onTake={take} onSelect={reveal} /> : <EmptyPane>Select a ticket to read it here.</EmptyPane>}
         </aside>
       </div>
     </div>

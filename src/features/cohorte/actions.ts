@@ -9,6 +9,7 @@ import { draftKey, useCohorteStore } from '../../lib/cohorteStore';
 import { sendPrompt } from '../../lib/send-prompt';
 import { useStore } from '../../lib/store';
 import { showToast } from '../../lib/toast';
+import { replaceRun } from './runs';
 import { cohorteTabId } from './tab';
 import { actErrorMessage } from './waiting-card';
 
@@ -77,6 +78,33 @@ export async function runControl(root: string, ticket: string, op: CohorteContro
     return 'Could not reach the core.';
   } finally {
     useCohorteStore.getState().setBusy(key, false);
+  }
+}
+
+/** The busy key of a run: never a ticket's (a ticket id has no `:`). */
+export const runBusyTicket = (key: string): string => `run:${key}`;
+
+/**
+ * cohorte-run: start or continue a run, or pause / cancel / resume it — one `cohorte_act`. A started
+ * run shows through `runs.changed`; a control answers with the run after it. Resolves the inline
+ * error, or the line that says a control reached nothing, or null.
+ */
+export async function runTicketRun(root: string, key: string, action: Extract<CohorteAction, { verb: 'run' | 'run-control' }>): Promise<string | null> {
+  const store = useCohorteStore.getState();
+  const busy = busyKey(root, runBusyTicket(key));
+  if (store.busy[busy]) return null;
+  store.setBusy(busy, true);
+  try {
+    const res = await cohorteAct({ root, action });
+    if (!res.ok) return actErrorMessage(res.error);
+    const { run, applied } = res.data;
+    const s = useCohorteStore.getState();
+    if (run) s.applyEvent({ type: 'runs.changed', root, runs: replaceRun(s.roots[root]?.runs ?? [], run) });
+    return applied && applied.length === 0 ? 'Nothing to do: no ticket of this run is in the autopilot right now.' : null;
+  } catch {
+    return 'Could not reach the core.';
+  } finally {
+    useCohorteStore.getState().setBusy(busy, false);
   }
 }
 

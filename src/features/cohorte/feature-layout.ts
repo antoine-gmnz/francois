@@ -71,6 +71,10 @@ export interface TicketCard {
   /** how many sit behind "Show the whole ticket" */
   more: number;
   requester: string | null;
+  /** its key on the team's tracker, when it says more than the id */
+  key: string | null;
+  epic: string | null;
+  dependsOn: string | null;
   updated: string;
 }
 
@@ -83,6 +87,9 @@ export function ticketCard(t: CohorteTicket, now: number): TicketCard {
     shown: criteria.slice(0, CRITERIA_SHOWN),
     more: Math.max(0, criteria.length - CRITERIA_SHOWN),
     requester: t.requester.trim() || null,
+    key: t.key && t.key !== t.id ? t.key : null,
+    epic: t.parent,
+    dependsOn: t.dependsOn.join(', ') || null,
     updated: clock(t.updated, now),
   };
 }

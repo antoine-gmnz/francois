@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { featureState, ticket } from './cohorte.testutil';
+import { featureState, runRow, ticket, ticketRun } from './cohorte.testutil';
 import { groupTickets, missingForValidation, moveSelection, newTicketAction, resolveSelection, visibleTicketIds } from './tickets';
 
 describe('groupTickets', () => {
@@ -133,5 +133,35 @@ describe('missingForValidation', () => {
 
   it('asks a tech ticket for nothing more than its title', () => {
     expect(missingForValidation({ type: 'tech' })).toBeNull();
+  });
+});
+
+describe('epics and runs (cohorte-run)', () => {
+  const run = ticketRun({ tickets: [runRow({ id: 'a' }), runRow({ id: 'b' })] });
+  const ts = [ticket({ id: 'billing', title: 'Billing', type: 'epic', status: 'backlog' }), ticket({ id: 'a', parent: 'billing', status: 'backlog' }), ticket({ id: 'z', status: 'backlog' })];
+  const by = (runs: Parameters<typeof groupTickets>[2]) => Object.fromEntries(groupTickets(ts, {}, runs).flatMap((g) => g.rows).map((r) => [r.ticket.id, r]));
+
+  it('an epic is never taken, and its line is its tickets or its run', () => {
+    expect(by([]).billing).toMatchObject({ canTake: false, line: '1 ticket', tone: 'idle' });
+    expect(by([run]).billing).toMatchObject({ canTake: false, line: 'Running · 0 of 2 merged', tone: 'running' });
+  });
+
+  it('a ticket of a live run cannot be taken a second time', () => {
+    expect(by([run]).a).toMatchObject({ canTake: false, partOf: 'Billing', line: 'part of the run Billing' });
+    expect(by([{ ...run, running: false, state: 'stopped' }]).a).toMatchObject({ canTake: true, partOf: null });
+    expect(by([run]).z).toMatchObject({ canTake: true, partOf: null });
+  });
+
+  it('a dead driver waits on you, in words', () => {
+    const rows = groupTickets([ticket({ id: 'T-42' })], { 'T-42': featureState({ code: 'lost', word: 'lost' }) })[0];
+    expect(rows).toMatchObject({ key: 'waiting' });
+    expect(rows.rows[0]).toMatchObject({ line: 'the driver stopped', tone: 'attention' });
+  });
+
+  it('an epic needs its context, no criterion; its action carries no parent nor criteria', () => {
+    expect(missingForValidation({ type: 'epic', need: '' })).toBe('Cohorte asks for a need on an epic.');
+    expect(missingForValidation({ type: 'epic', need: 'n' })).toBeNull();
+    expect(newTicketAction({ title: 'Billing', need: 'n', type: 'epic', criteria: 'x', parent: 'other' })).toEqual({ verb: 'ticket-create', title: 'Billing', need: 'n', type: 'epic' });
+    expect(newTicketAction({ title: 'A', need: 'n', type: 'tech', criteria: '', parent: 'billing' })).toEqual({ verb: 'ticket-create', title: 'A', need: 'n', type: 'tech', parent: 'billing' });
   });
 });

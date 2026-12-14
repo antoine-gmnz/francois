@@ -16,7 +16,7 @@ export interface CohorteNotice {
   cue: boolean;
 }
 
-const ATTENTION: readonly CohorteWaitingCode[] = ['checkpoint', 'lead', 'question'];
+const ATTENTION: readonly CohorteWaitingCode[] = ['checkpoint', 'lead', 'question', 'lost'];
 
 type FeatureChanged = Extract<CohorteEvent, { type: 'feature.changed' }>;
 
@@ -31,6 +31,8 @@ export function noticeFor(e: FeatureChanged): CohorteNotice | null {
       ? `Cohorte — ${ticket} asks a question`
       : code === 'lead'
         ? `Cohorte — the lead has a question on ${ticket}`
+        : code === 'lost'
+        ? `Cohorte — the driver of ${ticket} stopped`
         : cardKind(e.state) === 'cp2' || cardKind(e.state) === 'cp1' || cardKind(e.state) === 'cp3'
           ? `Cohorte — ${askLine(e.state).replace(`${ticket} · `, `${ticket} is at `)}`
           : `Cohorte — ${ticket} is waiting on you`;

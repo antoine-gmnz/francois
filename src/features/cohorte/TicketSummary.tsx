@@ -1,6 +1,7 @@
 // cohorte-tickets-panel (FRAN-80, CL-5) — the ticket summary the Tickets list shows on its right:
 // id + tags, title, Take / Abandon… / Open, the CP0 decision card of a `validate` ticket (with its confirm
-// strip), Need, acceptance criteria and Requester / Parent / Updated. Reusable for any ticket.
+// strip), Need, acceptance criteria and Requester / Epic / Depends on /
+// Updated. An epic has its Run box and its tickets instead of a Take.
 
 import { ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
@@ -11,14 +12,20 @@ import { Tag } from '../../ui/Tag';
 import AbandonControl from './AbandonControl';
 import { openFeature, startConfirm } from './actions';
 import ConfirmStrip from './ConfirmStrip';
+import { epicChildren } from './runs';
+import { EpicRun } from './TicketRunBox';
 import { clock } from './feature-detail';
 import type { TicketRow } from './tickets';
 import { actErrorMessage } from './waiting-card';
 import './tickets-panel.css';
 
-export default function TicketSummary({ root, row, onTake }: { root: string; row: TicketRow; onTake: (t: CohorteTicket) => void }): JSX.Element {
+export default function TicketSummary({ root, row, onTake, onSelect }: { root: string; row: TicketRow; onTake: (t: CohorteTicket) => void; onSelect: (ticket: string) => void }): JSX.Element {
   const { ticket, feature } = row;
   const busy = useCohorteStore((s) => s.busy[`${root}\u0000${ticket.id}`] === true);
+  const tickets = useCohorteStore((s) => s.roots[root]?.tickets);
+  const epic = ticket.type === 'epic';
+  const children = epic ? epicChildren(tickets ?? [], ticket.id) : [];
+  const titleOf = (id: string) => tickets?.find((t) => t.id === id)?.title ?? id;
   // cohorte-abandon: the strip is mounted here, not in AbandonControl, so Cohorte's result stays
   // readable after the poll that moved the feature. Only the kinds this panel starts: CP0 has its own
   // in Cp0Card, and a waiting card elsewhere mounts the strip of its own confirmations.
@@ -29,11 +36,14 @@ export default function TicketSummary({ root, row, onTake }: { root: string; row
   return (
     <article className="ticket-summary" aria-label={`Ticket ${ticket.id}`}>
       <div className="ticket-summary__head">
-        <code className="ticket-summary__id">{ticket.id}</code>
+        <code className="ticket-summary__id">
+          {ticket.id}
+          {ticket.key && ticket.key !== ticket.id && ` · ${ticket.key}`}
+        </code>
         <span className="ticket-summary__tags">
           <Tag>{ticket.type}</Tag>
-          <Tag>{ticket.priority}</Tag>
-          <Tag>size {ticket.size}</Tag>
+          {!epic && <Tag>{ticket.priority}</Tag>}
+          {!epic && <Tag>size {ticket.size}</Tag>}
         </span>
       </div>
       <h3 className="ticket-summary__title">{ticket.title}</h3>
@@ -52,6 +62,7 @@ export default function TicketSummary({ root, row, onTake }: { root: string; row
           )}
         </div>
       )}
+      {row.partOf && !feature && <p className="ticket-run__line">Part of the run {row.partOf}: Cohorte starts it when its turn comes.</p>}
       {stripOpen && <ConfirmStrip root={root} />}
       <Cp0Card root={root} ticket={ticket.id} validate={ticket.status === 'validate'} />
       {ticket.need.trim() && (
@@ -70,13 +81,37 @@ export default function TicketSummary({ root, row, onTake }: { root: string; row
           </ol>
         </section>
       )}
+      {epic && <EpicRun root={root} epic={ticket.id} />}
+      {children.length > 0 && (
+        <section className="ticket-summary__section">
+          <h4 className="ticket-summary__label">Tickets · {children.length}</h4>
+          <ul className="ticket-children">
+            {children.map((t) => (
+              <li key={t.id}>
+                <button type="button" className="ticket-run__row" onClick={() => onSelect(t.id)}>
+                  <span className="ticket-run__text">
+                    <span className="truncate">{t.title}</span>
+                    <span className="ticket-run__what truncate">{[t.status, t.dependsOn.length > 0 && `after ${t.dependsOn.map(titleOf).join(', ')}`].filter(Boolean).join(' · ')}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <dl className="ticket-summary__facts">
         <dt>Requester</dt>
         <dd>{ticket.requester || '—'}</dd>
         {ticket.parent && (
           <>
-            <dt>Parent</dt>
-            <dd>{ticket.parent}</dd>
+            <dt>Epic</dt>
+            <dd>{titleOf(ticket.parent)}</dd>
+          </>
+        )}
+        {ticket.dependsOn.length > 0 && (
+          <>
+            <dt>Depends on</dt>
+            <dd>{ticket.dependsOn.map(titleOf).join(', ')}</dd>
           </>
         )}
         <dt>Updated</dt>

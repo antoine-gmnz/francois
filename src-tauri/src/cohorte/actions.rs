@@ -56,6 +56,23 @@ pub enum Action {
         requester: Option<String>,
         #[serde(default)]
         priority: Option<String>,
+        /// cohorte-run FR-4: the epic it joins, and what goes first.
+        #[serde(default)]
+        parent: Option<String>,
+        #[serde(default, rename = "dependsOn")]
+        depends_on: Option<Vec<String>>,
+    },
+    /// cohorte-run FR-6: `run <epic|id…> --parallel N`. Started by `ticket_run::launch`: the verb has
+    /// no `--detach`.
+    Run {
+        tickets: Vec<String>,
+        #[serde(default)]
+        parallel: Option<u64>,
+    },
+    /// cohorte-run FR-7: `run <key> --pause|--cancel|--resume`.
+    RunControl {
+        key: String,
+        op: String,
     },
 }
 
@@ -164,6 +181,20 @@ fn bound(flag: &str, text: impl AsRef<str>) -> String {
     format!("{flag}={}", text.as_ref())
 }
 
+/// Tickets one run may name.
+const RUN_TICKETS_MAX: usize = 50;
+/// Each one in flight is a Claude session.
+const PARALLEL_MAX: u64 = 8;
+
+fn control_flag(op: &str) -> Result<&'static str, AppError> {
+    match op {
+        "pause" => Ok("--pause"),
+        "cancel" => Ok("--cancel"),
+        "resume" => Ok("--resume"),
+        _ => Err(invalid("A control is pause, cancel or resume.")),
+    }
+}
+
 /// The verb's argv *before* the common `--json --no-interactive --project`.
 ///
 /// Driving verbs (`take`, `lead`, `checkpoint`, `autopilot`) carry `--detach`:
@@ -177,13 +208,34 @@ pub fn argv(action: &Action) -> Result<Vec<String>, AppError> {
             vec![s("autopilot"), s(check_ticket(ticket)?), s("--detach")]
         }
         Action::Control { ticket, op } => {
-            let flag = match op.as_str() {
-                "pause" => "--pause",
-                "cancel" => "--cancel",
-                "resume" => "--resume",
-                _ => return Err(invalid("A drive control is pause, cancel or resume.")),
-            };
-            vec![s("autopilot"), s(check_ticket(ticket)?), s(flag)]
+            vec![
+                s("autopilot"),
+                s(check_ticket(ticket)?),
+                s(control_flag(op)?),
+            ]
+        }
+        Action::Run { tickets, parallel } => {
+            let n = parallel.unwrap_or(2);
+            if tickets.is_empty() || tickets.len() > RUN_TICKETS_MAX {
+                return Err(invalid(format!(
+                    "A run takes an epic, or 1 to {RUN_TICKETS_MAX} tickets."
+                )));
+            }
+            if !(1..=PARALLEL_MAX).contains(&n) {
+                return Err(invalid(format!(
+                    "A run drives 1 to {PARALLEL_MAX} tickets at once."
+                )));
+            }
+            let mut v = vec![s("run")];
+            for t in tickets {
+                v.push(s(check_ticket(t)?));
+            }
+            v.extend([s("--parallel"), n.to_string()]);
+            v
+        }
+        Action::RunControl { key, op } => {
+            let key = super::ticket_run::check_key(key)?;
+            vec![s("run"), s(key), s(control_flag(op)?)]
         }
         Action::Lead { ticket, note } => vec![
             s("lead"),
@@ -225,6 +277,8 @@ pub fn argv(action: &Action) -> Result<Vec<String>, AppError> {
             criteria,
             requester,
             priority,
+            parent,
+            depends_on,
         } => {
             let mut v = vec![
                 s("ticket"),
@@ -237,8 +291,8 @@ pub fn argv(action: &Action) -> Result<Vec<String>, AppError> {
                 v.push(bound("--need", sanitize_note(n)?));
             }
             if let Some(k) = kind {
-                if !["feature", "bug", "tech"].contains(&k.as_str()) {
-                    return Err(invalid("The type must be feature, bug or tech."));
+                if !["epic", "feature", "bug", "tech"].contains(&k.as_str()) {
+                    return Err(invalid("The type must be epic, feature, bug or tech."));
                 }
                 v.extend([s("--type"), k.clone()]);
             }
@@ -263,6 +317,12 @@ pub fn argv(action: &Action) -> Result<Vec<String>, AppError> {
                     return Err(invalid("The priority must be high, medium or low."));
                 }
                 v.extend([s("--priority"), p.clone()]);
+            }
+            if let Some(p) = parent {
+                v.extend([s("--parent"), s(check_ticket(p)?)]);
+            }
+            for d in depends_on.iter().flatten() {
+                v.extend([s("--depends-on"), s(check_ticket(d)?)]);
             }
             v
         }
@@ -496,7 +556,7 @@ mod tests {
             json!({"verb":"take","ticket":""}),
             json!({"verb":"lead","ticket":"T-1","note":"   "}),
             json!({"verb":"ticket-create","title":"  "}),
-            json!({"verb":"ticket-create","title":"t","type":"epic"}),
+            json!({"verb":"ticket-create","title":"t","type":"story"}),
             json!({"verb":"ticket-create","title":"t","priority":"urgent"}),
         ] {
             let e = argv(&parse(bad.clone()))
@@ -598,6 +658,52 @@ mod tests {
         )
         .is_err());
         assert!(decision_argv(&d(json!({"kind":"merge","ticket":"-x"})), "/r").is_err());
+    }
+
+    // ---------- cohorte-run ----------
+
+    #[test]
+    fn a_run_is_an_epic_or_tickets_with_its_parallelism() {
+        let a = |v: serde_json::Value| argv(&serde_json::from_value::<Action>(v).unwrap());
+        use serde_json::json;
+        assert_eq!(
+            a(json!({"verb":"run","tickets":["billing"]})).unwrap(),
+            ["run", "billing", "--parallel", "2"]
+        );
+        assert_eq!(
+            a(json!({"verb":"run","tickets":["a","b"],"parallel":3})).unwrap(),
+            ["run", "a", "b", "--parallel", "3"]
+        );
+        assert!(a(json!({"verb":"run","tickets":[]})).is_err());
+        assert!(a(json!({"verb":"run","tickets":["--status"]})).is_err());
+        assert!(a(json!({"verb":"run","tickets":["a"],"parallel":0})).is_err());
+        assert!(a(json!({"verb":"run","tickets":["a"],"parallel":99})).is_err());
+        assert_eq!(
+            a(json!({"verb":"run-control","key":"a+b","op":"pause"})).unwrap(),
+            ["run", "a+b", "--pause"]
+        );
+        assert!(a(json!({"verb":"run-control","key":"a","op":"status"})).is_err());
+        assert!(a(json!({"verb":"run-control","key":"--x","op":"pause"})).is_err());
+    }
+
+    #[test]
+    fn a_ticket_is_created_in_its_epic_after_what_it_depends_on() {
+        let v = serde_json::json!({"verb":"ticket-create","title":"Send","type":"tech",
+            "parent":"billing","dependsOn":["invoice-model","emails"]});
+        let got = argv(&serde_json::from_value::<Action>(v).unwrap()).unwrap();
+        assert_eq!(
+            got[got.len() - 6..],
+            [
+                "--parent",
+                "billing",
+                "--depends-on",
+                "invoice-model",
+                "--depends-on",
+                "emails"
+            ]
+        );
+        let bad = serde_json::json!({"verb":"ticket-create","title":"x","parent":"--json"});
+        assert!(argv(&serde_json::from_value::<Action>(bad).unwrap()).is_err());
     }
 
     // ---------- cohorte-abandon ----------

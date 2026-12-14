@@ -30,7 +30,7 @@ use super::commands::{classify_exit, timeout_for};
 use super::confirm::{self, ConfirmSlots, Sink, StartSpec};
 use super::detect::{self, CliProbe};
 use super::documents::{self, StatusDoc};
-use super::{cli, DetectState, Event, WaitingCode};
+use super::{cli, ticket_run, DetectState, Event, WaitingCode};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -325,6 +325,8 @@ fn live_flow_relays_confirmations_and_waiting_states() {
             ]),
             requester: None,
             priority: None,
+            parent: None,
+            depends_on: None,
         },
     );
     assert!(ok.is_ok());
@@ -497,6 +499,8 @@ fn live_driven_elsewhere() {
             criteria: None,
             requester: None,
             priority: None,
+            parent: None,
+            depends_on: None,
         },
     );
     let t = documents::parse_action(&out.stdout, None, 0)
@@ -561,6 +565,102 @@ fn live_driven_elsewhere() {
     let err = res.expect_err("exit 4 is a refusal");
     eprintln!("LIVE | driven elsewhere | {:?} {:?}", err.code, err.detail);
     assert_eq!(err.code, crate::ipc::ErrorCode::CohorteDrivenElsewhere);
+}
+
+/// cohorte-run: an epic started through `ticket_run::launch` and read back with the poller's own
+/// argv and parser. Each CP0 is typed; nothing is shipped.
+#[test]
+#[ignore = "needs a sandbox from scripts/cohorte-live/sandbox.mjs"]
+fn live_run_of_an_epic() {
+    let Some(sb) = sandbox() else { return };
+    let create = |title: &str, kind: &str, parent: Option<&str>, after: &[&str]| {
+        let (out, ok) = sb.act(
+            "new ticket (run)",
+            &Action::TicketCreate {
+                title: title.into(),
+                need: Some("Invoices go out by hand.".into()),
+                kind: Some(kind.into()),
+                criteria: None,
+                requester: None,
+                priority: None,
+                parent: parent.map(str::to_string),
+                depends_on: Some(after.iter().map(|s| s.to_string()).collect()),
+            },
+        );
+        assert!(ok.is_ok());
+        let doc = documents::parse_action(&out.stdout, None, 0).unwrap();
+        doc.ticket.unwrap().id
+    };
+    let epic = create("Live billing", "epic", None, &[]);
+    let model = create("Live model", "tech", Some(&epic), &[]);
+    let send = create("Live send", "tech", Some(&epic), &[&model]);
+    for ticket in [&model, &send] {
+        let cp0 = Decision::Cp0 {
+            ticket: ticket.clone(),
+            to: "backlog".into(),
+        };
+        assert_eq!(sb.confirm("CP0 typed yes", &cp0, &["yes"]).0, 0);
+    }
+
+    let start = |tickets: &[String]| {
+        let args = actions::argv(&Action::Run {
+            tickets: tickets.to_vec(),
+            parallel: Some(2),
+        });
+        let plan = cli::Plan::flow(&sb.root, args.unwrap(), Some(sb.config.clone()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let t = Instant::now();
+        let r = ticket_run::launch(&sb.program, &plan, move || {
+            let _ = tx.send(());
+        });
+        eprintln!(
+            "LIVE | run {tickets:?} | {:?} after {} ms",
+            r.as_ref().map_err(|e| &e.message),
+            t.elapsed().as_millis()
+        );
+        (r, rx)
+    };
+    let status = || {
+        let (_, out) = sb.flow(vec!["run".into(), epic.clone(), "--status".into()]);
+        ticket_run::parse_doc(&out.stdout).expect("a run").run
+    };
+    let (r, ended) = start(std::slice::from_ref(&epic));
+    assert!(r.is_ok());
+    ended
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the run rests once only the developer can move it");
+    let run = status();
+    eprintln!(
+        "LIVE | run at rest | {} running {} | {:?}",
+        run.state,
+        run.running,
+        run.tickets
+            .iter()
+            .map(|t| (&t.id, &t.state))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!((run.state.as_str(), run.running), ("waiting", false));
+    assert_eq!(run.tickets[0].state, "you");
+    assert_eq!(run.waiting[0].kind, "cp1");
+    assert_eq!(
+        (run.tickets[1].state.as_str(), &run.tickets[1].waiting_on),
+        ("waiting", &vec![model])
+    );
+
+    let (out, _) = sb.act(
+        "pause the run",
+        &Action::RunControl {
+            key: epic.clone(),
+            op: "pause".into(),
+        },
+    );
+    let doc = ticket_run::parse_doc(&out.stdout).expect("a run document");
+    assert!(doc.applied.is_empty(), "no ticket is in the autopilot");
+
+    let (r, _) = start(&["nothing-here".to_string()]);
+    let e = r.unwrap_err();
+    assert_eq!(e.code, crate::ipc::ErrorCode::CohorteCliFailed);
+    assert!(e.message.contains("nothing-here"), "{}", e.message);
 }
 
 /// Points the sandbox's fake `claude` (`COHORTE_CLAUDE_BIN`, inherited by the
@@ -648,6 +748,8 @@ fn live_drive_controls_and_answer_at() {
             criteria: Some(vec!["a reminder is sent".into()]),
             requester: None,
             priority: None,
+            parent: None,
+            depends_on: None,
         },
     );
     assert!(ok.is_ok());

@@ -10,6 +10,7 @@
 //!  * `schema`    — the versioned documents (drive-control capability,
 //!    pending control, control reply, error document).
 //!  * `actions`   — `CohorteAction` → argv (FR-11, FR-12).
+//!  * `ticket_run` — `cohorte run`: an epic's tickets, read and started (cohorte-run).
 //!  * `confirm`   — the confirmation PTY and its single write path (FR-14…16).
 //!  * `commands`  — the Tauri command surface (contract/cohorte-native-v4.ts).
 //!
@@ -35,6 +36,7 @@ mod poller;
 mod run_log;
 mod schema;
 mod spec_path;
+mod ticket_run;
 mod watch;
 
 pub use actions::{
@@ -96,6 +98,9 @@ pub struct Ticket {
     pub need: String,
     pub criteria: Vec<String>,
     pub parent: Option<String>,
+    pub depends_on: Vec<String>,
+    /// Its key on the team's tracker (`COH-12`).
+    pub key: Option<String>,
     pub pr: Option<String>,
     pub updated: String,
 }
@@ -220,6 +225,8 @@ pub enum WaitingCode {
     Elsewhere,
     Person,
     Error,
+    /// cohorte-run FR-1: the process that drove the feature died mid-run.
+    Lost,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -375,6 +382,12 @@ pub enum Event {
         root: String,
         tickets: Vec<Ticket>,
         features: HashMap<String, FeatureState>,
+        provider: Option<String>,
+    },
+    #[serde(rename = "runs.changed")]
+    RunsChanged {
+        root: String,
+        runs: Vec<ticket_run::TicketRun>,
     },
     #[serde(rename = "ticket.changed")]
     TicketChanged { root: String, ticket: Ticket },
@@ -412,6 +425,8 @@ pub fn emit(app: &AppHandle, ev: Event) {
 pub(crate) struct RootDocs {
     /// The project's `tickets.provider`, as the last list said it.
     pub provider: Option<String>,
+    /// cohorte-run: newest first.
+    pub runs: Vec<ticket_run::TicketRun>,
     pub tickets: Vec<Ticket>,
     pub features: HashMap<String, FeatureState>,
     pub health: Option<Health>,
@@ -435,6 +450,8 @@ pub(crate) struct Inner {
     pub watch_unsupported: std::collections::HashSet<String>,
     /// FR-2 "at most one spawn at a time per root".
     pub spawn_locks: HashMap<String, Arc<Mutex<()>>>,
+    /// cohorte-run: when each root's runs are read next.
+    pub run_reads: HashMap<String, ticket_run::Runs>,
 }
 
 #[derive(Default)]
@@ -641,8 +658,16 @@ mod tests {
                     root: root.clone(),
                     tickets: vec![],
                     features: HashMap::new(),
+                    provider: None,
                 },
-                json!({"type": "snapshot", "root": "/r", "tickets": [], "features": {}}),
+                json!({"type": "snapshot", "root": "/r", "tickets": [], "features": {}, "provider": null}),
+            ),
+            (
+                Event::RunsChanged {
+                    root: root.clone(),
+                    runs: vec![],
+                },
+                json!({"type": "runs.changed", "root": "/r", "runs": []}),
             ),
             (
                 Event::TicketRemoved {

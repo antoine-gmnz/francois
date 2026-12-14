@@ -12,8 +12,7 @@
 //!
 //! FR-5 hook (JI-13, FRAN-40): a cohorte version that exposes a `ref` field puts it in
 //! [`Candidate::jira_ref`]. When it holds a Jira key it wins over the prefix rule, both ways
-//! (`Via::Ref`). cohorte has no such field, so today every caller passes `None` — the
-//! documents parser fills it only once a schema advertises it.
+//! (`Via::Ref`). That is cohorte 1.0's `ticket.key`.
 
 use super::bridge::StageGroup;
 use super::{is_issue_key, project_of};

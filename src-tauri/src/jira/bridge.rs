@@ -39,8 +39,8 @@ impl KeyLink {
     }
 }
 
-/// The candidates of a root's kept tickets. `jira_ref` stays `None` until a cohorte schema
-/// exposes a `ref` field (FR-5 / JI-13): the documents parser is where it would be read.
+/// The candidates of a root's kept tickets. `jira_ref` is the ticket's own `key` (FR-5): cohorte
+/// 1.0 keeps there the issue it pulled, or made.
 pub fn candidates(tickets: &[crate::cohorte::Ticket]) -> Vec<Candidate<'_>> {
     tickets
         .iter()
@@ -49,7 +49,7 @@ pub fn candidates(tickets: &[crate::cohorte::Ticket]) -> Vec<Candidate<'_>> {
             title: &t.title,
             status: &t.status,
             updated: &t.updated,
-            jira_ref: None,
+            jira_ref: t.key.as_deref(),
         })
         .collect()
 }
@@ -426,6 +426,22 @@ mod tests {
         assert!(e.message.contains("cohorte ticket pull"), "{}", e.message);
     }
 
+    /// cohorte-run FR-5: a ticket cohorte pulled from Jira has an id made of its title, and the
+    /// issue's key in `key`.
+    #[test]
+    fn a_pulled_ticket_is_linked_by_its_own_key() {
+        let mut t = ticket("send-invoices", "Send invoices", "building");
+        assert!(link_in("ORB-412", &view(vec![t.clone()], &[])).is_none());
+        t.key = Some("ORB-412".into());
+        let l = link_in("ORB-412", &view(vec![t], &[])).unwrap();
+        assert_eq!(l.found.id, "send-invoices");
+        assert_eq!(l.found.via, link::Via::Ref);
+        // … and a key that says otherwise wins over the prefix
+        let mut t = ticket("orb-412-x", "ORB-412 x", "building");
+        t.key = Some("ORB-9".into());
+        assert!(link_in("ORB-412", &view(vec![t], &[])).is_none());
+    }
+
     #[test]
     fn types_map_as_cohorte_maps_them() {
         for (j, c) in [
@@ -470,6 +486,8 @@ mod tests {
             need: String::new(),
             criteria: vec![],
             parent: None,
+            depends_on: vec![],
+            key: None,
             pr: None,
             updated: "2026-12-10T00:00:00Z".into(),
         }

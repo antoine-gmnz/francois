@@ -119,7 +119,7 @@ describe('cardActions', () => {
   });
 
   it('every person-only decision is a confirmation, never a relay', () => {
-    for (const kind of ['cp0', 'cp3', 'merge', 'elsewhere'] as const) {
+    for (const kind of ['cp0', 'cp3', 'elsewhere'] as const) {
       for (const a of cardActions(kind, 'T-1')) expect(a.run.mode).toBe('confirm');
     }
   });
@@ -296,5 +296,27 @@ describe('waitingAge (CL-1 FR-6)', () => {
   it('is hidden without a date', () => {
     expect(waitingAge(featureState({ code: 'lead' }), T0)).toBeNull();
     expect(waitingAge(at('x'), T0)).toBeNull();
+  });
+});
+
+describe('cohorte-run: a dead driver, a merge', () => {
+  const lost = featureState({ code: 'lost', word: 'lost', reason: 'the process driving it (pid 5654) died — cohorte autopilot T-42 resumes it' });
+  it('offers one way out: Recover, which hands the feature back to Cohorte', () => {
+    expect(cardKind(lost)).toBe('lost');
+    expect(cardHeading('lost')).toEqual({ label: 'The driver stopped', icon: 'failed' });
+    expect(askLine(lost)).toBe('T-42 · driver stopped');
+    const [a, ...rest] = cardActions('lost', 'T-42');
+    expect(rest).toEqual([]);
+    expect(a).toMatchObject({ label: 'Recover', tier: 'primary', note: 'none' });
+    expect(a.run.mode === 'relay' && a.run.build('')).toEqual({ verb: 'autopilot', ticket: 'T-42' });
+    expect(buttonKind('lost', a)).toBe('attention');
+  });
+
+  it('a merge done on GitHub is reported to Cohorte, never typed as a merge', () => {
+    const acts = cardActions('merge', 'T-42');
+    expect(acts.map((x) => [x.id, x.run.mode])).toEqual([['merge', 'confirm'], ['merged', 'relay']]);
+    const seen = acts[1];
+    expect(seen.label).toBe('I merged it on GitHub');
+    expect(seen.run.mode === 'relay' && seen.run.build('')).toEqual({ verb: 'autopilot', ticket: 'T-42' });
   });
 });

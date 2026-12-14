@@ -4,6 +4,8 @@ import type {
   CohorteFeature,
   CohorteFeatureState,
   CohorteTicket,
+  CohorteTicketRun,
+  CohorteTicketRunRow,
   CohorteWaiting,
 } from '../../../contract/cohorte-native-v4';
 
@@ -19,6 +21,8 @@ export function ticket(over: Partial<CohorteTicket> = {}): CohorteTicket {
     need: 'n',
     criteria: [],
     parent: null,
+    dependsOn: [],
+    key: null,
     pr: null,
     updated: '2026-12-03T10:00:00Z',
     ...over,
@@ -56,5 +60,26 @@ export function featureState(
     accountId: null,
     polledAt: 1,
     ...extra,
+  };
+}
+
+export function runRow(over: Partial<CohorteTicketRunRow> = {}): CohorteTicketRunRow {
+  return { id: 'a', title: 'A', state: 'waiting', phase: null, dependsOn: [], waitingOn: [], pr: null, error: null, ...over };
+}
+
+export function ticketRun(over: Partial<CohorteTicketRun> = {}): CohorteTicketRun {
+  const tickets = over.tickets ?? [runRow()];
+  return {
+    key: 'billing',
+    epic: { id: 'billing', title: 'Billing' },
+    state: 'running',
+    running: true,
+    parallel: 2,
+    order: tickets.map((t) => t.id),
+    startedAt: null,
+    updatedAt: null,
+    waiting: [],
+    ...over,
+    tickets,
   };
 }

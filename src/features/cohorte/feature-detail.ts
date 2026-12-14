@@ -92,7 +92,7 @@ export function headline(state: CohorteFeatureState, now: number): Headline {
   }
   if (isWaitingOnYou(waiting.code)) {
     const kind = cardKind(state);
-    const what = kind === 'lead' ? 'The lead needs your reply' : kind === 'merge' ? 'Ready to merge' : kind === 'cp2' && waiting.code === 'question' ? 'A question is parked for you' : `Checkpoint ${kind.toUpperCase()} needs your decision`;
+    const what = kind === 'lead' ? 'The lead needs your reply' : kind === 'merge' ? 'Ready to merge' : kind === 'lost' ? 'The process driving it stopped' : kind === 'cp2' && waiting.code === 'question' ? 'A question is parked for you' : `Checkpoint ${kind.toUpperCase()} needs your decision`;
     return { tone: 'attention', label: 'Waiting on you', detail: `${what}.`, since: since(f.checkpoint?.openedAt ?? f.updatedAt, now) };
   }
   if (drive?.running) {

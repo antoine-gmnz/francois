@@ -124,7 +124,8 @@ export interface CohorteDecisionSource {
   quote: string | null;
 }
 
-/** `lost` (cohorte-run FR-1): the process driving the feature died mid-run. `autopilot <id>` reopens it at CP2.
+/** `lost` (cohorte-run FR-1): the process driving the feature died mid-run. `autopilot <id>` takes it
+ *  back: the feature then rests where Cohorte says (CP2, the lead, or failed).
  *  `person` + word `merge` (FR-3): the PR is open, the merge is yours. */
 export type CohorteWaitingCode = 'none' | 'lead' | 'checkpoint' | 'question' | 'elsewhere' | 'person' | 'error' | 'lost';
 
@@ -188,7 +189,7 @@ export interface CohorteMetrics {
 
 /** Where a ticket of a run stands; an unknown future word is kept as it is. */
 export type CohorteTicketRunState =
-  | 'waiting'                    // what it depends on has not shipped (`waitingOn`)
+  | 'waiting'                    // held by other tickets (`waitingOn`); the rule is Cohorte's
   | 'ready' | 'running'
   | 'you'                        // rests on the developer
   | 'shipped'                    // its PR is open
@@ -200,7 +201,7 @@ export interface CohorteTicketRunRow {
   state: CohorteTicketRunState;
   phase: CohortePhase | null;
   dependsOn: string[];
-  waitingOn: string[];           // not shipped yet (state `waiting`), or not merged yet (state `shipped`)
+  waitingOn: string[];           // the tickets it waits for, to start or (state `shipped`) to merge
   pr: string | null;             // URL
   error: string | null;
 }
@@ -220,6 +221,8 @@ export interface CohorteTicketRun {
   state: 'running' | 'waiting' | 'done' | 'stopped' | (string & {});
   /** An orchestrator process is alive. When false, a `ready` ticket starts only once the run is started again. */
   running: boolean;
+  /** Its queue is held (`--pause`) until `--resume`. ABSENT = the CLI does not say (1.0.x). */
+  paused?: boolean;
   parallel: number;
   order: string[];               // the dependency order
   startedAt: string | null;      // ISO

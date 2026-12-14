@@ -14,6 +14,7 @@
 //! its usage and exits 2) and is not asked again until `cohorte_refresh`.
 
 use super::cli::{self, Plan};
+use super::ticket_run::{self, TicketRun};
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,15 +28,24 @@ pub const LIVE_LIST_EVERY: Duration = Duration::from_secs(60);
 pub const RETRY_MIN: Duration = Duration::from_secs(5);
 pub const RETRY_CAP: Duration = Duration::from_secs(60);
 /// FR-W2: a longer line is discarded, never buffered whole.
-pub const MAX_LINE: usize = 256 * 1024;
+/// The first line is the whole state: every ticket and feature of the project.
+pub const MAX_LINE: usize = 4 * 1024 * 1024;
 /// FR-W2: the schema major version this reader understands.
 pub const SCHEMA_MAJOR: u64 = 1;
 
+/// What a change line names.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Change {
+    pub ticket: Option<String>,
+    /// cohorte-run: the project's runs (first line), or the one that changed.
+    pub runs: Vec<TicketRun>,
+}
+
 /// One line of the stream, as far as the poller cares.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Line {
-    /// A change: poll now (the ticket id, when the line names one).
-    Change { ticket: Option<String> },
+    /// A change: poll now.
+    Change(Change),
     /// A `schema` of another major version: stop reading, fall back.
     Incompatible,
     /// Not a stream line (blank, not JSON, no `cohorte…` schema).
@@ -71,9 +81,10 @@ pub fn parse_line(line: &str) -> Line {
     }
     match schema_major(schema) {
         Some(m) if m != SCHEMA_MAJOR => Line::Incompatible,
-        _ => Line::Change {
+        _ => Line::Change(Change {
             ticket: ticket_of(&v),
-        },
+            runs: ticket_run::runs_in_line(&v),
+        }),
     }
 }
 
@@ -161,7 +172,7 @@ impl Shared {
 pub fn read_stream(
     reader: impl Read,
     shared: &Shared,
-    mut on_change: impl FnMut(Option<String>),
+    mut on_change: impl FnMut(Change),
 ) -> (bool, bool) {
     let mut r = BufReader::new(reader);
     let mut saw = false;
@@ -205,10 +216,10 @@ pub fn read_stream(
             continue;
         }
         match parse_line(&String::from_utf8_lossy(&buf)) {
-            Line::Change { ticket } => {
+            Line::Change(change) => {
                 saw = true;
                 shared.live.store(true, Ordering::SeqCst);
-                on_change(ticket);
+                on_change(change);
             }
             Line::Incompatible => return (saw, true),
             Line::Ignored => {}
@@ -222,7 +233,7 @@ pub fn read_stream(
 pub fn start(
     program: &std::path::Path,
     plan: &Plan,
-    on_change: impl FnMut(Option<String>) + Send + 'static,
+    on_change: impl FnMut(Change) + Send + 'static,
 ) -> Option<Arc<Shared>> {
     let mut b = crate::process_util::spawn(program)
         .args(plan.spawn_args())
@@ -353,21 +364,23 @@ mod tests {
             parse_line(
                 r#"{"schema":"cohorte.watch/1","type":"feature.changed","ticketId":"export-csv"}"#
             ),
-            Line::Change {
-                ticket: Some("export-csv".into())
-            }
+            Line::Change(Change {
+                ticket: Some("export-csv".into()),
+                runs: vec![],
+            })
         );
         assert_eq!(
             parse_line(
                 r#"{"schema":"cohorte.watch/1","feature":{"ticketId":"t-1","phase":"cp2"}}"#
             ),
-            Line::Change {
-                ticket: Some("t-1".into())
-            }
+            Line::Change(Change {
+                ticket: Some("t-1".into()),
+                runs: vec![],
+            })
         );
         assert_eq!(
             parse_line(r#"{"schema":"cohorte.watch/1","type":"hello"}"#),
-            Line::Change { ticket: None }
+            Line::Change(Change::default())
         );
     }
 
@@ -375,7 +388,7 @@ mod tests {
     fn a_ticket_id_that_could_be_a_flag_is_dropped() {
         assert_eq!(
             parse_line(r#"{"schema":"cohorte.watch/1","ticket":"--project"}"#),
-            Line::Change { ticket: None }
+            Line::Change(Change::default())
         );
     }
 
@@ -391,7 +404,7 @@ mod tests {
         );
         assert_eq!(
             parse_line(r#"{"schema":"cohorte.watch/1.4","x":1}"#),
-            Line::Change { ticket: None }
+            Line::Change(Change::default())
         );
         for l in [
             "",
@@ -439,7 +452,7 @@ mod tests {
         );
         let shared = Shared::default();
         let mut got = Vec::new();
-        let (saw, incompatible) = read_stream(input.as_bytes(), &shared, |t| got.push(t));
+        let (saw, incompatible) = read_stream(input.as_bytes(), &shared, |c| got.push(c.ticket));
         assert!(saw && !incompatible);
         assert_eq!(got, [Some("a".to_string()), None]);
         assert!(shared.live());
@@ -534,8 +547,8 @@ mod tests {
         );
         let got = Arc::new(Mutex::new(Vec::new()));
         let g = got.clone();
-        let s = start(&bin, &plan(&tmp_root(), None), move |t| {
-            g.lock().unwrap().push(t)
+        let s = start(&bin, &plan(&tmp_root(), None), move |c| {
+            g.lock().unwrap().push(c.ticket)
         })
         .unwrap();
         assert_eq!(wait_end(&s), End::Dropped);
@@ -565,8 +578,8 @@ mod tests {
         );
         let got = Arc::new(Mutex::new(Vec::new()));
         let g = got.clone();
-        let s = start(&bin, &plan(&tmp_root(), Some("/x/acct".into())), move |t| {
-            g.lock().unwrap().push(t)
+        let s = start(&bin, &plan(&tmp_root(), Some("/x/acct".into())), move |c| {
+            g.lock().unwrap().push(c.ticket)
         })
         .unwrap();
         wait_end(&s);

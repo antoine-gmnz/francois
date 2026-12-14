@@ -20,6 +20,7 @@ import { phaseLine, phaseTone } from './feature-layout';
 import { DRIVE_TAIL_MAX, driveTail } from './feature-view';
 import { leadDecisions } from './lead-decisions';
 import { isWaitingOnYou } from './linkage';
+import { liveRunOf, runTitle } from './runs';
 import { parseDriveTail, useTailModeStore } from './drive-lines';
 import { drawsStage, stagedLines } from './stage-lines';
 import { cardKind } from './waiting-card';
@@ -42,6 +43,7 @@ const RUN_LABEL: Record<RunState, string> = { done: 'Done', live: 'Running', fai
 export default function FeatureView({ root, ticketId }: { root: string; ticketId: string }): JSX.Element {
   const state = useCohorteStore((s) => s.roots[root]?.features[ticketId]);
   const ticket = useCohorteStore((s) => s.roots[root]?.tickets.find((t) => t.id === ticketId));
+  const run = useCohorteStore((s) => liveRunOf(s.roots[root]?.runs ?? [], ticketId));
   const loaded = useCohorteStore((s) => s.roots[root]?.loaded === true);
   const now = useElapsedClock(state != null, state?.drive?.running ? 1000 : 30_000);
   const readable = useTailModeStore((s) => s.mode === 'readable');
@@ -64,7 +66,9 @@ export default function FeatureView({ root, ticketId }: { root: string; ticketId
           <div className="cohorte-view__body scz">
             <div className="cohorte-cols">
               <div className="cohorte-cols__main">
-                <p className="cohorte-block__empty">No feature has started for this ticket yet.</p>
+                <p className="cohorte-block__empty">
+                  {run ? `Part of the run ${runTitle(run)}: Cohorte starts it when its turn comes.` : 'No feature has started for this ticket yet.'}
+                </p>
               </div>
               <aside className="cohorte-cols__aside">
                 <TicketCard key={ticket.id} ticket={ticket} now={now} />
