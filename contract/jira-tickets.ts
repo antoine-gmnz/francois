@@ -3,7 +3,7 @@
 // `Result<T>` (from ./common) wraps every invoke(). The JiraErrorCode members below are also
 // declared in contract/error-code.ts, which is the union the core is compile-checked against.
 import type { AppError, JiraIssueId, JiraKey, JiraSite, ProjectId, SessionId, SessionMeta, TicketIdentity, TicketRef } from './common';
-import type { Cp4OtherMove, Cp4Proposal, StageGroup } from './jira-cohorte-bridge';
+import type { StageGroup } from './jira-cohorte-bridge';
 
 // The ticket's own vocabulary lives in common.ts (below), next to the SessionMeta that carries
 // TicketRef; this file imports it and never redefines it.
@@ -224,10 +224,7 @@ export type JiraEvent =
   | { type: 'report.failed'; sessionId: SessionId; site?: JiraSite; ticketId: JiraIssueId; reason: 'busy' | 'noBlock' | 'malformed' }
   // jira-cohorte-bridge FR-14 (JI-10): the mirror acted on a stage-group change (each write done /
   // skipped / failed). Same results land in the ticket's `TicketWork.lastWrites` (+ `work.update`).
-  | { type: 'mirror'; site?: JiraSite; ticketId: JiraIssueId; group: StageGroup; writes: JiraWriteResult[] }
-  // jira-cohorte-bridge FR-20 (JI-11): the CP4 watch read a change — emitted once per change, never
-  // per poll. `proposal: null` withdraws one (stage left acceptance, switch off, move undone).
-  | { type: 'cp4.proposal'; proposal: Cp4Proposal | null; site?: JiraSite; ticketId: JiraIssueId; key?: JiraKey; otherMove?: Cp4OtherMove };
+  | { type: 'mirror'; site?: JiraSite; ticketId: JiraIssueId; group: StageGroup; writes: JiraWriteResult[] };
 
 export type JiraErrorCode =
   | 'JIRA_NOT_CONNECTED'      // no API token saved, or Jira refused it (401)
