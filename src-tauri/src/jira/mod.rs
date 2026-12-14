@@ -68,6 +68,8 @@ mod connections;
 pub mod cp4;
 mod credentials;
 mod criteria;
+#[cfg(test)]
+mod epic_tests;
 mod identity;
 mod import;
 mod jql;
@@ -465,6 +467,10 @@ mod tests {
         for entry in std::fs::read_dir(&dir).unwrap() {
             let path = entry.unwrap().path();
             if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                continue;
+            }
+            // Compiled for tests only: it writes the files of an older version to update.
+            if path.ends_with("epic_tests.rs") {
                 continue;
             }
             let src = std::fs::read_to_string(&path)
