@@ -1,6 +1,9 @@
 # DESIGN BRIEF — Jira epic × cohorte (`jira-epic-cohorte`)
 
-**Status:** validated by the user on 2026-12-13 (frames 72–74 and 72a–74f, both themes).
+**Status:** validated by the user on 2026-12-13 (frames 72–74 and 72a–74f, both themes). Aligned on
+2026-12-14 (FRAN-106) with the spec, `specs/jira-epic-cohorte.md`: **the spec decides what the app does, this
+brief decides the words and the layout.** Where a frame and the text below differ, build the text; the spec's §8
+lists those places. The frames were not redrawn.
 
 **Goal:** pick a Jira epic, approve the order its tickets go in, then watch them run through
 cohorte and answer each one from the fleet.
@@ -79,13 +82,25 @@ No raw colour in any frame of the section (checked on 2026-12-13).
 - Header segment: `From a ticket · Blank task · Orchestrator`, as in the app.
 - `Tickets n | Epics n` above the list, same filter box. The Epics tab shows only when a mapped
   project has cohorte.
-- Epic row: key, *Epic*, status, summary, then `7 tickets · orbit · docs`. A conducted epic adds
-  *conducted by billing-ledger · 4 of 11 merged* in cyan.
+- Epic row: key, *Epic*, status, summary, then the project it is mapped to (`orbit`). The frame's
+  `7 tickets · orbit · docs` is not available: Jira gives it only with one query per epic. A conducted epic
+  adds *conducted by billing-ledger · 4 of 11 merged* in cyan.
+- Several Jira accounts: one section per account, with its label and its own loading, empty and error state,
+  as the Tickets tab has (`specs/design/jira-multi-account.md`). With one account, no heading.
 - Right: key · `Epic · High · reported by Léa M. · 7 tickets` · **Open in Jira**; **THE EPIC**;
   **TICKETS IT TAKES** with `5 of 7` and one row per child (checkbox, key, summary).
-- A child left out is faint, unticked, and ends with its reason: *— already done in Jira*, *— docs
-  has no cohorte*, *— cohorte already drives it · review round 1*, *— OPS is not mapped to a
-  project*.
+- A child left out is faint, unticked, and ends with its reason:
+
+  | `excluded` | Text |
+  |---|---|
+  | `done` | *— already done in Jira*, or *— already delivered by cohorte* when Jira still has it open |
+  | `projectNotMapped` | *— OPS is not mapped to a project* |
+  | `noCohorte` | *— docs has no cohorte* |
+  | `ambiguous` | *— ORB is mapped from two Jira sites in this project* |
+  | `cohorteReading` | *— reading cohorte's tickets…*, with **Refresh** |
+  | `keyTooLong` | *— its key is too long for cohorte* |
+- A ticket cohorte already has is **not** left out: it is ticked, and ends with *— in cohorte · review round 1*,
+  muted. The order picks it up where it is.
 - **HOW TO WORK IT**: *Ticket by ticket* goes back to the Tickets tab, filtered on the epic.
   *Conduct the epic through cohorte* reads: *An orchestrator proposes the order. Each ticket then
   runs through cohorte, and starts once what it waits on is merged. You still approve each plan,
@@ -103,20 +118,21 @@ No raw colour in any frame of the section (checked on 2026-12-13).
 | Jira error | 72e | List: *Couldn't reach acme.atlassian.net* + **Retry**. Detail: *Pick an epic to see its tickets.* Other codes keep the lines of `listErrorLine` | **Plan epic**, disabled |
 
 Not drawn, same patterns: no epic (*No epics match your query*), a filter with no result (*No epic
-matches this filter*), more than 50 children (*Showing the first 50 of N*), the detail alone failing
+matches this filter*), more than 50 children (*Showing the first 50*: Jira gives no total), the detail alone failing
 (the notice of 72e in the right pane).
 
 ## 73 · The order to approve (FRAN-111)
 
 As 61, with tickets. Header pill *Waiting on you · order of 5 tickets*; second line `ORB-400 / orbit`.
 
-- Card **Take 5 tickets in this order?**, chips *Runs on · Base · Parallel · Cost limit*, the command,
+- Card **Take 5 tickets in this order?**, chips *Runs on · Parallel · Cost limit* (no *Base*), the command,
   **Approve & file ⌘⏎** (violet), **Edit order**, **Deny**.
 - The command is the one that runs, so every key is written in full:
   `--tickets ORB-412,ORB-398,ORB-405,ORB-416,ORB-417`.
 - **PROPOSED ORDER**: one dashed card per ticket (`KEY · short-name`, `after n`, summary and why,
-  chips *Project · branch · Type*). Branch and base are cohorte's: read-only. The branch takes
-  cohorte's one prefix for every type, so a bug reads `feat/…` too.
+  chips *Project · expected cohorte id · Type*). The frame shows a branch there: Francois does not know it
+  before cohorte takes the ticket, because its prefix and the base are in a file Francois does not read. The
+  card shows neither.
 - Read-only until **Edit order**, as in 61. The last line adds a ticket of this epic only: *+ Add a
   ticket from ORB-400*.
 
@@ -179,17 +195,20 @@ CP2 case. A feature driven elsewhere shows `drivenByLine` and **Open**, untinted
 
 ### Queued (74b)
 
-Dashed card: the ticket's summary, the reason, each dependency with its live state, one action, ×.
+Dashed card: the ticket's summary, the reason, each dependency with its live state, one action, ×. **Try
+again** is *Start now* under another name: it retries the step that failed, at once.
 
 | Why | Text | Tone | Action |
 |---|---|---|---|
 | CP0, dependencies still running (`cp0`) | *Waits for your yes (CP0).* | violet | **Move to backlog…** |
-| `git fetch` failed (`fetchFailed`) | *Not taken: git fetch origin main failed, <reason>. It would start from an old main.* | red | **Try again** |
+| Not filed (`notFiled`) | *Not filed in cohorte: <reason>.* | red | **Try again** |
+| `git fetch` failed (`fetchFailed`) | *Not taken: git fetch origin failed, <reason>. It would start from an old main.* | red | **Try again** |
 | cohorte not available (`cohorteUnavailable`) | *Held: cohorte is not on the PATH of this machine.* or *Held: cohorte <version> is installed, it takes 4.2 or later.* | muted | **Open Settings · Try again** |
+| Gone from cohorte's list (`cohorteMissing`) | *Held: not in cohorte's list. It was filed with the Claude account <label>.* | muted | **Try again** |
 | cohorte refused (`takeFailed`) | *Not taken: cohorte answered "<first line>".* | red | **Try again** |
 | Dependency failed | *Won't start on its own: ORB-398 did not finish* | red | **Start now** |
-| No slot | *Waits for a free slot* | muted | **Start now** |
-| Cost limit | *Held: cost limit reached, $40.10 of $40* | muted | **Start now** |
+| No slot | *Waits for a free slot* | muted | **Start now**, disabled |
+| Cost limit | *Held: cost limit reached, $40.10 of $40* | muted | **Start now**, disabled; **Limits** raises it |
 | Fleet paused (74d) | *Held: fleet paused* | muted | **Start now** |
 
 - A ticket held **only** by CP0 is blocked on you: it leaves the queue for the CP0 card of 74a and
@@ -202,6 +221,9 @@ Dashed card: the ticket's summary, the reason, each dependency with its live sta
 The reason in place of the summary, the cost, then **Drop · Open · Retry**. *Abandoned in cohorte, its
 branch is kept* and a rejected ticket have no Retry. Both states are reversible: a ticket resumed in
 cohorte goes back to running.
+
+**Retry** relaunches the drive, as **Retry** does in the cohorte view (decided by the user, 2026-12-14). With no
+free slot, or past the cost limit, it is disabled and its line is the one of the table above.
 
 ### Several asks at once (74c)
 
@@ -266,8 +288,8 @@ Proposed for 73 and **not retained**. What to build:
 
 - *1 starts now, 4 wait for a merge.* stays: the user kept it. Open point for FRAN-111: nothing
   starts before the CP0 `yes`, so the sentence is true only once 73b is done.
-- The composer chip reads `plan` in 73, 74 and 74d. Build what the app does: the real mode, `default`
-  (`specs/design/orchestrator.md`).
+- The composer chip reads `plan` in 73, 74 and 74d. Build what the app does: the real mode, `auto` since
+  2026-12-13 (`specs/orchestrator.md`), for an epic too (decided by the user, 2026-12-14).
 - 73 shows the roster from before the live roster. Build the live roster, as in 74.
 
 ## Not drawn
@@ -280,12 +302,12 @@ Proposed for 73 and **not retained**. What to build:
 
 ## Constraints for the build
 
-- New texts of this brief are proposals until the spec freezes. Those that exist in the code
+- The new texts of this brief are the ones to build. Those that exist in the code
   (`cardHeading`, `noteRule`, `TerminalAnswer`, `ConfirmStrip`, *Held: …*, *Won't start on its own: …*)
   are reused, not copied.
 - The compact `WaitingCard` draws every action of `cardActions` today. In the fleet it must leave out
   *Reject…*, *Reframe…* and *Abandon…*; the cohorte view and the session panel keep them.
 - Copy in English. Font weight 600 at most. Everything is reachable by keyboard: `⌘⏎` is the modal's
   primary action, Escape closes an open strip before anything else.
-- Ids of the cohorte ticket appear only in a command or in cohorte's own words. Elsewhere the Jira key
-  names the ticket.
+- Ids of the cohorte ticket appear only in a command, in cohorte's own words, or as the expected id on the
+  order card (73). Elsewhere the Jira key names the ticket.

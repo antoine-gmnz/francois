@@ -244,11 +244,12 @@ the filter, `⏎` selects, `⌘⏎` starts; `Esc` closes.
   <project>*. *All projects* lists every mapped project. The Settings dry run ignores the scope,
   and the roster footer's count (§10.4) is kept per scope. The result is returned and held
   in memory by the modal only; neither core nor frontend writes it to disk.
-  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-2.)* Two **fixed** queries join the
-  settings JQL, for the *Epics* tab only: the open epics of the mapped projects, and the tickets of
-  one epic, ≤ 50 rows each, fetched on demand, never on disk. The second has no project clause: a
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-2; 2026-12-14, FRAN-106.)* Two **fixed**
+  queries join the mappings' own, for the *Epics* tab only: the open epics, once per connection over the
+  projects mapped with it, and the tickets of one epic, read with the epic's account. ≤ 50 rows each,
+  fetched on demand, never on disk. The second has no project clause: a
   ticket of an unmapped project is shown there, greyed, with its reason, and can never be picked up.
-  The list of this FR is unchanged.
+  The list of this FR is unchanged, except that every search now also asks Jira for `issuelinks`.
 - **FR-17 Detail.** `jira_get { key }` returns `JiraTicketDetail` (FR-13, FR-14 applied, plus
   the issue's current status name and category). It is fetched when a ticket is selected in the
   modal and when the Ticket tab opens or refreshes; never cached on disk.

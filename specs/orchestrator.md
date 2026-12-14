@@ -127,6 +127,8 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   and summaries of its tickets and the rule *propose an order, one step per ticket, nothing else*. No
   other Jira text enters it: the rest is in the first message. `config.goal` is a fixed sentence
   naming the epic.
+  *(Amended 2026-12-14, FRAN-106.)* The plan part of the CLI reference (example plan, step fields,
+  defaults) has an epic version, made of ticket steps (`jira-epic-cohorte` FR-26a).
 - **FR-5 `francois` auto-allow.** For orchestrator sessions only, the permission control channel
   auto-approves a `Bash` request in exactly two shapes:
   - **(a) a single companion invocation.** The trimmed command's first word is `francois` and
@@ -143,8 +145,10 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   tool row.
   *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-5.)* The grammar is unchanged, and no
   `cohorte` command enters it. An **epic** orchestrator also runs without the user's own permission
-  rules, hooks and `defaultMode`, so this grammar is all that is auto-allowed (D8). FR-3's *Bash
-  calls still follow the user's own allow rules* stays true for every other orchestrator.
+  rules, hooks and `defaultMode` (D8). FR-3's *Bash calls still follow the user's own allow rules*
+  stays true for every other orchestrator.
+  *(Amended 2026-12-14, FRAN-106.)* It runs in `auto` like them, so the classifier judges its other
+  commands, under the `--settings` rules of the 2026-12-13 amendment.
 
 **The gate (replaces `DenyAllGate`)**
 
@@ -263,6 +267,8 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   needs the CP0 done (`ORCH_STEP_HELD`). When a dependency is not merged the ticket starts **without
   it**: the card says so and asks for a second click, and the core refuses the start without
   `acknowledgeUnmerged`. `limit` gains `cost`.
+  *(Amended 2026-12-14, FRAN-106, EP-8.)* A failed ticket step whose feature failed can be **retried**
+  with `orchestrator_retryStep` (`jira-epic-cohorte` FR-43a): a start, under the same two limits.
 - **FR-17 Token budget.** `tokensUsed` is the sum, over every child in the tree, of cumulative
   `RuntimeMetrics.inputTokens + outputTokens`. Cache reads and writes don't count: they would
   swamp a budget the user reads as "work done". A `null` counter counts as 0 and sets
@@ -835,3 +841,6 @@ and to reading Francois' own sources to find the plan format.
   is `auto` or `bypassPermissions`. The user may still pick it while editing the plan (FR-10).
 - **Prompt (FR-4).** It carries the whole `francois` reference: verbs, flags, wait limits, exit
   codes, a valid example plan, every step field, and the children's defaults.
+- **Epics** *(2026-12-14, FRAN-106)*. All of this applies to the orchestrator of a Jira epic, which in
+  addition ignores the user's own rules, hooks and `defaultMode` (`jira-epic-cohorte` FR-30), and whose
+  prompt teaches ticket steps instead (its FR-26a).

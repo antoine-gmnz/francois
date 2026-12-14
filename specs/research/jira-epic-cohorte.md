@@ -351,4 +351,5 @@ done whatever the phase says.** What *Continue* does on such a CP2 is *not verif
 
 D1 to D7 follow the recommendations of §8, with D1 corrected by §11.3: **done = PR merged, and final**.
 D8, from FRAN-109: an **epic orchestrator ignores the user's own permission rules** and auto-allows the
-`francois` commands only. They are written as rules in `specs/jira-epic-cohorte.md`.
+`francois` commands only. They are written as rules in `specs/jira-epic-cohorte.md`, whose §10 also holds the
+answers of 2026-12-14: D8 in `auto` mode, and what *Retry* does.
