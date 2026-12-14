@@ -243,7 +243,7 @@ const DOCS_ARGV = 'francois session spawn --parent docs-sweep --worktree --model
 
 const CONFIG_BASE: Omit<OrchestratorConfig, 'goal' | 'scope'> = {
   limits: { maxParallel: 4, maxSessions: 8, tokenBudget: 3_000_000 },
-  childDefaults: { permissionMode: 'acceptEdits', worktree: true, allowGit: false },
+  childDefaults: { permissionMode: 'auto', worktree: true, allowGit: false },
   askBeforeSpawning: true,
 };
 

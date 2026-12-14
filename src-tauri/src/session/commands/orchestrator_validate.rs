@@ -224,7 +224,13 @@ mod tests {
         let mut i = input();
         i.config.child_defaults.permission_mode = "nonsense".into();
         assert_eq!(field(&i), "config.childDefaults.permissionMode");
-        for m in ["default", "acceptEdits", "plan", "bypassPermissions"] {
+        for m in [
+            "default",
+            "acceptEdits",
+            "auto",
+            "plan",
+            "bypassPermissions",
+        ] {
             i.config.child_defaults.permission_mode = m.into();
             assert!(check(&i).is_ok(), "{m}");
         }

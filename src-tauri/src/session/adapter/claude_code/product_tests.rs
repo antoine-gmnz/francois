@@ -837,3 +837,34 @@ fn golden_capture_projects_equivalently_through_the_product_path() {
 }
 
 mod continuity_tests;
+
+/// orchestrator amendment 2026-12-13: what an `auto` turn is really launched with.
+#[test]
+fn an_auto_turn_carries_the_git_rules_or_falls_back_to_a_mode_that_asks() {
+    let launch = |extra: &[&str]| {
+        let fake = FakeClaude::new("text");
+        let (env, effects) = setup(None);
+        env.engine
+            .with_session_mut("s1", |s| {
+                s.permission_mode = "auto".into();
+                s.extra_args = extra.iter().map(|a| a.to_string()).collect();
+            })
+            .unwrap();
+        start(&env, &effects, &fake, "s1");
+        assert_eq!(effects.settled(), vec!["finished"]);
+        fake.argv()
+    };
+    let after = |argv: &[String], flag: &str| {
+        let i = argv.iter().position(|a| a == flag).unwrap();
+        argv[i + 1].clone()
+    };
+
+    let argv = launch(&[]);
+    assert_eq!(after(&argv, "--permission-mode"), "auto");
+    assert!(after(&argv, "--settings").contains("Bash(git push:*)"));
+
+    // The CLI keeps only the last `--settings`: ours would be lost.
+    let argv = launch(&["--settings", "{}"]);
+    assert_eq!(after(&argv, "--permission-mode"), "acceptEdits");
+    assert_eq!(argv.iter().filter(|a| *a == "--settings").count(), 1);
+}

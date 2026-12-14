@@ -632,3 +632,27 @@ fn an_edit_with_a_bad_branch_leaves_the_pending_plan_unchanged() {
     }
     assert_eq!(gate.pending_of("o1").unwrap(), before);
 }
+
+// Amendment 2026-12-13: `auto` over a default that asks is the user's call only.
+#[test]
+fn the_conductor_cannot_ask_for_auto_but_the_user_can_pick_it() {
+    let (gate, host) = gate_with(snapshot());
+    let mut climb = two_steps();
+    climb.steps[1].permission_mode = Some("auto".into());
+    let d = detail(gate.submit(&caller("o1"), climb).unwrap_err());
+    assert_eq!(d, json!({ "reason": "escalation", "step": 2 }));
+    assert!(gate.pending_of("o1").is_none());
+    assert!(host.accepted.lock().unwrap().is_empty());
+
+    let request_id = park(&gate);
+    let mut steps: Vec<EditPlanStep> = gate
+        .pending_of("o1")
+        .unwrap()
+        .steps
+        .iter()
+        .map(edit_step)
+        .collect();
+    steps[1].permission_mode = "auto".into();
+    let plan = gate.edit_plan(EditPlanInput { request_id, steps }).unwrap();
+    assert_eq!(plan.steps[1].permission_mode, "auto");
+}

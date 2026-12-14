@@ -118,7 +118,7 @@ export function addStep(draft: PlanDraft, ctx: AddStepContext): PlanDraft {
     projectName,
     modelId,
     modelLabel,
-    permissionMode: config?.childDefaults.permissionMode ?? donor?.permissionMode ?? 'acceptEdits',
+    permissionMode: config?.childDefaults.permissionMode ?? donor?.permissionMode ?? 'auto',
     worktree,
     after: [],
   };
