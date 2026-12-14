@@ -301,7 +301,7 @@ export function effortOptions(models: ModelInfo[], modelId: string): string[] {
   return models.find((m) => m.id === modelId)?.efforts?.slice() ?? [];
 }
 
-const PERMISSION_MODES: PermissionMode[] = ['default', 'plan', 'acceptEdits', 'bypassPermissions'];
+const PERMISSION_MODES: PermissionMode[] = ['default', 'plan', 'acceptEdits', 'auto', 'bypassPermissions'];
 const RUNTIMES: ClaudeRuntime[] = ['native', 'wsl'];
 
 const INHERIT: FieldOption = { value: '', label: 'inherit' };

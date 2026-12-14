@@ -13,25 +13,32 @@
 //!    no transition reaching it ⇒ `notInWorkflow` (never guessed); else transition. Then the
 //!    group's comment, if switched on and its source exists (FR-15), unless the same text is
 //!    already on the issue (two windows, two machines). The writes themselves are `writes.rs`'s.
-//!  * **Memory** (FR-16): `{ lastGroup, lastMirroredStatus }` per Jira key in
-//!    `<appDataDir>/jira-bridge.json`, disposable. First sight records without writing; a stored
+//!  * **Memory** (FR-16): `{ lastGroup, lastMirroredStatus }` per `<site>/<KEY>` in
+//!    `<appDataDir>/jira-bridge.json` (jira-multi-account FR-50), disposable. First sight records without writing; a stored
 //!    group that differs from the current one is one change, to the current group only (the
 //!    start-up catch-up), and the `backward` rule keeps it forward-only.
 //!  * **Jira unreachable**: a failed write leaves the memory where it was — the change stays
 //!    queued in memory and is replayed every [`RETRY_MS`] until Jira answers. The listener only
 //!    queues a root; the work runs on the mirror's own thread, so cohorte is never blocked.
+//!  * **One account down** (jira-multi-account FR-51): each linked ticket is written with its own
+//!    connection and that one's table. The first sign that it is down (no answer, `401`,
+//!    `429`) rests that connection for [`RETRY_MS`]:
+//!    the rest of its tickets stay queued without a request, and the other accounts' go through.
 //!
 //! Nothing here logs ticket text; the only file written is `jira-bridge.json`.
 
-use super::bridge::{JiraCohorteSettings, StageGroup};
+use super::bridge::{JiraCohorteSettings, JiraCohorteTable, StageGroup};
 use super::client::JiraClient;
-use super::link::{self, Candidate};
-use super::{writes, JiraSettings, JiraWriteResult, WriteOutcome};
+use super::link::{self, Candidate, RootMapping};
+use super::list_gate::account_down;
+use super::roots::CohorteRoot;
+use super::route::Routes;
+use super::{writes, ConnectionSettings, JiraWriteResult, WriteOutcome};
 use crate::ipc::AppError;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// FR-16's file, beside `jira.json` and `jira-work.json`.
 pub const MEMORY_FILE: &str = "jira-bridge.json";
@@ -81,12 +88,26 @@ struct MemoryDoc {
 }
 
 /// A missing, unreadable or malformed file is an empty memory — it is disposable (FR-16).
-pub fn load_memory(dir: &Path) -> Memory {
-    std::fs::read(dir.join(MEMORY_FILE))
+///
+/// jira-multi-account FR-50: a bare key was written by an older version, which knows one site —
+/// `old_site`, the old connection's. It takes that site, over an entry already there since the
+/// older version wrote last; the memo is as it was, so what was mirrored is not mirrored again.
+/// Without an old connection it is kept, and means nothing.
+pub fn load_memory(dir: &Path, old_site: Option<&str>) -> Memory {
+    let mut memory = std::fs::read(dir.join(MEMORY_FILE))
         .ok()
         .and_then(|b| serde_json::from_slice::<MemoryDoc>(&b).ok())
         .map(|d| d.tickets)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if let Some(site) = old_site {
+        let keys: Vec<String> = memory.keys().cloned().collect();
+        for key in keys.iter().filter(|k| !k.contains('/')) {
+            if let Some(memo) = memory.remove(key) {
+                memory.insert(link::site_key(site, key), memo);
+            }
+        }
+    }
+    memory
 }
 
 pub fn save_memory(dir: &Path, memory: &Memory) -> Result<(), AppError> {
@@ -107,10 +128,15 @@ pub struct MemoryStore {
 }
 
 impl MemoryStore {
-    /// Runs `f` on the memory; saves it when `f` says it changed.
-    pub fn with<T>(&self, dir: &Path, f: impl FnOnce(&mut Memory) -> (T, bool)) -> T {
+    /// Runs `f` on the memory; saves it when `f` says it changed. `old_site`: [`load_memory`]'s.
+    pub fn with<T>(
+        &self,
+        dir: &Path,
+        old_site: Option<&str>,
+        f: impl FnOnce(&mut Memory) -> (T, bool),
+    ) -> T {
         let mut guard = self.cache.lock().unwrap_or_else(|p| p.into_inner());
-        let memory = guard.get_or_insert_with(|| load_memory(dir));
+        let memory = guard.get_or_insert_with(|| load_memory(dir, old_site));
         let (out, changed) = f(memory);
         if changed {
             // A lost write only means the next change is treated as the first (FR-16).
@@ -126,6 +152,9 @@ impl MemoryStore {
 /// may post (FR-15), read from cohorte's kept documents.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Linked {
+    /// Its site and its connection, from the mapping of its root (jira-multi-account FR-49).
+    pub site: String,
+    pub connection_id: String,
     pub key: String,
     pub cohorte_id: String,
     /// The cohorte stage the comment prefix names: the ticket's status, or `abandoned`.
@@ -157,19 +186,22 @@ pub fn abandon_reason(feature: &crate::cohorte::Feature) -> Option<String> {
 }
 
 /// FR-4 over one root: every Jira key a kept cohorte ticket carries — tested only against
-/// `mapped` (the Jira project keys mapped to this root) — resolved back through FR-3 so the
+/// `mapped` (the mappings this root may be linked through) — resolved back through FR-3 so the
 /// mirrored ticket is the one the rest of the app links (most recent, not rejected).
-pub fn linked_tickets(view: &crate::cohorte::RootView, mapped: &[String]) -> Vec<Linked> {
+pub fn linked_tickets(view: &crate::cohorte::RootView, mapped: &[RootMapping]) -> Vec<Linked> {
     if mapped.is_empty() {
         return Vec::new();
     }
+    let projects: Vec<String> = mapped.iter().map(|m| m.project.clone()).collect();
     let candidates: Vec<Candidate> = super::bridge::candidates(&view.tickets);
     let keys: BTreeSet<String> = candidates
         .iter()
-        .filter_map(|c| link::jira_key_of(c, mapped).map(|(k, _)| k))
+        .filter_map(|c| link::jira_key_of(c, &projects).map(|(k, _)| k))
         .collect();
     keys.into_iter()
         .filter_map(|key| {
+            let project = super::project_of(&key);
+            let of = mapped.iter().find(|m| m.project == project)?;
             let found = link::find_cohorte_ticket(&key, &candidates)?;
             let ticket = view.tickets.iter().find(|t| t.id == found.id)?;
             let feature = view.features.get(&found.id);
@@ -181,6 +213,8 @@ pub fn linked_tickets(view: &crate::cohorte::RootView, mapped: &[String]) -> Vec
                 ticket.status.clone()
             };
             Some(Linked {
+                site: of.site.clone(),
+                connection_id: of.connection_id.clone(),
                 cohorte_id: found.id.clone(),
                 stage,
                 group,
@@ -223,10 +257,10 @@ fn same(a: &str, b: &str) -> bool {
 /// A status the table does not name (*Blocked*) is not ahead of anything (FR-17: next change
 /// applies as usual). A status on several groups counts at its **earliest** one: a team that maps
 /// rejected → *To Do* must not have every forward move from *To Do* read as backward (review N2).
-pub fn is_ahead(bridge: &JiraCohorteSettings, current: &str, group: StageGroup) -> bool {
+pub fn is_ahead(table: &JiraCohorteTable, current: &str, group: StageGroup) -> bool {
     StageGroup::ALL
         .iter()
-        .filter(|g| bridge.status_for(**g).is_some_and(|s| same(s, current)))
+        .filter(|g| table.status_for(**g).is_some_and(|s| same(s, current)))
         .map(|g| rank(*g))
         .min()
         .is_some_and(|r| r > rank(group))
@@ -245,8 +279,8 @@ fn cut_bytes(s: &str, max: usize) -> String {
 
 /// FR-15: the group's comment, when the group posts and its source exists — prefixed
 /// `cohorte · <stage>`. Never a made-up text: no source ⇒ `None`.
-pub fn comment_for(bridge: &JiraCohorteSettings, l: &Linked) -> Option<String> {
-    if !bridge.posts(l.group) {
+pub fn comment_for(table: &JiraCohorteTable, l: &Linked) -> Option<String> {
+    if !table.posts(l.group) {
         return None;
     }
     let text = match l.group {
@@ -265,6 +299,7 @@ pub fn comment_for(bridge: &JiraCohorteSettings, l: &Linked) -> Option<String> {
 /// What one pass did for one linked ticket that needed Jira.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outcome {
+    pub site: String,
     pub key: String,
     /// Jira's issue id (every write targets it). `None` when the issue could not be read.
     pub ticket_id: Option<String>,
@@ -272,12 +307,6 @@ pub struct Outcome {
     pub writes: Vec<JiraWriteResult>,
     /// A write failed: the change stays queued (memory not advanced) and is replayed.
     pub pending: bool,
-}
-
-/// The mirror is on: Jira's switch and the bridge switch (FR-22). Off ⇒ zero calls, zero writes,
-/// the memory untouched.
-pub fn mirror_on(settings: &JiraSettings, bridge: &JiraCohorteSettings) -> bool {
-    settings.enabled && bridge.bridge_enabled()
 }
 
 fn failed(r: &JiraWriteResult) -> bool {
@@ -296,30 +325,91 @@ pub fn retryable(r: &JiraWriteResult) -> bool {
         })
 }
 
-/// One pass over a root's linked tickets (FR-13–FR-17). Returns an [`Outcome`] for each ticket
-/// that needed Jira; the memory is updated in place and the bool says whether it changed.
-pub fn reconcile(
-    client: &dyn JiraClient,
-    settings: &JiraSettings,
-    bridge: &JiraCohorteSettings,
-    links: &[Linked],
-    memory: &mut Memory,
-    now: i64,
-) -> (Vec<Outcome>, bool) {
+/// One connection's part of a pass: its client, its settings, its table and its linked tickets.
+pub struct Line {
+    pub connection_id: String,
+    pub client: Arc<dyn JiraClient>,
+    pub settings: ConnectionSettings,
+    pub table: JiraCohorteTable,
+    pub links: Vec<Linked>,
+}
+
+/// What each account has to mirror of one root (jira-multi-account FR-51).
+pub fn lines(routes: &Routes, root: &CohorteRoot, bridge: &JiraCohorteSettings) -> Vec<Line> {
+    let links = linked_tickets(&root.view, &root.linkable());
+    routes
+        .each()
+        .filter_map(|r| {
+            let id = r.connection.id;
+            let mine = links.iter().filter(|l| l.connection_id == id);
+            let links: Vec<Linked> = mine.cloned().collect();
+            (!links.is_empty()).then(|| Line {
+                table: bridge.table(&id),
+                connection_id: id,
+                client: r.client,
+                settings: r.settings,
+                links,
+            })
+        })
+        .collect()
+}
+
+/// Connection id → when it last failed to answer (jira-multi-account FR-51).
+pub type Resting = BTreeMap<String, i64>;
+
+/// The worker replays on its own deadline, which comes a hair early or late.
+const SLACK_MS: i64 = 1_000;
+
+#[derive(Default)]
+pub struct Pass {
+    pub outcomes: Vec<Outcome>,
+    /// The memory changed.
+    pub changed: bool,
+    /// A change is still queued: replay this root.
+    pub pending: bool,
+}
+
+/// One pass over each connection's tickets — while Jira and the bridge are on (FR-22: off, the
+/// caller makes none). A connection that does not answer, or refuses the token, costs one request
+/// and keeps its own changes queued, nobody else's.
+pub fn run(lines: &[Line], memory: &mut Memory, resting: &mut Resting, now: i64) -> Pass {
+    let mut out = Pass::default();
+    for line in lines {
+        let failed_at = resting.get(&line.connection_id).copied();
+        let rests = failed_at.is_some_and(|t| now - t < RETRY_MS as i64 - SLACK_MS);
+        let mut down = rests;
+        let one = reconcile(line, memory, &mut down, now);
+        if !down {
+            resting.remove(&line.connection_id);
+        } else if !rests {
+            resting.insert(line.connection_id.clone(), now);
+        }
+        out.outcomes.extend(one.outcomes);
+        out.changed |= one.changed;
+        out.pending |= one.pending;
+    }
+    out
+}
+
+/// One pass over a connection's linked tickets (FR-13–FR-17). Returns an [`Outcome`] for each ticket
+/// that needed Jira; the memory is updated in place. While `down`, what needs Jira stays queued
+/// with no request, and what does not is done all the same — a ticket is first seen, for one, or
+/// its next change would be taken for the first.
+fn reconcile(line: &Line, memory: &mut Memory, down: &mut bool, now: i64) -> Pass {
     let mut outcomes = Vec::new();
     let mut changed = false;
-    if !mirror_on(settings, bridge) {
-        return (outcomes, changed);
-    }
-    for l in links {
-        let Some(memo) = memory.get(&l.key).cloned() else {
+    let mut queued = false;
+    let (client, settings, table) = (line.client.as_ref(), &line.settings, &line.table);
+    for l in &line.links {
+        let at = link::site_key(&l.site, &l.key);
+        let Some(memo) = memory.get(&at).cloned() else {
             // FR-16 first sight: record, never write.
-            memory.insert(l.key.clone(), Memo::seen(l.group));
+            memory.insert(at, Memo::seen(l.group));
             changed = true;
             continue;
         };
-        let target = bridge.status_for(l.group).map(str::to_string);
-        let comment = target.as_ref().and_then(|_| comment_for(bridge, l));
+        let target = table.status_for(l.group).map(str::to_string);
+        let comment = target.as_ref().and_then(|_| comment_for(table, l));
         let group_changed = memo.last_group != l.group;
         let owed_now = memo.comment_owed && comment.is_some();
         if !(group_changed || owed_now) {
@@ -335,7 +425,7 @@ pub fn reconcile(
             };
         // The group posts but its source is not there yet (the CP1 plan is written after
         // `take`, a PR link may land a poll after `pr`): owed, posted once it appears.
-        let owed_next = target.is_some() && bridge.posts(l.group) && comment.is_none();
+        let owed_next = target.is_some() && table.posts(l.group) && comment.is_none();
         let mut next = Memo {
             last_group: l.group,
             last_mirrored_status: memo.last_mirrored_status.clone(),
@@ -344,8 +434,12 @@ pub fn reconcile(
         };
         if !status_changes && comment.is_none() {
             // not mirrored, or nothing to say yet: the group moves on without a Jira call
-            memory.insert(l.key.clone(), next);
+            memory.insert(at.clone(), next);
             changed = true;
+            continue;
+        }
+        if *down {
+            queued = true;
             continue;
         }
         let mut writes_out = Vec::new();
@@ -383,7 +477,7 @@ pub fn reconcile(
             Ok(issue) => {
                 next.issue_id = Some(issue.id.clone());
                 if let (true, Some(t)) = (status_changes, &target) {
-                    let ahead = is_ahead(bridge, &issue.status.name, l.group);
+                    let ahead = is_ahead(table, &issue.status.name, l.group);
                     let current = &issue.status.name;
                     let r = writes::mirror_transition(client, &issue.id, current, t, ahead, now);
                     // Jira is at the target now (moved, or found there): that is what was mirrored.
@@ -402,6 +496,11 @@ pub fn reconcile(
             }
         }
         let pending = writes_out.iter().any(retryable);
+        queued |= pending;
+        // A `500` on this ticket alone is its own trouble: only it waits.
+        *down |= writes_out
+            .iter()
+            .any(|r| failed(r) && r.error.as_ref().is_some_and(account_down));
         // The transition went through and only the comment is queued: the move is remembered and
         // the comment is owed, so the replay posts it alone — a retry never re-transitions over a
         // manual move made in between (review N1, FR-17).
@@ -410,21 +509,22 @@ pub fn reconcile(
             .any(|r| r.kind == super::JiraWriteKind::MirrorTransition && !failed(r));
         if pending && moved {
             next.comment_owed = comment.is_some();
-            memory.insert(l.key.clone(), next.clone());
+            memory.insert(at.clone(), next.clone());
             changed = true;
         } else if pending {
             // queued: the memory keeps the change to replay, learning only the issue id
-            if let Some(slot) = memory.get_mut(&l.key) {
+            if let Some(slot) = memory.get_mut(&at) {
                 if slot.issue_id != next.issue_id {
                     slot.issue_id = next.issue_id.clone();
                     changed = true;
                 }
             }
         } else {
-            memory.insert(l.key.clone(), next.clone());
+            memory.insert(at.clone(), next.clone());
             changed = true;
         }
         outcomes.push(Outcome {
+            site: l.site.clone(),
             key: l.key.clone(),
             ticket_id: next.issue_id,
             group: l.group,
@@ -432,7 +532,11 @@ pub fn reconcile(
             pending,
         });
     }
-    (outcomes, changed)
+    Pass {
+        outcomes,
+        changed,
+        pending: queued,
+    }
 }
 
 // ---------- the app: listener, worker, events ----------

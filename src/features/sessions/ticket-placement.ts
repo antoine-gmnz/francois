@@ -1,7 +1,7 @@
 // jira-tickets FR-25 (JI-6, FRAN-33) — where the sessions of one Jira ticket paint in the
 // state-grouped roster. The orchestrator-placement precedent, one rule apart:
 //
-// Sessions sharing a `ticket.id` form a group. The OLDEST live one (non-terminal; the oldest of
+// Sessions sharing a ticket (its `ticketUid`: two sites may use one id and key) form a group. The OLDEST live one (non-terminal; the oldest of
 // all when none is live) is the lead row; the others nest right under it with the same 1px rail
 // as an orchestrator's children — ONLY when they sit in the lead's painted list (same state band
 // and, when the band is split into group tiers, the same tier; decision 2026-08-20). Anywhere
@@ -15,6 +15,7 @@
 
 import type { SessionId, SessionMeta } from '../../../contract/common';
 import { isTerminalStatus } from '../../../contract/fleet-board';
+import { refUid } from '../../lib/ticket-uid';
 import type { RosterGroupTier } from './group-tier';
 import type { RosterStateNode } from './state-groups';
 
@@ -23,15 +24,15 @@ export interface TicketPlacement {
   nested: ReadonlySet<SessionId>;
 }
 
-/** ticket id → its lead session id (oldest live, else oldest). */
+/** ticketUid → its lead session id (oldest live, else oldest). */
 export function ticketLeads(allSessions: readonly SessionMeta[]): Map<string, SessionId> {
   const best = new Map<string, SessionMeta>();
   const rank = (s: SessionMeta) => (isTerminalStatus(s.status) ? 1 : 0);
   for (const s of allSessions) {
-    const id = s.ticket?.id;
-    if (!id) continue;
-    const cur = best.get(id);
-    if (!cur || rank(s) < rank(cur) || (rank(s) === rank(cur) && s.startedAt < cur.startedAt)) best.set(id, s);
+    if (!s.ticket) continue;
+    const uid = refUid(s.ticket);
+    const cur = best.get(uid);
+    if (!cur || rank(s) < rank(cur) || (rank(s) === rank(cur) && s.startedAt < cur.startedAt)) best.set(uid, s);
   }
   return new Map([...best].map(([ticket, s]) => [ticket, s.id]));
 }
@@ -44,7 +45,7 @@ function nestList(
   const inList = new Set(list.map((s) => s.id));
   const followers = new Map<SessionId, SessionMeta[]>();
   for (const s of list) {
-    const lead = s.ticket ? leads.get(s.ticket.id) : undefined;
+    const lead = s.ticket ? leads.get(refUid(s.ticket)) : undefined;
     if (!lead || lead === s.id || !inList.has(lead) || s.orchestrator) continue;
     const bucket = followers.get(lead);
     if (bucket) bucket.push(s);

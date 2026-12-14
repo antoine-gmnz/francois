@@ -10,7 +10,7 @@ import { permissionModeOption } from './permission-mode';
 
 describe('permissionModeOption (FR-8)', () => {
   it('resolves every PermissionMode to its contract row', () => {
-    const modes: PermissionMode[] = ['default', 'plan', 'acceptEdits', 'bypassPermissions'];
+    const modes: PermissionMode[] = ['default', 'plan', 'acceptEdits', 'auto', 'bypassPermissions'];
     for (const mode of modes) {
       expect(permissionModeOption(mode)).toBe(PERMISSION_MODE_OPTIONS.find((o) => o.mode === mode));
     }
@@ -27,5 +27,6 @@ describe('permissionModeOption (FR-8)', () => {
     expect(permissionModeOption('default').danger).toBeUndefined();
     expect(permissionModeOption('plan').danger).toBeUndefined();
     expect(permissionModeOption('acceptEdits').danger).toBeUndefined();
+    expect(permissionModeOption('auto').danger).toBeUndefined();
   });
 });

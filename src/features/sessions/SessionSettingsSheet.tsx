@@ -255,7 +255,7 @@ function EditSheet({
               onClick={() => {
                 if (!session.ticket) return onCarryOver(carryOverToCreate(session, projects));
                 onClose();
-                requestTicketTask(session.ticket.key);
+                requestTicketTask(session.ticket);
               }}
             >
               New session from these ↗

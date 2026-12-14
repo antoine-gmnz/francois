@@ -12,7 +12,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 vi.mock('@tauri-apps/api/event', () => ({ listen: () => Promise.resolve(() => {}) }));
 
 const proposal: Cp4Proposal = {
-  ticketId: '10042', key: 'ORB-412', cohorteId: 'orb-412-oauth', root: 'D:\\code\\orbit', verdict: 'ok',
+  site: 'acme.atlassian.net', ticketId: '10042', key: 'ORB-412', cohorteId: 'orb-412-oauth', root: 'D:\\code\\orbit', verdict: 'ok',
   movedTo: 'Done', by: { accountId: 'a1', displayName: 'Léa M.' }, at: 100,
   comment: { body: 'Tried it twice — works. Thanks!', at: 90 },
 };
@@ -55,7 +55,7 @@ describe('cp4JiraCard', () => {
     const { cp4JiraCard } = await import('./cp4-jira-card');
     const { useJiraStore } = await import('../../lib/jiraStore');
     cp4JiraCard(proposal);
-    useJiraStore.getState().applyEvent({ type: 'cp4.proposal', ticketId: '10042', proposal });
+    useJiraStore.getState().applyEvent({ type: 'cp4.proposal', site: 'acme.atlassian.net', ticketId: '10042', proposal });
     await new Promise((r) => setTimeout(r, 0));
     expect(invoked).toEqual([]);
   });
@@ -98,8 +98,8 @@ describe('proposalFor', () => {
   it('finds the held proposal by cohorte id and root (paths compared loosely)', async () => {
     const { proposalFor } = await import('./cp4-jira-card');
     const cp4: Record<string, Cp4State> = {
-      '10042': { ticketId: '10042', key: 'ORB-412', proposal },
-      '9': { ticketId: '9', key: 'ORB-9', proposal: null },
+      'acme.atlassian.net/10042': { site: 'acme.atlassian.net', ticketId: '10042', key: 'ORB-412', proposal },
+      'acme.atlassian.net/9': { site: 'acme.atlassian.net', ticketId: '9', key: 'ORB-9', proposal: null },
     };
     expect(proposalFor(cp4, 'D:/code/orbit', 'orb-412-oauth')).toBe(proposal);
     expect(proposalFor(cp4, 'D:/code/other', 'orb-412-oauth')).toBeNull();
@@ -108,19 +108,24 @@ describe('proposalFor', () => {
 });
 
 describe('cp4Asks (FR-20b)', () => {
-  const session = (id: string, ticketId?: string) => ({ id, ...(ticketId ? { ticket: { id: ticketId, key: 'ORB-412', url: 'u', summary: 's', type: 'Bug' } } : {}) });
-  const held: Cp4State = { ticketId: '10042', key: 'ORB-412', proposal };
+  const session = (id: string, ticketId?: string, site = 'acme.atlassian.net') => ({ id, ...(ticketId ? { ticket: { id: ticketId, key: 'ORB-412', url: 'u', summary: 's', type: 'Bug', site } } : {}) });
+  const held: Cp4State = { site: 'acme.atlassian.net', ticketId: '10042', key: 'ORB-412', proposal };
 
   it('puts the ticket sessions in NEEDS YOU with the proposal line; nothing without a proposal', async () => {
     const { cp4Asks } = await import('./cp4-jira-card');
-    const other = { ticketId: '9', key: 'ORB-9', proposal: null, otherMove: { movedTo: 'Done', by: { accountId: 'b', displayName: 'X' }, at: 1 } };
-    const asks = cp4Asks([session('s1', '10042'), session('s2'), session('s3', '9')], { '10042': held, '9': other }, true);
+    const other = { site: 'acme.atlassian.net', ticketId: '9', key: 'ORB-9', proposal: null, otherMove: { movedTo: 'Done', by: { accountId: 'b', displayName: 'X' }, at: 1 } };
+    const asks = cp4Asks([session('s1', '10042'), session('s2'), session('s3', '9')], { 'acme.atlassian.net/10042': held, 'acme.atlassian.net/9': other }, true);
     expect([...asks]).toEqual([['s1', { root: proposal.root, ticket: 'orb-412-oauth', line: 'CP4 · Léa accepted in Jira — confirm' }]]);
+  });
+
+  it('a session on the homonym of another site asks nothing', async () => {
+    const { cp4Asks } = await import('./cp4-jira-card');
+    expect(cp4Asks([session('s1', '10042', 'client-b.atlassian.net')], { 'acme.atlassian.net/10042': held }, true).size).toBe(0);
   });
 
   it('nothing while the bridge is off', async () => {
     const { cp4Asks } = await import('./cp4-jira-card');
-    expect(cp4Asks([session('s1', '10042')], { '10042': held }, false).size).toBe(0);
+    expect(cp4Asks([session('s1', '10042')], { 'acme.atlassian.net/10042': held }, false).size).toBe(0);
   });
 });
 
@@ -143,7 +148,7 @@ describe('receiving a proposal through the jira router', () => {
     const { consumeJiraEvent } = await import('../jira/cp4-feed');
     const { useJiraStore } = await import('../../lib/jiraStore');
     useJiraStore.setState({ cp4: {} });
-    const e = { type: 'cp4.proposal' as const, ticketId: '10042', proposal };
+    const e = { type: 'cp4.proposal' as const, site: 'acme.atlassian.net', ticketId: '10042', proposal };
     const before = useJiraStore.getState();
     before.applyEvent(e);
     consumeJiraEvent(e, before);

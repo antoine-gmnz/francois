@@ -623,12 +623,17 @@ pub fn parse_session_record(rec: &Value, now: u64) -> Option<PersistedMeta> {
             .and_then(|v| v.as_str())
             .filter(|a| valid_advisor_model(a))
             .map(String::from),
-        permission_mode: rec
-            .get("permissionMode")
-            .and_then(|v| v.as_str())
-            .filter(|m| valid_permission_mode(m))
-            .unwrap_or("default")
-            .to_string(),
+        // An orchestrator's mode is the core's (FR-27): one saved before the
+        // 2026-12-13 amendment as `default` loads as `auto`.
+        permission_mode: match &orch.1 {
+            Some(_) => crate::orchestrator::PERMISSION_MODE,
+            None => rec
+                .get("permissionMode")
+                .and_then(|v| v.as_str())
+                .filter(|m| valid_permission_mode(m))
+                .unwrap_or("default"),
+        }
+        .to_string(),
         permission_mode_since: rec
             .get("permissionModeSince")
             .and_then(|v| v.as_u64())
@@ -749,7 +754,9 @@ pub fn parse_session_record(rec: &Value, now: u64) -> Option<PersistedMeta> {
         ticket: rec
             .get("ticket")
             .filter(|v| !v.is_null())
-            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            // jira-multi-account FR-17: a ref saved before it carried its site.
+            .map(crate::jira::TicketRef::fill_site),
         metrics: rec
             .get("metrics")
             .filter(|v| !v.is_null())
@@ -1385,9 +1392,15 @@ mod tests {
             parse_session_record(&full, 5).unwrap().permission_mode,
             "plan"
         );
-        // modes we don't offer (e.g. "auto") sanitize back to default
-        let bad =
+        let auto =
             serde_json::json!({ "id": "a", "name": "n", "cwd": "/x", "permissionMode": "auto" });
+        assert_eq!(
+            parse_session_record(&auto, 5).unwrap().permission_mode,
+            "auto"
+        );
+        // modes we don't offer (e.g. "dontAsk") sanitize back to default
+        let bad =
+            serde_json::json!({ "id": "a", "name": "n", "cwd": "/x", "permissionMode": "dontAsk" });
         assert_eq!(
             parse_session_record(&bad, 5).unwrap().permission_mode,
             "default"

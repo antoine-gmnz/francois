@@ -108,7 +108,9 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   `config.epic`.
 - **FR-3 Where it runs.** Its `cwd` is a scratch directory the core creates,
   `<appDataDir>/orchestrators/<sessionId>/`, which is empty and outside every repository. Each
-  turn gets `--add-dir <root>` for every scope project's root, so it can read code. It has no
+  turn gets `--add-dir <root>` for every scope project's root, so it can read code. *(Its
+  permission mode is `auto` since the 2026-12-13 amendment below, which supersedes `default` in
+  what follows.)* It has no
   profile, no `systemPrompt` replace, and `allowGit: false`. Each turn passes
   **`--permission-mode default` explicitly**, so the user's `defaultMode` (for example
   `acceptEdits`) never applies. It also passes `--disallowedTools Edit MultiEdit Write
@@ -117,7 +119,7 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   FR-5's still follow the user's own allow rules. That is the honest limit of *never edits*:
   it cannot edit through a tool, and every other shell command asks unless the user pre-allowed
   it.
-- **FR-4 Orchestrator prompt.** Every turn gets `--append-system-prompt` with a core-authored text
+- **FR-4 Orchestrator prompt** *(content extended 2026-12-13, see the amendment)*. Every turn gets `--append-system-prompt` with a core-authored text
   covering the goal, the scope (names and roots), the limits, the CLI verbs and the rule
   *propose a plan, wait, report — never edit*. The text lives in the core only, and no IPC
   payload or event carries it. The goal is then sent as the first user turn.
@@ -369,7 +371,7 @@ export interface OrchestratorLimits {
 
 export interface ChildDefaults {
   modelId?: string; // omitted ⇒ each project's default
-  permissionMode: PermissionMode; // default 'acceptEdits'; bypass allowed (amendment 2026-12-10)
+  permissionMode: PermissionMode; // default 'auto' (amendment 2026-12-13); bypass allowed (amendment 2026-12-10)
   worktree: boolean; // default true ("own worktree each")
   allowGit: boolean; // default false ("Git ask")
   baseRef?: string; // omitted ⇒ each project's default branch
@@ -804,3 +806,32 @@ durable-sessions JSON records gain optional fields.
   that needs you is forced open with its command and Allow / Deny inline. In the Conductor, the
   spawn table folds into one `Spawned N sessions` line and the needs-you box into a one-line
   pointer to the fleet row. Figma 63 (`356:35614`).
+
+## Amendment 2026-12-13 — auto mode, and the CLI in the prompt
+
+Measured on three real epics: about 100 approval cards, none denied. They came from compound read
+commands, MCP reads, and files outside the working directory. The conductors also lost calls to
+`--help`, to a plan sent as `{"steps": […]}` (refused), to a project named by its path (refused),
+and to reading Francois' own sources to find the plan format.
+
+- **`auto` is a `PermissionMode`.** It is Claude Code's own mode: a classifier judges each action
+  instead of asking. Where the account or the model does not support it, the CLI itself starts in
+  its asking mode. Codex, Grok and OpenAI-compatible sessions have no classifier and read `auto` as
+  `acceptEdits`.
+- **Children (FR-2, FR-8).** `childDefaults.permissionMode` defaults to `auto`.
+- **Git: ask, under `auto`.** With `allowGit` off, `--settings` carries `ask` rules for what leaves
+  the machine: `git push` (`git -C <dir> push` included) and the writing `gh` / `glab` verbs.
+  Commits, branches and reads pass. This holds for every `auto` session, orchestrated or not. It is
+  best effort: `gh api`, `git -c … push` or a script are left to the classifier. An `ask` rule beats
+  an `allow` one, so *Always allow* does not silence these cards; Git *allow* does. Where the rules
+  cannot travel (WSL, or a profile with its own `--settings`, of which the CLI keeps only the last),
+  an `auto` session with git on *ask* runs as `acceptEdits`.
+- **Conductor (FR-3).** Its turns run in `auto`, saved orchestrators included. It keeps
+  `--disallowedTools`, and gains an `autoMode.hard_deny` rule against writing to, or changing the
+  git state of, any checkout (`$defaults` kept). The honest limit moves: a shell command is now
+  judged by the classifier against that rule, not by the user. FR-5's grammar still applies whenever
+  the CLI asks.
+- **Escalation (FR-7).** The conductor may ask for `auto` on a step only when the children's default
+  is `auto` or `bypassPermissions`. The user may still pick it while editing the plan (FR-10).
+- **Prompt (FR-4).** It carries the whole `francois` reference: verbs, flags, wait limits, exit
+  codes, a valid example plan, every step field, and the children's defaults.

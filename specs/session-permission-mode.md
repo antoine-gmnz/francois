@@ -40,7 +40,8 @@ mode off its per-turn snapshot, so this is one mutation verb (the twin of
     `permission-guardrails`; this feature moves one enum, nothing else.
   - **New reach surfaces.** No palette entry, no `/permissions` slash command, no sidebar context
     menu item in this feature — the session-row control is the whole affordance.
-  - Widening `PermissionMode`. The four members in `contract/common.ts` are the set; `auto`/`dontAsk`
+  - *(Amended 2026-12-13: `auto` joined the set, see `specs/orchestrator.md`'s amendment.)*
+    Widening `PermissionMode`. The four members in `contract/common.ts` are the set; `auto`/`dontAsk`
     stay excluded for the reasons that type's doc comment already gives.
 
 ## 3. User stories / flows

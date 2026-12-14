@@ -318,12 +318,16 @@ pub enum ErrorCode {
     JiraWriteFailed,
     /// jira-tickets
     JiraOutputInvalid,
+    /// jira-multi-account
+    JiraConnectionNotFound,
     /// jira-cohorte-bridge FR-9.1: the created cohorte id does not carry the key prefix.
     JiraCohorteIdMismatch,
     /// jira-cohorte-bridge FR-7: a linked cohorte ticket exists (detail: { cohorteId }).
     JiraCohorteAlreadyFiled,
     /// jira-cohorte-bridge FR-10: the root's cohorte tickets are not read yet — retry.
     JiraCohorteReading,
+    /// jira-multi-account FR-49: one Jira project key from two sites in one cohorte root.
+    JiraCohorteAmbiguous,
 }
 
 impl ErrorCode {
@@ -483,9 +487,11 @@ impl ErrorCode {
         ErrorCode::JiraTicketNotFound,
         ErrorCode::JiraWriteFailed,
         ErrorCode::JiraOutputInvalid,
+        ErrorCode::JiraConnectionNotFound,
         ErrorCode::JiraCohorteIdMismatch,
         ErrorCode::JiraCohorteAlreadyFiled,
         ErrorCode::JiraCohorteReading,
+        ErrorCode::JiraCohorteAmbiguous,
     ];
 
     /// The wire spelling — identical to what `Serialize` produces (pinned by
@@ -645,9 +651,11 @@ impl ErrorCode {
             ErrorCode::JiraTicketNotFound => "JIRA_TICKET_NOT_FOUND",
             ErrorCode::JiraWriteFailed => "JIRA_WRITE_FAILED",
             ErrorCode::JiraOutputInvalid => "JIRA_OUTPUT_INVALID",
+            ErrorCode::JiraConnectionNotFound => "JIRA_CONNECTION_NOT_FOUND",
             ErrorCode::JiraCohorteIdMismatch => "JIRA_COHORTE_ID_MISMATCH",
             ErrorCode::JiraCohorteAlreadyFiled => "JIRA_COHORTE_ALREADY_FILED",
             ErrorCode::JiraCohorteReading => "JIRA_COHORTE_READING",
+            ErrorCode::JiraCohorteAmbiguous => "JIRA_COHORTE_AMBIGUOUS",
         }
     }
 }

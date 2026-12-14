@@ -5,13 +5,14 @@
 
 import { cohorteDetect, cohorteRefresh, cohorteTickets, onCohorteEvent } from '../../lib/api';
 import { useCohorteStore } from '../../lib/cohorteStore';
-import { useJiraStore } from '../../lib/jiraStore';
 import { useStore } from '../../lib/store';
 import { isWindowFocused, notifyDesktop } from '../notifications/notifications';
 import { playAttentionCue } from '../notifications/sound';
 import { useNotificationsStore } from '../../lib/notificationsStore';
 import { linkedFeature, sessionRoot } from './linkage';
 import { noticeFor } from './notify';
+import { linksSession } from './ticket-link';
+import { ticketLinkNow } from './useTicketLink';
 
 let started = false;
 
@@ -26,9 +27,10 @@ function raiseNotice(e: Parameters<typeof noticeFor>[0]): void {
   if (notice.class === 'attention' ? !enabled.attention : !enabled.turnDone || isWindowFocused()) return;
   const st = useStore.getState();
   const cs = useCohorteStore.getState();
-  const js = useJiraStore.getState();
-  const ticketLink = (js.settings?.enabled ?? false) && (js.cohorte?.enabled ?? false);
-  const linked = st.sessions.find((s) => sessionRoot(s, cs.detections) === e.root && linkedFeature(s, cs.roots[e.root], ticketLink)?.feature.id === e.state.feature.id);
+  const ticketLink = ticketLinkNow();
+  const linked = st.sessions.find(
+    (s) => sessionRoot(s, cs.detections) === e.root && linkedFeature(s, cs.roots[e.root], linksSession(ticketLink, e.root, s))?.feature.id === e.state.feature.id,
+  );
   void notifyDesktop(notice.body, linked?.id);
 }
 

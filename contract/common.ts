@@ -28,7 +28,7 @@ export interface AppError {
 
 // The ErrorCode union lives in ./error-code.ts (re-exported here, so imports from common keep working).
 export type { ErrorCode } from './error-code';
-export type { JiraIssueId, JiraKey, TicketRef } from './ticket-ref';
+export type { JiraIssueId, JiraKey, JiraSite, TicketIdentity, TicketRef } from './ticket-ref';
 
 // ---------- sessions ----------
 
@@ -66,7 +66,7 @@ export type SessionStatus =
  * headless (-p) runs on repeated classifier blocks, `dontAsk` needs a paired
  * allowedTools list.
  */
-export type PermissionMode = 'default' | 'plan' | 'acceptEdits' | 'bypassPermissions';
+export type PermissionMode = 'default' | 'plan' | 'acceptEdits' | 'auto' | 'bypassPermissions'; // 'auto': Claude Code's classifier judges each action; the other runtimes read it as acceptEdits
 export type AdvisorModel = 'off' | 'sonnet' | 'opus' | 'fable'; // advisor-switch: `--advisor` aliases + 'off'; the CLI drops a weaker-than-main advisor
 export const ADVISOR_MODELS: readonly AdvisorModel[] = ['off', 'sonnet', 'opus', 'fable'];
 

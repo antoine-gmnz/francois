@@ -1,10 +1,11 @@
 // jira-tickets FR-26–FR-29b (JI-7, FRAN-34) — the session panel's Ticket tab, its pure half.
 // Everything the tab says is decided here and unit-tested; TicketSection.tsx is DOM assembly.
 
-import type { AppError, SessionMeta } from '../../../contract/common';
+import type { AppError, SessionMeta, TicketRef } from '../../../contract/common';
 import { isTerminalStatus } from '../../../contract/fleet-board';
 import type { CriteriaSource, CriterionState, TicketWork } from '../../../contract/jira-tickets';
 import type { ReportState } from '../../lib/jiraStore';
+import { refUid } from '../../lib/ticket-uid';
 import { criteriaCount } from './ticket-roster';
 
 /**
@@ -59,9 +60,10 @@ export interface LinkedSession {
   branch: string | null;
 }
 
-export function linkedSessions(all: readonly SessionMeta[], ticketId: string, currentId: string): LinkedSession[] {
+export function linkedSessions(all: readonly SessionMeta[], ticket: Pick<TicketRef, 'site' | 'id'>, currentId: string): LinkedSession[] {
+  const uid = refUid(ticket);
   return all
-    .filter((s) => s.ticket?.id === ticketId)
+    .filter((s) => s.ticket && refUid(s.ticket) === uid)
     .sort((a, b) => a.startedAt - b.startedAt)
     .map((s) => ({ id: s.id, name: s.name, label: s.id === currentId ? 'this one' : sessionWord(s), branch: s.worktree?.branch ?? null }));
 }
@@ -106,6 +108,9 @@ export function refreshErrorLine(error: AppError, key: string): string {
       return `Not refreshed — ${error.message}`;
   }
 }
+
+/** jira-multi-account FR-14: an old ticket whose address gave no site — it is never read from Jira. */
+export const UNKNOWN_SITE_LINE = 'The Jira site of this ticket is unknown.';
 
 /** A `superseded` read (JI-2 note 10) is dropped, never shown. */
 export function isSuperseded(error: AppError): boolean {

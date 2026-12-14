@@ -3,7 +3,42 @@
 //! Core-only: built at argv time (`turn::extra_args`) and never stored, so no
 //! IPC payload, event or persisted file can carry it.
 
-use super::OrchestratorConfig;
+use super::{ChildDefaults, OrchestratorConfig};
+
+/// The companion CLI, whole: a conductor has no other way to learn it, and
+/// every gap here was paid in real runs with `--help` calls, refused plans and
+/// reads of Francois' own sources. Keep it in step with
+/// `packaging/npm/lib/{companion,spawn}.js` and `cli/spawn.rs`
+/// (`the_example_plan_is_valid` and the packaging drift test hold it there).
+const CLI_REFERENCE: &str = r#"
+You drive the fleet through the `francois` CLI, in Bash. This is the whole reference: do not call `--help`, do not look for it in the sources.
+- `francois sessions [--parent <id>] [--json]` lists every session; `--parent "$FRANCOIS_SESSION_ID"` lists yours.
+- `francois session status <id> [--json]` gives one session: status, and whether it waits on the user.
+- `francois agents --status --session <id>` lists that session's subagents (`--status` is required).
+- `francois session wait <id>... [--timeout <s>] [--json]` returns when every listed session (16 at most) has settled or waits on the user.
+- `francois session wait --request <requestId> [--timeout <s>]` returns when a plan is decided.
+- `francois session spawn --plan -` submits a plan on stdin.
+Session arguments are ids, never names; `--json` gives ids. A wait lasts 110 s by default and 540 s at most: give the Bash call a longer timeout than the wait, or run it in the background, and wait again after `timed out`. Never poll with `sleep`. Exit codes: 0 ok (a timed-out wait included), 1 Francois is not running, 2 error, 3 plan denied.
+
+A plan is a JSON ARRAY of 1 to 16 steps, not an object, in a quoted heredoc:
+"#;
+
+const EXAMPLE_PLAN: &str = r#"[
+  {"name": "api", "project": "<project>", "task": "<full brief>", "branch": "feat/api", "baseRef": "main"},
+  {"name": "ui", "project": "<project>", "task": "<full brief>", "branch": "feat/ui", "baseRef": "feat/api", "after": [1]}
+]"#;
+
+const STEP_REFERENCE: &str = r#"
+Step fields, all others are ignored:
+- `name` (required): `^[a-z0-9][a-z0-9._-]{0,47}$`, unique in the plan.
+- `task` (required): the session's first message, 32 KiB at most. It sees nothing of this conversation, so write everything it needs: context, files, limits, how to check, what to deliver.
+- `project`: a scope project's name, never its path. Optional when the scope has one project.
+- `after`: numbers (from 1) of EARLIER steps whose first turn must end before this one starts.
+- `worktree`, `branch`, `baseRef`, `model` (id), `permissionMode`: only to differ from the defaults below.
+A step does not see another step's work unless its `baseRef` is that step's branch.
+
+The call prints `awaiting approval · request <requestId>` when the user decides first, or the accepted steps.
+"#;
 
 /// One scope project as the prompt names it.
 #[derive(Clone, Debug, PartialEq)]
@@ -26,6 +61,22 @@ fn capped_goal(goal: &str) -> String {
     format!("{head}… (shortened here; your first message carries the whole goal)")
 }
 
+fn defaults_line(d: &ChildDefaults) -> String {
+    format!(
+        "Defaults of a step: model {}, permission mode {}, {}, base {}.\n",
+        d.model_id.as_deref().unwrap_or("the project's"),
+        d.permission_mode,
+        if d.worktree {
+            "its own git worktree"
+        } else {
+            "the project's checkout"
+        },
+        d.base_ref
+            .as_deref()
+            .unwrap_or("the project's default branch"),
+    )
+}
+
 pub(crate) fn build(config: &OrchestratorConfig, scope: &[ScopeProject]) -> String {
     let mut out = String::new();
     out.push_str(
@@ -44,17 +95,15 @@ to be decided, then report. Never edit.\n\n",
 of {} tokens across the fleet. A plan that exceeds them is refused whole.\n",
         l.max_parallel, l.max_sessions, l.token_budget
     ));
+    out.push_str(CLI_REFERENCE);
+    out.push_str(&format!(
+        "francois session spawn --plan - <<'PLAN'\n{EXAMPLE_PLAN}\nPLAN\n"
+    ));
+    out.push_str(STEP_REFERENCE);
+    out.push_str(&defaults_line(&config.child_defaults));
     out.push_str(
-        "\nYou drive the fleet through the `francois` CLI, in Bash:\n\
-- `francois version`\n\
-- `francois sessions`\n\
-- `francois agents`\n\
-- `francois session status <id>`\n\
-- `francois session wait <id>`\n\
-- `francois session spawn --plan -` — submit a plan on stdin as a quoted heredoc:\n\
-  francois session spawn --plan - <<'PLAN'\n  <the plan, JSON>\n  PLAN\n\n\
-Rules: propose a plan, wait for the decision, then report. Never edit files. \
-Never answer a child session's approval. Never merge.\n",
+        "\nRules: propose a plan, wait for the decision, then report. Never edit files in a \
+repository. Never answer a child session's approval. Never merge.\n",
     );
     out
 }
@@ -85,16 +134,37 @@ mod tests {
         assert!(text.contains("4 sessions running at once"));
         assert!(text.contains("8 sessions in total") && text.contains("3000000 tokens"));
         for verb in [
-            "francois version",
             "francois sessions",
-            "francois agents",
+            "francois agents --status",
             "francois session status",
             "francois session wait",
+            "--request",
             "francois session spawn --plan - <<'PLAN'",
         ] {
             assert!(text.contains(verb), "{verb}");
         }
         assert!(text.contains("propose a plan, wait") && text.contains("Never edit"));
+        assert!(text.contains("permission mode acceptEdits, its own git worktree"));
+    }
+
+    /// The plan the prompt teaches is one the server accepts, and the call that
+    /// carries it is one the FR-5 grammar lets through.
+    #[test]
+    fn the_example_plan_is_valid() {
+        let steps: serde_json::Value = serde_json::from_str(EXAMPLE_PLAN).unwrap();
+        let req: crate::cli::gate::SessionSpawnParams =
+            serde_json::from_value(serde_json::json!({ "steps": steps })).unwrap();
+        crate::cli::spawn::validate(&req).unwrap();
+        assert!(crate::orchestrator::allow::is_auto_allowed(&format!(
+            "francois session spawn --plan - <<'PLAN'\n{EXAMPLE_PLAN}\nPLAN"
+        )));
+    }
+
+    /// It rides every turn's argv: measured, so growth is a decision.
+    #[test]
+    fn the_cli_reference_stays_small() {
+        let fixed = CLI_REFERENCE.len() + EXAMPLE_PLAN.len() + STEP_REFERENCE.len();
+        assert!(fixed < 3_400, "{fixed}");
     }
 
     #[test]
@@ -102,7 +172,7 @@ mod tests {
         let mut c = config();
         c.goal = "g".repeat(32 * 1024);
         let text = build(&c, &scope());
-        assert!(text.len() < 6_000, "{}", text.len());
+        assert!(text.len() < 7_000, "{}", text.len());
         assert!(text.contains("shortened here"));
     }
 }

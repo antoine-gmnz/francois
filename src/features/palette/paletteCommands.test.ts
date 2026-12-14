@@ -407,7 +407,7 @@ describe('Pick up a ticket (jira-tickets FR-25, JI-6)', () => {
     const { useJiraStore } = await import('../../lib/jiraStore');
     const { takeTicketTaskRequest } = await import('../jira/ticket-task-request');
     const command = byId('jira-pick-up-ticket');
-    useJiraStore.setState({ settings: null, connection: null, lastListCounts: {} });
+    useJiraStore.setState({ settings: null, connections: null, lastListCounts: {} });
     expect(command.enabled?.(ctx)).toBe(false);
     useJiraStore.setState({
       settings: {
@@ -416,8 +416,8 @@ describe('Pick up a ticket (jira-tickets FR-25, JI-6)', () => {
         jql: 'x',
         branchTemplate: '{type}/{key}-{slug}',
         sessionNameTemplate: '{slug}',
-        criteriaSource: { kind: 'section', heading: 'Acceptance criteria' },
-        writes: { startTransition: true, startStatus: null, handBackTransition: true, handBackStatus: null, handBackComment: true, worklog: false },
+        writes: { startTransition: true, handBackTransition: true, handBackComment: true, worklog: false },
+        connections: [],
       },
       lastListCounts: { '*': 6, p2: 2 },
     });

@@ -4,10 +4,9 @@
 // session. Opening it writes nothing to Jira: only the modal's **Hand back <KEY>** click does.
 
 import { create } from 'zustand';
-import type { JiraIssueId, JiraKey, SessionId } from '../../../contract/common';
+import type { JiraKey, SessionId, TicketIdentity } from '../../../contract/common';
 
-export interface HandBackRequest {
-  ticketId: JiraIssueId;
+export interface HandBackRequest extends TicketIdentity {
   key: JiraKey;
   /** The session whose panel asked — the one the hand-back turns go to (FR-36/FR-37). */
   sessionId: SessionId;

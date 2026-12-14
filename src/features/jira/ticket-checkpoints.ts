@@ -13,7 +13,7 @@
 // *Validated in Jira — no CP0 here* reads the *To Do counts as validated* setting.
 
 import type { CohorteFeatureState, CohorteTicket, CohorteTicketStatus } from '../../../contract/cohorte-native-v4';
-import type { Cp4State, JiraCohorteSettings, StageGroup } from '../../../contract/jira-cohorte-bridge';
+import type { Cp4State, JiraCohorteSettings, JiraCohorteTable, StageGroup } from '../../../contract/jira-cohorte-bridge';
 import type { StateKind } from '../../ui/state-kind';
 import { autopilotLine } from '../cohorte/host-line';
 import { cardKind, type CardKind } from '../cohorte/waiting-card';
@@ -39,7 +39,9 @@ export interface CheckpointRow {
 export interface CheckpointsInput {
   key: string;
   cohorte: { ticket: CohorteTicket; state: CohorteFeatureState | undefined; others: string[]; active: boolean };
-  settings: JiraCohorteSettings | null;
+  settings: Pick<JiraCohorteSettings, 'todoCountsAsValidated'> | null;
+  /** The stage table of the ticket's own account (jira-multi-account FR-52). */
+  table: JiraCohorteTable | null;
   cp4: Cp4State | undefined;
   /** The Jira ticket's own acceptance criteria (the work record's, else the detail's). */
   jiraCriteria: readonly string[];
@@ -84,9 +86,9 @@ function prLabel(url: string): string {
   return n ? `PR #${n[1]}` : 'PR open';
 }
 
-function jiraColumn(id: CheckpointId, settings: JiraCohorteSettings | null): { jira: string; mirrored: boolean } {
+function jiraColumn(id: CheckpointId, table: JiraCohorteTable | null): { jira: string; mirrored: boolean } {
   if (id === 'autopilot') return { jira: '—', mirrored: true };
-  const status = settings ? stageStatus(settings, GROUP[id]) : null;
+  const status = table ? stageStatus(table, GROUP[id]) : null;
   return status ? { jira: status, mirrored: true } : { jira: 'not mirrored', mirrored: false };
 }
 
@@ -97,15 +99,15 @@ const POSTS: [StageGroup, string][] = [
   ['rejected', 'why it was dropped'],
 ];
 
-function mirrorLine(key: string, settings: JiraCohorteSettings | null, active: boolean, status: CohorteTicketStatus): string {
+function mirrorLine(key: string, table: JiraCohorteTable | null, active: boolean, status: CohorteTicketStatus): string {
   if (!active) return `cohorte drove this ticket to ${status}; Francois mirrored it.`;
-  const posts = settings ? POSTS.filter(([g]) => stagePost(settings, g)).map(([, what]) => what) : [];
+  const posts = table ? POSTS.filter(([g]) => stagePost(table, g)).map(([, what]) => what) : [];
   const and = posts.length === 0 ? '' : ` and posts ${posts.length === 1 ? posts[0] : `${posts.slice(0, -1).join(', ')} and ${posts[posts.length - 1]}`}`;
   return `cohorte drives this ticket; Francois mirrors it. Each time the cohorte ticket changes stage, Francois sets the Jira status in this column${and}. Francois's own Start and Hand back writes are off for ${key}.`;
 }
 
 export function checkpointsView(input: CheckpointsInput): CheckpointsView {
-  const { key, cohorte, settings, cp4 } = input;
+  const { key, cohorte, settings, table, cp4 } = input;
   const { ticket, state } = cohorte;
   const rank = RANK[ticket.status];
   const feature = state?.feature;
@@ -120,7 +122,7 @@ export function checkpointsView(input: CheckpointsInput): CheckpointsView {
     sub,
     glyph,
     held,
-    ...jiraColumn(id, settings),
+    ...jiraColumn(id, table),
   });
 
   const cp0Glyph = open === 'cp0' ? 'approval' : rank >= 1 ? 'done' : 'pending';
@@ -173,7 +175,7 @@ export function checkpointsView(input: CheckpointsInput): CheckpointsView {
       row('cp3', 'CP3 Ship', cp3Glyph, cp3Sub),
       row('cp4', 'CP4 Acceptance', cp4Glyph, cp4Sub, proposal !== null),
     ],
-    mirror: mirrorLine(key, settings, cohorte.active, ticket.status),
+    mirror: mirrorLine(key, table, cohorte.active, ticket.status),
     criteria: texts.map((text) => ({ text, origin: criterionOrigin(text, input.jiraCriteria, key) })),
     criteriaFrom,
     otherMove: cp4?.otherMove ? otherMoveLine(cp4.otherMove) : null,

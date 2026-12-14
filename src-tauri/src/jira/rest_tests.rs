@@ -31,7 +31,7 @@ struct FakeHttp {
     auth: Mutex<Vec<String>>,
 }
 
-impl Http for Arc<FakeHttp> {
+impl Http for FakeHttp {
     fn send(&self, req: &HttpRequest) -> Result<HttpResponse, TransportFailure> {
         self.seen.lock().unwrap().push(Seen {
             method: req.method,
@@ -69,7 +69,7 @@ fn client(replies: Vec<Result<HttpResponse, TransportFailure>>) -> (RestClient, 
         ..Default::default()
     });
     let slot = Arc::new(CredentialSlot::default());
-    slot.set(Some(creds()), None);
+    slot.set(Some(creds()));
     (RestClient::new(Box::new(fake.clone()), slot), fake)
 }
 

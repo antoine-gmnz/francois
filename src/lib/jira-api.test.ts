@@ -25,9 +25,17 @@ describe('jira connect / disconnect wrappers', () => {
     expect(calls).toEqual([{ cmd: 'jira_connect', args: { input } }]);
   });
 
-  it('jiraDisconnect takes no payload', async () => {
-    const { jiraDisconnect } = await import('./api');
-    await jiraDisconnect();
-    expect(calls).toEqual([{ cmd: 'jira_disconnect', args: undefined }]);
+  it('names the connection it acts on', async () => {
+    const api = await import('./api');
+    await api.jiraTest('c1');
+    await api.jiraDisconnect('c1');
+    await api.jiraRemoveConnection('c1');
+    await api.jiraRenameConnection({ connectionId: 'c1', label: 'acme' });
+    expect(calls).toEqual([
+      { cmd: 'jira_test', args: { connectionId: 'c1' } },
+      { cmd: 'jira_disconnect', args: { connectionId: 'c1' } },
+      { cmd: 'jira_remove_connection', args: { connectionId: 'c1' } },
+      { cmd: 'jira_rename_connection', args: { connectionId: 'c1', label: 'acme' } },
+    ]);
   });
 });

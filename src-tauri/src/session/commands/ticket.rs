@@ -5,8 +5,8 @@
 //!   defaults from the mapped project, `ticket` stamped via `CreatePreset`), send the brief as its
 //!   first user turn, run the start write.
 //! * `jira_ticket_sessions` — the sessions working one ticket (several are possible, FR-21),
-//!   matched on `ticket.id` (Jira's stable issue id, so a moved ticket keeps its sessions),
-//!   oldest first.
+//!   matched on the site + Jira's stable issue id (jira-multi-account FR-13), so a moved ticket
+//!   keeps its sessions; oldest first.
 //!
 //! * `jira_hand_back` (JI-8, FR-36) — the session's own `TicketRef`, then `jira::writes`.
 //!
@@ -17,13 +17,14 @@
 use super::orchestrator::CreatePreset;
 use crate::ipc::{ok, AppError, ErrorCode, IpcResult};
 use crate::jira::start::{self, JiraStartInput, StartPlan};
+use crate::jira::work_migration::SessionTicket;
 use crate::jira::writes::HandBackLines;
-use crate::jira::TicketRef;
+use crate::jira::{TicketIdentity, TicketRef};
 use crate::session::worktree::{git, WorktreeCreateInput};
 use crate::session::{do_send, uuid, Engine, SendSource, SessionMeta};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 fn part<T: DeserializeOwned>(raw: Option<Value>, field: &str) -> Result<T, AppError> {
     let raw = raw.filter(|v| !v.is_null());
@@ -133,7 +134,11 @@ pub fn jira_start(
             model_id,
             start_transition,
         )?;
-        let settings = crate::jira::current_settings(&app)?;
+        let settings = crate::jira::settings_for_ticket(
+            &app,
+            input.ticket.site.as_deref(),
+            input.ticket.key.trim(),
+        )?;
         let plan = start::validate(input, &settings)?;
         let data = start::run(
             &plan,
@@ -143,9 +148,9 @@ pub fn jira_start(
                 // brief that fails to send still leaves the ticket's record).
                 let _ = crate::jira::work_ensure(
                     &app,
-                    &p.ticket.id,
+                    &p.ticket.identity(),
                     &p.ticket.key,
-                    &ticket_session_ids(&engine, &p.ticket.id),
+                    &ticket_session_ids(&engine, &p.ticket.identity()),
                 );
                 Ok(session)
             },
@@ -160,15 +165,7 @@ pub fn jira_start(
                 ))
                 .map(|_| ())
             },
-            || {
-                crate::jira::start_write(
-                    &app,
-                    &settings,
-                    &plan.ticket.id,
-                    &plan.ticket.key,
-                    plan.start_transition,
-                )
-            },
+            || crate::jira::start_write(&app, &plan.ticket, plan.start_transition),
         )?;
         Ok(serde_json::to_value(data).unwrap_or(Value::Null))
     };
@@ -178,49 +175,77 @@ pub fn jira_start(
     }
 }
 
-/// The ids of the sessions working `ticket_id`, oldest first (ties broken by id).
-pub(crate) fn ticket_session_ids(engine: &Engine, ticket_id: &str) -> Vec<String> {
-    let map = engine.sessions_guard();
-    let mut on: Vec<(u64, String)> = map
-        .values()
-        .filter(|s| s.ticket.as_ref().is_some_and(|t| t.id == ticket_id))
-        .map(|s| (s.started_at, s.id.clone()))
-        .collect();
-    on.sort();
-    on.into_iter().map(|(_, id)| id).collect()
+/// The ids of the sessions working `ticket`, oldest first (ties broken by id).
+pub(crate) fn ticket_session_ids(engine: &Engine, ticket: &TicketIdentity) -> Vec<String> {
+    let uid = ticket.uid();
+    let on = session_tickets(engine).into_iter();
+    on.filter(|s| s.ticket.uid() == uid)
+        .map(|s| s.session_id)
+        .collect()
 }
 
-/// francois:jira:ticketSessions — `JiraTicketInput { ticketId }` → `SessionMeta[]`.
+/// Every session that works a ticket, oldest first (ties broken by id).
+fn session_tickets(engine: &Engine) -> Vec<SessionTicket> {
+    let map = engine.sessions_guard();
+    let mut on: Vec<_> = map
+        .values()
+        .filter_map(|s| Some((s, s.ticket.as_ref()?)))
+        .collect();
+    on.sort_by(|(a, _), (b, _)| (a.started_at, &a.id).cmp(&(b.started_at, &b.id)));
+    on.into_iter()
+        .map(|(s, t)| SessionTicket {
+            session_id: s.id.clone(),
+            ticket: t.identity(),
+            key: t.key.clone(),
+        })
+        .collect()
+}
+
+/// jira-multi-account FR-18, at startup, once the sessions are loaded: their tickets say which
+/// site an older work record is on.
+pub fn migrate_ticket_work(app: &AppHandle) {
+    crate::jira::migrate_work(app, &session_tickets(&app.state::<Engine>()));
+}
+
+/// francois:jira:ticketSessions — `JiraTicketInput { site?, ticketId }` → `SessionMeta[]`.
 #[tauri::command(async)]
 pub fn jira_ticket_sessions(
     app: AppHandle,
     engine: State<'_, Engine>,
+    site: Option<String>,
     ticket_id: String,
 ) -> IpcResult<Vec<SessionMeta>> {
-    let metas = ticket_session_ids(&engine, ticket_id.trim())
+    if let Err(e) = crate::jira::check_connections(&app) {
+        return e.into();
+    }
+    let metas = ticket_session_ids(&engine, &TicketIdentity { site, ticket_id })
         .into_iter()
         .filter_map(|id| engine.with_session(&id, |s| s.meta(&app)))
         .collect::<Vec<_>>();
     ok(metas)
 }
 
-/// francois:jira:work — `JiraTicketInput { ticketId }` → `TicketWork`. Its sessions are the live
+/// francois:jira:work — `JiraTicketInput { site?, ticketId }` → `TicketWork`. Its sessions are the live
 /// engine's (oldest first); a ticket whose sessions predate the record gets one now. No session
 /// and no record ⇒ `JIRA_TICKET_NOT_FOUND`.
 #[tauri::command(async)]
 pub fn jira_work(
     app: AppHandle,
     engine: State<'_, Engine>,
+    site: Option<String>,
     ticket_id: String,
 ) -> IpcResult<crate::jira::work::TicketWork> {
-    let ticket_id = ticket_id.trim();
-    let ids = ticket_session_ids(&engine, ticket_id);
+    if let Err(e) = crate::jira::check_connections(&app) {
+        return e.into();
+    }
+    let ticket = TicketIdentity { site, ticket_id };
+    let ids = ticket_session_ids(&engine, &ticket);
     let key = ids
         .first()
         .and_then(|id| engine.with_session(id, |s| s.ticket.as_ref().map(|t| t.key.clone())))
         .flatten();
     match key {
-        Some(key) => crate::jira::work_ensure(&app, ticket_id, &key, &ids).into(),
+        Some(key) => crate::jira::work_ensure(&app, &ticket, &key, &ids).into(),
         None => AppError::new(
             ErrorCode::JiraTicketNotFound,
             "No session works this ticket.",
@@ -249,6 +274,7 @@ pub fn jira_request_report(
         )
     };
     let run = || -> Result<(), AppError> {
+        crate::jira::check_connections(&app)?;
         let hand_back = hand_back == Some(true);
         let (ticket, busy) = engine
             .with_session(&session_id, |s| {
@@ -262,8 +288,8 @@ pub fn jira_request_report(
                 "The session is busy — ask again when its turn ends.",
             ));
         }
-        let (prompt, _) =
-            crate::jira::report_prompt(&app, &ticket.id, hand_back).ok_or_else(|| {
+        let (prompt, _) = crate::jira::report_prompt(&app, &ticket.identity(), hand_back)
+            .ok_or_else(|| {
                 invalid(
                     if hand_back {
                         "This ticket has no work record yet."
@@ -277,7 +303,7 @@ pub fn jira_request_report(
         crate::session::ticket_report::park(
             &session_id,
             crate::session::ticket_report::PendingReport {
-                ticket_id: ticket.id.clone(),
+                ticket: ticket.identity(),
                 block_id: block_id.clone(),
                 hand_back,
             },
@@ -325,18 +351,18 @@ pub(crate) fn parse_hand_back(
     })
 }
 
-/// The `TicketRef` the hand back writes to: the session's own, and only if it is `ticket_id`.
+/// The `TicketRef` the hand back writes to: the session's own, and only if it is `ticket`.
 /// The session can never name a different ticket than the one it was started on (FR-19).
 pub(crate) fn hand_back_ticket(
     engine: &Engine,
     session_id: &str,
-    ticket_id: &str,
+    ticket: &TicketIdentity,
 ) -> Result<TicketRef, AppError> {
-    let ticket = engine
+    let own = engine
         .with_session(session_id, |s| s.ticket.clone())
         .ok_or_else(|| AppError::new(ErrorCode::SessionNotFound, "No such session."))?;
-    match ticket {
-        Some(t) if t.id == ticket_id => Ok(t),
+    match own {
+        Some(t) if t.identity().uid() == ticket.uid() => Ok(t),
         _ => Err(AppError::with_detail(
             ErrorCode::InvalidInput,
             "This session does not work on that ticket.",
@@ -352,6 +378,7 @@ pub(crate) fn hand_back_ticket(
 pub fn jira_hand_back(
     app: AppHandle,
     engine: State<'_, Engine>,
+    site: Option<String>,
     ticket_id: String,
     session_id: String,
     transition: Option<Value>,
@@ -360,8 +387,12 @@ pub fn jira_hand_back(
 ) -> IpcResult<Value> {
     let run = || -> Result<Value, AppError> {
         let lines = parse_hand_back(transition, comment, worklog)?;
-        let ticket = hand_back_ticket(&engine, session_id.trim(), ticket_id.trim())?;
-        let writes = crate::jira::hand_back_writes(&app, &ticket.id, &ticket.key, &lines)?;
+        let ticket = hand_back_ticket(
+            &engine,
+            session_id.trim(),
+            &TicketIdentity { site, ticket_id },
+        )?;
+        let writes = crate::jira::hand_back_writes(&app, &ticket, &lines)?;
         Ok(serde_json::json!({ "writes": writes }))
     };
     match run() {
@@ -375,6 +406,13 @@ mod tests {
     use super::*;
     use crate::session::testutil::{test_engine_with, test_session};
     use serde_json::json;
+
+    const SITE: &str = "acme.atlassian.net";
+    const OTHER: &str = "client-b.atlassian.net";
+
+    fn on(site: &str, id: &str) -> TicketIdentity {
+        TicketIdentity::new(Some(site), id)
+    }
 
     #[test]
     fn the_hand_back_wire_keeps_only_present_lines() {
@@ -405,19 +443,39 @@ mod tests {
         plain.id = "p".into();
         engine.sessions_guard().insert("p".into(), plain);
         assert_eq!(
-            hand_back_ticket(&engine, "a", "10042").unwrap().key,
+            hand_back_ticket(&engine, "a", &on(SITE, "10042"))
+                .unwrap()
+                .key,
             "ORB-412"
         );
-        let other = hand_back_ticket(&engine, "a", "99").unwrap_err();
+        let other = hand_back_ticket(&engine, "a", &on(SITE, "99")).unwrap_err();
         assert_eq!(other.code, ErrorCode::InvalidInput);
         assert_eq!(
-            hand_back_ticket(&engine, "p", "10042").unwrap_err().code,
+            hand_back_ticket(&engine, "p", &on(SITE, "10042"))
+                .unwrap_err()
+                .code,
             ErrorCode::InvalidInput
         );
         assert_eq!(
-            hand_back_ticket(&engine, "zz", "10042").unwrap_err().code,
+            hand_back_ticket(&engine, "zz", &on(SITE, "10042"))
+                .unwrap_err()
+                .code,
             ErrorCode::SessionNotFound
         );
+    }
+
+    /// jira-multi-account FR-15: same id, same key, another client's Jira.
+    #[test]
+    fn hand_back_refuses_the_same_id_of_another_site() {
+        let mut a = test_session();
+        a.id = "a".into();
+        a.ticket = Some(ticket("10042"));
+        let engine = test_engine_with(a);
+        for other in [on(OTHER, "10042"), TicketIdentity::new(None, "10042")] {
+            let e = hand_back_ticket(&engine, "a", &other).unwrap_err();
+            assert_eq!(e.code, ErrorCode::InvalidInput);
+            assert_eq!(e.detail.unwrap()["field"], "ticketId");
+        }
     }
 
     fn ticket(id: &str) -> TicketRef {
@@ -427,6 +485,7 @@ mod tests {
             url: "https://acme.atlassian.net/browse/ORB-412".into(),
             summary: "OAuth state lost".into(),
             kind: "Bug".into(),
+            site: Some(SITE.into()),
         }
     }
 
@@ -467,8 +526,37 @@ mod tests {
         assert_eq!(field(no_switch), "startTransition");
     }
 
+    /// jira-multi-account FR-17 + FR-18: a work file of the version before, read back through the
+    /// identity the loaded session now has.
     #[test]
-    fn ticket_sessions_are_matched_on_the_issue_id_oldest_first() {
+    fn an_older_work_file_is_found_by_its_sessions_ticket() {
+        use crate::jira::work::{WorkStore, WORK_FILE};
+        let mut s = test_session();
+        s.id = "s1".into();
+        let mut old = ticket("10042");
+        old.site = None;
+        s.ticket = Some(old.fill_site());
+        let engine = test_engine_with(s);
+        let dir = std::env::temp_dir().join(format!("jira-work-{}", uuid()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = json!({ "10042": {
+            "ticketId": "10042", "key": "ORB-412", "sessionIds": ["s1"],
+            "criteria": [{ "text": "a", "checked": true }],
+            "activeMs": 0, "pr": null, "lastWrites": []
+        } });
+        std::fs::write(dir.join(WORK_FILE), file.to_string()).unwrap();
+        let store = WorkStore::default();
+        store
+            .migrate(&dir, &session_tickets(&engine), None)
+            .unwrap();
+        let own = hand_back_ticket(&engine, "s1", &on(SITE, "10042")).unwrap();
+        let work = store.get(&dir, &own.identity());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(work.unwrap().criteria[0].checked);
+    }
+
+    #[test]
+    fn ticket_sessions_are_matched_on_the_site_and_issue_id_oldest_first() {
         let mut a = test_session();
         a.id = "a".into();
         a.started_at = 20;
@@ -487,14 +575,30 @@ mod tests {
         other.ticket = Some(ticket("99"));
         let mut plain = test_session();
         plain.id = "d".into();
+        // The same id and key on two other sites — one of them unknown.
+        let mut homonym = test_session();
+        homonym.id = "e".into();
+        homonym.ticket = Some(TicketRef {
+            site: Some(OTHER.into()),
+            ..ticket("10042")
+        });
+        let mut siteless = test_session();
+        siteless.id = "f".into();
+        siteless.ticket = Some(TicketRef {
+            site: None,
+            ..ticket("10042")
+        });
         {
             let mut map = engine.sessions_guard();
-            for s in [b, other, plain] {
+            for s in [b, other, plain, homonym, siteless] {
                 map.insert(s.id.clone(), s);
             }
         }
-        assert_eq!(ticket_session_ids(&engine, "10042"), vec!["b", "a"]);
-        assert_eq!(ticket_session_ids(&engine, "99"), vec!["c"]);
-        assert!(ticket_session_ids(&engine, "1").is_empty());
+        let ids = |t: &TicketIdentity| ticket_session_ids(&engine, t);
+        assert_eq!(ids(&on(SITE, "10042")), vec!["b", "a"]);
+        assert_eq!(ids(&on(SITE, "99")), vec!["c"]);
+        assert!(ids(&on(SITE, "1")).is_empty());
+        assert_eq!(ids(&on(OTHER, "10042")), vec!["e"]);
+        assert_eq!(ids(&TicketIdentity::new(None, "10042")), vec!["f"]);
     }
 }

@@ -6,6 +6,7 @@
 
 import type { Cp4OtherMove, Cp4Proposal, Cp4State } from '../../../contract/jira-cohorte-bridge';
 import type { JiraEvent } from '../../../contract/jira-tickets';
+import { identityUid } from '../../lib/ticket-uid';
 import { firstName } from '../cohorte/cp4-jira-card';
 
 /** FR-20: a move by anyone else yields no proposal, only this note. */
@@ -15,12 +16,13 @@ export function otherMoveLine(m: Cp4OtherMove): string {
 
 /** One move = one notice: the ticket, the moment of the move, the verdict it proposes. */
 export function cp4NoticeKey(p: Cp4Proposal): string {
-  return `${p.ticketId}\u0000${p.at}\u0000${p.verdict}`;
+  return `${identityUid(p)}\u0000${p.at}\u0000${p.verdict}`;
 }
 
 export interface Cp4Notice {
   body: string;
-  ticketId: string;
+  /** The ticket's `ticketUid`. */
+  uid: string;
 }
 
 /**
@@ -38,5 +40,5 @@ export function cp4NoticeFor(e: Extract<JiraEvent, { type: 'cp4.proposal' }>, pr
   seen.add(key);
   const who = firstName(p.by.displayName);
   const body = p.verdict === 'ok' ? `CP4 · ${who} accepted ${p.key} in Jira — confirm` : `CP4 · ${who} reopened ${p.key} in Jira`;
-  return { body, ticketId: p.ticketId };
+  return { body, uid: identityUid(p) };
 }

@@ -857,7 +857,7 @@ pub fn session_remove(
             if let Some(ticket) = &session.ticket {
                 // jira-tickets FR-20: the work record drops the session, and goes with its last one.
                 crate::session::ticket_report::drop_request(&session_id);
-                crate::jira::work_session_removed(&app, &ticket.id, &session_id);
+                crate::jira::work_session_removed(&app, &ticket.identity(), &session_id);
             }
             if let Some(parent) = &session.parent_id {
                 // FR-14/FR-25: removing a child fails its step if still active.
@@ -1019,6 +1019,7 @@ pub fn parse_permission_mode(mode: &str) -> Option<&'static str> {
         "default" => Some("default"),
         "plan" => Some("plan"),
         "acceptEdits" => Some("acceptEdits"),
+        "auto" => Some("auto"),
         "bypassPermissions" => Some("bypassPermissions"),
         _ => None,
     }
@@ -1703,13 +1704,19 @@ mod tests {
     // ---------- session-permission-mode ----------
 
     #[test]
-    fn parse_permission_mode_accepts_all_four_members_and_rejects_the_rest() {
-        for m in ["default", "plan", "acceptEdits", "bypassPermissions"] {
+    fn parse_permission_mode_accepts_every_member_and_rejects_the_rest() {
+        for m in [
+            "default",
+            "plan",
+            "acceptEdits",
+            "auto",
+            "bypassPermissions",
+        ] {
             assert_eq!(parse_permission_mode(m), Some(m));
         }
         // FR-2: an older frontend, the CLI or an extension sending a stale/bogus
         // string never falls back to 'default' silently.
-        for bogus in ["auto", "dontAsk", "", "Default", "bypass"] {
+        for bogus in ["AUTO", "dontAsk", "", "Default", "bypass"] {
             assert_eq!(parse_permission_mode(bogus), None);
         }
     }

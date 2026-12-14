@@ -417,8 +417,14 @@ mod tests {
     }
 
     #[test]
-    fn permission_mode_is_one_of_the_four() {
-        for m in ["default", "plan", "acceptEdits", "bypassPermissions"] {
+    fn permission_mode_is_one_of_the_union() {
+        for m in [
+            "default",
+            "plan",
+            "acceptEdits",
+            "auto",
+            "bypassPermissions",
+        ] {
             let p = json!({ "steps": [{ "name": "a", "task": "t", "permissionMode": m }] });
             assert!(run(&Recorder::default(), p).is_ok(), "{m}");
         }

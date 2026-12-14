@@ -5,41 +5,56 @@
 //!  * `client`     — the `JiraClient` trait (FR-2) and its transport-neutral types.
 //!  * `rest`       — `RestClient`, Jira Cloud REST v3 over `ureq` behind an `Http` seam, the only
 //!    implementation (FR-3, decision 1). Nothing else knows the transport.
-//!  * `credentials` — the saved site, email and API token (FR-3b): user-only token file, never
-//!    across IPC.
+//!  * `credentials` — the registry of saved connections and their tokens (jira-multi-account
+//!    FR-1, FR-2): one user-only token file each, never across IPC.
+//!  * `import`     — an older version's single connection, brought into the registry (its FR-10).
 //!  * `json`       — Jira's issue / comment / transition JSON → the client types.
 //!  * `adf`        — Atlassian Document Format (or plain text) → blocks → text.
 //!  * `criteria`   — `extract_criteria` (FR-13) and the criteria-section strip the brief uses.
 //!  * `brief`      — the session's first message (FR-14).
 //!  * `slug`       — `{slug}` (FR-15).
-//!  * `jql`        — the `(<jql>) AND project in (…)` wrapper (FR-16).
+//!  * `jql`        — the `(<jql>) AND project = "KEY"` wrapper (FR-16).
 //!  * `status`     — the transition preview, never guessed (FR-33).
-//!  * `settings`   — Settings › Jira (JI-3, FR-7–FR-12): save validation, the one `jira.json`
-//!    write, the orphan sweep, the status names offered to the write pickers.
-//!  * `connection` — the connection probe → `JiraConnection` (FR-4).
-//!  * `tickets`    — list + detail over any client, the per-verb gates and the list cache (FR-5, FR-16, FR-17).
+//!  * `settings_model` — what Settings › Jira saves, what it says for one connection, and which
+//!    connection a ticket belongs to (jira-multi-account FR-20–FR-25).
+//!  * `settings`   — Settings › Jira (JI-3, FR-7–FR-12): save validation, the orphan sweep, the
+//!    status names offered to the write pickers.
+//!  * `settings_file` — `jira.json`: read, saved, migrated (jira-multi-account FR-27, FR-28).
+//!  * `connection` — one connection at run time: its client, probe, gates and cache (its FR-5).
+//!  * `named_client` — a connection's client: `RestClient`, its errors naming the account (its FR-9).
+//!  * `connections` — all of them, and connect / disconnect / remove / rename (its FR-3–FR-8).
+//!  * `route`      — a ticket → the account that reads and writes it, read again for each write
+//!    (jira-multi-account FR-24, FR-46).
+//!  * `tickets`    — one ticket's detail over any client, and the per-verb gates (FR-5, FR-17).
+//!  * `list`       — the ticket list in groups, one query per mapping, and its cache; `list_gate`
+//!    bounds it per connection (jira-multi-account FR-29–FR-34).
 //!  * `start`      — `jira_start` (JI-4, FR-18): input validation and the create → brief → write
 //!    order, over injected steps. The session side (`session::commands::ticket`) supplies them,
 //!    so this module never reaches into `session` (no `jira <-> session` module cycle).
 //!  * `writes`     — the only caller of a `JiraClient` write method (FR-30); JI-4 adds the start
 //!    transition (FR-31, FR-33).
+//!  * `identity`   — which ticket is which: site + issue id (jira-multi-account FR-12–FR-15).
 //!  * `work`       — the ticket work record, `jira-work.json` (JI-7, FR-20/FR-26/FR-27): criteria
 //!    checks aligned by text, set only by the user; session proposals in memory.
+//!  * `work_migration` — the records saved before a ticket's site was part of its identity (its FR-18).
 //!  * `report`     — FR-27's core-authored report prompt and the pure ```francois-criteria parser.
 //!  * `link`       — jira-cohorte-bridge FR-2–FR-5 (JI-9): the key-prefix join, pure.
 //!  * `bridge_settings` — jira-cohorte-bridge JI-12: Settings › With cohorte — the model, its
 //!    validated save into `jira.json` › `cohorte`, and one accessor per concern for JI-10/JI-11.
 //!  * `cp4`        — jira-cohorte-bridge JI-11: the CP4 watch — a requester's move in Jira read
 //!    as a proposal during `acceptance` only (FR-20), memory only, reads only.
-//!  * `bridge`     — jira-cohorte-bridge JI-9: FR-1's gate, the
-//!    "is this ticket driven by cohorte" query (FR-10) and the `ticket create` draft (FR-8).
-//!  * `commands`   — the Tauri command surface.
+//!  * `roots`      — the cohorte roots the Jira projects are mapped into: whose site a key is of,
+//!    the "is this ticket driven by cohorte" query (FR-10), and the keys nobody can attribute
+//!    (jira-multi-account FR-49).
+//!  * `bridge`     — jira-cohorte-bridge JI-9: one key in one root, the `ticket create` draft (FR-8)
+//!    and the host session's checks (FR-9b).
+//!  * `commands`   — the Tauri command surface; `connection_commands` has the connections' own.
 //!
 //! Confidentiality (FR-5, FR-39): no ticket text reaches a log line, and nothing in this module
 //! writes the list or a detail to disk. The only files it touches are `jira.json` (written by
-//! `settings` alone), `jira-work.json` (written by `work` alone: ids, keys, session ids,
-//! check state and criteria strings, FR-39) and, in the app config dir, `jira/connection.json` +
-//! `jira/<site>.token` (written by `credentials` alone, the token user-only, FR-3b).
+//! `settings_file` alone), `jira-work.json` (written by `work` alone: ids, keys, session ids,
+//! check state and criteria strings, FR-39) and, in the app config dir, `jira/connections.json` +
+//! `jira/<id>.token` (written by `credentials` alone, the token user-only).
 
 mod adf;
 pub mod bridge;
@@ -48,29 +63,48 @@ mod brief;
 mod client;
 mod commands;
 mod connection;
+mod connection_commands;
+mod connections;
 pub mod cp4;
 mod credentials;
 mod criteria;
+#[cfg(test)]
+mod epic_tests;
+mod identity;
+mod import;
 mod jql;
 mod json;
 pub mod link;
+mod list;
+mod list_gate;
 pub mod mirror;
+mod named_client;
 pub mod report;
 mod rest;
+mod roots;
+mod route;
 mod settings;
+mod settings_file;
+mod settings_model;
 mod slug;
 pub mod start;
 mod status;
+#[cfg(test)]
+mod testutil;
 mod tickets;
 pub mod work;
+pub mod work_migration;
 pub mod writes;
 
 pub use commands::*;
+pub use connection_commands::*;
+pub use identity::{ticket_uid, TicketIdentity, TicketRef};
+pub use settings_file::load_settings;
+pub use settings_model::*;
 
-use crate::ipc::{AppError, ErrorCode};
+use crate::ipc::AppError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::Path;
 
 /// `francois:jira:event` on Tauri (conventions: `francois://<domain>/event`).
 pub const EVENT_CHANNEL: &str = "francois://jira/event";
@@ -80,9 +114,6 @@ pub const SETTINGS_FILE: &str = "jira.json";
 pub const LIST_MAX: u32 = 50;
 /// FR-14 / FR-17: the brief and the detail carry the last 10 comments.
 pub const COMMENTS_MAX: u32 = 10;
-pub const DEFAULT_JQL: &str =
-    "assignee = currentUser() AND sprint in openSprints() AND statusCategory != Done";
-pub const DEFAULT_HEADING: &str = "Acceptance criteria";
 
 // ---------- contract mirror (contract/jira-tickets.ts) ----------
 
@@ -96,6 +127,8 @@ pub struct UserRef {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConnectionState {
+    /// Not probed yet (jira-multi-account FR-6).
+    Checking,
     SignedOut,
     Connected,
     Error,
@@ -110,17 +143,18 @@ pub enum Transport {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct JiraConnection {
+    pub id: String,
+    pub label: String,
     pub state: ConnectionState,
     pub transport: Transport,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub site: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub email: Option<String>,
+    pub site: String,
+    pub email: String,
     /// FR-3b: present ⇔ a token is saved. The token itself is never in this struct.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_saved_at: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<UserRef>,
+    /// 0 while `checking`; grows with every reading.
     pub checked_at: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<AppError>,
@@ -129,120 +163,15 @@ pub struct JiraConnection {
 /// contract `JiraConnectInput` — the only payload carrying the token (FR-3b). Deliberately not
 /// `Debug`/`Serialize`/`Clone`: it is read once, into `credentials::Credentials`, and dropped.
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct JiraConnectInput {
+    #[serde(default)]
+    pub connection_id: Option<String>,
+    #[serde(default)]
+    pub label: Option<String>,
     pub site: String,
     pub email: String,
     pub token: String,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct JiraProjectMapping {
-    pub jira_project_key: String,
-    pub project_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub base_branch: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum CriteriaSource {
-    Section {
-        heading: String,
-    },
-    Field {
-        #[serde(rename = "fieldId")]
-        field_id: String,
-    },
-}
-
-impl Default for CriteriaSource {
-    fn default() -> Self {
-        CriteriaSource::Section {
-            heading: DEFAULT_HEADING.to_string(),
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct JiraWriteSettings {
-    pub start_transition: bool,
-    pub start_status: Option<String>,
-    pub hand_back_transition: bool,
-    pub hand_back_status: Option<String>,
-    pub hand_back_comment: bool,
-    pub worklog: bool,
-}
-
-impl Default for JiraWriteSettings {
-    fn default() -> Self {
-        JiraWriteSettings {
-            start_transition: true,
-            start_status: None,
-            hand_back_transition: true,
-            hand_back_status: None,
-            hand_back_comment: true,
-            worklog: false,
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct JiraSettings {
-    pub enabled: bool,
-    pub mappings: Vec<JiraProjectMapping>,
-    pub jql: String,
-    pub branch_template: String,
-    pub session_name_template: String,
-    pub criteria_source: CriteriaSource,
-    pub writes: JiraWriteSettings,
-}
-
-impl Default for JiraSettings {
-    fn default() -> Self {
-        JiraSettings {
-            enabled: true,
-            mappings: Vec::new(),
-            jql: DEFAULT_JQL.to_string(),
-            branch_template: "{type}/{key}-{slug}".to_string(),
-            session_name_template: "{slug}".to_string(),
-            criteria_source: CriteriaSource::default(),
-            writes: JiraWriteSettings::default(),
-        }
-    }
-}
-
-impl JiraSettings {
-    /// The Francois project a Jira project key is mapped to. A key that fails the FR-8 pattern
-    /// never matches, so a hand-edited `jira.json` cannot smuggle one into the JQL.
-    pub fn project_for(&self, jira_key: &str) -> Option<&JiraProjectMapping> {
-        if !is_project_key(jira_key) {
-            return None;
-        }
-        self.mappings
-            .iter()
-            .find(|m| m.jira_project_key == jira_key)
-    }
-
-    /// The mapped keys that pass FR-8, de-duplicated, in mapping order.
-    pub fn mapped_keys(&self) -> Vec<String> {
-        let mut keys: Vec<String> = Vec::new();
-        for m in &self.mappings {
-            if is_project_key(&m.jira_project_key) && !keys.contains(&m.jira_project_key) {
-                keys.push(m.jira_project_key.clone());
-            }
-        }
-        keys
-    }
-
-    /// FR-16: the same settings with only the mappings of one Francois project, so the query, the
-    /// row filter and the list cache key all follow the project scope.
-    pub fn scoped_to(mut self, project_id: &str) -> JiraSettings {
-        self.mappings.retain(|m| m.project_id == project_id);
-        self
-    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -288,6 +217,8 @@ pub struct JiraStatusesData {
 #[serde(rename_all = "camelCase")]
 pub struct JiraTicketSummary {
     pub id: String,
+    /// The site of the connection that read it (jira-multi-account FR-14).
+    pub site: String,
     pub key: String,
     pub url: String,
     pub summary: String,
@@ -301,6 +232,8 @@ pub struct JiraTicketSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub points: Option<f64>,
     pub project_id: String,
+    /// The connection that read it. Not part of the ticket's identity (jira-multi-account FR-13).
+    pub connection_id: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -353,17 +286,6 @@ pub struct JiraTicketDetail {
     pub moved_to: Option<String>,
 }
 
-/// `TicketRef` (contract/ticket-ref.ts, re-exported by common.ts) — `SessionMeta.ticket` (FR-19).
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct TicketRef {
-    pub id: String,
-    pub key: String,
-    pub url: String,
-    pub summary: String,
-    #[serde(rename = "type")]
-    pub kind: String,
-}
-
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum JiraWriteKind {
@@ -398,6 +320,8 @@ pub enum WriteReason {
     /// jira-cohorte-bridge (JI-10): Jira's current status already maps to a later stage group —
     /// the mirror never moves a ticket backward.
     Backward,
+    /// jira-multi-account FR-49: the key is of two sites in its cohorte root.
+    Ambiguous,
 }
 
 /// contract `JiraWriteResult`.
@@ -412,11 +336,26 @@ pub struct JiraWriteResult {
     pub at: i64,
 }
 
+/// contract `JiraTicketGroup`: what one mapping's query found (jira-multi-account FR-30).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct JiraListData {
+#[serde(rename_all = "camelCase")]
+pub struct JiraTicketGroup {
+    pub connection_id: String,
+    pub site: String,
+    pub jira_project_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
     pub tickets: Vec<JiraTicketSummary>,
     pub total: u32,
     pub truncated: bool,
+    /// This query failed; the other groups are whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<AppError>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct JiraListData {
+    pub groups: Vec<JiraTicketGroup>,
 }
 
 /// contract `report.failed.reason`.
@@ -436,6 +375,9 @@ pub enum ReportFailedReason {
 pub enum JiraEvent {
     #[serde(rename = "connection")]
     Connection { connection: JiraConnection },
+    /// jira-multi-account FR-8: this connection is gone.
+    #[serde(rename = "connection.removed", rename_all = "camelCase")]
+    ConnectionRemoved { connection_id: String },
     /// FR-20: a work record changed (a check, Jira's criteria, a proposal, its sessions).
     #[serde(rename = "work.update")]
     WorkUpdate { work: work::TicketWork },
@@ -443,7 +385,8 @@ pub enum JiraEvent {
     #[serde(rename = "report", rename_all = "camelCase")]
     Report {
         session_id: String,
-        ticket_id: String,
+        #[serde(flatten)]
+        ticket: TicketIdentity,
         proposals: Vec<work::ProposalInput>,
         #[serde(skip_serializing_if = "Option::is_none")]
         hand_back_draft: Option<String>,
@@ -451,14 +394,16 @@ pub enum JiraEvent {
     #[serde(rename = "report.failed", rename_all = "camelCase")]
     ReportFailed {
         session_id: String,
-        ticket_id: String,
+        #[serde(flatten)]
+        ticket: TicketIdentity,
         reason: ReportFailedReason,
     },
     /// jira-cohorte-bridge FR-14 (JI-10): the mirror acted on a stage-group change — each
     /// write `done` / `skipped` / `failed`.
     #[serde(rename = "mirror", rename_all = "camelCase")]
     Mirror {
-        ticket_id: String,
+        #[serde(flatten)]
+        ticket: TicketIdentity,
         group: bridge::StageGroup,
         writes: Vec<JiraWriteResult>,
     },
@@ -467,7 +412,8 @@ pub enum JiraEvent {
     #[serde(rename = "cp4.proposal", rename_all = "camelCase")]
     Cp4Proposal {
         proposal: Option<cp4::Cp4Proposal>,
-        ticket_id: String,
+        #[serde(flatten)]
+        ticket: TicketIdentity,
         /// Additive: the Jira key, so a withdrawal names it too.
         key: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -507,37 +453,6 @@ pub fn project_of(key: &str) -> &str {
     key.rsplit_once('-').map(|(p, _)| p).unwrap_or(key)
 }
 
-// ---------- persistence (FR-7) ----------
-
-/// Reads `jira.json` from `dir`. A missing file is the defaults; unknown fields are ignored; a
-/// file that is not a settings document is `INTERNAL` (never silently replaced by defaults,
-/// which would drop the user's mappings on the next save). Writing is `settings::save_settings`.
-pub fn load_settings(dir: &Path) -> Result<JiraSettings, AppError> {
-    let path = dir.join(SETTINGS_FILE);
-    let raw = match std::fs::read(&path) {
-        Ok(raw) => raw,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(JiraSettings::default()),
-        Err(_) => {
-            return Err(AppError::new(
-                ErrorCode::Internal,
-                "Could not read the Jira settings.",
-            ))
-        }
-    };
-    serde_json::from_slice(&raw)
-        .map_err(|_| AppError::new(ErrorCode::Internal, "The Jira settings file is not valid."))
-}
-
-/// Per-project lookup of the mapped Francois project, keyed by Jira project key.
-pub(crate) fn mapping_index(settings: &JiraSettings) -> BTreeMap<String, String> {
-    settings
-        .mappings
-        .iter()
-        .filter(|m| is_project_key(&m.jira_project_key))
-        .map(|m| (m.jira_project_key.clone(), m.project_id.clone()))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -554,6 +469,10 @@ mod tests {
             if path.extension().and_then(|e| e.to_str()) != Some("rs") {
                 continue;
             }
+            // Compiled for tests only: it writes the files of an older version to update.
+            if path.ends_with("epic_tests.rs") {
+                continue;
+            }
             let src = std::fs::read_to_string(&path)
                 .unwrap()
                 .replace("\r\n", "\n");
@@ -564,14 +483,14 @@ mod tests {
                 .filter_map(|m| src.find(m))
                 .min()
                 .map_or(src.as_str(), |i| &src[..i]);
-            // `settings.rs` writes `jira.json` and nothing else (FR-7), `work.rs` writes
+            // `settings_file.rs` writes `jira.json` and nothing else (FR-7), `work.rs` writes
             // `jira-work.json` and nothing else (FR-20, FR-39), `credentials.rs` writes
-            // `jira/connection.json` (its token file goes through `write_user_only_file`,
+            // `jira/connections.json` (its token files go through `write_user_only_file`,
             // FR-3b), `mirror.rs` writes `jira-bridge.json` (jira-cohorte-bridge FR-16); all four
             // still never log.
             let is_settings = matches!(
                 path.file_name().and_then(|n| n.to_str()),
-                Some("settings.rs" | "work.rs" | "credentials.rs" | "mirror.rs")
+                Some("settings_file.rs" | "work.rs" | "credentials.rs" | "mirror.rs")
             );
             for banned in [
                 "println!",
@@ -627,101 +546,6 @@ mod tests {
     }
 
     #[test]
-    fn settings_default_and_round_trip_in_the_contract_shape() {
-        let s = JiraSettings::default();
-        let v = serde_json::to_value(&s).unwrap();
-        assert_eq!(
-            v,
-            json!({
-                "enabled": true,
-                "mappings": [],
-                "jql": DEFAULT_JQL,
-                "branchTemplate": "{type}/{key}-{slug}",
-                "sessionNameTemplate": "{slug}",
-                "criteriaSource": { "kind": "section", "heading": "Acceptance criteria" },
-                "writes": {
-                    "startTransition": true, "startStatus": null,
-                    "handBackTransition": true, "handBackStatus": null,
-                    "handBackComment": true, "worklog": false
-                }
-            })
-        );
-        let back: JiraSettings = serde_json::from_value(v).unwrap();
-        assert_eq!(back, s);
-    }
-
-    #[test]
-    fn a_field_criteria_source_uses_field_id() {
-        let src = CriteriaSource::Field {
-            field_id: "customfield_10042".into(),
-        };
-        let v = serde_json::to_value(&src).unwrap();
-        assert_eq!(
-            v,
-            json!({ "kind": "field", "fieldId": "customfield_10042" })
-        );
-        assert_eq!(serde_json::from_value::<CriteriaSource>(v).unwrap(), src);
-    }
-
-    #[test]
-    fn partial_settings_fill_in_defaults_and_ignore_unknown_fields() {
-        let s: JiraSettings = serde_json::from_value(json!({
-            "mappings": [{ "jiraProjectKey": "ORB", "projectId": "p1" }],
-            "somethingNew": 1
-        }))
-        .unwrap();
-        assert_eq!(s.jql, DEFAULT_JQL);
-        assert_eq!(s.mappings[0].base_branch, None);
-        assert!(s.enabled);
-    }
-
-    #[test]
-    fn load_settings_reads_defaults_when_missing_and_refuses_garbage() {
-        let dir = std::env::temp_dir().join(format!("jira-settings-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(load_settings(&dir).unwrap(), JiraSettings::default());
-        std::fs::write(dir.join(SETTINGS_FILE), b"not json").unwrap();
-        assert_eq!(load_settings(&dir).unwrap_err().code, ErrorCode::Internal);
-        std::fs::write(
-            dir.join(SETTINGS_FILE),
-            br#"{"mappings":[{"jiraProjectKey":"ORB","projectId":"p1","baseBranch":"main"}]}"#,
-        )
-        .unwrap();
-        let s = load_settings(&dir).unwrap();
-        assert_eq!(
-            s.project_for("ORB").unwrap().base_branch.as_deref(),
-            Some("main")
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn an_invalid_mapping_key_is_never_mapped() {
-        let s = JiraSettings {
-            mappings: vec![
-                JiraProjectMapping {
-                    jira_project_key: "ORB".into(),
-                    project_id: "p1".into(),
-                    base_branch: None,
-                },
-                JiraProjectMapping {
-                    jira_project_key: "x) OR (1=1".into(),
-                    project_id: "p2".into(),
-                    base_branch: None,
-                },
-                JiraProjectMapping {
-                    jira_project_key: "ORB".into(),
-                    project_id: "p3".into(),
-                    base_branch: None,
-                },
-            ],
-            ..JiraSettings::default()
-        };
-        assert_eq!(s.mapped_keys(), vec!["ORB".to_string()]);
-        assert!(s.project_for("x) OR (1=1").is_none());
-    }
-
-    #[test]
     fn status_categories_key_on_jira_category_keys() {
         assert_eq!(StatusCategory::from_jira_key("new"), StatusCategory::Todo);
         assert_eq!(
@@ -739,32 +563,39 @@ mod tests {
         );
     }
 
-    #[test]
-    fn connection_serializes_in_the_contract_shape() {
-        let c = JiraConnection {
-            state: ConnectionState::SignedOut,
+    fn connection() -> JiraConnection {
+        JiraConnection {
+            id: "c1".into(),
+            label: "acme".into(),
+            state: ConnectionState::Checking,
             transport: Transport::Rest,
-            site: None,
-            email: None,
+            site: "acme.atlassian.net".into(),
+            email: "me@example.com".into(),
             token_saved_at: None,
             user: None,
-            checked_at: 5,
+            checked_at: 0,
             error: None,
-        };
+        }
+    }
+
+    #[test]
+    fn connection_serializes_in_the_contract_shape() {
         assert_eq!(
-            serde_json::to_value(&c).unwrap(),
-            json!({ "state": "signed-out", "transport": "rest", "checkedAt": 5 })
+            serde_json::to_value(connection()).unwrap(),
+            json!({
+                "id": "c1", "label": "acme", "state": "checking", "transport": "rest",
+                "site": "acme.atlassian.net", "email": "me@example.com", "checkedAt": 0
+            })
         );
         let connected = JiraConnection {
             state: ConnectionState::Connected,
-            site: Some("acme.atlassian.net".into()),
-            email: Some("me@example.com".into()),
             token_saved_at: Some(4),
             user: Some(UserRef {
                 account_id: "a".into(),
                 display_name: "Antoine G.".into(),
             }),
-            ..c
+            checked_at: 5,
+            ..connection()
         };
         let v = serde_json::to_value(&connected).unwrap();
         assert_eq!(v["user"]["displayName"], "Antoine G.");
@@ -775,10 +606,24 @@ mod tests {
     }
 
     #[test]
+    fn connect_input_takes_the_optional_id_and_label() {
+        let bare = json!({ "site": "acme", "email": "e", "token": "t" });
+        let i: JiraConnectInput = serde_json::from_value(bare).unwrap();
+        assert!(i.connection_id.is_none() && i.label.is_none());
+        let full = json!({
+            "connectionId": "c1", "label": "l", "site": "s", "email": "e", "token": "t"
+        });
+        let i: JiraConnectInput = serde_json::from_value(full).unwrap();
+        assert_eq!(i.connection_id.as_deref(), Some("c1"));
+        assert_eq!(i.label.as_deref(), Some("l"));
+    }
+
+    #[test]
     fn ticket_detail_flattens_its_summary_and_round_trips() {
         let d = JiraTicketDetail {
             summary: JiraTicketSummary {
                 id: "10087".into(),
+                site: "x.atlassian.net".into(),
                 key: "FRAN-27".into(),
                 url: "https://x.atlassian.net/browse/FRAN-27".into(),
                 summary: "Spike".into(),
@@ -791,6 +636,7 @@ mod tests {
                 sprint: None,
                 points: None,
                 project_id: "p1".into(),
+                connection_id: "c1".into(),
             },
             reporter: None,
             created_at: 1,
@@ -823,6 +669,8 @@ mod tests {
         let v = serde_json::to_value(&d).unwrap();
         assert_eq!(v["type"], "Task");
         assert_eq!(v["projectId"], "p1");
+        assert_eq!(v["site"], "x.atlassian.net");
+        assert_eq!(v["connectionId"], "c1");
         assert_eq!(v["status"]["category"], "todo");
         assert_eq!(v["transitions"]["handBack"]["reason"], "notInWorkflow");
         assert!(v.get("movedTo").is_none());
@@ -831,38 +679,49 @@ mod tests {
     }
 
     #[test]
-    fn ticket_ref_and_list_data_round_trip() {
-        let r = TicketRef {
-            id: "1".into(),
-            key: "A_1-7".into(),
-            url: "u".into(),
-            summary: "s".into(),
-            kind: "Bug".into(),
-        };
-        let v = serde_json::to_value(&r).unwrap();
-        assert_eq!(
-            v,
-            json!({"id":"1","key":"A_1-7","url":"u","summary":"s","type":"Bug"})
-        );
-        assert_eq!(serde_json::from_value::<TicketRef>(v).unwrap(), r);
-        let l = JiraListData {
+    fn list_data_matches_the_contract() {
+        let group = JiraTicketGroup {
+            connection_id: "a".into(),
+            site: "acme.atlassian.net".into(),
+            jira_project_key: "ORB".into(),
+            project_id: Some("p1".into()),
             tickets: vec![],
             total: 0,
             truncated: false,
+            error: None,
+        };
+        let failed = JiraTicketGroup {
+            project_id: None,
+            error: Some(AppError::new(crate::ipc::ErrorCode::JiraUnreachable, "x")),
+            ..group.clone()
+        };
+        let l = JiraListData {
+            groups: vec![group, failed],
         };
         let v = serde_json::to_value(&l).unwrap();
-        assert_eq!(v, json!({"tickets":[],"total":0,"truncated":false}));
+        assert_eq!(
+            v["groups"][0],
+            json!({
+                "connectionId": "a", "site": "acme.atlassian.net", "jiraProjectKey": "ORB",
+                "projectId": "p1", "tickets": [], "total": 0, "truncated": false
+            })
+        );
+        assert!(v["groups"][1].get("projectId").is_none());
+        assert_eq!(v["groups"][1]["error"]["code"], "JIRA_UNREACHABLE");
+        assert_eq!(serde_json::from_value::<JiraListData>(v).unwrap(), l);
     }
 
     #[test]
     fn work_and_report_events_match_the_contract() {
-        let w = work::TicketWork::new("10042", "ORB-412");
+        let ticket = TicketIdentity::new(Some("acme.atlassian.net"), "10042");
+        let w = work::TicketWork::new(&ticket, "ORB-412");
         let v = serde_json::to_value(JiraEvent::WorkUpdate { work: w }).unwrap();
         assert_eq!(v["type"], "work.update");
         assert_eq!(v["work"]["ticketId"], "10042");
+        assert_eq!(v["work"]["site"], "acme.atlassian.net");
         let v = serde_json::to_value(JiraEvent::Report {
             session_id: "s".into(),
-            ticket_id: "1".into(),
+            ticket: ticket.clone(),
             proposals: vec![work::ProposalInput {
                 index: 0,
                 met: true,
@@ -873,36 +732,35 @@ mod tests {
         .unwrap();
         assert_eq!(
             v,
-            json!({"type":"report","sessionId":"s","ticketId":"1","proposals":[{"index":0,"met":true,"evidence":"e"}]})
+            json!({"type":"report","sessionId":"s","site":"acme.atlassian.net","ticketId":"10042","proposals":[{"index":0,"met":true,"evidence":"e"}]})
         );
         let v = serde_json::to_value(JiraEvent::ReportFailed {
             session_id: "s".into(),
-            ticket_id: "1".into(),
+            ticket,
             reason: ReportFailedReason::NoBlock,
         })
         .unwrap();
         assert_eq!(
             v,
-            json!({"type":"report.failed","sessionId":"s","ticketId":"1","reason":"noBlock"})
+            json!({"type":"report.failed","sessionId":"s","site":"acme.atlassian.net","ticketId":"10042","reason":"noBlock"})
         );
     }
 
     #[test]
-    fn connection_event_is_tagged() {
-        let e = JiraEvent::Connection {
-            connection: JiraConnection {
-                state: ConnectionState::SignedOut,
-                transport: Transport::Rest,
-                site: None,
-                email: None,
-                token_saved_at: None,
-                user: None,
-                checked_at: 1,
-                error: None,
-            },
-        };
-        let v = serde_json::to_value(&e).unwrap();
+    fn connection_events_are_tagged() {
+        let v = serde_json::to_value(JiraEvent::Connection {
+            connection: connection(),
+        })
+        .unwrap();
         assert_eq!(v["type"], "connection");
-        assert_eq!(v["connection"]["state"], "signed-out");
+        assert_eq!(v["connection"]["id"], "c1");
+        let v = serde_json::to_value(JiraEvent::ConnectionRemoved {
+            connection_id: "c1".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            json!({ "type": "connection.removed", "connectionId": "c1" })
+        );
     }
 }

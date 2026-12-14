@@ -8,7 +8,8 @@ import {
   defaultSegment,
   filterTickets,
   jiraSegmentState,
-  listErrorLine,
+  detailMetaLine,
+  noMappingLine,
   listKey,
   moveCursor,
   sessionNameProblem,
@@ -16,6 +17,7 @@ import {
   startWriteToast,
   readLastSegment,
   writeLastSegment,
+  segmentStateFor,
   startWritePlan,
   ticketDraft,
   ticketMetaLine,
@@ -26,12 +28,14 @@ import {
 
 const t = (over: Partial<JiraTicketSummary>): JiraTicketSummary => ({
   id: '10001',
+  site: 'acme.atlassian.net',
   key: 'ORB-412',
   url: 'https://acme.atlassian.net/browse/ORB-412',
   summary: 'OAuth state lost when the callback is retried',
   type: 'Bug',
   status: { name: 'To Do', category: 'todo' },
   projectId: 'p-orbit',
+  connectionId: 'a',
   ...over,
 });
 
@@ -41,22 +45,22 @@ const TICKETS = [
   t({ id: '10003', key: 'DOC-77', summary: 'Document the retry policy for integrators', type: 'Task', projectId: 'p-docs' }),
 ];
 
-const settings = (over: Partial<JiraSettings['writes']> = {}, enabled = true): JiraSettings => ({
+const account: JiraConnection = { id: 'a', label: 'acme', state: 'connected', transport: 'rest', site: 'acme.atlassian.net', email: 'me@acme.io', tokenSavedAt: 1, checkedAt: 1 };
+
+const settings = (over: Partial<JiraSettings['writes']> = {}, enabled = true, startStatus: string | null = 'In Progress'): JiraSettings => ({
   enabled,
-  mappings: [{ jiraProjectKey: 'ORB', projectId: 'p-orbit' }],
+  mappings: [{ connectionId: 'a', jiraProjectKey: 'ORB', projectId: 'p-orbit' }],
   jql: 'assignee = currentUser()',
   branchTemplate: '{type}/{key}-{slug}',
   sessionNameTemplate: '{slug}',
-  criteriaSource: { kind: 'section', heading: 'Acceptance criteria' },
   writes: {
     startTransition: true,
-    startStatus: 'In Progress',
     handBackTransition: true,
-    handBackStatus: 'In Review',
     handBackComment: true,
     worklog: false,
     ...over,
   },
+  connections: [{ connectionId: 'a', criteriaSource: { kind: 'section', heading: 'Acceptance criteria' }, startStatus, handBackStatus: 'In Review' }],
 });
 
 const detail = (over: Partial<JiraTicketDetail> = {}): JiraTicketDetail => ({
@@ -74,7 +78,9 @@ const detail = (over: Partial<JiraTicketDetail> = {}): JiraTicketDetail => ({
   ...over,
 });
 
-const conn = (state: JiraConnection['state']): JiraConnection => ({ state, transport: 'rest', checkedAt: 0 });
+const conn = (state: JiraConnection['state']): JiraConnection[] => [
+  { id: 'a', label: 'acme', state, transport: 'rest', site: 'acme.atlassian.net', email: 'me@acme.io', checkedAt: 1 },
+];
 
 describe('filterTickets (FR-23: client-side, key + summary words)', () => {
   it('returns every row for an empty or blank query', () => {
@@ -110,19 +116,24 @@ describe('ticketMetaLine (FR-23 line 3)', () => {
 describe('workedLine (FR-23: the "already worked" status line)', () => {
   const s = (over: Partial<SessionMeta>): SessionMeta =>
     ({ id: 's1', name: 'worker-max-attempts', status: 'running', startedAt: 0, lastActivityAt: 0, ...over }) as SessionMeta;
-  const ref = { id: '10002', key: 'ORB-398', url: '', summary: '', type: 'Story' };
+  const ref = { id: '10002', site: 'acme.atlassian.net', key: 'ORB-398', url: '', summary: '', type: 'Story' };
   it('is null when no live session works the ticket', () => {
-    expect(workedLine('10002', [], 0)).toBeNull();
-    expect(workedLine('10002', [s({ ticket: { ...ref, id: '99' } })], 0)).toBeNull();
-    expect(workedLine('10002', [s({ ticket: ref, status: 'done' })], 0)).toBeNull();
+    expect(workedLine(ref, [], 0)).toBeNull();
+    expect(workedLine(ref, [s({ ticket: { ...ref, id: '99' } })], 0)).toBeNull();
+    expect(workedLine(ref, [s({ ticket: ref, status: 'done' })], 0)).toBeNull();
   });
-  it('matches on ticket.id (a moved ticket keeps matching) and reads the session state', () => {
-    const line = workedLine('10002', [s({ ticket: { ...ref, key: 'NEW-9' }, startedAt: 0 })], 12 * 60_000);
+  it('matches on the site and the id (a moved ticket keeps matching) and reads the session state', () => {
+    const line = workedLine(ref, [s({ ticket: { ...ref, key: 'NEW-9' }, startedAt: 0 })], 12 * 60_000);
     expect(line).toEqual({ text: 'worker-max-attempts · running 12m', kind: 'running', sessionId: 's1' });
   });
+  it('a session on the same id and key of another site does not work this ticket', () => {
+    const b = s({ ticket: { ...ref, site: 'client-b.atlassian.net' } });
+    expect(workedLine(ref, [b], 0)).toBeNull();
+    expect(workedLine(ref, [s({ ticket: { ...ref, site: undefined } })], 0)).toBeNull();
+    expect(workedLine({ ...ref, site: 'client-b.atlassian.net' }, [b], 0)?.sessionId).toBe('s1');
+  });
   it('prefers a session waiting on you over a running one', () => {
-    const line = workedLine(
-      '10002',
+    const line = workedLine(ref,
       [s({ ticket: ref }), s({ id: 's2', name: 'b', ticket: ref, status: 'awaiting_approval', lastActivityAt: 0 })],
       60_000,
     );
@@ -138,12 +149,43 @@ describe('jiraSegmentState (FR-22)', () => {
   });
   it('is probing until a connection is known', () => {
     expect(jiraSegmentState(settings(), null)).toBe('probing');
+    expect(jiraSegmentState(settings(), conn('checking'))).toBe('probing');
+    expect(jiraSegmentState(settings(), null, true)).toBe('error');
+  });
+  it('is signed-out with no account saved', () => {
+    expect(jiraSegmentState(settings(), [])).toBe('signed-out');
   });
   it('reports the connection, then the mapping', () => {
     expect(jiraSegmentState(settings(), conn('signed-out'))).toBe('signed-out');
     expect(jiraSegmentState(settings(), conn('error'))).toBe('error');
     expect(jiraSegmentState({ ...settings(), mappings: [] }, conn('connected'))).toBe('no-mapping');
     expect(jiraSegmentState(settings(), conn('connected'))).toBe('ready');
+  });
+});
+
+describe('jiraSegmentState with several accounts (jira-multi-account FR-43)', () => {
+  const two = { ...settings(), mappings: [{ connectionId: 'a', jiraProjectKey: 'ORB', projectId: 'p-orbit' }, { connectionId: 'b', jiraProjectKey: 'NW', projectId: 'p-infra' }] };
+  const b = (state: JiraConnection['state']): JiraConnection => ({ ...conn(state)[0], id: 'b', label: 'b' });
+  const of = (a: JiraConnection['state'], other: JiraConnection['state'], scope: string | null = null) => jiraSegmentState(two, [...conn(a), b(other)], false, scope);
+  it('one account that answers is enough, whichever it is', () => {
+    expect(of('signed-out', 'connected')).toBe('ready');
+    expect(of('connected', 'error')).toBe('ready');
+    expect(of('error', 'checking')).toBe('probing');
+    expect(of('signed-out', 'error')).toBe('error');
+    expect(of('signed-out', 'signed-out')).toBe('signed-out');
+  });
+  it('only the accounts of the active project count', () => {
+    expect(of('signed-out', 'connected', 'p-orbit')).toBe('signed-out');
+    expect(of('signed-out', 'connected', 'p-infra')).toBe('ready');
+    // Nothing is mapped to it: the list itself says so.
+    expect(of('signed-out', 'connected', 'p-docs')).toBe('ready');
+  });
+});
+
+describe('detailMetaLine', () => {
+  it('starts with the account when there are several', () => {
+    expect(detailMetaLine(detail({ priority: 'High' }), 0)).toBe('Bug · High · just now');
+    expect(detailMetaLine(detail(), 0, 'Acme')).toBe('Acme · Bug · just now');
   });
 });
 
@@ -164,30 +206,52 @@ describe('defaultSegment (FR-22)', () => {
   });
 });
 
+describe('segmentStateFor (a requested ticket)', () => {
+  const b: JiraConnection = { ...account, id: 'b', site: 'client-b.atlassian.net', state: 'signed-out' };
+  it('follows the account of the ticket, not of the active project', () => {
+    const s = settings();
+    s.mappings.push({ connectionId: 'b', jiraProjectKey: 'WEB', projectId: 'p-web' });
+    const state = jiraSegmentState(s, [account, b], false, 'p-web');
+    expect(state).toBe('signed-out');
+    expect(segmentStateFor(state, s, [account, b], { site: account.site, key: 'ORB-4' })).toBe('ready');
+    expect(segmentStateFor(state, s, [account, b], { site: b.site, key: 'WEB-4' })).toBe('signed-out');
+    expect(segmentStateFor(state, s, [account, b], undefined)).toBe('signed-out');
+  });
+});
+
 describe('startWritePlan (FR-24 / FR-31: the one start write)', () => {
   it('is not shown when Settings turned it off or picked no status', () => {
-    expect(startWritePlan(settings({ startTransition: false }), detail()).shown).toBe(false);
-    expect(startWritePlan(settings({ startStatus: null }), detail()).shown).toBe(false);
+    expect(startWritePlan(settings({ startTransition: false }), [account], detail()).shown).toBe(false);
+    expect(startWritePlan(settings({}, true, null), [account], detail()).shown).toBe(false);
   });
   it('defaults on, from → to', () => {
-    expect(startWritePlan(settings(), detail())).toEqual({ shown: true, disabled: false, defaultOn: true, from: 'To Do', to: 'In Progress', note: null });
+    expect(startWritePlan(settings(), [account], detail())).toEqual({ shown: true, disabled: false, defaultOn: true, from: 'To Do', to: 'In Progress', note: null });
   });
   it('with no reason (available false, no reason) stays enabled — the core passes the saved name', () => {
-    const p = startWritePlan(settings(), detail({ transitions: { ...detail().transitions, start: { from: 'To Do', to: 'In Progress', available: false } } }));
+    const p = startWritePlan(settings(), [account], detail({ transitions: { ...detail().transitions, start: { from: 'To Do', to: 'In Progress', available: false } } }));
     expect(p.disabled).toBe(false);
     expect(p.defaultOn).toBe(true);
   });
   it('is disabled with the reason when the workflow lacks the status', () => {
     const p = startWritePlan(
       settings(),
+      [account],
       detail({ key: 'FRAN-1', transitions: { ...detail().transitions, start: { from: 'To Do', to: 'In Progress', available: false, reason: 'notInWorkflow' } } }),
     );
     expect(p.disabled).toBe(true);
     expect(p.defaultOn).toBe(false);
     expect(p.note).toBe('FRAN has no "In Progress" — skipped');
   });
+  it('a ticket moved to a project of the other account has the status of that one (jira-multi-account FR-47)', () => {
+    const b: JiraConnection = { ...account, id: 'b' };
+    const s = settings({}, true, null);
+    s.mappings.push({ connectionId: 'b', jiraProjectKey: 'WEB', projectId: 'p-web' });
+    s.connections.push({ connectionId: 'b', criteriaSource: { kind: 'section', heading: 'x' }, startStatus: 'In Progress', handBackStatus: null });
+    expect(startWritePlan(s, [account, b], detail({ key: 'WEB-9' })).shown).toBe(true);
+    expect(startWritePlan(s, [account, b], detail()).shown).toBe(false);
+  });
   it('defaults off when the ticket is already there (FR-21)', () => {
-    const p = startWritePlan(settings(), detail({ transitions: { ...detail().transitions, start: { from: 'In Progress', to: 'In Progress', available: false, reason: 'already' } } }));
+    const p = startWritePlan(settings(), [account], detail({ transitions: { ...detail().transitions, start: { from: 'In Progress', to: 'In Progress', available: false, reason: 'already' } } }));
     expect(p.disabled).toBe(false);
     expect(p.defaultOn).toBe(false);
     expect(p.note).toBe('Already In Progress');
@@ -207,7 +271,7 @@ describe('ticketDraft + withSessionName (FR-10 / FR-24 short name)', () => {
     expect(d.branch).toBe('fix/ORB-412-oauth-state-retry');
   });
   it('FR-21: a worked ticket defaults to the first session branch + -2, -3…', () => {
-    const ref = { id: '10001', key: 'ORB-412', url: '', summary: '', type: 'Bug' };
+    const ref = { id: '10001', site: 'acme.atlassian.net', key: 'ORB-412', url: '', summary: '', type: 'Bug' };
     const sess = (id: string, startedAt: number, branch: string, ticket = ref) =>
       ({ id, startedAt, ticket, worktree: { branch, baseRef: 'main' } }) as unknown as SessionMeta;
     const first = sess('a', 1, 'fix/ORB-412-oauth');
@@ -215,6 +279,9 @@ describe('ticketDraft + withSessionName (FR-10 / FR-24 short name)', () => {
     expect(d.branch).toBe('fix/ORB-412-oauth-3');
     expect(d.branchTouched).toBe(true);
     expect(withSessionName(d, detail(), settings(), 'renamed').branch).toBe('fix/ORB-412-oauth-3');
+    // The same id and key on another site: this ticket is not worked yet.
+    const homonym = sess('h', 1, 'fix/ORB-412-oauth', { ...ref, site: 'client-b.atlassian.net' });
+    expect(ticketDraft(detail(), settings(), [homonym]).branchTouched).toBe(false);
   });
   it('a hand-edited branch is kept', () => {
     const d0 = { ...ticketDraft(detail(), settings()), branch: 'fix/mine', branchTouched: true };
@@ -244,11 +311,12 @@ describe('ticketRef + startInput (the ticket → JiraStartInput mapping)', () =>
       url: 'https://acme.atlassian.net/browse/ORB-412',
       summary: 'OAuth state lost when the callback is retried',
       type: 'Bug',
+      site: 'acme.atlassian.net',
     });
   });
   const draft = { brief: 'edited brief', branch: ' fix/ORB-412-x ', sessionName: ' x ', branchTouched: false };
   it('sends the edited brief, trimmed branch and name, and the ticked write', () => {
-    const plan = startWritePlan(settings(), detail());
+    const plan = startWritePlan(settings(), [account], detail());
     expect(startInput(detail(), draft, { modelId: 'opus', modelTouched: true }, plan, true)).toEqual({
       ticket: ticketRef(detail()),
       brief: 'edited brief',
@@ -259,18 +327,19 @@ describe('ticketRef + startInput (the ticket → JiraStartInput mapping)', () =>
     });
   });
   it('omits the model when it is the project default', () => {
-    const plan = startWritePlan(settings(), detail());
+    const plan = startWritePlan(settings(), [account], detail());
     expect(startInput(detail(), draft, { modelId: 'opus', modelTouched: false }, plan, true).modelId).toBeUndefined();
   });
   it('an unticked write is not sent', () => {
-    const plan = startWritePlan(settings(), detail());
+    const plan = startWritePlan(settings(), [account], detail());
     expect(startInput(detail(), draft, { modelId: '', modelTouched: false }, plan, false).startTransition).toBe(false);
   });
   it('a hidden or disabled write is never sent, whatever the switch says', () => {
-    const hidden = startWritePlan(settings({ startTransition: false }), detail());
+    const hidden = startWritePlan(settings({ startTransition: false }), [account], detail());
     expect(startInput(detail(), draft, { modelId: '', modelTouched: false }, hidden, true).startTransition).toBe(false);
     const disabled = startWritePlan(
       settings(),
+      [account],
       detail({ transitions: { ...detail().transitions, start: { from: 'a', to: 'b', available: false, reason: 'notInWorkflow' } } }),
     );
     expect(startInput(detail(), draft, { modelId: '', modelTouched: false }, disabled, true).startTransition).toBe(false);
@@ -304,13 +373,10 @@ describe('list keyboard (FR-23 / §3 keys)', () => {
   });
 });
 
-describe('listErrorLine (§7)', () => {
-  it('says "Couldn\'t reach" only when Jira is unreachable', () => {
-    expect(listErrorLine('JIRA_UNREACHABLE', 'acme.atlassian.net')).toBe("Couldn't reach acme.atlassian.net");
-    expect(listErrorLine('INTERNAL', undefined)).toBe("Couldn't reach Jira");
-    expect(listErrorLine('JIRA_JQL_INVALID', 'x')).toBe('Jira refused the query');
-    expect(listErrorLine('JIRA_NO_MAPPING', 'x')).toBe('No Jira project is mapped to a Francois project yet');
-    expect(listErrorLine('JIRA_NO_MAPPING', 'x', 'orbit')).toBe('No Jira project is mapped to orbit');
+describe('noMappingLine (§7)', () => {
+  it('names the active project, when there is one', () => {
+    expect(noMappingLine(null)).toBe('No Jira project is mapped to a Francois project yet');
+    expect(noMappingLine('orbit')).toBe('No Jira project is mapped to orbit');
   });
 });
 

@@ -14,6 +14,7 @@
 //! child" shape the rest of this domain follows.
 
 pub(crate) mod capabilities;
+mod claude_auto;
 mod claude_code;
 pub(crate) mod codex;
 /// MP-3: Codex's outer, Tauri-aware face — everything Codex does differently

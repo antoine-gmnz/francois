@@ -7,6 +7,9 @@
 import type { SessionMeta, TicketRef } from '../../../contract/common';
 import { formatRelativeTime, isTerminalStatus } from '../../../contract/fleet-board';
 import type { JiraConnection, JiraSettings, JiraStartInput, JiraTicketDetail, JiraTicketSummary, JiraWriteResult } from '../../../contract/jira-tickets';
+import type { ProjectId } from '../../../contract/projects';
+import { optionsOf, projectKeyOf, resolveMapping } from '../../lib/jira-resolve';
+import { refUid } from '../../lib/ticket-uid';
 import { sessionStateLabel, stateKindForStatus, type StateKind } from '../../ui/state-kind';
 import { nextTicketBranch, renderBranch, renderSessionName } from './jira-settings';
 
@@ -14,23 +17,38 @@ import { nextTicketBranch, renderBranch, renderSessionName } from './jira-settin
 
 export type NewTaskSegment = 'ticket' | 'blank' | 'orchestrator';
 
-/**
- * What the *From a ticket* segment can show. `hidden`: Jira is off (FR-11b) or the settings are
- * not read yet — the segment is not rendered at all. `probing`: on, no connection known yet.
- */
 /** §7 *More than 50 results*: `of N` only when Jira gave a total beyond the rows shown. */
 export function truncatedLine(shown: number, total: number): string {
   const head = total > shown ? `Showing ${shown} of ${total}` : `Showing the first ${shown}`;
   return `${head} — narrow the query in Settings`;
 }
 
+/**
+ * What the *From a ticket* segment can show. `hidden`: Jira is off (FR-11b) or the settings are
+ * not read yet — the segment is not rendered at all. `probing`: on, no connection known yet.
+ */
 export type JiraSegmentState = 'hidden' | 'probing' | 'signed-out' | 'error' | 'no-mapping' | 'ready';
 
-export function jiraSegmentState(settings: JiraSettings | null, connection: JiraConnection | null): JiraSegmentState {
+/**
+ * jira-multi-account FR-43, over the accounts that have a mapping in scope (every account when none
+ * has): one connected is enough to list, since the others say their own trouble in their sections.
+ * `connections`: null until read — `failed` when they could not be; `[]` = no account saved.
+ */
+export function jiraSegmentState(settings: JiraSettings | null, connections: readonly JiraConnection[] | null, failed = false, scopeId: ProjectId | null = null): JiraSegmentState {
   if (!settings?.enabled) return 'hidden';
-  if (!connection) return 'probing';
-  if (connection.state !== 'connected') return connection.state;
-  return settings.mappings.length === 0 ? 'no-mapping' : 'ready';
+  if (!connections) return failed ? 'error' : 'probing';
+  const inScope = settings.mappings.filter((m) => scopeId === null || m.projectId === scopeId).map((m) => m.connectionId);
+  const used = connections.filter((c) => inScope.includes(c.id));
+  const states = (used.length > 0 ? used : connections).map((c) => c.state);
+  if (states.includes('connected')) return settings.mappings.length === 0 ? 'no-mapping' : 'ready';
+  if (states.includes('checking')) return 'probing';
+  return states.includes('error') ? 'error' : 'signed-out';
+}
+
+/** [`jiraSegmentState`] when the dialog opens on a ticket: its own account is the one that counts, whatever the active project. */
+export function segmentStateFor(state: JiraSegmentState, settings: JiraSettings | null, connections: readonly JiraConnection[] | null, ticket: { site: string; key: string } | undefined): JiraSegmentState {
+  if (!ticket || !settings?.enabled) return state;
+  return resolveMapping(settings, connections, ticket.site, projectKeyOf(ticket.key))?.connection.state === 'connected' ? 'ready' : state;
 }
 
 /** FR-22: the last-used segment; on first use *From a ticket* only when connected and mapped. */
@@ -64,19 +82,9 @@ function safeStorage(): Storage | null {
   }
 }
 
-/** A list failure's headline (§7): only an unreachable Jira says "Couldn't reach".
- * `scopeName`: the project the list is scoped to, when there is one. */
-export function listErrorLine(code: string, site: string | undefined, scopeName?: string): string {
-  switch (code) {
-    case 'JIRA_JQL_INVALID':
-      return 'Jira refused the query';
-    case 'JIRA_NO_MAPPING':
-      return scopeName ? `No Jira project is mapped to ${scopeName}` : 'No Jira project is mapped to a Francois project yet';
-    case 'JIRA_NOT_CONNECTED':
-      return 'Jira is not connected';
-    default:
-      return site ? `Couldn't reach ${site}` : "Couldn't reach Jira";
-  }
+/** Nothing is mapped to the active project, so nothing can be listed for it. */
+export function noMappingLine(scopeName: string | null): string {
+  return scopeName ? `No Jira project is mapped to ${scopeName}` : 'No Jira project is mapped to a Francois project yet';
 }
 
 /** The words the segment shows instead of a list when it cannot list (FR-22, §7). */
@@ -135,11 +143,12 @@ export interface WorkedLine {
 const URGENCY: Record<StateKind, number> = { approval: 0, question: 0, running: 1, pending: 2, idle: 3, done: 4, failed: 4 };
 
 /**
- * FR-23: the status line of a live session already working this ticket (matched on `ticket.id`,
- * so a moved ticket keeps matching), or null. A session waiting on you wins over a running one.
+ * FR-23: the status line of a live session already working this ticket (matched on
+ * `ticketUid`, so a moved ticket keeps matching), or null. A session waiting on you wins over a running one.
  */
-export function workedLine(ticketId: string, sessions: readonly SessionMeta[], now: number): WorkedLine | null {
-  const live = sessions.filter((s) => s.ticket?.id === ticketId && !isTerminalStatus(s.status));
+export function workedLine(ticket: Pick<TicketRef, 'site' | 'id'>, sessions: readonly SessionMeta[], now: number): WorkedLine | null {
+  const uid = refUid(ticket);
+  const live = sessions.filter((s) => s.ticket && refUid(s.ticket) === uid && !isTerminalStatus(s.status));
   if (live.length === 0) return null;
   const s = [...live].sort((a, b) => URGENCY[stateKindForStatus(a.status)] - URGENCY[stateKindForStatus(b.status)])[0];
   const kind = stateKindForStatus(s.status);
@@ -193,12 +202,15 @@ export interface StartWritePlan {
  * reason (JI-2 note 3) while the core still runs the write by the saved name (JI-4 note 8), so
  * only `notInWorkflow` disables it; `already` defaults it off (FR-21).
  */
-export function startWritePlan(settings: JiraSettings, detail: JiraTicketDetail): StartWritePlan {
+export function startWritePlan(settings: JiraSettings, connections: readonly JiraConnection[] | null, detail: JiraTicketDetail): StartWritePlan {
   const w = settings.writes;
+  // `detail.connectionId` read the ticket; moved, it is written by the account of where it lives now (FR-47).
+  const writer = resolveMapping(settings, connections, detail.site, projectKeyOf(detail.key))?.connection.id;
+  const { startStatus } = optionsOf(settings, writer ?? detail.connectionId);
   const preview = detail.transitions.start;
-  const to = preview.to || w.startStatus || '';
+  const to = preview.to || startStatus || '';
   const base = { from: preview.from, to };
-  if (!w.startTransition || !w.startStatus) return { shown: false, disabled: true, defaultOn: false, ...base, note: null };
+  if (!w.startTransition || !startStatus) return { shown: false, disabled: true, defaultOn: false, ...base, note: null };
   if (preview.reason === 'notInWorkflow') {
     const project = detail.key.split('-')[0];
     return { shown: true, disabled: true, defaultOn: false, ...base, note: `${project} has no "${to}" — skipped` };
@@ -216,13 +228,14 @@ export interface TicketDraft {
 }
 
 /**
- * FR-24 defaults. FR-21: a ticket already worked (sessions matched on `ticket.id`) defaults to the
+ * FR-24 defaults. FR-21: a ticket already worked (sessions matched on `ticketUid`) defaults to the
  * first session's branch with `-2` (`-3`, …) — the template's branch is checked out there — and
  * that branch no longer follows the short name.
  */
 export function ticketDraft(detail: JiraTicketDetail, settings: JiraSettings, sessions: readonly SessionMeta[] = []): TicketDraft {
   const sessionName = renderSessionName(settings.sessionNameTemplate, detail);
-  const worked = sessions.filter((s) => s.ticket?.id === detail.id && s.worktree?.branch).sort((a, b) => a.startedAt - b.startedAt);
+  const uid = refUid(detail);
+  const worked = sessions.filter((s) => s.ticket && refUid(s.ticket) === uid && s.worktree?.branch).sort((a, b) => a.startedAt - b.startedAt);
   if (worked.length > 0) {
     const taken = sessions.map((s) => s.worktree?.branch).filter((b): b is string => !!b);
     return { brief: detail.brief, sessionName, branch: nextTicketBranch(worked[0].worktree!.branch, taken), branchTouched: true };
@@ -258,8 +271,8 @@ export function sessionNameProblem(name: string): string | null {
 }
 
 /** FR-19: the tiny ref the session carries. */
-export function ticketRef(d: Pick<JiraTicketDetail, 'id' | 'key' | 'url' | 'summary' | 'type'>): TicketRef {
-  return { id: d.id, key: d.key, url: d.url, summary: d.summary, type: d.type };
+export function ticketRef(d: Pick<JiraTicketDetail, 'id' | 'site' | 'key' | 'url' | 'summary' | 'type'>): TicketRef {
+  return { id: d.id, key: d.key, url: d.url, summary: d.summary, type: d.type, site: d.site };
 }
 
 /**
@@ -284,9 +297,9 @@ export function startInput(
   };
 }
 
-/** `KEY · Bug · High · reported by Léa M. · 2d ago` (FR-24), neutral text only. */
-export function detailMetaLine(d: JiraTicketDetail, now: number): string {
-  const parts = [d.type];
+/** `KEY · Acme · Bug · High · reported by Léa M. · 2d ago` (FR-24), neutral text only. `account`: its name, when there are several. */
+export function detailMetaLine(d: JiraTicketDetail, now: number, account: string | null = null): string {
+  const parts = account ? [account, d.type] : [d.type];
   if (d.priority) parts.push(d.priority);
   if (d.reporter) parts.push(`reported by ${d.reporter.displayName}`);
   const age = formatRelativeTime(d.createdAt, now);

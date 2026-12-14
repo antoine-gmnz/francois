@@ -10,10 +10,12 @@ const settings: JiraSettings = {
   jql: 'x',
   branchTemplate: '{type}/{key}-{slug}',
   sessionNameTemplate: '{slug}',
-  criteriaSource: { kind: 'section', heading: 'Acceptance criteria' },
-  writes: { startTransition: true, startStatus: null, handBackTransition: true, handBackStatus: 'In Review', handBackComment: true, worklog: false },
+  writes: { startTransition: true, handBackTransition: true, handBackComment: true, worklog: false },
+  connections: [],
 };
-const conn = (state: JiraConnection['state']): JiraConnection => ({ state, transport: 'rest', checkedAt: 1 });
+const conn = (state: JiraConnection['state']): JiraConnection[] => [
+  { id: 'a', label: 'acme', state, transport: 'rest', site: 'acme.atlassian.net', email: 'me@acme.io', checkedAt: 1 },
+];
 
 function work(over: Partial<TicketWork> = {}): TicketWork {
   return { ticketId: '1', key: 'ORB-412', sessionIds: ['s'], criteria: [], activeMs: 0, pr: null, lastWrites: [], ...over };
@@ -21,18 +23,25 @@ function work(over: Partial<TicketWork> = {}): TicketWork {
 
 describe('rosterTicketMode — the roster is unchanged until Jira is set up', () => {
   it('is off unhydrated, on default settings (no mapping), and when turned off', () => {
-    expect(rosterTicketMode({ settings: null, connection: null })).toBe(false);
-    expect(rosterTicketMode({ settings: { ...settings, mappings: [] }, connection: null })).toBe(false);
-    expect(rosterTicketMode({ settings: { ...settings, enabled: false }, connection: conn('connected') })).toBe(false);
+    expect(rosterTicketMode({ settings: null, connections: null })).toBe(false);
+    expect(rosterTicketMode({ settings: { ...settings, mappings: [] }, connections: null })).toBe(false);
+    expect(rosterTicketMode({ settings: { ...settings, enabled: false }, connections: conn('connected') })).toBe(false);
   });
   it('is off when a probe that ran is not connected', () => {
     for (const s of ['signed-out', 'error'] as const) {
-      expect(rosterTicketMode({ settings, connection: conn(s) })).toBe(false);
+      expect(rosterTicketMode({ settings, connections: conn(s) })).toBe(false);
     }
+    expect(rosterTicketMode({ settings, connections: [] })).toBe(false);
   });
   it('is on with a mapping, connected or not yet probed', () => {
-    expect(rosterTicketMode({ settings, connection: null })).toBe(true);
-    expect(rosterTicketMode({ settings, connection: conn('connected') })).toBe(true);
+    expect(rosterTicketMode({ settings, connections: null })).toBe(true);
+    expect(rosterTicketMode({ settings, connections: conn('connected') })).toBe(true);
+    expect(rosterTicketMode({ settings, connections: conn('checking') })).toBe(true);
+  });
+  it('is on while any of several accounts is connected (jira-multi-account FR-43)', () => {
+    const b = { ...conn('connected')[0], id: 'b' };
+    expect(rosterTicketMode({ settings, connections: [...conn('signed-out'), b] })).toBe(true);
+    expect(rosterTicketMode({ settings, connections: [...conn('signed-out'), { ...b, state: 'error' }] })).toBe(false);
   });
 });
 

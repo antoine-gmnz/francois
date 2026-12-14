@@ -155,3 +155,23 @@ fn the_appended_prompt_and_turn_args_are_never_persisted() {
     assert!(!text.contains("--append-system-prompt") && !text.contains("disallowedTools"));
     assert!(saved[0].get("extraArgs").is_none());
 }
+
+/// Amendment 2026-12-13: a conductor saved as `default` loads as `auto`; a child
+/// keeps the mode it was created with.
+#[test]
+fn a_saved_orchestrator_loads_in_auto_and_its_child_is_untouched() {
+    let mut o = base("orch");
+    o["permissionMode"] = json!("default");
+    o["orchestrator"] = json!({"scope": ["p1"]});
+    let mut c = base("c1");
+    c["permissionMode"] = json!("acceptEdits");
+    c["parentId"] = json!("orch");
+    let engine = load(vec![o, c]);
+    let mode = |id: &str| {
+        engine
+            .with_session(id, |s| s.permission_mode.clone())
+            .unwrap()
+    };
+    assert_eq!(mode("orch"), "auto");
+    assert_eq!(mode("c1"), "acceptEdits");
+}

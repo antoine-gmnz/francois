@@ -1,0 +1,416 @@
+/* jira-multi-account — Settings › Jira with one account or several (Figma 75 `465:55706` to 75j
+   `471:59541`, light twins from `468:57698`). An account is told by its name: colour is the state
+   of its connection only. Tokens only; both themes. */
+
+/* ── accounts ── */
+.jira-accounts {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-6);
+  background: var(--bg-card);
+}
+.jira-accounts > * + * {
+  border-top: 1px solid var(--line-subtle);
+}
+.jira-account {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-14);
+}
+.jira-account__plug {
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+.jira-account__plug--ok {
+  color: var(--state-success);
+}
+.jira-account__plug--bad {
+  color: var(--state-danger);
+}
+.jira-account__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.jira-account__name-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.jira-account__name {
+  overflow: hidden;
+  color: var(--text-primary);
+  font: var(--type-ui-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jira-account__site {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+}
+.jira-account__detail {
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+.jira-account__detail--bad {
+  color: var(--state-danger-text);
+}
+
+/* The last line of a list: add one more. */
+.jira-add {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  padding: var(--space-10) var(--space-14);
+  border: 0;
+  border-radius: 0 0 var(--radius-6) var(--radius-6);
+  background: none;
+  color: var(--text-secondary);
+  font: var(--type-small);
+  text-align: left;
+  cursor: pointer;
+}
+.jira-add:hover:not(:disabled) {
+  background: var(--bg-raised);
+}
+.jira-add:disabled {
+  color: var(--text-disabled);
+  cursor: default;
+}
+.jira-add:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+
+/* ── connect, replace the token, remove: in the list ── */
+.jira-connect,
+.jira-remove {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-14);
+}
+.jira-connect__title,
+.jira-remove__title {
+  margin: 0;
+  color: var(--text-primary);
+  font: var(--type-ui-medium);
+}
+.jira-connect__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-12);
+}
+.jira-connect__wide {
+  grid-column: 1 / -1;
+}
+.jira-connect .settings-input:read-only {
+  color: var(--text-muted);
+}
+.jira-connect .settings-input--error,
+.jira-account .settings-input--error {
+  border-color: var(--state-danger);
+  color: var(--text-primary);
+}
+.jira-connect__actions {
+  display: flex;
+  gap: var(--space-8);
+}
+.jira-remove {
+  gap: var(--space-10);
+}
+.jira-remove__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin: 0;
+  color: var(--text-secondary);
+  font: var(--type-small);
+}
+
+/* ── the `⋯` menu of a row ── */
+.jira-menu {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.jira-menu__list {
+  position: absolute;
+  top: calc(100% + var(--space-4));
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  padding: var(--space-4);
+  border: 1px solid var(--line-default);
+  border-radius: var(--radius-6);
+  background: var(--bg-popover);
+  box-shadow: var(--shadow-popover);
+}
+.jira-menu__item {
+  padding: var(--space-6) var(--space-10);
+  border: 0;
+  border-radius: var(--radius-4);
+  outline: none;
+  background: none;
+  color: var(--text-primary);
+  font: var(--type-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.jira-menu__item:focus {
+  background: var(--bg-selected);
+}
+.jira-menu__item--danger {
+  color: var(--state-danger-text);
+}
+
+/* ── projects ↔ repositories ── */
+.jira-map {
+  --jira-map-columns: 180px minmax(0, 1fr) 72px 136px 24px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-6);
+}
+.jira-map--accounts {
+  --jira-map-columns: 148px minmax(56px, 112px) minmax(0, 1fr) 68px 136px 24px;
+}
+.jira-map__item {
+  border-bottom: 1px solid var(--line-subtle);
+}
+.jira-map__row {
+  display: grid;
+  grid-template-columns: var(--jira-map-columns);
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-8) var(--space-14);
+  cursor: pointer;
+}
+.jira-map__row--head {
+  padding: var(--space-10) var(--space-14);
+  border-bottom: 1px solid var(--line-subtle);
+  border-radius: var(--radius-6) var(--radius-6) 0 0;
+  background: var(--bg-card);
+  color: var(--text-muted);
+  font: var(--type-small);
+  cursor: default;
+}
+.jira-map__jira {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-4);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.jira-map__jira:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+.jira-map__chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.jira-map__name,
+.jira-map__account {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font: var(--type-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jira-map__project {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.jira-map__root {
+  flex: 1 1 0;
+  overflow: hidden;
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jira-map__query {
+  overflow: hidden;
+  color: var(--text-muted);
+  font: var(--type-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A control that reads as text until it is pointed at: the table stays one line of words. */
+.jira-map__row .settings-select {
+  width: auto;
+  min-width: 0;
+  margin-left: calc(-1 * var(--space-7));
+}
+.jira-map__row .settings-select__chevron {
+  right: var(--space-6);
+  opacity: 0;
+}
+.jira-map__row .settings-select:hover .settings-select__chevron,
+.jira-map__row .settings-select:focus-within .settings-select__chevron {
+  opacity: 1;
+}
+.jira-map__quiet {
+  height: 26px;
+  padding: 0 var(--space-6);
+  border-color: transparent;
+  background: none;
+  text-overflow: ellipsis;
+  field-sizing: content;
+}
+select.jira-map__quiet {
+  padding-right: var(--space-20);
+}
+/* Beside another row's plain account name, it reads the same. */
+.jira-map__quiet--account {
+  color: var(--text-secondary);
+  font: var(--type-small);
+}
+input.jira-map__quiet {
+  margin-left: calc(-1 * var(--space-7));
+  color: var(--text-secondary);
+}
+.jira-map__quiet:hover,
+.jira-map__quiet:focus-visible {
+  border-color: var(--line-default);
+  background: var(--bg-input);
+}
+.jira-map__note {
+  padding: 0 var(--space-14) var(--space-12) var(--space-32);
+}
+.jira-map__form {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-14) var(--space-14);
+}
+.jira-map__form > .settings-field {
+  flex: 1;
+}
+.jira-map__form-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-8);
+  /* On the line of the fields: their label, their gap, and half of what the button lacks. */
+  margin-top: 30px;
+}
+
+/* ── a query ── */
+.jira-query {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-2) var(--space-14) var(--space-14) var(--space-32);
+}
+.jira-query__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 26px;
+}
+.jira-query__foot > p {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.jira-query__foot > .btn {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.jira-jql {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-10);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-6);
+  background: var(--bg-input);
+}
+.jira-jql:focus-within {
+  border-color: var(--line-strong);
+}
+.jira-jql--bad,
+.jira-jql--bad:focus-within {
+  border-color: var(--state-danger);
+}
+.jira-jql__input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: none;
+  color: var(--text-primary);
+  font: var(--type-mono);
+  field-sizing: content;
+}
+.jira-jql__figure {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font: var(--type-small);
+}
+
+/* ── each account's settings ── */
+.jira-options {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-6);
+}
+.jira-options__account + .jira-options__account {
+  border-top: 1px solid var(--line-subtle);
+}
+.jira-options__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  padding: var(--space-12) var(--space-14);
+  border: 0;
+  border-radius: var(--radius-6);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.jira-options__head:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+.jira-options__chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.jira-options__summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font: var(--type-small);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jira-options__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-14);
+  padding: var(--space-2) var(--space-14) var(--space-16) var(--space-32);
+}

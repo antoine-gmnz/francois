@@ -34,6 +34,11 @@
   font: var(--type-small);
   margin-bottom: var(--space-4);
 }
+.hand-back__posted-as {
+  margin-top: calc(-1 * var(--space-8));
+  color: var(--text-secondary);
+  font: var(--type-small);
+}
 .hand-back__loading {
   padding: var(--space-24);
   color: var(--text-muted);

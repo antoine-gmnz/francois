@@ -10,11 +10,10 @@ use super::OrchestratorConfig;
 pub(crate) const DISALLOWED_TOOLS: [&str; 5] =
     ["Edit", "MultiEdit", "Write", "NotebookEdit", "PowerShell"];
 
-/// Pure. `--permission-mode default` is explicit because the absence of the flag
-/// would let the user's own `defaultMode` (say `acceptEdits`) apply.
+/// Pure. The permission mode is not here: it is the session's own
+/// (`super::PERMISSION_MODE`), passed on every turn like any other session's.
 pub(crate) fn extra_args(config: &OrchestratorConfig, scope: &[ScopeProject]) -> Vec<String> {
-    let mut args: Vec<String> = vec!["--permission-mode".into(), "default".into()];
-    args.push("--disallowedTools".into());
+    let mut args: Vec<String> = vec!["--disallowedTools".into()];
     args.extend(DISALLOWED_TOOLS.iter().map(|t| t.to_string()));
     for p in scope {
         args.extend(["--add-dir".into(), p.root.clone()]);
@@ -49,9 +48,9 @@ mod tests {
     }
 
     #[test]
-    fn carries_default_mode_disallowed_tools_add_dirs_and_the_prompt() {
+    fn carries_disallowed_tools_add_dirs_and_the_prompt() {
         let args = extra_args(&config(), &scope());
-        assert_eq!(&args[..2], ["--permission-mode", "default"]);
+        assert!(!args.iter().any(|a| a == "--permission-mode"));
         let d = pos(&args, "--disallowedTools");
         assert_eq!(
             &args[d + 1..d + 6],

@@ -15,6 +15,9 @@
 //!    mirror's own transition) is neither. The reporter's latest comment since then rides along.
 //!  * **Cadence**: every [`POLL_MS`] (×[`HIDDEN_FACTOR`] while the window is hidden); Jira
 //!    unreachable ⇒ doubling up to [`BACKOFF_MAX_MS`]; the ticket gone ⇒ stopped for it.
+//!  * **Per account** (jira-multi-account FR-51): each ticket is read with its own connection. The
+//!    doubling is the connection's: one that does not answer costs one request, and the other
+//!    accounts' tickets are read on time.
 //!  * **Once per change**: a state is emitted only when it differs from the last one emitted;
 //!    leaving `acceptance` (or the switch going off) withdraws a held one (`proposal: null`).
 //!
@@ -23,10 +26,15 @@
 
 use super::bridge::{JiraCohorteSettings, StageGroup};
 use super::client::{ChangelogEntry, Comment, Issue, JiraClient};
+use super::link::{site_key, RootMapping};
+use super::list_gate::account_down;
+use super::roots::CohorteRoot;
+use super::route::Routes;
 use super::{StatusCategory, UserRef};
 use crate::ipc::{AppError, ErrorCode};
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// FR-20: one reading a minute per watched ticket while the window shows.
 pub const POLL_MS: i64 = 60_000;
@@ -56,6 +64,7 @@ pub struct Cp4Comment {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Cp4Proposal {
+    pub site: String,
     pub ticket_id: String,
     pub key: String,
     pub cohorte_id: String,
@@ -81,6 +90,7 @@ pub struct Cp4OtherMove {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Cp4State {
+    pub site: String,
     pub ticket_id: String,
     pub key: String,
     pub proposal: Option<Cp4Proposal>,
@@ -95,6 +105,7 @@ impl Cp4State {
 
     fn withdrawn(&self) -> Cp4State {
         Cp4State {
+            site: self.site.clone(),
             ticket_id: self.ticket_id.clone(),
             key: self.key.clone(),
             proposal: None,
@@ -108,6 +119,10 @@ impl Cp4State {
 /// A linked ticket in `acceptance`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Watched {
+    /// Its site and the connection that reads it, from its root's mapping (jira-multi-account
+    /// FR-49).
+    pub site: String,
+    pub connection_id: String,
     pub key: String,
     pub cohorte_id: String,
     pub root: String,
@@ -117,7 +132,7 @@ pub struct Watched {
 
 /// The linked tickets of one root (FR-4, tested only against `mapped`) whose stage is
 /// `acceptance`, each with the moment acceptance began.
-pub fn watched_in(view: &crate::cohorte::RootView, mapped: &[String]) -> Vec<Watched> {
+pub fn watched_in(view: &crate::cohorte::RootView, mapped: &[RootMapping]) -> Vec<Watched> {
     super::mirror::linked_tickets(view, mapped)
         .into_iter()
         .filter(|l| l.group == StageGroup::Acceptance)
@@ -129,10 +144,42 @@ pub fn watched_in(view: &crate::cohorte::RootView, mapped: &[String]) -> Vec<Wat
                 .and_then(super::json::parse_time)
                 .or_else(|| super::json::parse_time(&ticket.updated))?;
             Some(Watched {
+                site: l.site,
+                connection_id: l.connection_id,
                 key: l.key,
                 cohorte_id: l.cohorte_id,
                 root: view.root.clone(),
                 since,
+            })
+        })
+        .collect()
+}
+
+/// What each account has to watch, over every root.
+pub fn lines(routes: &Routes, roots: &[CohorteRoot], bridge: &JiraCohorteSettings) -> Vec<Line> {
+    let mut all: Vec<Watched> = Vec::new();
+    for w in roots
+        .iter()
+        .flat_map(|r| watched_in(&r.view, &r.linkable()))
+    {
+        if !all.iter().any(|o| o.site == w.site && o.key == w.key) {
+            all.push(w);
+        }
+    }
+    routes
+        .each()
+        .filter_map(|r| {
+            let id = r.connection.id;
+            let mine = all.iter().filter(|w| w.connection_id == id);
+            let watched: Vec<Watched> = mine.cloned().collect();
+            let acceptance = bridge.table(&id);
+            let acceptance = acceptance.status_for(StageGroup::Acceptance);
+            (!watched.is_empty()).then(|| Line {
+                acceptance: acceptance.map(str::to_string),
+                connection_id: id,
+                token_saved_at: r.connection.token_saved_at,
+                client: r.client,
+                watched,
             })
         })
         .collect()
@@ -154,6 +201,7 @@ pub fn derive(
     acceptance_status: Option<&str>,
 ) -> Cp4State {
     let mut state = Cp4State {
+        site: w.site.clone(),
         ticket_id: issue.id.clone(),
         key: w.key.clone(),
         proposal: None,
@@ -189,6 +237,7 @@ pub fn derive(
             })
             .filter(|c| !c.body.is_empty());
         state.proposal = Some(Cp4Proposal {
+            site: w.site.clone(),
             ticket_id: issue.id.clone(),
             key: w.key.clone(),
             cohorte_id: w.cohorte_id.clone(),
@@ -225,17 +274,41 @@ pub fn poll(
 
 #[derive(Clone, Debug)]
 struct Entry {
+    connection_id: String,
     due: i64,
+    /// In a row, on this ticket alone.
     failures: u32,
     /// The Jira ticket is gone (or unreadable for good): no more reads for it.
     stopped: bool,
     last: Option<Cp4State>,
 }
 
-/// Memory-only state of the watch, keyed by Jira key.
+/// A connection that did not answer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Backoff {
+    failures: u32,
+    until: i64,
+    /// The token it failed with.
+    token_saved_at: Option<i64>,
+}
+
+/// Memory-only state of the watch, keyed by `<site>/<KEY>`.
 #[derive(Default, Debug)]
 pub struct Watch {
     entries: BTreeMap<String, Entry>,
+    /// By connection id.
+    down: BTreeMap<String, Backoff>,
+}
+
+/// One connection's part of a pass: the tickets it reads, and the status its table mirrors
+/// acceptance to.
+pub struct Line {
+    pub connection_id: String,
+    /// When its token was saved: another one ends a wait the last one earned.
+    pub token_saved_at: Option<i64>,
+    pub client: Arc<dyn JiraClient>,
+    pub acceptance: Option<String>,
+    pub watched: Vec<Watched>,
 }
 
 fn retryable(e: &AppError) -> bool {
@@ -246,9 +319,14 @@ fn retryable(e: &AppError) -> bool {
 }
 
 impl Watch {
-    /// When the ticket under `key` is next read (tests, diagnostics).
-    pub fn next_due(&self, key: &str) -> Option<i64> {
-        self.entries.get(key).filter(|e| !e.stopped).map(|e| e.due)
+    /// When the ticket `key` of `site` is next read (tests, diagnostics).
+    pub fn next_due(&self, site: &str, key: &str) -> Option<i64> {
+        let e = self.entries.get(&site_key(site, key))?;
+        let until = self
+            .down
+            .get(&e.connection_id)
+            .map_or(i64::MIN, |b| b.until);
+        (!e.stopped).then_some(e.due.max(until))
     }
 
     /// The readings worth showing: a held proposal or an other-move note.
@@ -260,11 +338,16 @@ impl Watch {
             .collect()
     }
 
-    /// Keeps only the tickets in `keys`; a dropped one that said something is withdrawn.
-    fn retain(&mut self, keys: &[&str], now: i64) -> Vec<Cp4State> {
+    /// Keeps only the tickets of `lines`; a dropped one that said something is withdrawn.
+    fn retain(&mut self, lines: &[Line], now: i64) -> Vec<Cp4State> {
+        let wanted: BTreeMap<String, &str> = lines
+            .iter()
+            .flat_map(|l| &l.watched)
+            .map(|w| (site_key(&w.site, &w.key), w.connection_id.as_str()))
+            .collect();
         let mut out = Vec::new();
         self.entries.retain(|k, e| {
-            let keep = keys.contains(&k.as_str());
+            let keep = wanted.contains_key(k);
             if !keep {
                 if let Some(last) = e.last.as_ref().filter(|l| l.says_something()) {
                     out.push(last.withdrawn());
@@ -272,28 +355,45 @@ impl Watch {
             }
             keep
         });
-        for k in keys {
-            self.entries.entry(k.to_string()).or_insert(Entry {
+        // §7: an account gone, or with a new token, has nothing to wait for.
+        self.down.retain(|id, b| {
+            lines
+                .iter()
+                .any(|l| l.connection_id == *id && l.token_saved_at == b.token_saved_at)
+        });
+        for (k, id) in wanted {
+            let entry = self.entries.entry(k).or_insert(Entry {
+                connection_id: String::new(),
                 due: now,
                 failures: 0,
                 stopped: false,
                 last: None,
             });
+            // Mapped with another account now: what the last one could not read, this one may.
+            if entry.connection_id != id {
+                entry.connection_id = id.to_string();
+                entry.stopped = false;
+                entry.failures = 0;
+                entry.due = now;
+            }
         }
         out
     }
 
-    /// Records one reading; returns the state to emit when it changed.
+    /// Records one reading; returns the state to emit when it changed. A connection that did not
+    /// answer is left alone for `every` × 2, 4, 8… — and so is a ticket Jira fails on, alone.
     fn record(
         &mut self,
         key: &str,
         result: Result<Cp4State, AppError>,
+        token_saved_at: Option<i64>,
         now: i64,
         every: i64,
     ) -> Option<Cp4State> {
         let e = self.entries.get_mut(key)?;
         match result {
             Ok(state) => {
+                self.down.remove(&e.connection_id);
                 e.failures = 0;
                 e.due = now + every;
                 let changed = e.last.as_ref() != Some(&state);
@@ -303,9 +403,23 @@ impl Watch {
                 (changed && worth).then_some(state)
             }
             Err(err) if retryable(&err) => {
-                e.failures = e.failures.saturating_add(1);
-                let factor = 1i64 << e.failures.min(10);
-                e.due = now + (every * factor).min(BACKOFF_MAX_MS.max(every));
+                let until = |failures: u32| {
+                    let factor = 1i64 << failures.min(10);
+                    now + (every * factor).min(BACKOFF_MAX_MS.max(every))
+                };
+                if account_down(&err) {
+                    let before = self.down.get(&e.connection_id).map_or(0, |b| b.failures);
+                    let failures = before.saturating_add(1);
+                    let backoff = Backoff {
+                        failures,
+                        until: until(failures),
+                        token_saved_at,
+                    };
+                    self.down.insert(e.connection_id.clone(), backoff);
+                } else {
+                    e.failures = e.failures.saturating_add(1);
+                    e.due = until(e.failures);
+                }
                 None
             }
             Err(_) => {
@@ -325,53 +439,32 @@ pub fn watch_on(jira_enabled: bool, bridge: &JiraCohorteSettings) -> bool {
     jira_enabled && bridge.bridge_enabled() && bridge.cp4_from_jira()
 }
 
-/// One pass: reconcile the watched set, read every due ticket, return what changed (each to be
-/// emitted as one `cp4.proposal` event). With the watch off, nothing is read and every held
-/// reading is withdrawn.
-pub fn pass(
-    watch: &mut Watch,
-    client: &dyn JiraClient,
-    watched: &[Watched],
-    bridge: &JiraCohorteSettings,
-    now: i64,
-    hidden: bool,
-) -> Vec<Cp4State> {
-    pass_gated(watch, client, watched, bridge, true, now, hidden)
-}
-
-/// [`pass`] with Jira's own switch.
-pub fn pass_gated(
-    watch: &mut Watch,
-    client: &dyn JiraClient,
-    watched: &[Watched],
-    bridge: &JiraCohorteSettings,
-    jira_enabled: bool,
-    now: i64,
-    hidden: bool,
-) -> Vec<Cp4State> {
-    let on = watch_on(jira_enabled, bridge);
-    let keys: Vec<&str> = if on {
-        watched.iter().map(|w| w.key.as_str()).collect()
-    } else {
-        Vec::new()
-    };
-    let mut out = watch.retain(&keys, now);
-    if !on {
-        return out;
-    }
+/// One pass: reconcile the watched set, read every due ticket with its own connection, return what
+/// changed (each to be emitted as one `cp4.proposal` event). With the watch off (`on`), nothing is
+/// read and every held reading is withdrawn.
+pub fn pass(watch: &mut Watch, lines: &[Line], on: bool, now: i64, hidden: bool) -> Vec<Cp4State> {
+    let lines = if on { lines } else { &[] };
+    let mut out = watch.retain(lines, now);
     let every = POLL_MS * if hidden { HIDDEN_FACTOR } else { 1 };
-    let acceptance = bridge.status_for(StageGroup::Acceptance);
-    for w in watched {
-        let due = watch
-            .entries
-            .get(&w.key)
-            .is_some_and(|e| !e.stopped && e.due <= now);
-        if !due {
-            continue;
-        }
-        let result = poll(client, w, acceptance);
-        if let Some(state) = watch.record(&w.key, result, now, every) {
-            out.push(state);
+    for line in lines {
+        for w in &line.watched {
+            // Asked for each ticket: the first that fails leaves the rest for later.
+            let down = watch.down.get(&line.connection_id);
+            if down.is_some_and(|b| b.until > now) {
+                break;
+            }
+            let key = site_key(&w.site, &w.key);
+            let due = watch
+                .entries
+                .get(&key)
+                .is_some_and(|e| !e.stopped && e.due <= now);
+            if !due {
+                continue;
+            }
+            let result = poll(line.client.as_ref(), w, line.acceptance.as_deref());
+            if let Some(state) = watch.record(&key, result, line.token_saved_at, now, every) {
+                out.push(state);
+            }
         }
     }
     out

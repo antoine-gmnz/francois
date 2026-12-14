@@ -24,11 +24,14 @@ pub fn valid_advisor_model(a: &str) -> bool {
     matches!(a, "off" | "sonnet" | "opus" | "fable")
 }
 
-/// contract/common.ts PermissionMode. The CLI's `auto`/`dontAsk` are deliberately
-/// excluded (auto aborts headless -p runs on classifier blocks; dontAsk needs a
-/// paired allowedTools list).
+/// contract/common.ts PermissionMode. The CLI's `dontAsk` is deliberately
+/// excluded (it needs a paired allowedTools list). `auto` was too while a
+/// classifier block aborted headless `-p` runs; the CLI now keeps going.
 pub fn valid_permission_mode(m: &str) -> bool {
-    matches!(m, "default" | "plan" | "acceptEdits" | "bypassPermissions")
+    matches!(
+        m,
+        "default" | "plan" | "acceptEdits" | "auto" | "bypassPermissions"
+    )
 }
 
 /// contract/common.ts ClaudeRuntime. 'wsl' is only accepted on Windows (create-time check).
@@ -42,7 +45,7 @@ pub fn valid_runtime(r: &str) -> bool {
 /// invocation passes it explicitly.
 pub fn permission_args(mode: &str) -> Vec<String> {
     match mode {
-        "plan" | "acceptEdits" | "bypassPermissions" => {
+        "plan" | "acceptEdits" | "auto" | "bypassPermissions" => {
             vec!["--permission-mode".into(), mode.into()]
         }
         _ => Vec::new(),
@@ -192,6 +195,7 @@ mod tests {
         assert!(permission_args("default").is_empty()); // inherit ~/.claude settings — no flag
         assert!(permission_args("garbage").is_empty());
         assert_eq!(permission_args("plan"), vec!["--permission-mode", "plan"]);
+        assert_eq!(permission_args("auto"), vec!["--permission-mode", "auto"]);
         assert_eq!(
             permission_args("acceptEdits"),
             vec!["--permission-mode", "acceptEdits"]

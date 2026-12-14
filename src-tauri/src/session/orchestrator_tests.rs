@@ -16,11 +16,11 @@ fn orchestrator_session() -> crate::session::Session {
 }
 
 #[test]
-fn a_created_orchestrator_is_marked_default_mode_projectless_and_gitless() {
+fn a_created_orchestrator_is_marked_auto_mode_projectless_and_gitless() {
     // The Session `create_session_impl` builds, then stamps with the preset.
     let meta = orchestrator_session().meta(&fake_accounts());
     assert_eq!(meta.orchestrator.unwrap().scope, config().scope);
-    assert_eq!(meta.permission_mode, "default");
+    assert_eq!(meta.permission_mode, "auto");
     assert!(meta.project_id.is_none() && !meta.allow_git);
     // The config is NOT inlined in the meta (FR-1).
     let j = serde_json::to_string(&orchestrator_session().meta(&fake_accounts())).unwrap();
@@ -123,7 +123,7 @@ fn the_switch_verbs_refuse_an_orchestrator_and_still_serve_a_plain_session() {
     assert_eq!(field(e), "responseMode");
     engine
         .with_session("s1", |s| {
-            assert_eq!(s.permission_mode, "default");
+            assert_eq!(s.permission_mode, "auto");
             assert_eq!(s.response_mode, ResponseMode::Default);
         })
         .unwrap();

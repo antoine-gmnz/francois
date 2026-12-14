@@ -33,6 +33,7 @@ import { hostHeaderLine } from '../features/cohorte/host-line';
 import { useHostFeature } from '../features/cohorte/useHostFeature';
 import { formatActiveMs, ticketActiveMs } from '../features/jira/ticket-roster';
 import { useJiraStore } from '../lib/jiraStore';
+import { refUid } from '../lib/ticket-uid';
 import { agentTabLabel, tabIdFor, type AgentTabRef } from '../lib/agent-tab';
 import { orchestratorSetPaused, orchestratorStopAll, sessionInterrupt } from '../lib/api';
 import { useElapsedClock } from '../lib/hooks/useElapsedClock';
@@ -90,8 +91,8 @@ export default function SessionHeader({
   const showSessionPanel = useSessionPanelOpen();
   const setSessionPanelTab = useStore((s) => s.setSessionPanelTab);
   // jira-tickets FR-25b: a ticket session's settled pill reads the ticket's active time (JI-8 fills it).
-  const ticketId = active?.ticket?.id;
-  const activeMs = ticketActiveMs(useJiraStore((s) => (ticketId ? s.work[ticketId] : undefined)));
+  const ticketUid = active?.ticket ? refUid(active.ticket) : undefined;
+  const activeMs = ticketActiveMs(useJiraStore((s) => (ticketUid ? s.work[ticketUid] : undefined)));
   const toggleSessionPanel = useStore((s) => s.toggleSessionPanel);
   // jira-cohorte-bridge FR-9c: a host's second line follows its cohorte feature.
   const host = useHostFeature(active);

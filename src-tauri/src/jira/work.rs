@@ -1,5 +1,6 @@
-//! FR-20 / FR-26 / FR-27 (JI-7, FRAN-34): the ticket work record — one `TicketWork` per Jira
-//! issue id in `<appDataDir>/jira-work.json`.
+//! FR-20 / FR-26 / FR-27 (JI-7, FRAN-34): the ticket work record — one `TicketWork` per
+//! ticket in `<appDataDir>/jira-work.json`, keyed by its uid (`<site>/<issue id>`,
+//! jira-multi-account FR-16): two tickets of two sites share nothing, whatever their id and key.
 //!
 //! * The criteria checks live here, against each criterion's **text** (FR-26): when Jira's
 //!   criteria change (`align`, run on every successful `jira_get`), a check survives only on an
@@ -13,7 +14,8 @@
 //! This module and `settings.rs` are the only writers in `jira/` (the confidentiality test
 //! exempts both); it never logs.
 
-use super::JiraWriteResult;
+use super::work_migration::{migrate, SessionTicket};
+use super::{JiraWriteResult, TicketIdentity};
 use crate::ipc::{AppError, ErrorCode};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -64,6 +66,9 @@ pub struct PrRef {
 #[serde(rename_all = "camelCase")]
 pub struct TicketWork {
     pub ticket_id: String,
+    /// As `TicketRef.site`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site: Option<String>,
     pub key: String,
     /// Oldest first.
     pub session_ids: Vec<String>,
@@ -78,9 +83,10 @@ pub struct TicketWork {
 }
 
 impl TicketWork {
-    pub fn new(ticket_id: &str, key: &str) -> Self {
+    pub fn new(ticket: &TicketIdentity, key: &str) -> Self {
         TicketWork {
-            ticket_id: ticket_id.to_string(),
+            ticket_id: ticket.ticket_id.clone(),
+            site: ticket.site.clone(),
             key: key.to_string(),
             session_ids: Vec::new(),
             criteria: Vec::new(),
@@ -215,9 +221,20 @@ impl WorkStore {
         Ok(out)
     }
 
+    /// jira-multi-account FR-18, once the sessions are loaded: the records saved before a ticket's
+    /// site was part of its identity. Through this store, so nothing it holds is written over them.
+    pub fn migrate(
+        &self,
+        dir: &Path,
+        sessions: &[SessionTicket],
+        old_site: Option<&str>,
+    ) -> Result<(), AppError> {
+        self.with(dir, |m| Ok(((), migrate(m, sessions, old_site))))
+    }
+
     /// The record, or `None`.
-    pub fn get(&self, dir: &Path, ticket_id: &str) -> Option<TicketWork> {
-        self.with(dir, |m| Ok((m.get(ticket_id).cloned(), false)))
+    pub fn get(&self, dir: &Path, ticket: &TicketIdentity) -> Option<TicketWork> {
+        self.with(dir, |m| Ok((m.get(&ticket.uid()).cloned(), false)))
             .ok()
             .flatten()
     }
@@ -226,14 +243,14 @@ impl WorkStore {
     pub fn ensure(
         &self,
         dir: &Path,
-        ticket_id: &str,
+        ticket: &TicketIdentity,
         key: &str,
         session_ids: &[String],
     ) -> Result<TicketWork, AppError> {
         self.with(dir, |m| {
             let w = m
-                .entry(ticket_id.to_string())
-                .or_insert_with(|| TicketWork::new(ticket_id, key));
+                .entry(ticket.uid())
+                .or_insert_with(|| TicketWork::new(ticket, key));
             let dirty = w.session_ids != session_ids || w.key.is_empty();
             w.session_ids = session_ids.to_vec();
             Ok((w.clone(), dirty))
@@ -242,9 +259,14 @@ impl WorkStore {
 
     /// FR-26: Jira's current criteria for a recorded ticket. `None` when there is no record or
     /// nothing changed.
-    pub fn align(&self, dir: &Path, ticket_id: &str, texts: &[String]) -> Option<TicketWork> {
+    pub fn align(
+        &self,
+        dir: &Path,
+        ticket: &TicketIdentity,
+        texts: &[String],
+    ) -> Option<TicketWork> {
         self.with(dir, |m| {
-            let Some(w) = m.get_mut(ticket_id) else {
+            let Some(w) = m.get_mut(&ticket.uid()) else {
                 return Ok((None, false));
             };
             let next = align_criteria(&w.criteria, texts);
@@ -262,12 +284,12 @@ impl WorkStore {
     pub fn set_criterion(
         &self,
         dir: &Path,
-        ticket_id: &str,
+        ticket: &TicketIdentity,
         index: usize,
         checked: bool,
     ) -> Result<TicketWork, AppError> {
         self.with(dir, |m| {
-            let w = m.get_mut(ticket_id).ok_or_else(not_found)?;
+            let w = m.get_mut(&ticket.uid()).ok_or_else(not_found)?;
             let c = w.criteria.get_mut(index).ok_or_else(|| {
                 AppError::with_detail(
                     ErrorCode::InvalidInput,
@@ -285,13 +307,13 @@ impl WorkStore {
     pub fn propose(
         &self,
         dir: &Path,
-        ticket_id: &str,
+        ticket: &TicketIdentity,
         session_id: &str,
         proposals: &[ProposalInput],
         at: i64,
     ) -> Result<TicketWork, AppError> {
         self.with(dir, |m| {
-            let w = m.get_mut(ticket_id).ok_or_else(not_found)?;
+            let w = m.get_mut(&ticket.uid()).ok_or_else(not_found)?;
             apply_proposals(w, session_id, proposals, at);
             Ok((w.clone(), false))
         })
@@ -302,16 +324,16 @@ impl WorkStore {
     pub fn session_removed(
         &self,
         dir: &Path,
-        ticket_id: &str,
+        ticket: &TicketIdentity,
         session_id: &str,
     ) -> Option<TicketWork> {
         self.with(dir, |m| {
-            let Some(w) = m.get_mut(ticket_id) else {
+            let Some(w) = m.get_mut(&ticket.uid()) else {
                 return Ok((None, false));
             };
             w.session_ids.retain(|s| s != session_id);
             if w.session_ids.is_empty() {
-                m.remove(ticket_id);
+                m.remove(&ticket.uid());
                 return Ok((None, true));
             }
             Ok((Some(w.clone()), true))
@@ -325,11 +347,11 @@ impl WorkStore {
     pub fn record_writes(
         &self,
         dir: &Path,
-        ticket_id: &str,
+        ticket: &TicketIdentity,
         writes: &[JiraWriteResult],
     ) -> Option<TicketWork> {
         self.with(dir, |m| {
-            let Some(w) = m.get_mut(ticket_id) else {
+            let Some(w) = m.get_mut(&ticket.uid()) else {
                 return Ok((None, false));
             };
             if writes.is_empty() {
@@ -344,13 +366,13 @@ impl WorkStore {
         .flatten()
     }
 
-    /// jira-cohorte-bridge (JI-10): the issue id of the record for `key`, when there is one —
+    /// jira-cohorte-bridge (JI-10): the issue id of `site`'s record for `key`, when there is one —
     /// how a mirror failure before Jira answered still finds its ticket (a host session's record).
-    pub fn id_for_key(&self, dir: &Path, key: &str) -> Option<String> {
+    pub fn id_for_key(&self, dir: &Path, site: &str, key: &str) -> Option<String> {
         self.with(dir, |m| {
             Ok((
                 m.values()
-                    .find(|w| w.key.eq_ignore_ascii_case(key))
+                    .find(|w| w.site.as_deref() == Some(site) && w.key.eq_ignore_ascii_case(key))
                     .map(|w| w.ticket_id.clone()),
                 false,
             ))
@@ -365,7 +387,7 @@ impl WorkStore {
     pub fn record_mirror_writes(
         &self,
         dir: &Path,
-        ticket_id: &str,
+        ticket: &TicketIdentity,
         key: &str,
         writes: &[JiraWriteResult],
     ) -> Option<TicketWork> {
@@ -374,8 +396,8 @@ impl WorkStore {
         }
         self.with(dir, |m| {
             let w = m
-                .entry(ticket_id.to_string())
-                .or_insert_with(|| TicketWork::new(ticket_id, key));
+                .entry(ticket.uid())
+                .or_insert_with(|| TicketWork::new(ticket, key));
             w.last_writes
                 .retain(|old| !writes.iter().any(|new| new.kind == old.kind));
             w.last_writes.extend(writes.iter().cloned());
@@ -398,6 +420,11 @@ mod tests {
             checked,
             proposal: None,
         }
+    }
+    const A: &str = "acme.atlassian.net";
+    const B: &str = "client-b.atlassian.net";
+    fn t(id: &str) -> TicketIdentity {
+        TicketIdentity::new(Some(A), id)
     }
     fn texts(t: &[&str]) -> Vec<String> {
         t.iter().map(|s| s.to_string()).collect()
@@ -442,7 +469,7 @@ mod tests {
 
     #[test]
     fn a_met_proposal_never_ticks() {
-        let mut w = TicketWork::new("1", "ORB-1");
+        let mut w = TicketWork::new(&t("1"), "ORB-1");
         w.criteria = vec![crit("a", false), crit("b", true)];
         let props = vec![
             ProposalInput {
@@ -479,7 +506,7 @@ mod tests {
 
     #[test]
     fn ticket_work_serde_round_trips_the_contract_shape() {
-        let mut w = TicketWork::new("10042", "ORB-412");
+        let mut w = TicketWork::new(&t("10042"), "ORB-412");
         w.session_ids = vec!["s1".into()];
         w.criteria = vec![CriterionState {
             text: "a".into(),
@@ -495,7 +522,7 @@ mod tests {
         assert_eq!(
             v,
             json!({
-                "ticketId": "10042", "key": "ORB-412", "sessionIds": ["s1"],
+                "ticketId": "10042", "site": "acme.atlassian.net", "key": "ORB-412", "sessionIds": ["s1"],
                 "criteria": [{ "text": "a", "checked": true,
                                "proposal": { "sessionId": "s1", "met": true, "evidence": "e", "at": 3 } }],
                 "activeMs": 0, "pr": null, "lastWrites": []
@@ -513,14 +540,16 @@ mod tests {
         let dir = tmp();
         let store = WorkStore::default();
         store
-            .ensure(dir.path(), "1", "ORB-1", &["s1".into()])
+            .ensure(dir.path(), &t("1"), "ORB-1", &["s1".into()])
             .unwrap();
-        store.align(dir.path(), "1", &texts(&["a", "b"])).unwrap();
-        store.set_criterion(dir.path(), "1", 1, true).unwrap();
+        store
+            .align(dir.path(), &t("1"), &texts(&["a", "b"]))
+            .unwrap();
+        store.set_criterion(dir.path(), &t("1"), 1, true).unwrap();
         let w = store
             .propose(
                 &dir.0,
-                "1",
+                &t("1"),
                 "s1",
                 &[ProposalInput {
                     index: 0,
@@ -535,7 +564,7 @@ mod tests {
         let raw = std::fs::read_to_string(dir.path().join(WORK_FILE)).unwrap();
         assert!(!raw.contains("proposal"), "{raw}");
         let fresh = WorkStore::default();
-        let back = fresh.get(dir.path(), "1").unwrap();
+        let back = fresh.get(dir.path(), &t("1")).unwrap();
         assert_eq!(back.criteria, vec![crit("a", false), crit("b", true)]);
         assert_eq!(back.session_ids, vec!["s1".to_string()]);
     }
@@ -545,11 +574,13 @@ mod tests {
         let dir = tmp();
         let store = WorkStore::default();
         let e = store
-            .set_criterion(dir.path(), "nope", 0, true)
+            .set_criterion(dir.path(), &t("nope"), 0, true)
             .unwrap_err();
         assert_eq!(e.code, ErrorCode::JiraTicketNotFound);
-        store.ensure(dir.path(), "1", "ORB-1", &[]).unwrap();
-        let e = store.set_criterion(dir.path(), "1", 0, true).unwrap_err();
+        store.ensure(dir.path(), &t("1"), "ORB-1", &[]).unwrap();
+        let e = store
+            .set_criterion(dir.path(), &t("1"), 0, true)
+            .unwrap_err();
         assert_eq!(e.code, ErrorCode::InvalidInput);
     }
 
@@ -558,21 +589,23 @@ mod tests {
         let dir = tmp();
         let store = WorkStore::default();
         store
-            .ensure(dir.path(), "1", "ORB-1", &["s".into()])
+            .ensure(dir.path(), &t("1"), "ORB-1", &["s".into()])
             .unwrap();
-        assert!(store.align(dir.path(), "1", &texts(&["a"])).is_some());
-        assert!(store.align(dir.path(), "1", &texts(&["a"])).is_none());
-        assert!(store.align(dir.path(), "unknown", &texts(&["a"])).is_none());
+        assert!(store.align(dir.path(), &t("1"), &texts(&["a"])).is_some());
+        assert!(store.align(dir.path(), &t("1"), &texts(&["a"])).is_none());
+        assert!(store
+            .align(dir.path(), &t("unknown"), &texts(&["a"]))
+            .is_none());
         assert!(
             store
-                .set_criterion(dir.path(), "1", 0, true)
+                .set_criterion(dir.path(), &t("1"), 0, true)
                 .unwrap()
                 .criteria[0]
                 .checked
         );
         assert!(
             !store
-                .set_criterion(dir.path(), "1", 0, false)
+                .set_criterion(dir.path(), &t("1"), 0, false)
                 .unwrap()
                 .criteria[0]
                 .checked
@@ -584,13 +617,13 @@ mod tests {
         let dir = tmp();
         let store = WorkStore::default();
         store
-            .ensure(dir.path(), "1", "ORB-1", &["a".into(), "b".into()])
+            .ensure(dir.path(), &t("1"), "ORB-1", &["a".into(), "b".into()])
             .unwrap();
-        let w = store.session_removed(dir.path(), "1", "a").unwrap();
+        let w = store.session_removed(dir.path(), &t("1"), "a").unwrap();
         assert_eq!(w.session_ids, vec!["b".to_string()]);
-        assert!(store.session_removed(dir.path(), "1", "b").is_none());
-        assert!(store.get(dir.path(), "1").is_none());
-        assert!(WorkStore::default().get(dir.path(), "1").is_none());
+        assert!(store.session_removed(dir.path(), &t("1"), "b").is_none());
+        assert!(store.get(dir.path(), &t("1")).is_none());
+        assert!(WorkStore::default().get(dir.path(), &t("1")).is_none());
     }
 
     fn write(kind: JiraWriteKind, outcome: WriteOutcome, at: i64) -> JiraWriteResult {
@@ -609,16 +642,20 @@ mod tests {
         let dir = tmp();
         let store = WorkStore::default();
         assert!(store
-            .record_writes(dir.path(), "1", &[write(Worklog, WriteOutcome::Done, 1)])
+            .record_writes(
+                dir.path(),
+                &t("1"),
+                &[write(Worklog, WriteOutcome::Done, 1)]
+            )
             .is_none());
         store
-            .ensure(dir.path(), "1", "ORB-1", &["s".into()])
+            .ensure(dir.path(), &t("1"), "ORB-1", &["s".into()])
             .unwrap();
-        assert!(store.record_writes(dir.path(), "1", &[]).is_none());
+        assert!(store.record_writes(dir.path(), &t("1"), &[]).is_none());
         store
             .record_writes(
                 &dir.0,
-                "1",
+                &t("1"),
                 &[
                     write(HandBackTransition, WriteOutcome::Done, 1),
                     write(HandBackComment, WriteOutcome::Failed, 1),
@@ -629,7 +666,7 @@ mod tests {
         let w = store
             .record_writes(
                 &dir.0,
-                "1",
+                &t("1"),
                 &[write(HandBackComment, WriteOutcome::Done, 2)],
             )
             .unwrap();
@@ -640,7 +677,7 @@ mod tests {
                 write(HandBackComment, WriteOutcome::Done, 2),
             ]
         );
-        let back = WorkStore::default().get(dir.path(), "1").unwrap();
+        let back = WorkStore::default().get(dir.path(), &t("1")).unwrap();
         assert_eq!(back.last_writes, w.last_writes);
     }
 
@@ -663,11 +700,14 @@ mod tests {
             error: None,
             at,
         };
-        assert_eq!(store.record_mirror_writes(&dir.0, "1", "ORB-1", &[]), None);
+        assert_eq!(
+            store.record_mirror_writes(&dir.0, &t("1"), "ORB-1", &[]),
+            None
+        );
         let got = store
             .record_mirror_writes(
                 &dir.0,
-                "1",
+                &t("1"),
                 "ORB-1",
                 &[w(JiraWriteKind::MirrorTransition, 1)],
             )
@@ -677,7 +717,7 @@ mod tests {
         let got = store
             .record_mirror_writes(
                 &dir.0,
-                "1",
+                &t("1"),
                 "ORB-1",
                 &[
                     w(JiraWriteKind::MirrorTransition, 2),
@@ -687,5 +727,119 @@ mod tests {
             .unwrap();
         assert_eq!(got.last_writes.len(), 2);
         assert!(got.last_writes.iter().all(|r| r.at == 2));
+    }
+
+    /// jira-multi-account FR-16: the same id **and** the same key on two sites.
+    #[test]
+    fn two_sites_same_id_keep_separate_records() {
+        let dir = tmp();
+        let store = WorkStore::default();
+        let (a, b) = (
+            TicketIdentity::new(Some(A), "10086"),
+            TicketIdentity::new(Some(B), "10086"),
+        );
+        for (ticket, session) in [(&a, "sa"), (&b, "sb")] {
+            store
+                .ensure(dir.path(), ticket, "WEB-12", &[session.into()])
+                .unwrap();
+            store.align(dir.path(), ticket, &texts(&["x"])).unwrap();
+        }
+        store.set_criterion(dir.path(), &a, 0, true).unwrap();
+        store.record_writes(
+            dir.path(),
+            &b,
+            &[write(JiraWriteKind::Worklog, WriteOutcome::Done, 1)],
+        );
+        store.record_mirror_writes(
+            dir.path(),
+            &a,
+            "WEB-12",
+            &[write(
+                JiraWriteKind::MirrorTransition,
+                WriteOutcome::Done,
+                2,
+            )],
+        );
+
+        let back = WorkStore::default();
+        let (wa, wb) = (
+            back.get(dir.path(), &a).unwrap(),
+            back.get(dir.path(), &b).unwrap(),
+        );
+        assert_eq!((wa.site.as_deref(), wb.site.as_deref()), (Some(A), Some(B)));
+        assert_eq!(wa.criteria, vec![crit("x", true)]);
+        assert_eq!(wb.criteria, vec![crit("x", false)]);
+        assert_eq!(wa.session_ids, ["sa"]);
+        assert_eq!(wb.session_ids, ["sb"]);
+        assert_eq!(wa.last_writes[0].kind, JiraWriteKind::MirrorTransition);
+        assert_eq!(wb.last_writes[0].kind, JiraWriteKind::Worklog);
+        assert_eq!((wa.last_writes.len(), wb.last_writes.len()), (1, 1));
+        assert_eq!(back.id_for_key(dir.path(), B, "web-12").unwrap(), "10086");
+        assert_eq!(
+            back.id_for_key(dir.path(), "c.atlassian.net", "WEB-12"),
+            None
+        );
+
+        // And removing the last session of one leaves the other's record.
+        assert!(back.session_removed(dir.path(), &a, "sa").is_none());
+        assert!(back.get(dir.path(), &b).is_some());
+        // Without its site, the id alone names neither.
+        let bare = TicketIdentity::new(None, "10086");
+        assert!(back.get(dir.path(), &bare).is_none());
+    }
+
+    /// jira-multi-account FR-18: today's file, byte for byte, through the store.
+    #[test]
+    fn a_file_of_the_version_before_keeps_its_checks() {
+        let dir = tmp();
+        std::fs::create_dir_all(dir.path()).unwrap();
+        let file = dir.path().join(WORK_FILE);
+        let record = |id: &str, key: &str, session: &str| {
+            json!({
+                "ticketId": id, "key": key, "sessionIds": [session],
+                "criteria": [{ "text": "a", "checked": true }, { "text": "b", "checked": false }],
+                "activeMs": 0, "pr": null, "lastWrites": []
+            })
+        };
+        let today = json!({
+            "10086": record("10086", "ORB-1", "s1"),
+            "7": record("7", "ORB-7", "gone"),
+        });
+        std::fs::write(&file, today.to_string()).unwrap();
+        let store = WorkStore::default();
+        let sessions = [SessionTicket {
+            session_id: "s1".into(),
+            ticket: t("10086"),
+            key: "ORB-1".into(),
+        }];
+        store.migrate(dir.path(), &sessions, None).unwrap();
+        let back = WorkStore::default();
+        let w = back.get(dir.path(), &t("10086")).unwrap();
+        assert_eq!(w.criteria, vec![crit("a", true), crit("b", false)]);
+        assert_eq!(w.site.as_deref(), Some(A));
+
+        // Nobody says whose `7` is: still in the file after other saves, and found later.
+        back.set_criterion(dir.path(), &t("10086"), 1, true)
+            .unwrap();
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(raw["7"], today["7"]);
+        let next = WorkStore::default();
+        next.migrate(dir.path(), &[], Some(B)).unwrap();
+        let seven = TicketIdentity::new(Some(B), "7");
+        let w = next.get(dir.path(), &seven).unwrap();
+        assert_eq!(w.criteria[0], crit("a", true));
+    }
+
+    #[test]
+    fn a_migration_never_touches_an_unreadable_file() {
+        let dir = tmp();
+        std::fs::create_dir_all(dir.path()).unwrap();
+        let file = dir.path().join(WORK_FILE);
+        std::fs::write(&file, b"not json").unwrap();
+        WorkStore::default()
+            .migrate(dir.path(), &[], Some(A))
+            .unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"not json");
     }
 }

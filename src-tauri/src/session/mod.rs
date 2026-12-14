@@ -205,14 +205,15 @@ pub use commands::{
     __tauri_command_name_session_switch_response_mode, __tauri_command_name_session_unqueue,
     __tauri_command_name_session_update_settings, apply_model_switch, conversation_get_transcript,
     do_send, jira_cohorte_host, jira_hand_back, jira_request_report, jira_start,
-    jira_ticket_sessions, jira_work, orchestrator_config, orchestrator_create, orchestrator_decide,
-    orchestrator_drop_step, orchestrator_edit_plan, orchestrator_fleet, orchestrator_set_limits,
-    orchestrator_set_paused, orchestrator_start_now, orchestrator_stop_all, permissions_decide,
-    session_answer_question, session_clear, session_compact, session_create, session_interrupt,
-    session_list, session_open_request_url, session_pick_directory, session_remove, session_rename,
-    session_send, session_switch_advisor, session_switch_effort, session_switch_model,
-    session_switch_permission_mode, session_switch_response_mode, session_unqueue,
-    session_update_settings, SendSource, SessionSettingsPatch,
+    jira_ticket_sessions, jira_work, migrate_ticket_work, orchestrator_config, orchestrator_create,
+    orchestrator_decide, orchestrator_drop_step, orchestrator_edit_plan, orchestrator_fleet,
+    orchestrator_set_limits, orchestrator_set_paused, orchestrator_start_now,
+    orchestrator_stop_all, permissions_decide, session_answer_question, session_clear,
+    session_compact, session_create, session_interrupt, session_list, session_open_request_url,
+    session_pick_directory, session_remove, session_rename, session_send, session_switch_advisor,
+    session_switch_effort, session_switch_model, session_switch_permission_mode,
+    session_switch_response_mode, session_unqueue, session_update_settings, SendSource,
+    SessionSettingsPatch,
 };
 #[cfg(test)]
 pub(crate) use control::QuestionOption;
@@ -1098,6 +1099,7 @@ impl Session {
         config: crate::orchestrator::OrchestratorConfig,
     ) -> Self {
         self.orchestrator = Some(marker);
+        self.permission_mode = crate::orchestrator::PERMISSION_MODE.into();
         self.fleet = Some(crate::orchestrator::persist::PersistedFleet {
             config,
             paused: false,

@@ -8,17 +8,18 @@ import type { JiraConnection, JiraSettings, TicketWork } from '../../../contract
  * Whether the roster shows its Jira-only furniture — the *No ticket* mention, the **Pick up a
  * ticket** footer and its palette command. False on a fresh install (settings default to
  * `enabled: true` with no mapping), turned off (FR-11b), with no mapping (nothing could be picked
- * up), and when a probe that DID run says anything but `connected`. An unprobed connection
- * (`null`) counts as connected: nothing probes at app start (JI-3 note 7), and a mapping only
- * exists because the user connected once. So the roster is pixel-identical to today's until Jira
+ * up), and when no account is connected once probed. A connection not probed yet
+ * (`null`, or `checking`) counts as connected: nothing probes at app start (JI-3 note 7), and a
+ * mapping only exists because the user connected once. So the roster is pixel-identical to today's until Jira
  * is actually set up.
  *
  * A session that carries `ticket` still shows its key whatever this says: the ticket is that
  * session's identity (FR-19), not a Jira surface.
  */
-export function rosterTicketMode(s: { settings: JiraSettings | null; connection: JiraConnection | null }): boolean {
+export function rosterTicketMode(s: { settings: JiraSettings | null; connections: readonly JiraConnection[] | null }): boolean {
   if (!s.settings?.enabled || s.settings.mappings.length === 0) return false;
-  return s.connection === null || s.connection.state === 'connected';
+  if (s.connections === null) return true;
+  return s.connections.some((c) => c.state === 'connected' || c.state === 'checking');
 }
 
 /** `6 for you` — the scope's last list row count (§10.4); null until the picker listed that scope. */

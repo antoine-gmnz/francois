@@ -5,25 +5,50 @@
 // cohorte detected (the page decides). Every edit saves at once (`jira_saveCohorteSettings`); a
 // never-saved table shows its preselection as a draft that only Save or a row edit persists (FR-12);
 // the mirror (JI-10) reads the saved table at the next stage change, so nothing past is rewritten.
+//
+// jira-multi-account FR-52 / FR-53 (MJ-9, Figma 76 `465:56517`): the table is an account's own, with
+// the names of its own workflows. One account: the section is the one of before. Several: one table
+// per account that has a project with cohorte, under its name, its CP1 plan switch on its own row.
+// `StageTable` stands alone, so that a page that folds each account's settings can place it there.
 
-import type { JiraCohorteSettings, StageGroup } from '../../../contract/jira-cohorte-bridge';
-import type { JiraStatusesData } from '../../../contract/jira-tickets';
+import type { JiraCohorteSettings, JiraCohorteTable, StageGroup } from '../../../contract/jira-cohorte-bridge';
+import type { JiraConnectionId, JiraStatusesData } from '../../../contract/jira-tickets';
+import { ambiguousKeys, ambiguousLine } from '../../lib/cohorte-jira-root';
+import { useCohorteStore } from '../../lib/cohorteStore';
+import { useJiraStore } from '../../lib/jiraStore';
+import { useStore } from '../../lib/store';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { SettingsSelect } from '../../ui/Settings';
 import { Switch } from '../../ui/Switch';
-import { type CohorteSectionInfo, saveTable, setCp1Plan, setStagePost, setStageStatus, STAGE_ROWS, stageOptions, stagePost, stageStatus } from './cohorte-settings';
+import {
+  type CohorteSectionInfo,
+  saveTable,
+  setCp1Plan,
+  setStagePost,
+  setStageStatus,
+  shownTable,
+  STAGE_ROWS,
+  stageOptions,
+  stagePost,
+  stageStatus,
+  type TableUpdate,
+  tableAccounts,
+  tableOf,
+  updateTable,
+} from './cohorte-settings';
 import './jira.css';
 
 export type CohorteUpdate = (s: JiraCohorteSettings) => JiraCohorteSettings;
 
+/** An account that is not there was not read (signed out, failed): its dropdowns offer the saved names only. */
+export type StatusesByAccount = Readonly<Partial<Record<JiraConnectionId, JiraStatusesData>>>;
+
 export interface JiraCohorteProps {
   settings: JiraCohorteSettings;
-  /** FR-12: the table as shown — the first-use preselection while it was never saved. */
-  draftOf: CohorteUpdate;
   info: CohorteSectionInfo;
-  /** Null when not read (signed out, failed): each dropdown then offers its saved name only. */
-  statuses: JiraStatusesData | null;
+  /** Read by the page, the only one to ask: a second reader would supersede its request (JT FR-5). */
+  statuses: StatusesByAccount;
   error: string | null;
   onSave: (update: CohorteUpdate) => void;
 }
@@ -41,13 +66,17 @@ function intro(info: CohorteSectionInfo): string {
   );
 }
 
-export default function JiraCohorte({ settings, draftOf, info, statuses, error, onSave }: JiraCohorteProps): JSX.Element {
+export default function JiraCohorte({ settings, info, statuses, error, onSave }: JiraCohorteProps): JSX.Element {
   const on = settings.enabled;
-  const shown = draftOf(settings);
-  const pending = !settings.tableSaved && shown !== settings;
-  // A row edit saves the table as shown (the user saw the draft and changed it).
-  const onTable = (update: CohorteUpdate) => onSave((s) => update(draftOf(s)));
-  const byProject = statuses?.byProject ?? null;
+  const connections = useJiraStore((s) => s.connections);
+  const mappings = useJiraStore((s) => s.settings?.mappings);
+  const projects = useStore((s) => s.projects);
+  const detections = useCohorteStore((s) => s.detections);
+  const accounts = tableAccounts(info, connections);
+  const several = (connections?.length ?? 0) > 1;
+  const ambiguous = ambiguousKeys({ mappings: mappings ?? [], connections, projects, detections });
+  const onTable = (id: JiraConnectionId) => (update: TableUpdate) => onSave((s) => updateTable(s, id, update));
+  const only = several ? undefined : accounts[0]?.id;
   return (
     <section className="jira-settings__section" aria-label="With cohorte">
       <div className="jira-cohorte__head">
@@ -61,24 +90,14 @@ export default function JiraCohorte({ settings, draftOf, info, statuses, error, 
       ) : (
         <>
           <p className="jira-settings__lede">{intro(info)}</p>
-          <div className="jira-stages" role="table" aria-label="cohorte stage to Jira status">
-            <div className="jira-stages__row jira-stages__row--head" role="row">
-              <span role="columnheader">cohorte stage</span>
-              <span role="columnheader">Jira status</span>
-              <span role="columnheader">Also posts</span>
-            </div>
-            {STAGE_ROWS.map((row) => (
-              <StageRowView key={row.group} settings={shown} group={row.group} byProject={byProject} onSave={onSave} onTable={onTable} />
-            ))}
-          </div>
-          {pending && (
-            <div className="jira-stages__draft">
-              <span className="jira-settings__hint">Preselected from your workflows’ names. Nothing is mirrored until you save this map.</span>
-              <Button variant="primary" onClick={() => onTable(saveTable)}>
-                Save stage map
-              </Button>
-            </div>
-          )}
+          {ambiguous.map((k) => (
+            <p key={`${k.root}:${k.jiraProjectKey}`} className="jira-settings__hint" role="status">
+              {ambiguousLine(k)}
+            </p>
+          ))}
+          {accounts.map((a) => (
+            <StageTable key={a.id} label={several ? a.label : null} table={tableOf(settings, a.id)} statuses={statuses[a.id] ?? null} onChange={onTable(a.id)} />
+          ))}
           <p className="jira-settings__hint">
             Many stages, one status: Francois writes Jira only when the mapped status actually changes — the autopilot’s rounds never touch it. A
             status your workflow does not have is skipped, never guessed. Mirroring happens while Francois runs with that project open.
@@ -103,12 +122,14 @@ export default function JiraCohorte({ settings, draftOf, info, statuses, error, 
               on={settings.cp4FromJira}
               onChange={(cp4FromJira) => onSave((s) => ({ ...s, cp4FromJira }))}
             />
-            <SwitchRow
-              title="Post the CP1 plan on the ticket"
-              description="Useful when the business follows along in Jira"
-              on={stagePost(settings, 'working')}
-              onChange={(v) => onSave((s) => setCp1Plan(s, v))}
-            />
+            {only && (
+              <SwitchRow
+                title="Post the CP1 plan on the ticket"
+                description="Useful when the business follows along in Jira"
+                on={stagePost(tableOf(settings, only), 'working')}
+                onChange={(v) => onTable(only)((t) => setCp1Plan(t, v))}
+              />
+            )}
           </div>
         </>
       )}
@@ -116,24 +137,69 @@ export default function JiraCohorte({ settings, draftOf, info, statuses, error, 
   );
 }
 
+export interface StageTableProps {
+  /** The account's name; null with one account: the CP1 plan switch is then below, for the page. */
+  label: string | null;
+  table: JiraCohorteTable;
+  statuses: JiraStatusesData | null;
+  onChange: (update: TableUpdate) => void;
+}
+
+/** One account's stage → status map. */
+export function StageTable({ label, table, statuses, onChange }: StageTableProps): JSX.Element {
+  const byProject = statuses?.byProject ?? null;
+  // FR-12: the table as shown — the first-use preselection while it was never saved.
+  const draftOf = (t: JiraCohorteTable) => shownTable(t, byProject);
+  const shown = draftOf(table);
+  const pending = !table.tableSaved && shown !== table;
+  // A row edit saves the table as shown (the user saw the draft and changed it).
+  const onRow = (update: TableUpdate) => onChange((t) => update(draftOf(t)));
+  return (
+    <>
+      {label && <h3 className="jira-stages__account truncate">{label}</h3>}
+      <div className="jira-stages" role="table" aria-label={label ? `cohorte stage to Jira status, ${label}` : 'cohorte stage to Jira status'}>
+        <div className="jira-stages__row jira-stages__row--head" role="row">
+          <span role="columnheader">cohorte stage</span>
+          <span role="columnheader">Jira status</span>
+          <span role="columnheader">Also posts</span>
+        </div>
+        {STAGE_ROWS.map((row) => (
+          <StageRowView key={row.group} table={shown} group={row.group} byProject={byProject} cp1Here={label !== null} onPost={onChange} onRow={onRow} />
+        ))}
+      </div>
+      {pending && (
+        <div className="jira-stages__draft">
+          <span className="jira-settings__hint">Preselected from your workflows’ names. Nothing is mirrored until you save this map.</span>
+          <Button variant="primary" onClick={() => onRow(saveTable)}>
+            Save stage map
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
 function StageRowView({
-  settings,
+  table,
   group,
   byProject,
-  onSave,
-  onTable,
+  cp1Here,
+  onPost,
+  onRow,
 }: {
-  settings: JiraCohorteSettings;
+  table: JiraCohorteTable;
   group: StageGroup;
   byProject: JiraStatusesData['byProject'] | null;
-  onSave: (update: CohorteUpdate) => void;
-  onTable: (update: CohorteUpdate) => void;
+  /** With several accounts the CP1 plan is a switch of this row; else one below the table. */
+  cp1Here: boolean;
+  onPost: (update: TableUpdate) => void;
+  onRow: (update: TableUpdate) => void;
 }): JSX.Element {
   const row = STAGE_ROWS.find((r) => r.group === group)!;
-  const status = stageStatus(settings, group);
+  const status = stageStatus(table, group);
   const options = stageOptions(byProject, status);
   const label = row.stages.join(' · ');
-  const posting = stagePost(settings, group);
+  const posting = stagePost(table, group);
   return (
     <div className="jira-stages__row" role="row">
       <span className="jira-stages__stages" role="cell">
@@ -151,7 +217,7 @@ function StageRowView({
           value={status ?? ''}
           onChange={(e) => {
             const next = e.target.value || null;
-            onTable((s) => setStageStatus(s, group, next));
+            onRow((t) => setStageStatus(t, group, next));
           }}
         >
           <option value="">not mirrored</option>
@@ -165,7 +231,7 @@ function StageRowView({
       <span className={posting || row.posts === null ? 'jira-stages__posts' : 'jira-stages__posts jira-stages__posts--off'} role="cell">
         {row.posts === null ? (
           <span>{row.note ?? '—'}</span>
-        ) : group === 'working' ? (
+        ) : group === 'working' && !cp1Here ? (
           // FR-23: this row's switch is "Post the CP1 plan on the ticket", below the table.
           <span>
             {row.posts} ({posting ? 'on' : 'off'})
@@ -173,7 +239,7 @@ function StageRowView({
         ) : (
           <>
             <span>{row.posts}</span>
-            <Switch label={`${label} also posts ${row.posts}`} on={posting} onChange={(v) => onSave((s) => setStagePost(s, group, v))} />
+            <Switch label={`${label} also posts ${row.posts}`} on={posting} onChange={(v) => onPost((t) => setStagePost(t, group, v))} />
           </>
         )}
       </span>

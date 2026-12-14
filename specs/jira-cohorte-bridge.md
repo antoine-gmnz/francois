@@ -25,6 +25,13 @@ design_files:
 > only gets faster when the stream lands — nothing here depends on it. The link decision (key
 > prefix in the cohorte title) is the epic's, checked against cohorte 4.2's code. Every FR names
 > its JI-n ticket (§11).
+>
+> **Amended 2026-12-13 (FRAN-93, `jira-multi-account`, *MA*)**: several Jira accounts at once, built by MJ-9
+> (FRAN-102). FR-3, FR-4 → MA FR-49 (a root is tested only against its own project's mappings, which gives the
+> site; one key from two sites in one root links and writes nothing) · FR-16 → MA FR-50 (memory per site + key)
+> · FR-20 → MA FR-51 (mirror and CP4 read and write with the ticket's connection, each with its own backoff) ·
+> FR-22 → MA FR-52 (the switch stays global; the FR-12 / FR-21 stage table becomes one per connection). The
+> prefix stays the whole link: there is still no side table. Consequences: MA §12.
 
 ## 1. Summary
 

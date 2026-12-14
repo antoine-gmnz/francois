@@ -3,7 +3,8 @@
 // (FR-8), the status pickers and their preselection (FR-11), and the connection card's words
 // (FR-4, FR-11b). The core re-validates every save; these keep the page honest before it asks.
 
-import type { JiraConnection, JiraProjectMapping, JiraProjectRef, JiraSettings, JiraStatus } from '../../../contract/jira-tickets';
+import type { AppError } from '../../../contract/common';
+import type { JiraConnection, JiraProjectMapping, JiraSettings, JiraStatus, JiraTicketGroup } from '../../../contract/jira-tickets';
 
 export const SLUG_MAX = 40;
 
@@ -120,6 +121,16 @@ export function serialSaves<T>(run: (next: T) => Promise<T | null>, latest: () =
   };
 }
 
+/** Where a refused save is shown: the section the core's `detail` points at. */
+export function saveErrorField(e: AppError): string {
+  const d = (e.detail ?? {}) as { field?: unknown; jiraProjectKey?: unknown };
+  // It names a row: one mapping's own query, project or account (jira-multi-account FR-20/FR-21).
+  if (typeof d.jiraProjectKey === 'string') return 'mappings';
+  if (d.field === 'startStatus' || d.field === 'handBackStatus') return 'writes';
+  if (typeof d.field === 'string' && d.field !== 'connections') return d.field;
+  return e.code === 'JIRA_JQL_INVALID' ? 'jql' : 'page';
+}
+
 // ---------------------------------------------------------------- mappings (FR-8)
 
 const PROJECT_KEY = /^[A-Z][A-Z0-9_]{0,49}$/;
@@ -128,13 +139,18 @@ export function isProjectKey(key: string): boolean {
   return PROJECT_KEY.test(key);
 }
 
-/** The first rule the table breaks, or null: one Francois project per Jira project. */
+/** One row of the table: two accounts may each have a project of the same key (jira-multi-account FR-20). */
+export function mappingId(m: JiraProjectMapping): string {
+  return `${m.connectionId ?? ''}/${m.jiraProjectKey}`;
+}
+
+/** The first rule the table breaks, or null: one Francois project per Jira project. The core knows the sites, and checks again. */
 export function mappingProblem(mappings: JiraProjectMapping[], projectIds: string[]): string | null {
   const seen = new Set<string>();
   for (const mp of mappings) {
     if (!isProjectKey(mp.jiraProjectKey)) return `"${mp.jiraProjectKey}" is not a Jira project key.`;
-    if (seen.has(mp.jiraProjectKey)) return `${mp.jiraProjectKey} is already mapped — a Jira project maps to one Francois project.`;
-    seen.add(mp.jiraProjectKey);
+    if (seen.has(mappingId(mp))) return `${mp.jiraProjectKey} is already mapped — a Jira project maps to one Francois project.`;
+    seen.add(mappingId(mp));
     if (!projectIds.includes(mp.projectId)) return `${mp.jiraProjectKey} is mapped to a project that no longer exists.`;
   }
   return null;
@@ -142,13 +158,7 @@ export function mappingProblem(mappings: JiraProjectMapping[], projectIds: strin
 
 /** Appends `next` unless its Jira project is already mapped (then the same array comes back). */
 export function addMapping(mappings: JiraProjectMapping[], next: JiraProjectMapping): JiraProjectMapping[] {
-  return mappings.some((mp) => mp.jiraProjectKey === next.jiraProjectKey) ? mappings : [...mappings, next];
-}
-
-/** *Map a Jira project*: the projects the user can see, minus the mapped ones. */
-export function unmappedProjects(all: JiraProjectRef[], mappings: JiraProjectMapping[]): JiraProjectRef[] {
-  const mapped = new Set(mappings.map((mp) => mp.jiraProjectKey));
-  return all.filter((p) => !mapped.has(p.key));
+  return mappings.some((mp) => mappingId(mp) === mappingId(next)) ? mappings : [...mappings, next];
 }
 
 // ---------------------------------------------------------------- statuses (FR-11)
@@ -191,6 +201,25 @@ export function countFigure(total: number, truncated: boolean): string {
   return `${total} result${total === 1 ? '' : 's'}`;
 }
 
+/** What the dry run of the default query says: its figure, or why there is none. */
+export type DryRun = { kind: 'count'; figure: string } | { kind: 'refused'; message: string } | { kind: 'error' };
+
+/**
+ * One answer per project that uses the default query (jira-multi-account FR-34). It is refused —
+ * and not saved — only when Jira refuses it everywhere it answered: one project may lack a field
+ * another has (its FR-37).
+ */
+export function dryRunOf(groups: readonly JiraTicketGroup[]): DryRun {
+  const read = groups.filter((g) => !g.error);
+  if (read.length === 1) return { kind: 'count', figure: countFigure(read[0].total, read[0].truncated) };
+  if (read.length > 1) {
+    const total = read.reduce((n, g) => n + g.total, 0);
+    return { kind: 'count', figure: `${total}${read.some((g) => g.truncated) ? '+' : ''} result${total === 1 ? '' : 's'}` };
+  }
+  const refused = groups.find((g) => g.error?.code === 'JIRA_JQL_INVALID')?.error;
+  return refused ? { kind: 'refused', message: refused.message } : { kind: 'error' };
+}
+
 // ---------------------------------------------------------------- connection (FR-4, FR-11b)
 
 export interface ConnectionView {
@@ -209,7 +238,10 @@ export function checkedAgo(checkedAt: number, now: number): string {
   return `checked ${Math.floor(min / 60)} h ago`;
 }
 
-export function connectionView(c: JiraConnection, enabled: boolean, now: number): ConnectionView {
+/** What the card reads: with no account saved there is only a state. */
+export type ConnectionReading = Pick<JiraConnection, 'state' | 'checkedAt'> & Partial<JiraConnection>;
+
+export function connectionView(c: ConnectionReading, enabled: boolean, now: number): ConnectionView {
   if (!enabled) {
     return {
       tone: 'off',
@@ -219,6 +251,8 @@ export function connectionView(c: JiraConnection, enabled: boolean, now: number)
     };
   }
   switch (c.state) {
+    case 'checking':
+      return { tone: 'off', title: 'Checking the connection…', detail: null, hint: null };
     case 'connected':
       return {
         tone: 'ok',
@@ -260,7 +294,7 @@ export function savedOn(at: number): string {
 }
 
 /** FR-6b: the `detail.field` a refused connect names, when it is one of the form's fields. */
-export function connectErrorField(e: { detail?: unknown }): 'site' | 'email' | 'token' | null {
+export function connectErrorField(e: { detail?: unknown }): 'label' | 'site' | 'email' | 'token' | null {
   const f = (e.detail as { field?: unknown } | undefined)?.field;
-  return f === 'site' || f === 'email' || f === 'token' ? f : null;
+  return f === 'label' || f === 'site' || f === 'email' || f === 'token' ? f : null;
 }

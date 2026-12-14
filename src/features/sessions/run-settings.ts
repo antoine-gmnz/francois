@@ -2,7 +2,7 @@
 // "20 · Run settings (model · effort · permissions)" (139:7373, light 142:16053).
 // The run chip opens it: Model (one row per family, versions in a segmented
 // track), then its own Effort section for the selected model, then the
-// Advisor (Claude Code sessions only), then the four permission modes as radio
+// Advisor (Claude Code sessions only), then the permission modes as radio
 // rows, `bypass` tinted with a line saying how long it has been on and where.
 // RunSettingsPopover.tsx renders this.
 
@@ -23,10 +23,11 @@ const PERMISSION_COPY: Record<PermissionMode, { label: string; note: string }> =
   default: { label: 'Default', note: 'ask for risky tools' },
   plan: { label: 'Plan', note: 'read-only, proposes a plan' },
   acceptEdits: { label: 'Accept edits', note: 'edits run, shell asks' },
+  auto: { label: 'Auto', note: 'Claude judges, pushes ask' },
   bypassPermissions: { label: 'Bypass', note: 'nothing asks' },
 };
 
-/** The four modes in the contract's order, with the design's labels. */
+/** The modes in the contract's order, with the design's labels. */
 export function permissionRows(): PermissionRow[] {
   return PERMISSION_MODE_OPTIONS.map((o) => ({
     mode: o.mode,

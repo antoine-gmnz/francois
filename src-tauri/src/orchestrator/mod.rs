@@ -44,6 +44,11 @@ pub(crate) fn field_err(field: &str, message: &str) -> AppError {
     )
 }
 
+/// FR-3 (amendment 2026-12-13): every orchestrator turn runs in Claude Code's
+/// `auto` mode, whatever the user's own `defaultMode`. The rules that keep it out
+/// of the repositories are `session/adapter/claude_auto.rs`'s.
+pub(crate) const PERMISSION_MODE: &str = "auto";
+
 pub(crate) type SessionId = String;
 pub(crate) type ProjectId = String;
 

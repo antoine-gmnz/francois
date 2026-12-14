@@ -1,12 +1,13 @@
 // jira-tickets FR-8–FR-11, FR-15 (JI-3, FRAN-30): the pure half of Settings › Jira.
 import { describe, expect, it } from 'vitest';
-import type { JiraConnection, JiraProjectMapping, JiraStatus } from '../../../contract/jira-tickets';
+import type { JiraConnection, JiraProjectMapping, JiraStatus, JiraTicketGroup } from '../../../contract/jira-tickets';
 import {
   addMapping,
   branchType,
   connectErrorField,
   connectionView,
   countFigure,
+  dryRunOf,
   isProjectKey,
   mappingProblem,
   nextTicketBranch,
@@ -14,11 +15,11 @@ import {
   preselectStatuses,
   renderBranch,
   renderSessionName,
+  saveErrorField,
   serialSaves,
   slug,
   statusOptions,
   templateProblem,
-  unmappedProjects,
 } from './jira-settings';
 
 const m = (jiraProjectKey: string, projectId: string, baseBranch?: string): JiraProjectMapping =>
@@ -124,13 +125,11 @@ describe('mapping table (FR-8)', () => {
     expect(addMapping(list, m('DOC', 'p1'))).toEqual([m('ORB', 'p1'), m('DOC', 'p1')]);
   });
 
-  it('Map a Jira project lists the visible projects minus the mapped ones', () => {
-    const all = [
-      { key: 'ORB', name: 'Orbit' },
-      { key: 'DOC', name: 'Docs' },
-      { key: 'INF', name: 'Infra' },
-    ];
-    expect(unmappedProjects(all, [m('DOC', 'p1')]).map((p) => p.key)).toEqual(['ORB', 'INF']);
+  it('two accounts may each have a project of the same key; one account may not twice', () => {
+    const of = (connectionId: string, projectId: string) => ({ ...m('ORB', projectId), connectionId });
+    expect(mappingProblem([of('a', 'p1'), of('b', 'p2')], ['p1', 'p2'])).toBeNull();
+    expect(mappingProblem([of('a', 'p1'), of('a', 'p2')], ['p1', 'p2'])).toContain('already mapped');
+    expect(addMapping([of('a', 'p1')], of('b', 'p2'))).toHaveLength(2);
   });
 });
 
@@ -177,6 +176,10 @@ describe('connectionView (FR-4, FR-11b — readable, never a raw error)', () => 
     expect(v.hint).toBeNull();
   });
 
+  it('checking: says so, and asks for nothing', () => {
+    expect(view({ state: 'checking' })).toEqual({ tone: 'off', title: 'Checking the connection…', detail: null, hint: null });
+  });
+
   it('signed out with no token: not connected, paste a token', () => {
     const v = view({ state: 'signed-out' });
     expect(v.title).toBe('Jira is not connected');
@@ -212,6 +215,20 @@ describe('connectErrorField', () => {
     expect(connectErrorField({ detail: { field: 'token' } })).toBe('token');
     expect(connectErrorField({ detail: { field: 'jql' } })).toBeNull();
     expect(connectErrorField({})).toBeNull();
+  });
+});
+
+describe('saveErrorField', () => {
+  const at = (code: 'INVALID_INPUT' | 'JIRA_JQL_INVALID' | 'JIRA_CONNECTION_NOT_FOUND' | 'INTERNAL', detail?: object) => saveErrorField({ code, message: 'x', detail });
+  it('shows a refusal where the core says it is', () => {
+    expect(at('INVALID_INPUT', { field: 'mappings', why: 'alreadyMapped', connectionId: 'a', jiraProjectKey: 'ORB' })).toBe('mappings');
+    expect(at('JIRA_JQL_INVALID', { message: 'x' })).toBe('jql');
+    expect(at('JIRA_JQL_INVALID', { message: 'x', connectionId: 'a', jiraProjectKey: 'ORB' })).toBe('mappings');
+    expect(at('INVALID_INPUT', { field: 'criteriaSource', connectionId: 'a' })).toBe('criteriaSource');
+    expect(at('INVALID_INPUT', { field: 'handBackStatus', connectionId: 'a' })).toBe('writes');
+    expect(at('INVALID_INPUT', { field: 'branchTemplate' })).toBe('branchTemplate');
+    expect(at('JIRA_CONNECTION_NOT_FOUND', { connectionId: 'a' })).toBe('page');
+    expect(at('INTERNAL')).toBe('page');
   });
 });
 
@@ -273,5 +290,24 @@ describe('countFigure (FR-9 dry run, FRAN-29 L8)', () => {
     expect(countFigure(132, true)).toBe('50 of 132 results');
     expect(countFigure(1, false)).toBe('1 result');
     expect(countFigure(0, false)).toBe('0 results');
+  });
+});
+
+describe('dryRunOf (jira-multi-account FR-34, FR-37)', () => {
+  const g = (total: number, over: Partial<JiraTicketGroup> = {}): JiraTicketGroup => ({ connectionId: 'a', site: 's', jiraProjectKey: 'ORB', tickets: [], total, truncated: false, ...over });
+  const refused = g(0, { error: { code: 'JIRA_JQL_INVALID', message: 'acme: no field sprint' } });
+  const down = g(0, { error: { code: 'JIRA_UNREACHABLE', message: 'x' } });
+
+  it('counts over the projects that answered, never as if the total were known', () => {
+    expect(dryRunOf([g(3)])).toEqual({ kind: 'count', figure: '3 results' });
+    expect(dryRunOf([g(132, { truncated: true })])).toEqual({ kind: 'count', figure: '50 of 132 results' });
+    expect(dryRunOf([g(50, { truncated: true }), g(10)])).toEqual({ kind: 'count', figure: '60+ results' });
+    expect(dryRunOf([g(1), g(0)])).toEqual({ kind: 'count', figure: '1 result' });
+    expect(dryRunOf([g(2), refused, down])).toEqual({ kind: 'count', figure: '2 results' });
+  });
+
+  it('is refused only when no project accepted it', () => {
+    expect(dryRunOf([down, refused])).toEqual({ kind: 'refused', message: 'acme: no field sprint' });
+    expect(dryRunOf([down, down])).toEqual({ kind: 'error' });
   });
 });
