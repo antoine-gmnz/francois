@@ -806,6 +806,11 @@ None blocks a ticket.
    touched here, because FRAN-104 appends at the same place. To append once that branch is merged: `- 2026-12-13 ·
    scope · One tracker query per mapped project, ≤ 50 rows each, still on open and never on disk — because each
    account and project has its own idea of "my tickets" · amends 2026-12-10 scope · jira-multi-account`.
+6. **A Jira project key mapped to another site while cohorte has tickets of it in progress** links them to the new site's tickets
+   of the same number (FR-49: the mapping gives the site). The first sight writes nothing; a later stage change would. Finish the
+   cohorte tickets of a key before mapping that key elsewhere, until a link remembers its site.
+7. **`jira-work.json` keeps the message of a failed write**, which names the account (FR-9), so possibly its email when two
+   accounts share a site. Never a token. JT FR-39 does not list it.
 
 ## Rollback
 
@@ -831,4 +836,17 @@ None blocks a ticket.
 
 ## Remediation
 
-(Empty until a review returns findings.)
+**2026-12-14, integration (FRAN-92).** MJ-2 to MJ-9 are together, so the second account is on (FR-40). `SECOND_ACCOUNT_READY`,
+FR-11's replace-the-first-account path, FR-25's helper and FR-35's flattening are gone, with their four tests of §11. Found in
+the review of the whole, fixed with a test each:
+
+- FR-51: a ticket Jira answers `500` for held back every later one of its account, in the mirror and in CP4. Only no answer, `401`
+  and `429` rest an account; any other failure waits alone.
+- FR-51, §7: a CP4 watch stopped for one account stayed stopped after the row moved to the other one of the site, and waited up to
+  10 min after a new token.
+- FR-22, FR-52: a save from a copy read before the migration deleted the stage table, or the options, it did not name. Both are kept.
+- FR-27: the old keys kept the projects of the previous old connection when an older version had gone to another account.
+- FR-37: a query typed just before its row changed account was lost without a word; a count replaced by a refused query never ended.
+- FR-47: the start line of a moved ticket used the options of the account that read it, not of the one that writes.
+- FR-43: a requested ticket was refused when the active project's account was down, though its own was connected.
+- FR-45: the roster count kept the tickets of a removed account.
