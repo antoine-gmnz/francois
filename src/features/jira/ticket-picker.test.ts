@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionMeta } from '../../../contract/common';
-import type { JiraConnection, JiraSettings, JiraTicketDetail, JiraTicketGroup, JiraTicketSummary } from '../../../contract/jira-tickets';
+import type { JiraConnection, JiraSettings, JiraTicketDetail, JiraTicketSummary } from '../../../contract/jira-tickets';
 import {
   truncatedLine,
   BRIEF_MAX_BYTES,
   briefProblem,
   defaultSegment,
   filterTickets,
-  flattenGroups,
   jiraSegmentState,
-  listErrorLine,
+  detailMetaLine,
+  noMappingLine,
   listKey,
   moveCursor,
   sessionNameProblem,
@@ -78,35 +78,6 @@ const detail = (over: Partial<JiraTicketDetail> = {}): JiraTicketDetail => ({
 const conn = (state: JiraConnection['state']): JiraConnection[] => [
   { id: 'a', label: 'acme', state, transport: 'rest', site: 'acme.atlassian.net', email: 'me@acme.io', checkedAt: 1 },
 ];
-
-describe('flattenGroups (jira-multi-account FR-35)', () => {
-  const group = (jiraProjectKey: string, keys: string[], over: Partial<JiraTicketGroup> = {}): JiraTicketGroup => ({
-    connectionId: 'a',
-    site: 'acme.atlassian.net',
-    jiraProjectKey,
-    projectId: 'p-orbit',
-    tickets: keys.map((key) => t({ key })),
-    total: keys.length,
-    truncated: false,
-    ...over,
-  });
-  const down: Partial<JiraTicketGroup> = { error: { code: 'JIRA_UNREACHABLE', message: 'acme: down' } };
-  const expired: Partial<JiraTicketGroup> = { error: { code: 'JIRA_NOT_CONNECTED', message: 'client-b: expired' } };
-
-  it('groups_flatten_for_the_current_picker: one after the other, each in its own order', () => {
-    const flat = flattenGroups([group('ORB', ['ORB-9', 'ORB-2']), group('DOC', ['DOC-5'], { total: 80, truncated: true })]);
-    expect(flat).toMatchObject({ ok: true, total: 82, truncated: true });
-    expect(flat.ok && flat.tickets.map((x) => x.key)).toEqual(['ORB-9', 'ORB-2', 'DOC-5']);
-  });
-
-  it('an error shows only when every group failed', () => {
-    const flat = flattenGroups([group('ORB', [], down), group('DOC', ['DOC-5'])]);
-    expect(flat.ok && flat.tickets.map((x) => x.key)).toEqual(['DOC-5']);
-    expect(flattenGroups([group('ORB', [], down), group('WEB', [], expired)])).toEqual({ ok: false, error: down.error });
-    // No ticket is not an error.
-    expect(flattenGroups([group('ORB', []), group('DOC', [], down)])).toMatchObject({ ok: true, tickets: [] });
-  });
-});
 
 describe('filterTickets (FR-23: client-side, key + summary words)', () => {
   it('returns every row for an empty or blank query', () => {
@@ -186,6 +157,32 @@ describe('jiraSegmentState (FR-22)', () => {
     expect(jiraSegmentState(settings(), conn('error'))).toBe('error');
     expect(jiraSegmentState({ ...settings(), mappings: [] }, conn('connected'))).toBe('no-mapping');
     expect(jiraSegmentState(settings(), conn('connected'))).toBe('ready');
+  });
+});
+
+describe('jiraSegmentState with several accounts (jira-multi-account FR-43)', () => {
+  const two = { ...settings(), mappings: [{ connectionId: 'a', jiraProjectKey: 'ORB', projectId: 'p-orbit' }, { connectionId: 'b', jiraProjectKey: 'NW', projectId: 'p-infra' }] };
+  const b = (state: JiraConnection['state']): JiraConnection => ({ ...conn(state)[0], id: 'b', label: 'b' });
+  const of = (a: JiraConnection['state'], other: JiraConnection['state'], scope: string | null = null) => jiraSegmentState(two, [...conn(a), b(other)], false, scope);
+  it('one account that answers is enough, whichever it is', () => {
+    expect(of('signed-out', 'connected')).toBe('ready');
+    expect(of('connected', 'error')).toBe('ready');
+    expect(of('error', 'checking')).toBe('probing');
+    expect(of('signed-out', 'error')).toBe('error');
+    expect(of('signed-out', 'signed-out')).toBe('signed-out');
+  });
+  it('only the accounts of the active project count', () => {
+    expect(of('signed-out', 'connected', 'p-orbit')).toBe('signed-out');
+    expect(of('signed-out', 'connected', 'p-infra')).toBe('ready');
+    // Nothing is mapped to it: the list itself says so.
+    expect(of('signed-out', 'connected', 'p-docs')).toBe('ready');
+  });
+});
+
+describe('detailMetaLine', () => {
+  it('starts with the account when there are several', () => {
+    expect(detailMetaLine(detail({ priority: 'High' }), 0)).toBe('Bug · High · just now');
+    expect(detailMetaLine(detail(), 0, 'Acme')).toBe('Acme · Bug · just now');
   });
 });
 
@@ -350,13 +347,10 @@ describe('list keyboard (FR-23 / §3 keys)', () => {
   });
 });
 
-describe('listErrorLine (§7)', () => {
-  it('says "Couldn\'t reach" only when Jira is unreachable', () => {
-    expect(listErrorLine('JIRA_UNREACHABLE', 'acme.atlassian.net')).toBe("Couldn't reach acme.atlassian.net");
-    expect(listErrorLine('INTERNAL', undefined)).toBe("Couldn't reach Jira");
-    expect(listErrorLine('JIRA_JQL_INVALID', 'x')).toBe('Jira refused the query');
-    expect(listErrorLine('JIRA_NO_MAPPING', 'x')).toBe('No Jira project is mapped to a Francois project yet');
-    expect(listErrorLine('JIRA_NO_MAPPING', 'x', 'orbit')).toBe('No Jira project is mapped to orbit');
+describe('noMappingLine (§7)', () => {
+  it('names the active project, when there is one', () => {
+    expect(noMappingLine(null)).toBe('No Jira project is mapped to a Francois project yet');
+    expect(noMappingLine('orbit')).toBe('No Jira project is mapped to orbit');
   });
 });
 

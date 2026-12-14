@@ -38,6 +38,11 @@ describe('rosterTicketMode — the roster is unchanged until Jira is set up', ()
     expect(rosterTicketMode({ settings, connections: conn('connected') })).toBe(true);
     expect(rosterTicketMode({ settings, connections: conn('checking') })).toBe(true);
   });
+  it('is on while any of several accounts is connected (jira-multi-account FR-43)', () => {
+    const b = { ...conn('connected')[0], id: 'b' };
+    expect(rosterTicketMode({ settings, connections: [...conn('signed-out'), b] })).toBe(true);
+    expect(rosterTicketMode({ settings, connections: [...conn('signed-out'), { ...b, state: 'error' }] })).toBe(false);
+  });
 });
 
 describe('pickUpCountLabel', () => {

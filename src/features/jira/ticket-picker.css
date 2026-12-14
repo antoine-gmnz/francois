@@ -172,17 +172,83 @@
   border-top: 1px solid var(--line-subtle);
   outline: none;
 }
-.ticket-task__truncated,
 .ticket-task__jql {
   margin: 0;
   padding: var(--space-10) var(--space-16);
   color: var(--text-muted);
   font: var(--type-mono-small);
   border-top: 1px solid var(--line-subtle);
+}
+
+/* ── one section per mapped project (Figma "Jira / Ticket section head" 464:55771) ── */
+.ticket-section__head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-16);
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--bg-rail);
+  color: var(--text-primary);
+  font: var(--type-small-medium);
+  white-space: nowrap;
+}
+.ticket-section__key {
+  font: var(--type-mono-small);
+}
+.ticket-section__account {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font: var(--type-small);
+  text-overflow: ellipsis;
+}
+.ticket-section__count {
+  margin-left: auto;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+}
+/* A row reached with the arrows stops below the head, not behind it. */
+.ticket-section .ticket-row {
+  scroll-margin-top: 34px;
+}
+.ticket-section__notice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-10) var(--space-16);
+  border-bottom: 1px solid var(--line-subtle);
+}
+.ticket-section__notice > p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-muted);
+  font: var(--type-small);
   overflow-wrap: anywhere;
 }
-.ticket-task__truncated {
-  font: var(--type-small);
+.ticket-section__notice--bad > p {
+  color: var(--state-danger-text);
+}
+.ticket-section__notice > .btn {
+  flex-shrink: 0;
+}
+
+/* no account yet (77e) */
+.ticket-task__none {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding: var(--space-24) var(--space-20);
+}
+.ticket-task__none-title {
+  margin: 0;
+  color: var(--text-primary);
+  font: var(--type-ui);
 }
 
 /* loading skeleton (after 300ms) */
@@ -230,7 +296,8 @@
 
 /* ── detail pane ── */
 .ticket-task__detail-pane {
-  flex: 1 1 auto;
+  /* A basis of its own, so that a long brief does not squeeze the list below its 400px. */
+  flex: 1 1 480px;
   min-width: 0;
   min-height: 0;
   overflow-y: auto;

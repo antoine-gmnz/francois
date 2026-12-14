@@ -4,9 +4,10 @@
 // start write (FR-24, FR-31), and the mapping onto `jira_start` (FR-18). TicketTaskBody.tsx
 // renders it; every rule a test can hold lives here.
 
-import type { AppError, SessionMeta, TicketRef } from '../../../contract/common';
+import type { SessionMeta, TicketRef } from '../../../contract/common';
 import { formatRelativeTime, isTerminalStatus } from '../../../contract/fleet-board';
-import type { JiraConnection, JiraSettings, JiraStartInput, JiraTicketDetail, JiraTicketGroup, JiraTicketSummary, JiraWriteResult } from '../../../contract/jira-tickets';
+import type { JiraConnection, JiraSettings, JiraStartInput, JiraTicketDetail, JiraTicketSummary, JiraWriteResult } from '../../../contract/jira-tickets';
+import type { ProjectId } from '../../../contract/projects';
 import { optionsOf } from '../../lib/jira-resolve';
 import { refUid } from '../../lib/ticket-uid';
 import { sessionStateLabel, stateKindForStatus, type StateKind } from '../../ui/state-kind';
@@ -16,45 +17,32 @@ import { nextTicketBranch, renderBranch, renderSessionName } from './jira-settin
 
 export type NewTaskSegment = 'ticket' | 'blank' | 'orchestrator';
 
-/**
- * What the *From a ticket* segment can show. `hidden`: Jira is off (FR-11b) or the settings are
- * not read yet — the segment is not rendered at all. `probing`: on, no connection known yet.
- */
 /** §7 *More than 50 results*: `of N` only when Jira gave a total beyond the rows shown. */
 export function truncatedLine(shown: number, total: number): string {
   const head = total > shown ? `Showing ${shown} of ${total}` : `Showing the first ${shown}`;
   return `${head} — narrow the query in Settings`;
 }
 
-/** The groups as one list, or why there is none. */
-export type FlatList = { ok: true; tickets: JiraTicketSummary[]; total: number; truncated: boolean } | { ok: false; error: AppError };
-
 /**
- * jira-multi-account FR-35: until the picker has sections (MJ-7), it shows the groups' tickets one
- * after the other, and an error only when every group failed (the first one's).
+ * What the *From a ticket* segment can show. `hidden`: Jira is off (FR-11b) or the settings are
+ * not read yet — the segment is not rendered at all. `probing`: on, no connection known yet.
  */
-export function flattenGroups(groups: readonly JiraTicketGroup[]): FlatList {
-  const read = groups.filter((g) => !g.error);
-  const error = groups.find((g) => g.error)?.error;
-  if (read.length === 0 && error) return { ok: false, error };
-  return {
-    ok: true,
-    tickets: read.flatMap((g) => g.tickets),
-    total: read.reduce((n, g) => n + g.total, 0),
-    truncated: read.some((g) => g.truncated),
-  };
-}
-
 export type JiraSegmentState = 'hidden' | 'probing' | 'signed-out' | 'error' | 'no-mapping' | 'ready';
 
-/** `connections`: null until read — `failed` when they could not be; `[]` = no account saved. */
-export function jiraSegmentState(settings: JiraSettings | null, connections: readonly JiraConnection[] | null, failed = false): JiraSegmentState {
+/**
+ * jira-multi-account FR-43, over the accounts that have a mapping in scope (every account when none
+ * has): one connected is enough to list, since the others say their own trouble in their sections.
+ * `connections`: null until read — `failed` when they could not be; `[]` = no account saved.
+ */
+export function jiraSegmentState(settings: JiraSettings | null, connections: readonly JiraConnection[] | null, failed = false, scopeId: ProjectId | null = null): JiraSegmentState {
   if (!settings?.enabled) return 'hidden';
   if (!connections) return failed ? 'error' : 'probing';
-  const state = connections[0]?.state ?? 'signed-out';
-  if (state === 'checking') return 'probing';
-  if (state !== 'connected') return state;
-  return settings.mappings.length === 0 ? 'no-mapping' : 'ready';
+  const inScope = settings.mappings.filter((m) => scopeId === null || m.projectId === scopeId).map((m) => m.connectionId);
+  const used = connections.filter((c) => inScope.includes(c.id));
+  const states = (used.length > 0 ? used : connections).map((c) => c.state);
+  if (states.includes('connected')) return settings.mappings.length === 0 ? 'no-mapping' : 'ready';
+  if (states.includes('checking')) return 'probing';
+  return states.includes('error') ? 'error' : 'signed-out';
 }
 
 /** FR-22: the last-used segment; on first use *From a ticket* only when connected and mapped. */
@@ -88,19 +76,9 @@ function safeStorage(): Storage | null {
   }
 }
 
-/** A list failure's headline (§7): only an unreachable Jira says "Couldn't reach".
- * `scopeName`: the project the list is scoped to, when there is one. */
-export function listErrorLine(code: string, site: string | undefined, scopeName?: string): string {
-  switch (code) {
-    case 'JIRA_JQL_INVALID':
-      return 'Jira refused the query';
-    case 'JIRA_NO_MAPPING':
-      return scopeName ? `No Jira project is mapped to ${scopeName}` : 'No Jira project is mapped to a Francois project yet';
-    case 'JIRA_NOT_CONNECTED':
-      return 'Jira is not connected';
-    default:
-      return site ? `Couldn't reach ${site}` : "Couldn't reach Jira";
-  }
+/** Nothing is mapped to the active project, so nothing can be listed for it. */
+export function noMappingLine(scopeName: string | null): string {
+  return scopeName ? `No Jira project is mapped to ${scopeName}` : 'No Jira project is mapped to a Francois project yet';
 }
 
 /** The words the segment shows instead of a list when it cannot list (FR-22, §7). */
@@ -311,9 +289,9 @@ export function startInput(
   };
 }
 
-/** `KEY · Bug · High · reported by Léa M. · 2d ago` (FR-24), neutral text only. */
-export function detailMetaLine(d: JiraTicketDetail, now: number): string {
-  const parts = [d.type];
+/** `KEY · Acme · Bug · High · reported by Léa M. · 2d ago` (FR-24), neutral text only. `account`: its name, when there are several. */
+export function detailMetaLine(d: JiraTicketDetail, now: number, account: string | null = null): string {
+  const parts = account ? [account, d.type] : [d.type];
   if (d.priority) parts.push(d.priority);
   if (d.reporter) parts.push(`reported by ${d.reporter.displayName}`);
   const age = formatRelativeTime(d.createdAt, now);

@@ -44,7 +44,7 @@ import { setDraft } from '../../lib/composer-draft';
 import { OrchestratorBody, type OrchestratorForm } from '../orchestrator/OrchestratorBody';
 import { TicketTaskBody } from '../jira/TicketTaskBody';
 import { defaultSegment, jiraSegmentState, readLastSegment, writeLastSegment, type NewTaskSegment } from '../jira/ticket-picker';
-import { firstConnection } from '../../lib/jira-connections';
+import { siteLine } from '../jira/ticket-picker-sections';
 import { hydrateJira, useJiraStore } from '../../lib/jiraStore';
 import { takeTicketTaskRequest } from '../jira/ticket-task-request';
 import { PROJECT_ROOT_MISSING_LINE, abbreviateRoot, newSessionProjectOptions } from '../projects/projects';
@@ -115,7 +115,8 @@ export function NewTaskDialog({
   // orchestrator §8 (62) + jira-tickets FR-22: the header segment picks the kind —
   // From a ticket · Blank task · Orchestrator; the title stays *New task* (decision 5).
   // *Blank task* is the former *Session* body, unchanged.
-  const jiraState = useJiraStore((s) => jiraSegmentState(s.settings, s.connections, s.readError !== null));
+  const scopeId = useStore((s) => s.activeProjectId);
+  const jiraState = useJiraStore((s) => jiraSegmentState(s.settings, s.connections, s.readError !== null, scopeId));
   // A parked "open on a ticket" request (roster footer, Ticket tab, settings sheet) wins.
   const [ticketRequest] = useState(() => takeTicketTaskRequest());
   const [kindChoice, setKindChoice] = useState<NewTaskSegment | null>(() => (ticketRequest ? 'ticket' : seed ? 'blank' : null));
@@ -365,7 +366,7 @@ export function NewTaskDialog({
   const card = whereCard(worktree.mode);
   const checkoutBranch = probe?.currentBranch ?? probe?.defaultBranch ?? null;
   const home = useHomeDir();
-  const jiraSite = useJiraStore((s) => firstConnection(s)?.site);
+  const jiraSite = useJiraStore((s) => siteLine(s.connections));
 
   return (
     <Modal ariaLabel="New task" onClose={onClose} width={kind === 'ticket' ? 1040 : 640} closeOnEscape={false} closeOnBackdropClick={true} className="new-task-backdrop">
