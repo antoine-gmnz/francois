@@ -372,8 +372,8 @@ observed in the probe, read in cohorte's code.
   *Merged. cohorte was interrupted while closing it* and links to the cohorte view.
 - **FR-42 Queued card.** Each dependency with its state, and the hold in words (§7).
 - **FR-43 Start now.** On a ticket step it ignores `after` and the pause, and respects slots, cost and
-  CP0. While no slot is free or the cost limit is reached the button is disabled: the core would refuse.
-  **When a dependency is not merged it takes two clicks.** The first replaces the button with what is not
+  CP0: with no free slot, or past the cost limit, the core refuses and the card says why, as orchestrator
+  FR-16 does. **When a dependency is not merged it takes two clicks.** The first replaces the button with what is not
   merged, what it means, and **Keep waiting · Start without it** (the words are the brief's, 74b). The
   second sends `acknowledgeUnmerged: true`; the core refuses an unmerged start without it
   (`ORCH_STEP_HELD { hold: 'unmergedDependency' }`). The step then starts through FR-19, fetch included,
@@ -392,8 +392,8 @@ observed in the probe, read in cohorte's code.
 - **FR-44 Meters.** *merged* replaces *done*, *Cost* replaces *Tokens*, with the limit when there is one.
 - **FR-45 Roster.** A host sits in its orchestrator's tree, and **the tree wins over the ticket's group**
   (jira-tickets FR-25). Its state follows the feature (bridge FR-9c). A waiting host also appears in
-  NEEDS YOU, led by its key, with `via <orchestrator> · step <n>`. The orchestrator itself needs you while a step could start
-  but for its CP0: *N tickets wait for your yes*, through the one trigger source.
+  NEEDS YOU, led by its key, with `via <orchestrator> · step <n>`. The orchestrator itself needs you while
+  a step could start but for its CP0: *N tickets wait for your yes*, through the one trigger source.
 
 ### 4.9 Merged on GitHub, Stop all — EP-9 (FRAN-113)
 
@@ -647,7 +647,7 @@ something else, the spec wins and the brief says so:
 | 72 | *Showing the first 50 of N* | *Showing the first 50*: Jira gives no total |
 | 73 | a branch and a base | neither; the expected cohorte id (FR-37) |
 | 74b | `git fetch origin main` | `git fetch origin` (FR-19) |
-| 74b | *Start now* with no slot, or past the cost limit | the same button, disabled (FR-43) |
+| 74b | *Start now* with no slot, or past the cost limit | the same button; the core refuses and the card says why (FR-43) |
 | 74b | *Retry* | what FR-43a says |
 | 73, 74 | the composer chip `plan` | the real mode, `auto` (FR-30) |
 

@@ -207,8 +207,8 @@ again** is *Start now* under another name: it retries the step that failed, at o
 | Gone from cohorte's list (`cohorteMissing`) | *Held: not in cohorte's list. It was filed with the Claude account <label>.* | muted | **Try again** |
 | cohorte refused (`takeFailed`) | *Not taken: cohorte answered "<first line>".* | red | **Try again** |
 | Dependency failed | *Won't start on its own: ORB-398 did not finish* | red | **Start now** |
-| No slot | *Waits for a free slot* | muted | **Start now**, disabled |
-| Cost limit | *Held: cost limit reached, $40.10 of $40* | muted | **Start now**, disabled; **Limits** raises it |
+| No slot | *Waits for a free slot* | muted | **Start now**: refused, the card keeps this line |
+| Cost limit | *Held: cost limit reached, $40.10 of $40* | muted | **Start now**: refused, the card keeps this line; **Limits** raises it |
 | Fleet paused (74d) | *Held: fleet paused* | muted | **Start now** |
 
 - A ticket held **only** by CP0 is blocked on you: it leaves the queue for the CP0 card of 74a and
@@ -223,7 +223,7 @@ branch is kept* and a rejected ticket have no Retry. Both states are reversible:
 cohorte goes back to running.
 
 **Retry** relaunches the drive, as **Retry** does in the cohorte view (decided by the user, 2026-12-14). With no
-free slot, or past the cost limit, it is disabled and its line is the one of the table above.
+free slot, or past the cost limit, it is refused and the card says so with the line of the table above.
 
 ### Several asks at once (74c)
 
