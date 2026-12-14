@@ -67,13 +67,6 @@ pub(super) fn all(app: &AppHandle) -> Result<Vec<Arc<Connection>>, AppError> {
         .all(&config_dir(app)?)
 }
 
-/// The first connection. Only `commands::first_account` asks for it (FR-25).
-pub(super) fn first(app: &AppHandle) -> Result<Arc<Connection>, AppError> {
-    app.state::<Arc<JiraState>>()
-        .connections
-        .first(&config_dir(app)?)
-}
-
 /// FR-1: every Jira command answers `INTERNAL` while the registry cannot be read — also those
 /// that need no connection.
 pub fn check_connections(app: &AppHandle) -> Result<(), AppError> {
@@ -163,7 +156,7 @@ pub fn jira_disconnect(
 }
 
 /// francois:jira:removeConnection — `JiraConnectionInput { connectionId }` → `void` (FR-8).
-/// Its mappings and options go with it; sessions, work records and the mirror memory are not touched.
+/// Its mappings, options and stage table go with it; sessions, work records and the mirror memory are not touched.
 #[tauri::command(async)]
 pub fn jira_remove_connection(
     app: AppHandle,

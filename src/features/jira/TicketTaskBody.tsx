@@ -34,6 +34,7 @@ import { ModelCatalogStatus } from '../../ui/ModelCatalogStatus';
 import { Switch } from '../../ui/Switch';
 import ConfirmStrip from '../cohorte/ConfirmStrip';
 import { openFeature } from '../cohorte/actions';
+import { useTicketLink } from '../cohorte/useTicketLink';
 import ModelPicker from '../sessions/ModelPicker';
 import { isStartChord } from '../sessions/new-task';
 import { isValidBranchName } from '../sessions/worktree';
@@ -177,6 +178,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initial }: Omit<
   // Figma 67: a row cohorte already has shows its cohorte line (bridge on, project detected).
   const bridgeOn = useJiraStore((s) => s.cohorte?.enabled ?? false);
   const cohorteRoots = useCohorteStore((s) => s.roots);
+  const ticketLink = useTicketLink();
   const detections = useCohorteStore((s) => s.detections);
   const cohorteRootOf = (projectId: string): string | null => {
     const root = projects.find((p) => p.id === projectId)?.root;
@@ -406,7 +408,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initial }: Omit<
                 id={`ticket-row-${i}`}
                 ticket={t}
                 meta={ticketMetaLine(t, projectName(t.projectId))}
-                worked={cohorteRowLine(t.key, cohorteRootOf(t.projectId), cohorteRoots) ?? workedLine(t, sessions, now)}
+                worked={cohorteRowLine(t, cohorteRootOf(t.projectId), cohorteRoots, ticketLink) ?? workedLine(t, sessions, now)}
                 selected={selected !== null && refUid(t) === refUid(selected)}
                 cursor={i === cursor}
                 onSelect={() => {

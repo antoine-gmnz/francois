@@ -151,19 +151,6 @@ impl Connection {
         }
     }
 
-    /// No account is saved: what a path that needs one gets, so it answers `JIRA_NOT_CONNECTED`
-    /// without a request.
-    pub fn nobody(http: Arc<dyn Http>) -> Self {
-        let saved = SavedConnection {
-            id: String::new(),
-            label: String::new(),
-            site: String::new(),
-            email: String::new(),
-            token_saved_at: None,
-        };
-        Connection::new(http, saved, None)
-    }
-
     fn live(&self) -> MutexGuard<'_, Live> {
         lock(&self.live)
     }
@@ -176,7 +163,7 @@ impl Connection {
         self.live().saved.id.clone()
     }
 
-    /// The site its requests go to, for good; empty when there is no account ([`Self::nobody`]).
+    /// The site its requests go to, for good.
     pub fn site(&self) -> String {
         self.live().saved.site.clone()
     }

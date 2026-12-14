@@ -321,28 +321,21 @@ pub fn validate(lines: &HandBackLines) -> Result<(), AppError> {
     Ok(())
 }
 
-/// jira-cohorte-bridge FR-10: cohorte drives the ticket, so each requested hand-back line is
-/// `skipped / cohorte` — decided before any client call, in the same fixed order.
-pub fn hand_back_skipped_for_cohorte(lines: &HandBackLines, now: i64) -> Vec<JiraWriteResult> {
-    let mut out = Vec::new();
-    if lines.transition {
-        out.push(skipped(
-            JiraWriteKind::HandBackTransition,
-            WriteReason::Cohorte,
-            now,
-        ));
-    }
-    if lines.comment.is_some() {
-        out.push(skipped(
-            JiraWriteKind::HandBackComment,
-            WriteReason::Cohorte,
-            now,
-        ));
-    }
-    if lines.worklog_seconds.is_some() {
-        out.push(skipped(JiraWriteKind::Worklog, WriteReason::Cohorte, now));
-    }
-    out
+/// Francois's own hand-back writes are off for this ticket, so each requested line is `skipped`,
+/// decided before any client call, in the same fixed order. `why`: `cohorte` (it drives the
+/// ticket, jira-cohorte-bridge FR-10) or `ambiguous` (jira-multi-account FR-49).
+pub fn hand_back_skipped(
+    lines: &HandBackLines,
+    why: WriteReason,
+    now: i64,
+) -> Vec<JiraWriteResult> {
+    let lines = [
+        (JiraWriteKind::HandBackTransition, lines.transition),
+        (JiraWriteKind::HandBackComment, lines.comment.is_some()),
+        (JiraWriteKind::Worklog, lines.worklog_seconds.is_some()),
+    ];
+    let requested = lines.into_iter().filter(|(_, on)| *on);
+    requested.map(|(kind, _)| skipped(kind, why, now)).collect()
 }
 
 /// jira-cohorte-bridge FR-10: the start write when whether cohorte drives the ticket is not
@@ -351,9 +344,9 @@ pub fn start_failed(e: AppError, now: i64) -> JiraWriteResult {
     failed(JiraWriteKind::StartTransition, e, now)
 }
 
-/// jira-cohorte-bridge FR-10 for the start write.
-pub fn start_skipped_for_cohorte(now: i64) -> JiraWriteResult {
-    skipped(JiraWriteKind::StartTransition, WriteReason::Cohorte, now)
+/// [`hand_back_skipped`] for the start write.
+pub fn start_skipped(why: WriteReason, now: i64) -> JiraWriteResult {
+    skipped(JiraWriteKind::StartTransition, why, now)
 }
 
 /// FR-36 lines 2–4, in this fixed order: transition, comment, worklog. A line not present is not

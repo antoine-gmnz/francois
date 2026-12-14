@@ -6,7 +6,7 @@
 // edit saves when its field is left (`jira_saveSettings`); the core re-validates and returns
 // what it saved, which becomes the page's state.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppError } from '../../../contract/common';
 import type { JiraCohorteSettings } from '../../../contract/jira-cohorte-bridge';
 import type { CriteriaSource, JiraConnection, JiraConnectInput, JiraConnectionId, JiraConnectionOptions, JiraProjectRef, JiraSettings, JiraStatusesData } from '../../../contract/jira-tickets';
@@ -19,7 +19,7 @@ import { useStore } from '../../lib/store';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { SettingsField, SettingsHeader, SettingsSelect } from '../../ui/Settings';
-import { cohorteSection, mappedRoots, preselectedSettings } from './cohorte-settings';
+import { cohorteSection, mappedRoots } from './cohorte-settings';
 import JiraCohorte from './JiraCohorte';
 import JiraMappings from './JiraMappings';
 import JiraWrites from './JiraWrites';
@@ -173,11 +173,6 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
   }, [roots.join('\n')]);
   const cohorteInfo = settings ? cohorteSection(settings.mappings, projects, detections) : null;
   const showCohorte = cohorteInfo !== null && cohorte !== null;
-
-  // FR-12: the table's first-use preselection from the workflows' own names — SHOWN as a draft,
-  // never saved by opening the page: the user saves it (Save, or editing a row on it), and the
-  // mirror uses only saved names.
-  const draftOf = useCallback((s: JiraCohorteSettings) => (statuses ? (preselectedSettings(s, statuses.byProject) ?? s) : s), [statuses]);
 
   // FR-9: the saved query's count, on open.
   useEffect(() => {
@@ -346,7 +341,7 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
         onSave={(update) => void saveMappings(update)}
       />
 
-      {showCohorte && <JiraCohorte settings={cohorte} draftOf={draftOf} info={cohorteInfo} statuses={statuses} error={cohorteError} onSave={(update) => void saveCohorte(update)} />}
+      {showCohorte && <JiraCohorte settings={cohorte} info={cohorteInfo} statuses={connectionId ? { [connectionId]: statuses } : {}} error={cohorteError} onSave={(update) => void saveCohorte(update)} />}
 
       <section className="jira-settings__section" aria-label='What "Pick up a ticket" lists'>
         <h2 className="jira-settings__eyebrow">What “Pick up a ticket” lists</h2>

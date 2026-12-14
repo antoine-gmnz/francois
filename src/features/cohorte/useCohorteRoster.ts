@@ -9,18 +9,19 @@ import { useJiraStore } from '../../lib/jiraStore';
 import { pathKey } from '../../lib/path';
 import { cp4Asks } from './cp4-jira-card';
 import { rosterModel, type CohorteRosterModel } from './linkage';
+import { useTicketLink } from './useTicketLink';
 
 export function useCohorteRoster(sessions: readonly SessionMeta[], activeProjectRoot: string | null): CohorteRosterModel {
   const detections = useCohorteStore((s) => s.detections);
   const roots = useCohorteStore((s) => s.roots);
   // jira-cohorte-bridge FR-1: hosts link through their Jira key only while the bridge is on.
-  const ticketLink = useJiraStore((s) => (s.settings?.enabled ?? false) && (s.cohorte?.enabled ?? false));
+  const ticketLink = useTicketLink();
   const cp4 = useJiraStore((s) => s.cp4);
   return useMemo(() => {
     const base = rosterModel(sessions, detections, roots, ticketLink);
     // jira-cohorte-bridge FR-20b: a CP4 proposal from Jira puts its ticket's row in NEEDS YOU
     // with *CP4 · Léa accepted in Jira — confirm*, over the feature's own ask.
-    const asks = cp4Asks(sessions, cp4, ticketLink);
+    const asks = cp4Asks(sessions, cp4, ticketLink !== null);
     const model = asks.size === 0 ? base : { ...base, bySession: new Map([...base.bySession, ...asks]) };
     if (activeProjectRoot === null) return model;
     // A scoped roster lists only that project's features. A project's Cohorte root is its

@@ -273,6 +273,8 @@ function reasonText(w: JiraWriteResult, { to, key, unmapped }: OutcomeContext): 
       return 'Turned off in Settings › Jira';
     case 'notMapped':
       return unmapped ?? `${projectOf(key)} is no longer mapped — Settings › Jira`;
+    case 'ambiguous':
+      return `${projectOf(key)} is mapped from two Jira sites in this cohorte project — Settings › Jira`;
     case 'noStatus':
       return 'No status picked in Settings › Jira';
     default:

@@ -656,17 +656,21 @@ fn a_cohorte_driven_ticket_skips_every_write_with_reason_cohorte() {
         comment: Some("done".into()),
         worklog_seconds: None,
     };
-    let out = hand_back_skipped_for_cohorte(&lines, 9);
-    assert_eq!(out.len(), 2);
-    assert!(out
-        .iter()
-        .all(|r| r.outcome == WriteOutcome::Skipped && r.reason == Some(WriteReason::Cohorte)));
-    assert_eq!(out[1].kind, JiraWriteKind::HandBackComment);
-    let start = start_skipped_for_cohorte(3);
-    assert_eq!(
-        serde_json::to_value(&start).unwrap(),
-        serde_json::json!({"kind": "startTransition", "outcome": "skipped", "reason": "cohorte", "at": 3})
-    );
+    for (why, wire) in [
+        (WriteReason::Cohorte, "cohorte"),
+        (WriteReason::Ambiguous, "ambiguous"),
+    ] {
+        let out = hand_back_skipped(&lines, why, 9);
+        assert_eq!(out.len(), 2);
+        assert!(out
+            .iter()
+            .all(|r| r.outcome == WriteOutcome::Skipped && r.reason == Some(why)));
+        assert_eq!(out[1].kind, JiraWriteKind::HandBackComment);
+        assert_eq!(
+            serde_json::to_value(start_skipped(why, 3)).unwrap(),
+            json!({"kind": "startTransition", "outcome": "skipped", "reason": wire, "at": 3})
+        );
+    }
 }
 
 // ---- which account writes (jira-multi-account FR-46, FR-47) ----

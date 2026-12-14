@@ -326,6 +326,8 @@ pub enum ErrorCode {
     JiraCohorteAlreadyFiled,
     /// jira-cohorte-bridge FR-10: the root's cohorte tickets are not read yet — retry.
     JiraCohorteReading,
+    /// jira-multi-account FR-49: one Jira project key from two sites in one cohorte root.
+    JiraCohorteAmbiguous,
 }
 
 impl ErrorCode {
@@ -489,6 +491,7 @@ impl ErrorCode {
         ErrorCode::JiraCohorteIdMismatch,
         ErrorCode::JiraCohorteAlreadyFiled,
         ErrorCode::JiraCohorteReading,
+        ErrorCode::JiraCohorteAmbiguous,
     ];
 
     /// The wire spelling — identical to what `Serialize` produces (pinned by
@@ -652,6 +655,7 @@ impl ErrorCode {
             ErrorCode::JiraCohorteIdMismatch => "JIRA_COHORTE_ID_MISMATCH",
             ErrorCode::JiraCohorteAlreadyFiled => "JIRA_COHORTE_ALREADY_FILED",
             ErrorCode::JiraCohorteReading => "JIRA_COHORTE_READING",
+            ErrorCode::JiraCohorteAmbiguous => "JIRA_COHORTE_AMBIGUOUS",
         }
     }
 }

@@ -43,8 +43,11 @@
 //!    validated save into `jira.json` › `cohorte`, and one accessor per concern for JI-10/JI-11.
 //!  * `cp4`        — jira-cohorte-bridge JI-11: the CP4 watch — a requester's move in Jira read
 //!    as a proposal during `acceptance` only (FR-20), memory only, reads only.
-//!  * `bridge`     — jira-cohorte-bridge JI-9: FR-1's gate, the
-//!    "is this ticket driven by cohorte" query (FR-10) and the `ticket create` draft (FR-8).
+//!  * `roots`      — the cohorte roots the Jira projects are mapped into: whose site a key is of,
+//!    the "is this ticket driven by cohorte" query (FR-10), and the keys nobody can attribute
+//!    (jira-multi-account FR-49).
+//!  * `bridge`     — jira-cohorte-bridge JI-9: one key in one root, the `ticket create` draft (FR-8)
+//!    and the host session's checks (FR-9b).
 //!  * `commands`   — the Tauri command surface; `connection_commands` has the connections' own.
 //!
 //! Confidentiality (FR-5, FR-39): no ticket text reaches a log line, and nothing in this module
@@ -76,6 +79,7 @@ pub mod mirror;
 mod named_client;
 pub mod report;
 mod rest;
+mod roots;
 mod route;
 mod settings;
 mod settings_file;
@@ -314,6 +318,8 @@ pub enum WriteReason {
     /// jira-cohorte-bridge (JI-10): Jira's current status already maps to a later stage group —
     /// the mirror never moves a ticket backward.
     Backward,
+    /// jira-multi-account FR-49: the key is of two sites in its cohorte root.
+    Ambiguous,
 }
 
 /// contract `JiraWriteResult`.

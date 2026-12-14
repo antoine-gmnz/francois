@@ -206,6 +206,49 @@ pub fn jira_key_of(c: &Candidate, mapped: &[String]) -> Option<(String, Via)> {
     })
 }
 
+// ---------- jira-multi-account FR-49: whose Jira a root's keys are ----------
+
+/// A Jira project mapped to a Francois project of one cohorte root. The prefix in a cohorte id
+/// does not say its site: the mapping does.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RootMapping {
+    /// The Jira project key.
+    pub project: String,
+    pub site: String,
+    pub connection_id: String,
+}
+
+/// The sites `project` comes from in this root. Two or more: a key of it is **ambiguous** —
+/// nobody can say which ticket a cohorte id names, and it is not guessed.
+pub fn sites_of<'a>(mappings: &'a [RootMapping], project: &str) -> Vec<&'a str> {
+    let mut sites: Vec<&str> = mappings
+        .iter()
+        .filter(|m| m.project == project)
+        .map(|m| m.site.as_str())
+        .collect();
+    sites.sort_unstable();
+    sites.dedup();
+    sites
+}
+
+/// The mappings a cohorte ticket of the root may be linked through: the ones of no ambiguous key,
+/// one per project.
+pub fn linkable(mappings: &[RootMapping]) -> Vec<RootMapping> {
+    let mut out: Vec<RootMapping> = Vec::new();
+    for m in mappings {
+        let known = out.iter().any(|o| o.project == m.project);
+        if !known && sites_of(mappings, &m.project).len() == 1 {
+            out.push(m.clone());
+        }
+    }
+    out
+}
+
+/// `<site>/<KEY>`: how the mirror's memory and the CP4 watch name a linked ticket.
+pub fn site_key(site: &str, key: &str) -> String {
+    format!("{site}/{key}")
+}
+
 /// FR-3's answer for one Jira key: the cohorte ticket that carries it, and the others that do too.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
@@ -281,6 +324,31 @@ mod tests {
 
     fn mapped(keys: &[&str]) -> Vec<String> {
         keys.iter().map(|k| k.to_string()).collect()
+    }
+
+    /// The same vectors as `src/lib/cohorte-jira-root.test.ts`.
+    #[test]
+    fn a_root_says_the_site_and_a_key_of_two_sites_is_ambiguous() {
+        const A: &str = "acme.atlassian.net";
+        const B: &str = "client-b.atlassian.net";
+        let m = |project: &str, site: &str, id: &str| RootMapping {
+            project: project.into(),
+            site: site.into(),
+            connection_id: id.into(),
+        };
+        let root = [
+            m("WEB", A, "a"),
+            m("ORB", A, "a"),
+            m("WEB", B, "b"),
+            // Two accounts of one site: one ticket, not two.
+            m("ORB", A, "a2"),
+            m("DOC", B, "b"),
+        ];
+        assert_eq!(sites_of(&root, "WEB"), vec![A, B]);
+        assert_eq!(sites_of(&root, "ORB"), vec![A]);
+        assert!(sites_of(&root, "NEW").is_empty());
+        assert_eq!(linkable(&root), vec![root[1].clone(), root[4].clone()]);
+        assert_eq!(linkable(&root[..2]), root[..2].to_vec());
     }
 
     #[test]

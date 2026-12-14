@@ -8,10 +8,11 @@
 // waits for it to exit (cohorte-native-v4 FR-15/FR-16). Nothing here computes a reply.
 
 import type { CohorteActData, CohorteDetection, CohorteFeatureState, CohorteTicket } from '../../../contract/cohorte-native-v4';
-import type { AppError, Result, SessionMeta } from '../../../contract/common';
+import type { AppError, Result, SessionMeta, TicketRef } from '../../../contract/common';
 import type { CohorteDraftData, JiraCohorteSettings } from '../../../contract/jira-cohorte-bridge';
 import type { JiraTicketDetail } from '../../../contract/jira-tickets';
 import { findCohorteTicket, idMatchesKey, isActiveLink, isFileableKey, titleMatchesKey } from '../../lib/cohorte-jira-link';
+import type { TicketLink } from '../../lib/cohorte-jira-root';
 import type { CohorteRootState } from '../../lib/cohorteStore';
 import type { JiraSegmentState, WorkedLine } from './ticket-picker';
 
@@ -84,12 +85,13 @@ export function cohorteLine(ticket: CohorteTicket, state: CohorteFeatureState | 
 /**
  * Figma 67: a picker row whose ticket cohorte already has shows the cohorte line in place of a
  * session's status (FR-7) — in the row's one state colour. `rootOf` resolves the row's project
- * to its detected cohorte root (null: no bridge there).
+ * to its detected cohorte root (null: no bridge there); `link` says whether that root's keys are of
+ * the ticket's site (jira-multi-account FR-49).
  */
-export function cohorteRowLine(key: string, root: string | null, roots: Readonly<Record<string, CohorteRootState>>): WorkedLine | null {
-  const state = root ? roots[root] : undefined;
+export function cohorteRowLine(ticket: Pick<TicketRef, 'site' | 'key'>, root: string | null, roots: Readonly<Record<string, CohorteRootState>>, link: TicketLink | null): WorkedLine | null {
+  const state = root && link?.(root, ticket) ? roots[root] : undefined;
   if (!state) return null;
-  const found = findCohorteTicket(key, state.tickets);
+  const found = findCohorteTicket(ticket.key, state.tickets);
   if (!found) return null;
   const feature = state.features[found.ticket.id];
   const line = cohorteLine(found.ticket, feature);

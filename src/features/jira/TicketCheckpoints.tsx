@@ -13,7 +13,7 @@ import { SidePanelLabel } from '../../ui/SidePanel';
 import { StateIcon } from '../../ui/StateIcon';
 import { TicketKey } from './TicketKey';
 import { checkpointsView } from './ticket-checkpoints';
-import type { LinkedCohorte } from './useThroughCohorte';
+import { useTicketTable, type LinkedCohorte } from './useThroughCohorte';
 import './ticket-tab.css';
 
 export interface TicketCheckpointsProps {
@@ -30,7 +30,8 @@ export interface TicketCheckpointsProps {
 export default function TicketCheckpoints({ ticket, linked, summary, jiraCriteria, onRefresh, account, problem }: TicketCheckpointsProps): JSX.Element {
   const settings = useJiraStore((s) => s.cohorte);
   const cp4 = useJiraStore((s) => s.cp4[refUid(ticket)]);
-  const v = checkpointsView({ key: ticket.key, cohorte: linked, settings, cp4, jiraCriteria });
+  const table = useTicketTable(ticket);
+  const v = checkpointsView({ key: ticket.key, cohorte: linked, settings, table, cp4, jiraCriteria });
   return (
     <>
       <div className="ticket-tab__head">

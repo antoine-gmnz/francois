@@ -10,6 +10,7 @@
 // `cp4.proposal` events on `francois://jira/event`.
 import type { JiraIssueId, JiraKey, JiraSite, TicketRef } from './common';
 import type { CohorteAction, CohorteTicketStatus } from './cohorte-native-v4';
+import type { JiraConnectionId } from './jira-tickets';
 
 export type StageGroup = 'intake' | 'backlog' | 'working' | 'review' | 'acceptance' | 'done' | 'rejected';
 
@@ -19,18 +20,24 @@ export interface StageMapping {
   post?: boolean; // groups with an "also posts": working(false) review acceptance rejected(true)
 }
 
-export interface JiraCohorteSettings {
-  enabled: boolean; // FR-22, default true
+/** jira-multi-account FR-52: the stage table of one Jira account. */
+export interface JiraCohorteTable {
+  connectionId: JiraConnectionId;
   stages: StageMapping[]; // exactly one per group
+  /**
+   * The table has been saved at least once. Until then Settings preselects it from the workflow's
+   * own names (FR-12); after, never again — so a table set to "not mirrored" everywhere on purpose
+   * stays that way. The core only ever turns it on.
+   */
+  tableSaved: boolean;
+}
+
+export interface JiraCohorteSettings {
+  enabled: boolean; // FR-22, default true — the bridge switch, for every account
+  tables: JiraCohorteTable[]; // at most one per connection; none = nothing mirrored
   todoCountsAsValidated: boolean; // default true
   offerCohorteFirst: boolean; // default true
   cp4FromJira: boolean; // default true
-  /**
-   * Additive (JI-12, FRAN-39): the table has been saved at least once. Until then Settings
-   * preselects it from the workflow's own names (FR-12); after, never again — so a table set to
-   * "not mirrored" everywhere on purpose stays that way. The core only ever turns it on.
-   */
-  tableSaved: boolean; // default false
 }
 
 export interface JiraCohorteLink {
@@ -84,6 +91,7 @@ export interface Cp4State {
  * `"<KEY> <name>"` as edited; omitted ⇒ the name template's default (FR-8).
  */
 export interface CohorteDraftInput {
+  site: JiraSite;
   key: JiraKey;
   root: string;
   name?: string;
@@ -107,18 +115,19 @@ export interface CohorteHostInput {
 export type JiraCohorteErrorCode =
   | 'JIRA_COHORTE_ID_MISMATCH' // created id does not carry the key prefix (FR-9.1)
   | 'JIRA_COHORTE_ALREADY_FILED' // a linked cohorte ticket exists (FR-7), detail: { cohorteId }
-  | 'JIRA_COHORTE_READING'; // the root's cohorte tickets are not read yet, so "driven" is unknown (FR-10) — retryable
+  | 'JIRA_COHORTE_READING' // the root's cohorte tickets are not read yet, so "driven" is unknown (FR-10) — retryable
+  | 'JIRA_COHORTE_AMBIGUOUS'; // jira-multi-account FR-49, detail: { jiraProjectKey, sites: JiraSite[] }
 
 // | Channel                          | Tauri command               | Payload → data                              |
 // |----------------------------------|-----------------------------|---------------------------------------------|
 // | francois:jira:cohorteSettings    | jira_cohorte_settings       | void → JiraCohorteSettings                  |
 // | francois:jira:saveCohorteSettings| jira_save_cohorte_settings  | { settings: JiraCohorteSettings } → JiraCohorteSettings |
-// |   errors: INVALID_INPUT { field: 'stages' }, INTERNAL — writes jira.json › cohorte only       |
+// |   errors: INVALID_INPUT { field: 'tables' }, JIRA_CONNECTION_NOT_FOUND, INTERNAL — writes jira.json › cohorte only |
 // | francois:jira:cohorteDraft       | jira_cohorte_draft          | CohorteDraftInput → CohorteDraftData        |
 // |   errors: JIRA_TICKET_NOT_FOUND, JIRA_PROJECT_NOT_MAPPED, COHORTE_NOT_DETECTED,                 |
-// |           JIRA_COHORTE_ALREADY_FILED, JIRA_COHORTE_READING, INVALID_INPUT                       |
+// |           JIRA_COHORTE_ALREADY_FILED, JIRA_COHORTE_READING, JIRA_COHORTE_AMBIGUOUS, INVALID_INPUT |
 // | francois:jira:cohorteHost        | jira_cohorte_host           | CohorteHostInput → SessionMeta              |
-// |   errors: INVALID_INPUT { field }, JIRA_PROJECT_NOT_MAPPED, JIRA_COHORTE_ID_MISMATCH,           |
+// |   errors: INVALID_INPUT { field }, JIRA_PROJECT_NOT_MAPPED, JIRA_COHORTE_ID_MISMATCH, JIRA_COHORTE_AMBIGUOUS, |
 // |           every session_create error                                                           |
 // | francois:jira:cp4Proposals      | jira_cp4_proposals          | void → Cp4State[]  (memory only; FR-20)  |
 // Filing itself uses cohorte_act / cohorte_confirm_start / cohorte_confirm_input (FR-9).

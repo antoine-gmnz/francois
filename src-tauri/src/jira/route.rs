@@ -55,6 +55,20 @@ impl Routes {
         })
     }
 
+    pub fn connections(&self) -> &[SavedConnection] {
+        &self.saved
+    }
+
+    /// Every account, for the passes that go over all of them (cohorte's mirror, CP4).
+    pub fn each(&self) -> impl Iterator<Item = Route> + '_ {
+        let all = self.saved.iter().zip(&self.clients);
+        all.map(|(connection, client)| Route {
+            connection: connection.clone(),
+            client: client.clone(),
+            settings: self.settings.for_connection(&connection.id),
+        })
+    }
+
     /// [`Self::find`] for a ticket's key.
     pub fn of_ticket(&self, site: Option<&str>, key: &str) -> Option<Route> {
         self.find(site, project_of(key))

@@ -4,6 +4,7 @@ use super::*;
 use crate::ipc::ErrorCode;
 use crate::jira::client::fake::FakeClient;
 use crate::jira::client::{Comment, Issue, Status, Transition};
+use crate::jira::testutil::Tmp;
 use crate::jira::{JiraProjectMapping, JiraWriteKind, StatusCategory, WriteReason};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -28,7 +29,11 @@ fn status(name: &str) -> Status {
 }
 
 /// ORB-412 at `current`, every status of [`WORKFLOW`] but `missing` reachable.
-fn jira(current: &str, missing: &[&str]) -> FakeClient {
+fn jira(current: &str, missing: &[&str]) -> Arc<FakeClient> {
+    Arc::new(faked(current, missing))
+}
+
+fn faked(current: &str, missing: &[&str]) -> FakeClient {
     let issue = Issue {
         id: ID.into(),
         key: KEY.into(),
@@ -72,9 +77,13 @@ fn settings() -> ConnectionSettings {
     }
 }
 
+const SITE: &str = "acme.atlassian.net";
+/// ORB-412's place in the memory.
+const AT: &str = "acme.atlassian.net/ORB-412";
+
 /// FRAN-26's table, saved: every group mirrored, the CP1 plan off, the other posts on.
-fn table() -> JiraCohorteSettings {
-    let mut b = JiraCohorteSettings::default();
+fn table() -> JiraCohorteTable {
+    let mut b = JiraCohorteTable::unsaved("a");
     for m in &mut b.stages {
         m.status = match m.group {
             StageGroup::Intake => None,
@@ -92,6 +101,8 @@ fn table() -> JiraCohorteSettings {
 
 fn linked(status: &str) -> Linked {
     Linked {
+        site: SITE.into(),
+        connection_id: "a".into(),
         key: KEY.into(),
         cohorte_id: "orb-412-oauth-state-retry".into(),
         stage: status.into(),
@@ -105,7 +116,7 @@ fn linked(status: &str) -> Linked {
 
 fn memo(group: StageGroup, status: Option<&str>) -> Memory {
     Memory::from([(
-        KEY.to_string(),
+        AT.to_string(),
         Memo {
             last_mirrored_status: status.map(str::to_string),
             ..Memo::seen(group)
@@ -113,8 +124,46 @@ fn memo(group: StageGroup, status: Option<&str>) -> Memory {
     )])
 }
 
-fn pass(client: &FakeClient, b: &JiraCohorteSettings, l: &Linked, m: &mut Memory) -> Vec<Outcome> {
-    reconcile(client, &settings(), b, std::slice::from_ref(l), m, 1).0
+/// The fake between two passes: nothing else holds it then.
+fn edit(c: &mut Arc<FakeClient>) -> &mut FakeClient {
+    Arc::get_mut(c).expect("no pass is running")
+}
+
+/// One account's part of a pass, over the fake.
+fn line(
+    client: &Arc<FakeClient>,
+    s: ConnectionSettings,
+    t: &JiraCohorteTable,
+    l: &[Linked],
+) -> Line {
+    Line {
+        connection_id: "a".into(),
+        client: Arc::new(client.clone()),
+        settings: s,
+        table: t.clone(),
+        links: l.to_vec(),
+    }
+}
+
+fn run_one(line: Line, m: &mut Memory) -> Pass {
+    run(&[line], m, &mut Resting::new(), 1)
+}
+
+fn pass(
+    client: &Arc<FakeClient>,
+    b: &JiraCohorteTable,
+    l: &Linked,
+    m: &mut Memory,
+) -> Vec<Outcome> {
+    run_one(line(client, settings(), b, std::slice::from_ref(l)), m).outcomes
+}
+
+fn mapped(project: &str) -> RootMapping {
+    RootMapping {
+        project: project.into(),
+        site: SITE.into(),
+        connection_id: "a".into(),
+    }
 }
 
 fn writes_called(client: &FakeClient) -> Vec<String> {
@@ -131,10 +180,13 @@ fn writes_called(client: &FakeClient) -> Vec<String> {
 fn first_sight_records_the_group_without_any_jira_call() {
     let j = jira("To Do", &[]);
     let mut m = Memory::new();
-    let (out, changed) = reconcile(&j, &settings(), &table(), &[linked("building")], &mut m, 1);
-    assert!(out.is_empty() && changed);
+    let out = run_one(
+        line(&j, settings(), &table(), &[linked("building")]),
+        &mut m,
+    );
+    assert!(out.outcomes.is_empty() && out.changed && !out.pending);
     assert!(j.calls().is_empty(), "{:?}", j.calls());
-    assert_eq!(m[KEY], Memo::seen(StageGroup::Working));
+    assert_eq!(m[AT], Memo::seen(StageGroup::Working));
 }
 
 // ---------- FR-13: many stages, one status = one write ----------
@@ -150,7 +202,7 @@ fn several_stages_of_one_group_write_once_and_autopilot_rounds_write_nothing() {
     assert_eq!(out[0].writes[0].outcome, WriteOutcome::Done);
     assert_eq!(out[0].ticket_id.as_deref(), Some(ID));
     assert_eq!(writes_called(&j), vec!["transition 10042 to-In Progress"]);
-    assert_eq!(m[KEY].last_mirrored_status.as_deref(), Some("In Progress"));
+    assert_eq!(m[AT].last_mirrored_status.as_deref(), Some("In Progress"));
     // framing → building → checkpoint → building (four autopilot rounds): same group, no call
     let before = j.calls().len();
     for s in ["building", "checkpoint", "building", "building"] {
@@ -172,7 +224,7 @@ fn two_groups_mapped_to_one_status_do_not_write_again() {
     let mut m = memo(StageGroup::Review, Some("In Review"));
     assert!(pass(&j, &b, &linked("acceptance"), &mut m).is_empty());
     assert!(j.calls().is_empty());
-    assert_eq!(m[KEY].last_group, StageGroup::Acceptance);
+    assert_eq!(m[AT].last_group, StageGroup::Acceptance);
 }
 
 // ---------- FR-14: skips, never guessed ----------
@@ -185,9 +237,9 @@ fn a_status_absent_from_the_workflow_is_skipped_and_the_group_moves_on() {
     assert_eq!(out[0].writes[0].reason, Some(WriteReason::NotInWorkflow));
     assert!(writes_called(&j).is_empty());
     assert!(!out[0].pending);
-    assert_eq!(m[KEY].last_group, StageGroup::Review);
+    assert_eq!(m[AT].last_group, StageGroup::Review);
     // nothing reached: the mirrored status stays what it was
-    assert_eq!(m[KEY].last_mirrored_status.as_deref(), Some("In Progress"));
+    assert_eq!(m[AT].last_mirrored_status.as_deref(), Some("In Progress"));
 }
 
 #[test]
@@ -197,7 +249,7 @@ fn a_ticket_already_in_the_status_is_not_moved() {
     let out = pass(&j, &table(), &linked("framing"), &mut m);
     assert_eq!(out[0].writes[0].reason, Some(WriteReason::Already));
     assert!(writes_called(&j).is_empty());
-    assert_eq!(m[KEY].last_mirrored_status.as_deref(), Some("In Progress"));
+    assert_eq!(m[AT].last_mirrored_status.as_deref(), Some("In Progress"));
 }
 
 #[test]
@@ -214,7 +266,7 @@ fn a_group_not_mirrored_moves_on_without_any_call() {
     l.pr = Some("https://github.com/o/r/pull/9".into());
     assert!(pass(&j, &b, &l, &mut m).is_empty());
     assert!(j.calls().is_empty());
-    assert_eq!(m[KEY].last_group, StageGroup::Review);
+    assert_eq!(m[AT].last_group, StageGroup::Review);
 }
 
 // ---------- FR-17: don't fight ----------
@@ -244,7 +296,7 @@ fn a_manual_move_is_left_alone_until_the_next_group_change() {
 fn a_ticket_moved_to_another_project_is_never_written() {
     for moved_to in ["DOC", "FRAN"] {
         let mut j = jira("In Progress", &[]);
-        j.issues.get_mut(KEY).unwrap().project_key = moved_to.into();
+        edit(&mut j).issues.get_mut(KEY).unwrap().project_key = moved_to.into();
         let mut s = settings();
         s.mappings.push(JiraProjectMapping {
             jira_project_key: "FRAN".into(),
@@ -254,11 +306,11 @@ fn a_ticket_moved_to_another_project_is_never_written() {
         let mut l = linked("pr");
         l.pr = Some("https://x/pr/1".into());
         let mut m = memo(StageGroup::Working, Some("In Progress"));
-        let out = reconcile(&j, &s, &table(), std::slice::from_ref(&l), &mut m, 1).0;
+        let out = run_one(line(&j, s, &table(), &[l]), &mut m).outcomes;
         assert!(writes_called(&j).is_empty(), "{moved_to}");
         assert_eq!(out[0].writes[0].reason, Some(WriteReason::NotMapped));
         assert!(!out[0].pending);
-        assert_eq!(m[KEY].last_group, StageGroup::Review, "the group moves on");
+        assert_eq!(m[AT].last_group, StageGroup::Review, "the group moves on");
     }
 }
 
@@ -270,7 +322,7 @@ fn a_ticket_moved_ahead_by_hand_is_never_moved_back() {
     let out = pass(&j, &table(), &linked("pr"), &mut m);
     assert_eq!(out[0].writes[0].reason, Some(WriteReason::Backward));
     assert!(writes_called(&j).is_empty());
-    assert_eq!(m[KEY].last_group, StageGroup::Review);
+    assert_eq!(m[AT].last_group, StageGroup::Review);
 }
 
 // ---------- FR-16: start-up reconciliation, forward only ----------
@@ -294,46 +346,72 @@ fn startup_reconciliation_never_moves_a_ticket_backward() {
     let out = pass(&j, &table(), &linked("building"), &mut m);
     assert_eq!(out[0].writes[0].reason, Some(WriteReason::Backward));
     assert!(writes_called(&j).is_empty());
-    assert_eq!(m[KEY].last_group, StageGroup::Working);
+    assert_eq!(m[AT].last_group, StageGroup::Working);
 }
 
 #[test]
 fn the_memory_round_trips_and_a_bad_file_is_an_empty_memory() {
-    let dir = std::env::temp_dir().join(format!("jira-bridge-{}", uuid::Uuid::new_v4()));
-    assert!(load_memory(&dir).is_empty());
+    let dir = Tmp::new();
+    let dir = dir.path();
+    assert!(load_memory(dir, None).is_empty());
     let m = memo(StageGroup::Review, Some("In Review"));
-    save_memory(&dir, &m).unwrap();
-    assert_eq!(load_memory(&dir), m);
+    save_memory(dir, &m).unwrap();
+    assert_eq!(load_memory(dir, None), m);
+    assert_eq!(load_memory(dir, Some("other.atlassian.net")), m);
     let raw: Value =
         serde_json::from_slice(&std::fs::read(dir.join(MEMORY_FILE)).unwrap()).unwrap();
     assert_eq!(
         raw,
-        json!({"tickets": {"ORB-412": {"lastGroup": "review", "lastMirroredStatus": "In Review"}}})
+        json!({"tickets": {"acme.atlassian.net/ORB-412": {"lastGroup": "review", "lastMirroredStatus": "In Review"}}})
     );
-    save_memory(&dir, &Memory::new()).unwrap();
-    assert!(load_memory(&dir).is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
+    save_memory(dir, &Memory::new()).unwrap();
+    assert!(load_memory(dir, None).is_empty());
 }
 
-// ---------- switches, links ----------
-
+/// jira-multi-account FR-50: the memory of an older version keeps what it knows, under its site.
 #[test]
-fn the_mirror_switched_off_makes_no_call_and_keeps_the_memory() {
-    let j = jira("To Do", &[]);
-    let mut off = table();
-    off.enabled = false;
-    let mut m = memo(StageGroup::Backlog, Some("To Do"));
-    let before = m.clone();
-    let (out, changed) = reconcile(&j, &settings(), &off, &[linked("pr")], &mut m, 1);
-    assert!(out.is_empty() && !changed && m == before);
-    let jira_off = ConnectionSettings {
-        enabled: false,
-        ..settings()
+fn memory_migration_writes_nothing() {
+    let dir = Tmp::new();
+    let review = Memo {
+        last_mirrored_status: Some("In Review".into()),
+        issue_id: Some(ID.into()),
+        ..Memo::seen(StageGroup::Review)
     };
-    let (out, _) = reconcile(&j, &jira_off, &table(), &[linked("pr")], &mut m, 1);
-    assert!(out.is_empty());
-    assert!(j.calls().is_empty());
+    let mut older = Memory::from([
+        (KEY.to_string(), review.clone()),
+        // This build had written it before the older one ran again: the later word wins.
+        (AT.to_string(), Memo::seen(StageGroup::Working)),
+        (
+            "client-b.atlassian.net/ORB-412".into(),
+            Memo::seen(StageGroup::Backlog),
+        ),
+    ]);
+    save_memory(dir.path(), &older).unwrap();
+
+    // Nobody to say whose it is: kept, and the ticket is first seen — which never writes.
+    assert_eq!(load_memory(dir.path(), None), older);
+
+    let mut m = load_memory(dir.path(), Some(SITE));
+    older.remove(KEY);
+    older.insert(AT.into(), review);
+    assert_eq!(m, older);
+    // The stage has not changed: nothing is read or written in Jira, not even after a restart.
+    let j = jira("In Review", &[]);
+    for _ in 0..2 {
+        assert!(pass(&j, &table(), &linked("pr"), &mut m).is_empty());
+    }
+    // And "many stages, one status" still knows what was mirrored.
+    let mut same_status = table();
+    for r in &mut same_status.stages {
+        if r.group == StageGroup::Acceptance {
+            r.status = Some("in review".into());
+        }
+    }
+    assert!(pass(&j, &same_status, &linked("acceptance"), &mut m).is_empty());
+    assert!(j.calls().is_empty(), "{:?}", j.calls());
 }
+
+// ---------- links ----------
 
 fn ticket(id: &str, title: &str, status: &str) -> crate::cohorte::Ticket {
     crate::cohorte::parse_ticket(&json!({"id": id, "title": title, "status": status,
@@ -373,12 +451,12 @@ fn an_unlinked_cohorte_ticket_triggers_no_jira_call() {
         vec![],
     );
     // a title without the key, and a project that is not mapped: neither is linked
-    assert!(linked_tickets(&v, &["ORB".into()]).is_empty());
+    assert!(linked_tickets(&v, &[mapped("ORB")]).is_empty());
     assert!(linked_tickets(&v, &[]).is_empty());
     let j = jira("To Do", &[]);
     let mut m = Memory::new();
-    let (out, changed) = reconcile(&j, &settings(), &table(), &[], &mut m, 1);
-    assert!(out.is_empty() && !changed && j.calls().is_empty());
+    let out = run_one(line(&j, settings(), &table(), &[]), &mut m);
+    assert!(out.outcomes.is_empty() && !out.changed && j.calls().is_empty());
 }
 
 #[test]
@@ -399,7 +477,7 @@ fn linked_tickets_carry_their_group_and_the_post_sources() {
                     "by": "human", "rationale": "typed at a terminal: duplicate of ORB-9"}]}),
         ],
     );
-    let got = linked_tickets(&v, &["ORB".into()]);
+    let got = linked_tickets(&v, &[mapped("ORB")]);
     assert_eq!(got.len(), 2);
     let a = got.iter().find(|l| l.key == "ORB-412").unwrap();
     assert_eq!(a.group, StageGroup::Rejected);
@@ -435,7 +513,7 @@ fn review_posts_the_pr_link_once_even_from_two_machines() {
         "cohorte · pr\n\nPull request: https://github.com/o/r/pull/9"
     );
     // the other machine already posted it
-    j.comments.insert(
+    edit(&mut j).comments.insert(
         ID.into(),
         vec![Comment {
             id: "1".into(),
@@ -488,7 +566,7 @@ fn a_comment_without_a_source_or_switched_off_is_not_posted() {
 #[test]
 fn jira_unreachable_keeps_the_change_queued_and_replays_it_once_back() {
     let mut j = jira("In Progress", &[]);
-    j.issue_error = Some(AppError::new(ErrorCode::JiraUnreachable, "offline"));
+    edit(&mut j).issue_error = Some(AppError::new(ErrorCode::JiraUnreachable, "offline"));
     let b = table();
     let mut l = linked("pr");
     l.pr = Some("https://x/pr/1".into());
@@ -496,9 +574,9 @@ fn jira_unreachable_keeps_the_change_queued_and_replays_it_once_back() {
     let out = pass(&j, &b, &l, &mut m);
     assert!(out[0].pending);
     assert_eq!(out[0].writes[0].outcome, WriteOutcome::Failed);
-    assert_eq!(m[KEY].last_group, StageGroup::Working, "not advanced");
+    assert_eq!(m[AT].last_group, StageGroup::Working, "not advanced");
     // back online: the same change, once
-    j.issue_error = None;
+    edit(&mut j).issue_error = None;
     let out = pass(&j, &b, &l, &mut m);
     assert!(!out[0].pending);
     assert_eq!(
@@ -511,18 +589,18 @@ fn jira_unreachable_keeps_the_change_queued_and_replays_it_once_back() {
 #[test]
 fn a_failed_comment_is_retried_without_moving_the_ticket_twice() {
     let mut j = jira("In Progress", &[]);
-    j.comment_error = Some(AppError::new(ErrorCode::JiraUnreachable, "offline"));
+    edit(&mut j).comment_error = Some(AppError::new(ErrorCode::JiraUnreachable, "offline"));
     let mut l = linked("pr");
     l.pr = Some("https://x/pr/1".into());
     let mut m = memo(StageGroup::Working, Some("In Progress"));
     let out = pass(&j, &table(), &l, &mut m);
     assert!(out[0].pending);
     // the transition went through and is remembered; only the comment is owed
-    assert_eq!(m[KEY].last_group, StageGroup::Review);
-    assert_eq!(m[KEY].last_mirrored_status.as_deref(), Some("In Review"));
-    assert!(m[KEY].comment_owed);
-    j.issues.get_mut(KEY).unwrap().status = status("In Review");
-    j.comment_error = None;
+    assert_eq!(m[AT].last_group, StageGroup::Review);
+    assert_eq!(m[AT].last_mirrored_status.as_deref(), Some("In Review"));
+    assert!(m[AT].comment_owed);
+    edit(&mut j).issues.get_mut(KEY).unwrap().status = status("In Review");
+    edit(&mut j).comment_error = None;
     let out = pass(&j, &table(), &l, &mut m);
     assert_eq!(out[0].writes.len(), 1);
     assert_eq!(out[0].writes[0].kind, JiraWriteKind::MirrorComment);
@@ -543,14 +621,14 @@ fn a_failed_comment_is_retried_without_moving_the_ticket_twice() {
 #[test]
 fn a_comment_retry_never_undoes_a_manual_move() {
     let mut j = jira("In Progress", &[]);
-    j.comment_error = Some(AppError::new(ErrorCode::JiraUnreachable, "offline"));
+    edit(&mut j).comment_error = Some(AppError::new(ErrorCode::JiraUnreachable, "offline"));
     let mut l = linked("pr");
     l.pr = Some("https://x/pr/1".into());
     let mut m = memo(StageGroup::Working, Some("In Progress"));
     assert!(pass(&j, &table(), &l, &mut m)[0].pending);
     // someone moves it to Blocked; Jira is back
-    j.issues.get_mut(KEY).unwrap().status = status("Blocked");
-    j.comment_error = None;
+    edit(&mut j).issues.get_mut(KEY).unwrap().status = status("Blocked");
+    edit(&mut j).comment_error = None;
     let out = pass(&j, &table(), &l, &mut m);
     assert_eq!(out[0].writes.len(), 1);
     assert_eq!(out[0].writes[0].kind, JiraWriteKind::MirrorComment);
@@ -632,7 +710,7 @@ fn the_mirror_event_is_tagged_mirror() {
 
 /// ORB-412 (id 10042) at `current`, offering `offered` (transition ids `to-<name>`).
 fn writes_fake(current: &str, offered: &[&str]) -> FakeClient {
-    let mut f = jira(current, &WORKFLOW);
+    let mut f = faked(current, &WORKFLOW);
     f.transitions = Some(HashMap::from([(
         ID.to_string(),
         offered
@@ -756,9 +834,9 @@ fn a_ticket_keeps_its_acceptance_note_summary_off_the_wire() {
 #[test]
 fn a_deleted_ticket_is_recorded_failed_once_and_not_replayed() {
     let mut j = jira("In Progress", &[]);
-    j.issue_error = Some(AppError::new(ErrorCode::JiraTicketNotFound, "gone"));
+    edit(&mut j).issue_error = Some(AppError::new(ErrorCode::JiraTicketNotFound, "gone"));
     let mut m = memo(StageGroup::Working, Some("In Progress"));
-    m.get_mut(KEY).unwrap().issue_id = Some(ID.into());
+    m.get_mut(AT).unwrap().issue_id = Some(ID.into());
     let out = pass(&j, &table(), &linked("pr"), &mut m);
     assert!(!out[0].pending);
     assert_eq!(out[0].writes[0].outcome, WriteOutcome::Failed);
@@ -767,7 +845,7 @@ fn a_deleted_ticket_is_recorded_failed_once_and_not_replayed() {
         Some(ID),
         "the remembered id carries the failure"
     );
-    assert_eq!(m[KEY].last_group, StageGroup::Review, "the mirror moves on");
+    assert_eq!(m[AT].last_group, StageGroup::Review, "the mirror moves on");
     let n = j.calls().len();
     assert!(pass(&j, &table(), &linked("pr"), &mut m).is_empty());
     assert_eq!(j.calls().len(), n);
@@ -776,7 +854,7 @@ fn a_deleted_ticket_is_recorded_failed_once_and_not_replayed() {
 #[test]
 fn a_refused_transition_is_recorded_failed_and_not_replayed() {
     let mut j = jira("In Progress", &[]);
-    j.transition_error = Some(AppError::new(
+    edit(&mut j).transition_error = Some(AppError::new(
         ErrorCode::JiraWriteFailed,
         "a field is required",
     ));
@@ -784,21 +862,21 @@ fn a_refused_transition_is_recorded_failed_and_not_replayed() {
     let out = pass(&j, &table(), &linked("pr"), &mut m);
     assert_eq!(out[0].writes[0].outcome, WriteOutcome::Failed);
     assert!(!out[0].pending);
-    assert_eq!(m[KEY].last_group, StageGroup::Review);
-    assert_eq!(m[KEY].last_mirrored_status.as_deref(), Some("In Progress"));
-    assert_eq!(m[KEY].issue_id.as_deref(), Some(ID));
+    assert_eq!(m[AT].last_group, StageGroup::Review);
+    assert_eq!(m[AT].last_mirrored_status.as_deref(), Some("In Progress"));
+    assert_eq!(m[AT].issue_id.as_deref(), Some(ID));
 }
 
 #[test]
 fn an_unreachable_jira_still_reports_on_a_known_issue_id() {
     let mut j = jira("In Progress", &[]);
-    j.issue_error = Some(AppError::new(ErrorCode::JiraNotConnected, "signed out"));
+    edit(&mut j).issue_error = Some(AppError::new(ErrorCode::JiraNotConnected, "signed out"));
     let mut m = memo(StageGroup::Working, Some("In Progress"));
-    m.get_mut(KEY).unwrap().issue_id = Some(ID.into());
+    m.get_mut(AT).unwrap().issue_id = Some(ID.into());
     let out = pass(&j, &table(), &linked("pr"), &mut m);
     assert!(out[0].pending);
     assert_eq!(out[0].ticket_id.as_deref(), Some(ID));
-    assert_eq!(m[KEY].last_group, StageGroup::Working);
+    assert_eq!(m[AT].last_group, StageGroup::Working);
 }
 
 // ---------- an owed comment: the source appears after the group was entered ----------
@@ -816,7 +894,7 @@ fn the_cp1_plan_written_after_take_is_posted_once_when_it_appears() {
     // take → framing: no plan yet — the transition, and the comment owed
     let out = pass(&j, &b, &linked("framing"), &mut m);
     assert_eq!(out[0].writes.len(), 1);
-    assert!(m[KEY].comment_owed);
+    assert!(m[AT].comment_owed);
     // a round with still no plan: silent
     let n = j.calls().len();
     assert!(pass(&j, &b, &linked("framing"), &mut m).is_empty());
@@ -828,7 +906,7 @@ fn the_cp1_plan_written_after_take_is_posted_once_when_it_appears() {
     assert_eq!(out[0].writes.len(), 1);
     assert_eq!(out[0].writes[0].kind, JiraWriteKind::MirrorComment);
     assert_eq!(out[0].writes[0].outcome, WriteOutcome::Done);
-    assert!(!m[KEY].comment_owed);
+    assert!(!m[AT].comment_owed);
     assert!(pass(&j, &b, &l, &mut m).is_empty());
     assert_eq!(
         writes_called(&j),
@@ -845,7 +923,7 @@ fn a_pr_link_one_poll_late_is_still_posted() {
     let j = jira("In Progress", &[]);
     let mut m = memo(StageGroup::Working, Some("In Progress"));
     pass(&j, &table(), &linked("pr"), &mut m);
-    assert!(m[KEY].comment_owed);
+    assert!(m[AT].comment_owed);
     let mut l = linked("pr");
     l.pr = Some("https://github.com/o/r/pull/9".into());
     pass(&j, &table(), &l, &mut m);
@@ -860,3 +938,6 @@ fn a_memo_without_the_new_fields_still_reads() {
     let m: Memo = serde_json::from_value(json!({"lastGroup": "working"})).unwrap();
     assert_eq!(m, Memo::seen(StageGroup::Working));
 }
+
+#[path = "mirror_accounts_tests.rs"]
+mod accounts;
