@@ -5,7 +5,7 @@
 use super::actions::{self, Action, Decision};
 use super::documents;
 use super::ticket_run::{self, TicketRun};
-use super::{cli, confirm, detect, emit, poller, run_log};
+use super::{cli, confirm, detect, emit, poller, run_log, run_poll};
 use super::{
     CohorteState, ControlReply, DetectState, Detection, Event, FeatureState, Health, Metrics,
     Ticket,
@@ -548,7 +548,7 @@ fn control_run(
         return Err(ticket_run::refusal(out.exit, &out.stdout, &out.stderr));
     }
     let doc = ticket_run::parse_doc(&out.stdout)?;
-    poller::fold_run(app, root, doc.run.clone());
+    run_poll::fold_run(app, root, doc.run.clone());
     poller::wake(app, Some(root));
     Ok(ActData {
         run: Some(doc.run),
