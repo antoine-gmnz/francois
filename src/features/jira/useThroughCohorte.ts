@@ -129,7 +129,7 @@ export interface ThroughCohorte {
   linked: LinkedCohorte | null;
   mode: WorkMode;
   setMode: (m: WorkMode) => void;
-  /** Cohorte keeps this project's tickets in Jira itself: pull, do not file. Why, in one line. */
+  /** Cohorte keeps this project's tickets in Jira itself and is too old to link one: why it cannot be filed, in one line. */
   pull: string | null;
   /** Through cohorte is chosen and the ticket is not linked yet: ⌘⏎ files it. */
   filing: boolean;
@@ -156,7 +156,7 @@ export function useThroughCohorte(segment: JiraSegmentState, ticket: JiraTicketD
   const [step, setStep] = useState<FilingStep | null>(null);
   const [result, setResult] = useState<Extract<FilingResult, { ok: false }> | null>(null);
   const provider = useCohorteStore((s) => (offer ? s.roots[offer.root]?.provider : null));
-  const pull = offer && key ? pullInstead(provider, key) : null;
+  const pull = offer && key ? pullInstead(provider, offer.version, key) : null;
   // What can be filed: an already linked ticket still shows its line when nothing can.
   const fileable = pull ? null : offer;
   const offered = fileable !== null;

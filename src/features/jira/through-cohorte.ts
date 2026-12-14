@@ -135,6 +135,7 @@ export function previewRows(draft: CohorteDraftData, detail: Pick<JiraTicketDeta
       ? { field: 'requester', value: `${a.requester} ← reporter` }
       : { field: 'requester', value: 'none — the ticket has no reporter', muted: true },
   ];
+  if (a.key) rows.push({ field: 'key', value: `${a.key} — linked to this issue, no second one is created` });
   if (a.priority) rows.push({ field: 'priority', value: `${a.priority} ← Jira ${detail.priority ?? ''}`.trimEnd() });
   rows.push({ field: 'value · out of scope', value: 'left empty — the lead asks you at CP1', muted: true });
   rows.push(
@@ -152,13 +153,20 @@ export function filingBlocker(draft: CohorteDraftData): string | null {
   return missing && `${missing} Add it in Jira, then pick the ticket again — or work it in a session.`;
 }
 
+/** `ticket create --key` came with Cohorte 1.1.0. */
+const takesKey = (version: string | null): boolean => {
+  const [major, minor] = (version ?? '').split('.').map(Number);
+  return major > 1 || (major === 1 && minor >= 1);
+};
+
 /**
- * A project whose tickets Cohorte itself keeps in Jira (`tickets.provider: jira`): it sends every
- * ticket it creates to Jira, so filing one that is already there would make a second issue.
+ * A project whose tickets Cohorte itself keeps in Jira (`tickets.provider: jira`) sends every ticket
+ * it creates to Jira. Before 1.1.0 it cannot be told that this one is there already: filing it would
+ * make a second issue. The core then checks that the key is of the project Cohorte writes to.
  */
-export function pullInstead(provider: string | null | undefined, key: string): string | null {
-  if (provider !== 'jira') return null;
-  return `Cohorte keeps this project's tickets in Jira itself. Run "cohorte ticket pull" in the project to bring ${key} in, then take it from the Cohorte tickets.`;
+export function pullInstead(provider: string | null | undefined, version: string | null, key: string): string | null {
+  if (provider !== 'jira' || takesKey(version)) return null;
+  return `Cohorte keeps this project's tickets in Jira itself. To file ${key} from here, update it: npm i -g @plica/cohorte@latest.`;
 }
 
 export function filingFooter(title: string): string {

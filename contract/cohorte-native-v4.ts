@@ -319,6 +319,7 @@ export type CohorteAction =
       criteria?: string[];
       parent?: string;           // an epic's id
       dependsOn?: string[];      // ticket ids
+      key?: string;              // cohorte ≥ 1.1.0: the issue it already is on the team's tracker — linked, not created there
       // jira-cohorte-bridge FR-8: cohorte takes both as flags (pinned by
       // src-tauri/src/cohorte/fixtures/v1.0.1/ticket-create-jira.json).
       requester?: string;

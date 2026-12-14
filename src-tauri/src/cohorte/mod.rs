@@ -11,6 +11,7 @@
 //!    pending control, control reply, error document).
 //!  * `actions`   — `CohorteAction` → argv (FR-11, FR-12).
 //!  * `ticket_run` — `cohorte run`: an epic's tickets, read and started (cohorte-run).
+//!  * `tracker`   — the Jira project Cohorte mirrors tickets to (cohorte-run FR-5).
 //!  * `confirm`   — the confirmation PTY and its single write path (FR-14…16).
 //!  * `commands`  — the Tauri command surface (contract/cohorte-native-v4.ts).
 //!
@@ -38,12 +39,15 @@ mod run_poll;
 mod schema;
 mod spec_path;
 mod ticket_run;
+mod tracker;
+pub use tracker::{jira_tracker, JiraTracker};
 mod watch;
 
 pub use actions::{
     argv as action_argv, check_ticket as check_ticket_id, Action, CRITERIA_MAX, NOTE_MAX_BYTES,
 };
 pub use commands::*;
+pub(crate) use detect::parse_version;
 
 use serde::Serialize;
 use std::collections::HashMap;

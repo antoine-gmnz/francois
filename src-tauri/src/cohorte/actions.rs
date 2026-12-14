@@ -61,6 +61,9 @@ pub enum Action {
         parent: Option<String>,
         #[serde(default, rename = "dependsOn")]
         depends_on: Option<Vec<String>>,
+        /// cohorte-run FR-5 (cohorte ≥ 1.1.0): the issue it already is on the team's tracker.
+        #[serde(default)]
+        key: Option<String>,
     },
     /// cohorte-run FR-6: `run <epic|id…> --parallel N`. Started by `ticket_run::launch`: the verb has
     /// no `--detach`.
@@ -279,6 +282,7 @@ pub fn argv(action: &Action) -> Result<Vec<String>, AppError> {
             priority,
             parent,
             depends_on,
+            key,
         } => {
             let mut v = vec![
                 s("ticket"),
@@ -323,6 +327,9 @@ pub fn argv(action: &Action) -> Result<Vec<String>, AppError> {
             }
             for d in depends_on.iter().flatten() {
                 v.extend([s("--depends-on"), s(check_ticket(d)?)]);
+            }
+            if let Some(k) = key {
+                v.extend([s("--key"), s(check_ticket(k)?)]);
             }
             v
         }
@@ -689,17 +696,19 @@ mod tests {
     #[test]
     fn a_ticket_is_created_in_its_epic_after_what_it_depends_on() {
         let v = serde_json::json!({"verb":"ticket-create","title":"Send","type":"tech",
-            "parent":"billing","dependsOn":["invoice-model","emails"]});
+            "parent":"billing","dependsOn":["invoice-model","emails"],"key":"ORB-412"});
         let got = argv(&serde_json::from_value::<Action>(v).unwrap()).unwrap();
         assert_eq!(
-            got[got.len() - 6..],
+            got[got.len() - 8..],
             [
                 "--parent",
                 "billing",
                 "--depends-on",
                 "invoice-model",
                 "--depends-on",
-                "emails"
+                "emails",
+                "--key",
+                "ORB-412"
             ]
         );
         let bad = serde_json::json!({"verb":"ticket-create","title":"x","parent":"--json"});

@@ -93,10 +93,11 @@ describe('cohorteRowLine (Figma 67)', () => {
 });
 
 describe('pullInstead (cohorte-run)', () => {
-  it('a project Cohorte keeps in Jira is pulled, not filed into', () => {
-    expect(pullInstead('jira', 'ORB-412')).toMatch(/cohorte ticket pull.*ORB-412/);
-    expect(pullInstead('markdown', 'ORB-412')).toBeNull();
-    expect(pullInstead(null, 'ORB-412')).toBeNull();
+  it('a project Cohorte keeps in Jira is filed into from 1.1.0 only', () => {
+    for (const old of ['1.0.1', '1.0.9', null, 'unknown']) expect(pullInstead('jira', old, 'ORB-412')).toMatch(/ORB-412.*@plica\/cohorte@latest/);
+    for (const ok of ['1.1.0', '1.12.3']) expect(pullInstead('jira', ok, 'ORB-412')).toBeNull();
+    expect(pullInstead('markdown', '1.0.1', 'ORB-412')).toBeNull();
+    expect(pullInstead(null, null, 'ORB-412')).toBeNull();
   });
 });
 

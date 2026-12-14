@@ -48,7 +48,10 @@ chain an epic's Cohorte tickets from that orchestrator, has to be reframed and i
   nothing watches the PR any more. *I merged it on GitHub* relays `autopilot <id>`: Cohorte reads the PR and closes.
 - **FR-4** A ticket carries `type: epic`, `parent`, `dependsOn` and `key`. An epic is run, never taken.
 - **FR-5** A ticket's `key`, when it is a Jira key, links it to its issue alone (`jira-cohorte-bridge` FR-5). Where
-  `provider` is `jira`, Cohorte is the one writer of Jira: Francois mirrors nothing and files nothing there.
+  `provider` is `jira`, Cohorte is the one writer of Jira: Francois mirrors nothing there. *Through cohorte* passes
+  `--key` (cohorte ≥ 1.1.0; before, it is refused and says to update), after checking in `.claude/profile.json` that
+  the key is of the project, and of the site when one is set, that Cohorte writes to. Cohorte checks neither. Creating
+  a ticket without a key there runs a Claude session: it gets 330 s, outside the root's spawn lock.
 - **FR-6** `run <epic|ids…> --parallel N` (1 to 8, default 2) has no `--detach`: the core leaves it in its own process
   group, its output in a temporary file, so that it outlives the window. The action resolves once it has started or
   refused, with Cohorte's message. Exit 2 is a run that rests on the developer.
@@ -66,7 +69,7 @@ chain an epic's Cohorte tickets from that orchestrator, has to be reframed and i
 ## 5. API contract
 
 `contract/cohorte-native-v4.ts`, edited in place: `CohorteTicketRun`, `CohorteTicketRunRow`, `CohorteTicketRunWait`;
-`CohorteTicket.dependsOn`, `.key` and type `epic`; waiting code `lost`; actions `run` and `run-control`;
+`CohorteTicket.dependsOn`, `.key` and type `epic`; waiting code `lost`; actions `run` and `run-control`; `key` on `ticket-create`;
 `CohorteActData.run` and `.applied`; `CohorteTicketsData.runs` and `.provider`; `provider` on `snapshot`; the event
 `runs.changed`. No new command.
 

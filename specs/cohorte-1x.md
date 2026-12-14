@@ -61,7 +61,7 @@ real 1.0.1 CLI printed (§5). Where they disagree, the schemas win.
   a ticket last seen in `acceptance` reads as `review`, so that its move to `done` is still written once.
 - **FR-12** A project whose `tickets.provider` is `jira` cannot be filed into from Jira: Cohorte pushes every ticket
   it creates and cannot be told that this one exists, so Jira would get it twice. The error says to run
-  `cohorte ticket pull`. To be lifted when a released CLI takes the key of an existing issue.
+  `cohorte ticket pull`. Lifted for cohorte ≥ 1.1.0 by `cohorte-run` FR-5.
 
 ## 5. API contract
 

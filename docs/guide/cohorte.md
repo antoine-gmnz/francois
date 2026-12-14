@@ -152,8 +152,9 @@ stage, on your account. The run goes on if you close Francois.
 - A ticket must have passed CP0 before a run can start it.
 
 If the project keeps its tickets in Jira through Cohorte (`tickets.provider: jira`), Cohorte is the
-one that writes to Jira. Bring tickets in with `cohorte ticket pull`; *Through cohorte* is not offered
-for them, since it would create them a second time.
+one that writes to Jira. *Through cohorte* then needs Cohorte 1.1 or later: the new ticket is linked to
+its issue, and nothing is created twice. The issue must belong to the Jira project (and the site, when
+one is set) named in the project's profile.
 
 ## The old plugin
 

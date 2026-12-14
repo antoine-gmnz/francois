@@ -327,6 +327,7 @@ fn live_flow_relays_confirmations_and_waiting_states() {
             priority: None,
             parent: None,
             depends_on: None,
+            key: None,
         },
     );
     assert!(ok.is_ok());
@@ -501,6 +502,7 @@ fn live_driven_elsewhere() {
             priority: None,
             parent: None,
             depends_on: None,
+            key: None,
         },
     );
     let t = documents::parse_action(&out.stdout, None, 0)
@@ -585,6 +587,7 @@ fn live_run_of_an_epic() {
                 priority: None,
                 parent: parent.map(str::to_string),
                 depends_on: Some(after.iter().map(|s| s.to_string()).collect()),
+                key: None,
             },
         );
         assert!(ok.is_ok());
@@ -750,6 +753,7 @@ fn live_drive_controls_and_answer_at() {
             priority: None,
             parent: None,
             depends_on: None,
+            key: None,
         },
     );
     assert!(ok.is_ok());

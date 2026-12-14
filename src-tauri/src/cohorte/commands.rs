@@ -27,6 +27,10 @@ const DETACH_TIMEOUT: Duration = Duration::from_secs(30);
 /// for the stage in flight to stop before it answers; leave it room.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Cohorte bounds one session with the team's tracker at 5 minutes; stopping it first would leave a
+/// ticket with no key.
+const TRACKER_TIMEOUT: Duration = Duration::from_secs(330);
+
 // ---------- helpers ----------
 
 /// The root must be one this app has detected as a usable Cohorte project.
@@ -314,6 +318,13 @@ fn ticket_of(action: &Action) -> Option<&str> {
     }
 }
 
+/// cohorte-run FR-5: where cohorte mirrors tickets to Jira, creating one runs a Claude session that
+/// creates the issue. Not when the ticket is already an issue there (`key`).
+fn sends_to_tracker(action: &Action, provider: Option<&str>) -> bool {
+    let new = matches!(action, Action::TicketCreate { key: None, .. });
+    new && provider == Some("jira")
+}
+
 /// How long the spawn for `action` (with its final `argv`) may run.
 pub(super) fn timeout_for(action: &Action, argv: &[String]) -> Duration {
     if matches!(action, Action::Control { .. } | Action::RunControl { .. }) {
@@ -428,7 +439,16 @@ fn act(
         }
         _ => {}
     }
-    let out = {
+    let provider = state
+        .lock()
+        .docs
+        .get(&root)
+        .and_then(|d| d.provider.clone());
+    let out = if sends_to_tracker(&action, provider.as_deref()) {
+        // Minutes, not seconds: not under the lock every poll of this root waits for.
+        plan.timeout = TRACKER_TIMEOUT;
+        cli::run(&plan)?
+    } else {
         let lock = state.spawn_lock(&root);
         let _g = lock.lock().unwrap_or_else(|p| p.into_inner());
         cli::run(&plan)?
@@ -802,6 +822,20 @@ mod tests {
         // nobody drives a run at rest: the ticket may be taken on its own
         let resting = run(include_str!("fixtures/v1.0.1/run-waiting.json"));
         assert!(check_not_in_a_run(&resting, "send-invoices").is_ok());
+    }
+
+    #[test]
+    fn only_a_new_ticket_of_a_jira_project_waits_for_the_tracker() {
+        let a = |v| serde_json::from_value::<Action>(v).unwrap();
+        let new = a(json!({"verb":"ticket-create","title":"t"}));
+        assert!(sends_to_tracker(&new, Some("jira")));
+        assert!(!sends_to_tracker(&new, Some("markdown")) && !sends_to_tracker(&new, None));
+        let known = a(json!({"verb":"ticket-create","title":"t","key":"ORB-1"}));
+        assert!(!sends_to_tracker(&known, Some("jira")));
+        assert!(!sends_to_tracker(
+            &a(json!({"verb":"take","ticket":"t"})),
+            Some("jira")
+        ));
     }
 
     // ---------- cohorte-drive-control ----------
