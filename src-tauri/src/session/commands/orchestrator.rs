@@ -139,7 +139,7 @@ pub fn orchestrator_create(
         Some(name),
         input.session.model_id,
         input.session.effort,
-        Some("default".into()),
+        Some(crate::orchestrator::PERMISSION_MODE.into()),
         input.session.runtime,
         Some(false),
         None, // no projectId: it is listed under every project of its scope (FR-28)

@@ -32,6 +32,7 @@ describe('parseSpawnArgv', () => {
 
   it('maps --accept-edits to acceptEdits', () => {
     expect(parse(['--task', 't', '--accept-edits']).step.permissionMode).toBe('acceptEdits');
+    expect(parse(['--task', 't', '--permission', 'auto']).step.permissionMode).toBe('auto');
   });
 
   it('parses a plan from a file or stdin with --parent/--json', () => {

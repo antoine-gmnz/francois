@@ -6,6 +6,7 @@ pub(crate) mod context;
 mod product_tests;
 #[cfg(test)]
 mod session_env_tests;
+use super::claude_auto;
 use super::{ControlAck, PendingCounts, PermissionDecision, TurnContext, TurnControl};
 use crate::ipc::{AppError, ErrorCode};
 use crate::session::application::{RuntimeEvent, RuntimeEventSink, RuntimePort};
@@ -443,14 +444,22 @@ pub(super) fn begin_native_turn(
     sink: Arc<dyn RuntimeEventSink>,
     launch: impl FnOnce(String, Vec<String>) -> (String, Vec<String>),
 ) -> Result<Arc<dyn TurnControl>, AppError> {
+    let mode = claude_auto::effective_mode(
+        &ctx.permission_mode,
+        ctx.allow_git,
+        &ctx.runtime,
+        &ctx.extra_args,
+    );
+    let mut extra_args = claude_auto::settings_args(mode, ctx.allow_git, ctx.orchestrator);
+    extra_args.extend(ctx.extra_args.iter().cloned());
     let args = turn_args(
         &ctx.model_id,
         ctx.resume.as_deref(),
         ctx.effort.as_deref(),
         ctx.advisor_model.as_deref(),
-        &ctx.permission_mode,
+        mode,
         ctx.system_prompt.as_deref(),
-        &ctx.extra_args,
+        &extra_args,
         ctx.response_mode,
     );
     let (program, argv) =

@@ -55,7 +55,8 @@ enum Mode {
 fn normalize_mode(raw: &str) -> Mode {
     match raw {
         "plan" => Mode::Plan,
-        "acceptEdits" => Mode::AcceptEdits,
+        // No classifier here: `auto` is as far as accept edits goes.
+        "acceptEdits" | "auto" => Mode::AcceptEdits,
         "bypassPermissions" => Mode::BypassPermissions,
         // "default" AND every unrecognized string — assert this, it is the
         // fail-closed half of FR-12.

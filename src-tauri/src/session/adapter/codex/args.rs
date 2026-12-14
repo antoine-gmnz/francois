@@ -48,7 +48,9 @@ impl Sandbox {
 /// model nicely.
 pub(super) fn sandbox_for(permission_mode: &str) -> Sandbox {
     match permission_mode {
-        "acceptEdits" => Sandbox::WorkspaceWrite,
+        // `auto` is Claude Code's classifier; this CLI has none, so its nearest
+        // equivalent is the workspace sandbox.
+        "acceptEdits" | "auto" => Sandbox::WorkspaceWrite,
         "bypassPermissions" => Sandbox::DangerFullAccess,
         "default" | "plan" => Sandbox::ReadOnly,
         _ => Sandbox::ReadOnly,
@@ -144,6 +146,7 @@ mod tests {
         assert_eq!(sandbox_for("default"), Sandbox::ReadOnly);
         assert_eq!(sandbox_for("plan"), Sandbox::ReadOnly);
         assert_eq!(sandbox_for("acceptEdits"), Sandbox::WorkspaceWrite);
+        assert_eq!(sandbox_for("auto"), Sandbox::WorkspaceWrite);
         assert_eq!(sandbox_for("bypassPermissions"), Sandbox::DangerFullAccess);
     }
 

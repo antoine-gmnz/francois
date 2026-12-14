@@ -18,10 +18,10 @@ const session = (over: Partial<SessionMeta> = {}) =>
   ({ id: 's', cwd: '/home/me/code/orbit', permissionMode: 'bypassPermissions', permissionModeSince: 1_000, ...over }) as SessionMeta;
 
 describe('permissionRows', () => {
-  it('lists the four modes with the design copy, bypass as the only danger', () => {
+  it('lists the modes with the design copy, bypass as the only danger', () => {
     const rows = permissionRows();
-    expect(rows.map((r) => r.label)).toEqual(['Default', 'Plan', 'Accept edits', 'Bypass']);
-    expect(rows.map((r) => r.note)).toEqual(['ask for risky tools', 'read-only, proposes a plan', 'edits run, shell asks', 'nothing asks']);
+    expect(rows.map((r) => r.label)).toEqual(['Default', 'Plan', 'Accept edits', 'Auto', 'Bypass']);
+    expect(rows.map((r) => r.note)).toEqual(['ask for risky tools', 'read-only, proposes a plan', 'edits run, shell asks', 'Claude judges, pushes ask', 'nothing asks']);
     expect(rows.filter((r) => r.danger).map((r) => r.mode)).toEqual(['bypassPermissions']);
   });
 });

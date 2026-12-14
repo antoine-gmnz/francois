@@ -66,7 +66,7 @@ export type SessionStatus =
  * headless (-p) runs on repeated classifier blocks, `dontAsk` needs a paired
  * allowedTools list.
  */
-export type PermissionMode = 'default' | 'plan' | 'acceptEdits' | 'bypassPermissions';
+export type PermissionMode = 'default' | 'plan' | 'acceptEdits' | 'auto' | 'bypassPermissions'; // 'auto': Claude Code's classifier judges each action; the other runtimes read it as acceptEdits
 export type AdvisorModel = 'off' | 'sonnet' | 'opus' | 'fable'; // advisor-switch: `--advisor` aliases + 'off'; the CLI drops a weaker-than-main advisor
 export const ADVISOR_MODELS: readonly AdvisorModel[] = ['off', 'sonnet', 'opus', 'fable'];
 

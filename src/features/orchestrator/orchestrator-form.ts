@@ -66,7 +66,7 @@ export function defaultOrchestratorForm(scope: ProjectId[]): OrchestratorForm {
     maxSessions: 8,
     tokenBudget: 3_000_000,
     childModelId: '',
-    childPermissionMode: 'acceptEdits',
+    childPermissionMode: 'auto',
     childWorktree: true,
     childAllowGit: false,
     childBaseRef: '',
@@ -224,6 +224,7 @@ export interface PermissionOption {
 
 /** A plan step's Permissions menu (Edit plan): never offers bypass — that is the user's call, made in the modal. */
 export const CHILD_PERMISSION_OPTIONS: PermissionOption[] = [
+  { value: 'auto', label: 'auto', note: 'Claude judges each action, pushes and PRs ask' },
   { value: 'default', label: 'ask', note: 'Every tool call waits for you' },
   { value: 'acceptEdits', label: 'accept edits', note: 'Edits run, shell commands ask' },
   { value: 'plan', label: 'plan', note: 'Read-only until a plan is approved' },

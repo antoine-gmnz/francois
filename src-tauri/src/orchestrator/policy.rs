@@ -58,7 +58,9 @@ pub(crate) fn denied(reason: GateDeniedReason, step: Option<usize>) -> AppError 
         GateDeniedReason::NotOrchestrator => "only an orchestrator session may spawn sessions",
         GateDeniedReason::Nested => "a spawned session cannot spawn sessions",
         GateDeniedReason::Scope => "a step names a project outside the orchestrator's scope",
-        GateDeniedReason::Escalation => "a step asks for bypassPermissions",
+        GateDeniedReason::Escalation => {
+            "a step asks for a looser permission mode than the children's default"
+        }
         GateDeniedReason::Model => "a step names a model its account does not offer",
         GateDeniedReason::Limit => "the plan would exceed the orchestrator's session limit",
         GateDeniedReason::Budget => "the orchestrator's token budget is exhausted",
@@ -66,6 +68,28 @@ pub(crate) fn denied(reason: GateDeniedReason, step: Option<usize>) -> AppError 
         GateDeniedReason::Paused => "the orchestrator's fleet is paused",
     };
     AppError::with_detail(ErrorCode::CliCapabilityDenied, message, detail)
+}
+
+/// FR-7 `escalation`, the half that binds the conductor only: it may not move a
+/// child to `auto` when the user picked a mode that asks. The user still may,
+/// editing the plan (FR-10).
+pub(crate) fn refuse_auto_climb(
+    snap: &PolicySnapshot,
+    steps: &[SpawnStep],
+) -> Result<(), AppError> {
+    if matches!(
+        snap.config.child_defaults.permission_mode.as_str(),
+        "auto" | "bypassPermissions"
+    ) {
+        return Ok(());
+    }
+    match steps
+        .iter()
+        .position(|s| s.permission_mode.as_deref() == Some("auto"))
+    {
+        Some(i) => Err(denied(GateDeniedReason::Escalation, Some(i + 1))),
+        None => Ok(()),
+    }
 }
 
 /// FR-7 `scope`: by id, or by name case-insensitively; omitted only when the
@@ -300,6 +324,28 @@ mod tests {
         let mut s = spawn_step("a", Some("p1"));
         s.permission_mode = Some("bypassPermissions".into());
         assert!(check_and_resolve(&snap, &[s]).is_ok());
+    }
+
+    #[test]
+    fn the_conductor_cannot_climb_to_auto_unless_the_default_allows_it() {
+        let mut s = spawn_step("a", Some("p1"));
+        s.permission_mode = Some("auto".into());
+        let steps = [spawn_step("z", Some("p1")), s];
+        let mut snap = snapshot();
+        for (mode, ok) in [
+            ("default", false),
+            ("plan", false),
+            ("acceptEdits", false),
+            ("auto", true),
+            ("bypassPermissions", true),
+        ] {
+            snap.config.child_defaults.permission_mode = mode.into();
+            let r = refuse_auto_climb(&snap, &steps);
+            assert_eq!(r.is_ok(), ok, "{mode}");
+            if let Err(e) = r {
+                assert_eq!(reason_of(e), json!({ "reason": "escalation", "step": 2 }));
+            }
+        }
     }
 
     #[test]

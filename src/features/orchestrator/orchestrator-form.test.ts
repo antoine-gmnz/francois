@@ -35,7 +35,7 @@ describe('defaultOrchestratorForm', () => {
     expect(f.maxParallel).toBe(4);
     expect(f.maxSessions).toBe(8);
     expect(f.tokenBudget).toBe(3_000_000);
-    expect(f.childPermissionMode).toBe('acceptEdits');
+    expect(f.childPermissionMode).toBe('auto');
     expect(f.childWorktree).toBe(true);
     expect(f.childAllowGit).toBe(false);
     expect(f.childModelId).toBe('');
@@ -206,7 +206,7 @@ describe('toCreateInput', () => {
         goal: 'Ship 0.47',
         scope: ['p1'],
         limits: { maxParallel: 4, maxSessions: 8, tokenBudget: 3_000_000 },
-        childDefaults: { permissionMode: 'acceptEdits', worktree: true, allowGit: false },
+        childDefaults: { permissionMode: 'auto', worktree: true, allowGit: false },
         askBeforeSpawning: true,
       },
     });
@@ -329,7 +329,7 @@ describe('copy', () => {
 
 describe('child permission modes (bypass amendment, Figma 64)', () => {
   it('the modal offers bypass last, flagged as the one danger option', () => {
-    expect(DEFAULT_PERMISSION_OPTIONS.map((o) => o.value)).toEqual(['default', 'acceptEdits', 'plan', 'bypassPermissions']);
+    expect(DEFAULT_PERMISSION_OPTIONS.map((o) => o.value)).toEqual(['auto', 'default', 'acceptEdits', 'plan', 'bypassPermissions']);
     expect(DEFAULT_PERMISSION_OPTIONS.filter((o) => o.danger).map((o) => o.value)).toEqual(['bypassPermissions']);
   });
 
@@ -345,6 +345,8 @@ describe('child permission modes (bypass amendment, Figma 64)', () => {
 
   it('only bypass shows the warning and turns the approvals guard moot', () => {
     expect(bypassWarning('acceptEdits')).toBeNull();
+    expect(bypassWarning('auto')).toBeNull();
+    expect(approvalsGuard('auto').moot).toBe(false);
     expect(bypassWarning('bypassPermissions')).toMatch(/without asking/);
     expect(approvalsGuard('acceptEdits').moot).toBe(false);
     const b = approvalsGuard('bypassPermissions');

@@ -71,6 +71,12 @@ export const PERMISSION_MODE_OPTIONS: PermissionModeOption[] = [
     hint: 'auto-approve file edits; other tools follow your settings',
   },
   {
+    mode: 'auto',
+    label: 'auto',
+    short: 'auto',
+    hint: 'Claude Code judges each action itself; pushes and pull requests still ask unless git is allowed',
+  },
+  {
     mode: 'bypassPermissions',
     label: 'bypass',
     short: 'bypass',

@@ -1098,6 +1098,7 @@ impl Session {
         config: crate::orchestrator::OrchestratorConfig,
     ) -> Self {
         self.orchestrator = Some(marker);
+        self.permission_mode = crate::orchestrator::PERMISSION_MODE.into();
         self.fleet = Some(crate::orchestrator::persist::PersistedFleet {
             config,
             paused: false,

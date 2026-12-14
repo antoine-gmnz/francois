@@ -15,13 +15,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const MAX_FILE_BYTES = 1024 * 1024;
-const PERMISSIONS = ['default', 'plan', 'acceptEdits', 'bypassPermissions'];
+const PERMISSIONS = ['default', 'plan', 'acceptEdits', 'auto', 'bypassPermissions'];
 const UNREADABLE = 'francois: the app sent an unreadable response';
 const PARENT_MISMATCH = 'francois: --parent does not match this session';
 
 const USAGE =
   'usage: francois session spawn (--task <text|@file> [--name <n>] [--project <p>] [--model <m>] ' +
-  '[--permission default|plan|acceptEdits|bypassPermissions | --accept-edits] [--worktree] ' +
+  '[--permission default|plan|acceptEdits|auto|bypassPermissions | --accept-edits] [--worktree] ' +
   '[--branch <b>] [--base-ref <ref>] | --plan <file|->) [--parent <name|id>] [--json]';
 
 /** Flags taking one value, mapped to their SpawnStep field. */
