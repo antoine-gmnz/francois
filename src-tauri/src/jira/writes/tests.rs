@@ -6,7 +6,8 @@ use crate::jira::client::{Issue, JiraClient, Status, Transition};
 use crate::jira::connections::Connections;
 use crate::jira::rest::basic_auth;
 use crate::jira::testutil::{creds, input, mapped, saved, Sites, Tmp};
-use crate::jira::{load_settings, settings_file};
+use crate::jira::work::WorkStore;
+use crate::jira::{load_settings, settings_file, TicketIdentity};
 use crate::jira::{JiraConnectionOptions, JiraSettings, StatusCategory};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -849,6 +850,12 @@ fn a_connection_removed_mid_session_writes_nothing() {
     t.all
         .connect(t.dir.path(), input(B, "second@example.com", "tok-b2"))
         .unwrap();
+    // What the session holds: its record, with a criterion ticked.
+    let (work, dir) = (WorkStore::default(), t.dir.path());
+    let ticket = TicketIdentity::new(Some(B), "12");
+    work.ensure(dir, &ticket, "WEB-12", &["s1".into()]).unwrap();
+    work.align(dir, &ticket, &["It works".into()]);
+    let before = work.set_criterion(dir, &ticket, 0, true).unwrap();
     t.remove(&t.b);
     t.sites.forget();
     for r in all_four(&t, B) {
@@ -856,6 +863,7 @@ fn a_connection_removed_mid_session_writes_nothing() {
         assert_eq!(r.reason, Some(WriteReason::NotMapped), "{r:?}");
     }
     assert_eq!(t.sites.requests(), 0);
+    assert_eq!(WorkStore::default().get(dir, &ticket), Some(before));
     // A's ticket is as before.
     assert!(all_four(&t, A)
         .iter()
