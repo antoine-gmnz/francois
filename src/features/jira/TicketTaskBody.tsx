@@ -205,7 +205,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initial }: Omit<
         }
         setDetail({ phase: 'ok', data: res.data });
         setDraft(ticketDraft(res.data, settings, useStore.getState().sessions));
-        setStartTicked(startWritePlan(settings, res.data).defaultOn);
+        setStartTicked(startWritePlan(settings, useJiraStore.getState().connections, res.data).defaultOn);
       });
   };
 
@@ -214,7 +214,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initial }: Omit<
   // The account that reads this ticket and writes to it. The core resolves it again (FR-24).
   const account = ticket && resolveMapping(settings, connections, ticket.site, projectKeyOf(ticket.key))?.connection;
   const accountName = several ? (account?.label ?? null) : null;
-  const plan = ticket ? startWritePlan(settings, ticket) : null;
+  const plan = ticket ? startWritePlan(settings, connections, ticket) : null;
 
   // The model: the project's default on its default account (FR-24); sent only when changed.
   const accountId = project?.defaults.accountId ?? DEFAULT_ACCOUNT_ID;

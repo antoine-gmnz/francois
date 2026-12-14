@@ -114,6 +114,8 @@ export const useJiraStore = create<JiraStoreState>((set, get) => ({
     set((s) => ({
       connections: s.connections?.filter((c) => c.id !== id) ?? null,
       removedConnections: [...s.removedConnections, id],
+      // Its tickets are in the totals the roster shows: unknown until New task lists again.
+      lastListCounts: {},
       // jira-multi-account FR-22: the core deleted its mappings and options with it.
       settings: s.settings && {
         ...s.settings,

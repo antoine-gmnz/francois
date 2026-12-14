@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AppError, Result } from '../../../contract/common';
 import type { JiraConnection, JiraListData, JiraProjectMapping, JiraSettings, JiraTicketGroup } from '../../../contract/jira-tickets';
 import { mappingId } from './jira-settings';
-import { accountChoices, commitDefaultQuery, commitRowQuery, countKey, countsToAsk, defaultCount, fieldFigure, orderedMappings, pairProblem, projectsToOffer, queryCell, rowLine, withAnswer, withCounting, type RowCounts } from './jira-settings-queries';
+import { accountChoices, commitDefaultQuery, commitRowQuery, countKey, countsToAsk, defaultCount, fieldFigure, orderedMappings, pairProblem, projectsToOffer, queryCell, rowLine, withAnswer, withCounting, type RowCounts, movedRow, withoutCounting, withRowQuery } from './jira-settings-queries';
 
 const conn = (id: string, site: string, over: Partial<JiraConnection> = {}): JiraConnection => ({ id, label: id, site, email: `me@${id}`, state: 'connected', transport: 'rest', checkedAt: 1, tokenSavedAt: 1, ...over });
 const acme = conn('Acme', 'acme.atlassian.net');
@@ -159,6 +159,39 @@ describe('commitRowQuery (FR-37)', () => {
   it('a save the core refused is not reported as saved', async () => {
     const r = await commitRowQuery({ mapping: row, draft: 'a = "', defaultJql: DEFAULT, connected: false, ask: vi.fn(), save: async () => null });
     expect(r).toEqual({ kind: 'failed' });
+  });
+});
+
+describe('a row whose account is changed while its query is checked (FR-37)', () => {
+  const row = map('Acme', 'WEB', 'p1');
+  const moved = map('Support', 'WEB', 'p1');
+  const web2 = map('Northwind', 'WEB', 'p2', 'labels = web');
+  const settings = (...mappings: JiraProjectMapping[]) => ({ mappings }) as JiraSettings;
+
+  it('is found again by its project, and not mistaken for another one', () => {
+    expect(withRowQuery(settings(row, web2), row, 'labels = new')!.mappings).toEqual([{ ...row, jql: 'labels = new' }, web2]);
+    expect(withRowQuery(settings({ ...row, jql: 'x' }), row, undefined)!.mappings).toEqual([row]);
+    expect(withRowQuery(settings(moved, web2), row, 'labels = new')).toBeNull();
+    expect(movedRow(settings(moved, web2), row)).toEqual(moved);
+    expect(movedRow(settings(row), row)).toBeUndefined();
+    expect(movedRow(settings(web2), row)).toBeUndefined();
+  });
+  it('its query is not reported as saved', async () => {
+    const r = await commitRowQuery({ mapping: row, draft: 'labels = new', defaultJql: DEFAULT, connected: true, ask: async () => ok(group(row)), save: async () => 'gone' });
+    expect(r).toEqual({ kind: 'gone' });
+  });
+});
+
+describe('a count that lost its place to a refused query (FR-37)', () => {
+  const web = map('Acme', 'WEB', 'p1');
+  it('is asked again, not left counting', () => {
+    const lost = ok(group(web, { error: err('INTERNAL', 'x', { superseded: true }) }));
+    const c = withAnswer(withCounting({}, [web], DEFAULT), [web], DEFAULT, lost);
+    expect(countsToAsk([web], DEFAULT, [acme], c)).toEqual([]);
+    const again = withoutCounting(c, [web], DEFAULT);
+    expect(countsToAsk([web], DEFAULT, [acme], again).map((a) => a.rows)).toEqual([[web]]);
+    const counted = withAnswer(c, [web], DEFAULT, ok(group(web, { total: 2 })));
+    expect(withoutCounting(counted, [web], DEFAULT)).toEqual(counted);
   });
 });
 

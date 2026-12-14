@@ -8,7 +8,7 @@ import type { SessionMeta, TicketRef } from '../../../contract/common';
 import { formatRelativeTime, isTerminalStatus } from '../../../contract/fleet-board';
 import type { JiraConnection, JiraSettings, JiraStartInput, JiraTicketDetail, JiraTicketSummary, JiraWriteResult } from '../../../contract/jira-tickets';
 import type { ProjectId } from '../../../contract/projects';
-import { optionsOf } from '../../lib/jira-resolve';
+import { optionsOf, projectKeyOf, resolveMapping } from '../../lib/jira-resolve';
 import { refUid } from '../../lib/ticket-uid';
 import { sessionStateLabel, stateKindForStatus, type StateKind } from '../../ui/state-kind';
 import { nextTicketBranch, renderBranch, renderSessionName } from './jira-settings';
@@ -43,6 +43,12 @@ export function jiraSegmentState(settings: JiraSettings | null, connections: rea
   if (states.includes('connected')) return settings.mappings.length === 0 ? 'no-mapping' : 'ready';
   if (states.includes('checking')) return 'probing';
   return states.includes('error') ? 'error' : 'signed-out';
+}
+
+/** [`jiraSegmentState`] when the dialog opens on a ticket: its own account is the one that counts, whatever the active project. */
+export function segmentStateFor(state: JiraSegmentState, settings: JiraSettings | null, connections: readonly JiraConnection[] | null, ticket: { site: string; key: string } | undefined): JiraSegmentState {
+  if (!ticket || !settings?.enabled) return state;
+  return resolveMapping(settings, connections, ticket.site, projectKeyOf(ticket.key))?.connection.state === 'connected' ? 'ready' : state;
 }
 
 /** FR-22: the last-used segment; on first use *From a ticket* only when connected and mapped. */
@@ -196,9 +202,11 @@ export interface StartWritePlan {
  * reason (JI-2 note 3) while the core still runs the write by the saved name (JI-4 note 8), so
  * only `notInWorkflow` disables it; `already` defaults it off (FR-21).
  */
-export function startWritePlan(settings: JiraSettings, detail: JiraTicketDetail): StartWritePlan {
+export function startWritePlan(settings: JiraSettings, connections: readonly JiraConnection[] | null, detail: JiraTicketDetail): StartWritePlan {
   const w = settings.writes;
-  const { startStatus } = optionsOf(settings, detail.connectionId);
+  // `detail.connectionId` read the ticket; moved, it is written by the account of where it lives now (FR-47).
+  const writer = resolveMapping(settings, connections, detail.site, projectKeyOf(detail.key))?.connection.id;
+  const { startStatus } = optionsOf(settings, writer ?? detail.connectionId);
   const preview = detail.transitions.start;
   const to = preview.to || startStatus || '';
   const base = { from: preview.from, to };

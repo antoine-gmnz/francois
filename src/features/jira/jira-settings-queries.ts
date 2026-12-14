@@ -107,6 +107,12 @@ export function withAnswer(counts: RowCounts, rows: readonly JiraProjectMapping[
   return next;
 }
 
+/** Without the figures still awaited: a check of another query takes the place of a count, which then never answers. */
+export function withoutCounting(counts: RowCounts, rows: readonly JiraProjectMapping[], defaultJql: string): RowCounts {
+  const keys = rows.map((m) => countKey(m, defaultJql));
+  return Object.fromEntries(Object.entries(counts).filter(([k, c]) => c.kind !== 'counting' || !keys.includes(k)));
+}
+
 const groupOf = (groups: readonly JiraTicketGroup[], m: JiraProjectMapping) => groups.find((g) => g.connectionId === m.connectionId && g.jiraProjectKey === m.jiraProjectKey);
 
 export function figureOf(count: RowCount | undefined): string {
@@ -146,7 +152,7 @@ type Ask = (input: JiraListInput) => Promise<Result<JiraListData>>;
 
 /** Where the last commit of a query stands; nothing once it is saved. */
 export type RowCommit = { kind: 'checking' } | { kind: 'refused'; message: string } | { kind: 'unchecked' };
-export type CommitResult = Exclude<RowCommit, { kind: 'checking' }> | { kind: 'saved'; answer?: Result<JiraListData> } | { kind: 'same' } | { kind: 'failed' };
+export type CommitResult = Exclude<RowCommit, { kind: 'checking' }> | { kind: 'saved'; answer?: Result<JiraListData> } | { kind: 'same' } | { kind: 'failed' } | { kind: 'gone' };
 
 /**
  * A row's query, when its field is left: Jira is asked first, and a query it refuses is not saved.
@@ -161,7 +167,8 @@ export async function commitRowQuery(p: {
   ask: Ask;
   /** True once the field was committed again: only the last draft may be saved. */
   stale?: () => boolean;
-  save: (jql: string | undefined) => Promise<JiraSettings | null>;
+  /** `gone`: the row is not there any more, so nothing was saved. */
+  save: (jql: string | undefined) => Promise<JiraSettings | null | 'gone'>;
 }): Promise<CommitResult> {
   const stale = p.stale ?? (() => false);
   const draft = p.draft.trim();
@@ -181,9 +188,31 @@ export async function commitRowQuery(p: {
     if (g?.error?.code === 'JIRA_JQL_INVALID') return { kind: 'refused', message: jiraSaid(g.error) };
     checked = g !== undefined && !g.error;
   }
-  if (!(await p.save(jql))) return { kind: 'failed' };
+  const saved = await p.save(jql);
+  if (saved === 'gone') return { kind: 'gone' };
+  if (!saved) return { kind: 'failed' };
   if (!checked) return { kind: 'unchecked' };
   return answer ? { kind: 'saved', answer } : { kind: 'saved' };
+}
+
+/** The settings with the query of `m` changed (`undefined` = the default one); null when that row is gone. */
+export function withRowQuery(s: JiraSettings, m: JiraProjectMapping, jql: string | undefined): JiraSettings | null {
+  const id = mappingId(m);
+  if (!s.mappings.some((x) => mappingId(x) === id)) return null;
+  return {
+    ...s,
+    mappings: s.mappings.map((x) => {
+      if (mappingId(x) !== id) return x;
+      const { jql: _old, ...rest } = x;
+      return jql === undefined ? rest : { ...rest, jql };
+    }),
+  };
+}
+
+/** Where `m` went when its account was changed: FR-20 lets one Francois project hold a key only once. */
+export function movedRow(s: JiraSettings, m: JiraProjectMapping): JiraProjectMapping | undefined {
+  const row = s.mappings.find((x) => x.jiraProjectKey === m.jiraProjectKey && x.projectId === m.projectId);
+  return row && mappingId(row) !== mappingId(m) ? row : undefined;
 }
 
 /** The default query runs with several accounts: it is kept unless every one that answered refuses it. */

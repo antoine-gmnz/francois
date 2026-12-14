@@ -17,6 +17,7 @@ import {
   startWriteToast,
   readLastSegment,
   writeLastSegment,
+  segmentStateFor,
   startWritePlan,
   ticketDraft,
   ticketMetaLine,
@@ -43,6 +44,8 @@ const TICKETS = [
   t({ id: '10002', key: 'ORB-398', summary: 'Honour config.retry.maxAttempts in the worker', type: 'Story' }),
   t({ id: '10003', key: 'DOC-77', summary: 'Document the retry policy for integrators', type: 'Task', projectId: 'p-docs' }),
 ];
+
+const account: JiraConnection = { id: 'a', label: 'acme', state: 'connected', transport: 'rest', site: 'acme.atlassian.net', email: 'me@acme.io', tokenSavedAt: 1, checkedAt: 1 };
 
 const settings = (over: Partial<JiraSettings['writes']> = {}, enabled = true, startStatus: string | null = 'In Progress'): JiraSettings => ({
   enabled,
@@ -203,30 +206,52 @@ describe('defaultSegment (FR-22)', () => {
   });
 });
 
+describe('segmentStateFor (a requested ticket)', () => {
+  const b: JiraConnection = { ...account, id: 'b', site: 'client-b.atlassian.net', state: 'signed-out' };
+  it('follows the account of the ticket, not of the active project', () => {
+    const s = settings();
+    s.mappings.push({ connectionId: 'b', jiraProjectKey: 'WEB', projectId: 'p-web' });
+    const state = jiraSegmentState(s, [account, b], false, 'p-web');
+    expect(state).toBe('signed-out');
+    expect(segmentStateFor(state, s, [account, b], { site: account.site, key: 'ORB-4' })).toBe('ready');
+    expect(segmentStateFor(state, s, [account, b], { site: b.site, key: 'WEB-4' })).toBe('signed-out');
+    expect(segmentStateFor(state, s, [account, b], undefined)).toBe('signed-out');
+  });
+});
+
 describe('startWritePlan (FR-24 / FR-31: the one start write)', () => {
   it('is not shown when Settings turned it off or picked no status', () => {
-    expect(startWritePlan(settings({ startTransition: false }), detail()).shown).toBe(false);
-    expect(startWritePlan(settings({}, true, null), detail()).shown).toBe(false);
+    expect(startWritePlan(settings({ startTransition: false }), [account], detail()).shown).toBe(false);
+    expect(startWritePlan(settings({}, true, null), [account], detail()).shown).toBe(false);
   });
   it('defaults on, from → to', () => {
-    expect(startWritePlan(settings(), detail())).toEqual({ shown: true, disabled: false, defaultOn: true, from: 'To Do', to: 'In Progress', note: null });
+    expect(startWritePlan(settings(), [account], detail())).toEqual({ shown: true, disabled: false, defaultOn: true, from: 'To Do', to: 'In Progress', note: null });
   });
   it('with no reason (available false, no reason) stays enabled — the core passes the saved name', () => {
-    const p = startWritePlan(settings(), detail({ transitions: { ...detail().transitions, start: { from: 'To Do', to: 'In Progress', available: false } } }));
+    const p = startWritePlan(settings(), [account], detail({ transitions: { ...detail().transitions, start: { from: 'To Do', to: 'In Progress', available: false } } }));
     expect(p.disabled).toBe(false);
     expect(p.defaultOn).toBe(true);
   });
   it('is disabled with the reason when the workflow lacks the status', () => {
     const p = startWritePlan(
       settings(),
+      [account],
       detail({ key: 'FRAN-1', transitions: { ...detail().transitions, start: { from: 'To Do', to: 'In Progress', available: false, reason: 'notInWorkflow' } } }),
     );
     expect(p.disabled).toBe(true);
     expect(p.defaultOn).toBe(false);
     expect(p.note).toBe('FRAN has no "In Progress" — skipped');
   });
+  it('a ticket moved to a project of the other account has the status of that one (jira-multi-account FR-47)', () => {
+    const b: JiraConnection = { ...account, id: 'b' };
+    const s = settings({}, true, null);
+    s.mappings.push({ connectionId: 'b', jiraProjectKey: 'WEB', projectId: 'p-web' });
+    s.connections.push({ connectionId: 'b', criteriaSource: { kind: 'section', heading: 'x' }, startStatus: 'In Progress', handBackStatus: null });
+    expect(startWritePlan(s, [account, b], detail({ key: 'WEB-9' })).shown).toBe(true);
+    expect(startWritePlan(s, [account, b], detail()).shown).toBe(false);
+  });
   it('defaults off when the ticket is already there (FR-21)', () => {
-    const p = startWritePlan(settings(), detail({ transitions: { ...detail().transitions, start: { from: 'In Progress', to: 'In Progress', available: false, reason: 'already' } } }));
+    const p = startWritePlan(settings(), [account], detail({ transitions: { ...detail().transitions, start: { from: 'In Progress', to: 'In Progress', available: false, reason: 'already' } } }));
     expect(p.disabled).toBe(false);
     expect(p.defaultOn).toBe(false);
     expect(p.note).toBe('Already In Progress');
@@ -291,7 +316,7 @@ describe('ticketRef + startInput (the ticket → JiraStartInput mapping)', () =>
   });
   const draft = { brief: 'edited brief', branch: ' fix/ORB-412-x ', sessionName: ' x ', branchTouched: false };
   it('sends the edited brief, trimmed branch and name, and the ticked write', () => {
-    const plan = startWritePlan(settings(), detail());
+    const plan = startWritePlan(settings(), [account], detail());
     expect(startInput(detail(), draft, { modelId: 'opus', modelTouched: true }, plan, true)).toEqual({
       ticket: ticketRef(detail()),
       brief: 'edited brief',
@@ -302,18 +327,19 @@ describe('ticketRef + startInput (the ticket → JiraStartInput mapping)', () =>
     });
   });
   it('omits the model when it is the project default', () => {
-    const plan = startWritePlan(settings(), detail());
+    const plan = startWritePlan(settings(), [account], detail());
     expect(startInput(detail(), draft, { modelId: 'opus', modelTouched: false }, plan, true).modelId).toBeUndefined();
   });
   it('an unticked write is not sent', () => {
-    const plan = startWritePlan(settings(), detail());
+    const plan = startWritePlan(settings(), [account], detail());
     expect(startInput(detail(), draft, { modelId: '', modelTouched: false }, plan, false).startTransition).toBe(false);
   });
   it('a hidden or disabled write is never sent, whatever the switch says', () => {
-    const hidden = startWritePlan(settings({ startTransition: false }), detail());
+    const hidden = startWritePlan(settings({ startTransition: false }), [account], detail());
     expect(startInput(detail(), draft, { modelId: '', modelTouched: false }, hidden, true).startTransition).toBe(false);
     const disabled = startWritePlan(
       settings(),
+      [account],
       detail({ transitions: { ...detail().transitions, start: { from: 'a', to: 'b', available: false, reason: 'notInWorkflow' } } }),
     );
     expect(startInput(detail(), draft, { modelId: '', modelTouched: false }, disabled, true).startTransition).toBe(false);

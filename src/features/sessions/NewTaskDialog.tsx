@@ -43,7 +43,7 @@ import { parkPrompt, resolvePrompt } from '../../lib/pending-queue';
 import { setDraft } from '../../lib/composer-draft';
 import { OrchestratorBody, type OrchestratorForm } from '../orchestrator/OrchestratorBody';
 import { TicketTaskBody } from '../jira/TicketTaskBody';
-import { defaultSegment, jiraSegmentState, readLastSegment, writeLastSegment, type NewTaskSegment } from '../jira/ticket-picker';
+import { defaultSegment, jiraSegmentState, readLastSegment, segmentStateFor, writeLastSegment, type NewTaskSegment } from '../jira/ticket-picker';
 import { siteLine } from '../jira/ticket-picker-sections';
 import { hydrateJira, useJiraStore } from '../../lib/jiraStore';
 import { takeTicketTaskRequest } from '../jira/ticket-task-request';
@@ -116,9 +116,9 @@ export function NewTaskDialog({
   // From a ticket · Blank task · Orchestrator; the title stays *New task* (decision 5).
   // *Blank task* is the former *Session* body, unchanged.
   const scopeId = useStore((s) => s.activeProjectId);
-  const jiraState = useJiraStore((s) => jiraSegmentState(s.settings, s.connections, s.readError !== null, scopeId));
   // A parked "open on a ticket" request (roster footer, Ticket tab, settings sheet) wins.
   const [ticketRequest] = useState(() => takeTicketTaskRequest());
+  const jiraState = useJiraStore((s) => segmentStateFor(jiraSegmentState(s.settings, s.connections, s.readError !== null, scopeId), s.settings, s.connections, ticketRequest?.ticket));
   const [kindChoice, setKindChoice] = useState<NewTaskSegment | null>(() => (ticketRequest ? 'ticket' : seed ? 'blank' : null));
   const kind: NewTaskSegment = kindChoice ?? defaultSegment(readLastSegment(), jiraState);
   const setKind = (k: NewTaskSegment) => {

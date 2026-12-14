@@ -30,7 +30,7 @@ import JiraWrites from './JiraWrites';
 import JqlField from './JqlField';
 import { mappingId, PREVIEW_TICKET, preselectStatuses, renderBranch, renderSessionName, saveErrorField, serialSaves, type SettingsUpdate, templateProblem } from './jira-settings';
 import { accountsLine } from './jira-settings-accounts';
-import { commitDefaultQuery, commitRowQuery, countKey, countsToAsk, defaultCount, jiraSaid, withAnswer, withCounting, type RowCommit, type RowCounts } from './jira-settings-queries';
+import { commitDefaultQuery, commitRowQuery, countKey, countsToAsk, defaultCount, jiraSaid, movedRow, withAnswer, withCounting, withoutCounting, withRowQuery, type RowCommit, type RowCounts } from './jira-settings-queries';
 import { useJiraSettingsTarget } from './settings-request';
 import './jira.css';
 import './jira-settings.css';
@@ -202,16 +202,19 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
     setCounts(heldCounts.current);
   }
 
+  function askCounts(mappings: readonly JiraProjectMapping[], jql: string): void {
+    for (const { input, rows } of countsToAsk(mappings, jql, live, heldCounts.current)) {
+      updateCounts((c) => withCounting(c, rows, jql));
+      void askList(input).then((r) => updateCounts((c) => withAnswer(c, rows, jql, r)));
+    }
+  }
+
   // FR-37: how many tickets each row lists, when the page opens, when an account connects, and
   // when a query or a mapping changed elsewhere than in its field (which counts by itself).
   const rowsKey = (settings?.mappings ?? []).map((m) => countKey(m, settings!.jql)).join('\n');
   useEffect(() => {
     if (!settings) return;
-    const { mappings, jql } = settings;
-    for (const { input, rows } of countsToAsk(mappings, jql, live, heldCounts.current)) {
-      updateCounts((c) => withCounting(c, rows, jql));
-      void askList(input).then((r) => updateCounts((c) => withAnswer(c, rows, jql, r)));
-    }
+    askCounts(settings.mappings, settings.jql);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the two keys are what it reads
   }, [liveIds, rowsKey]);
 
@@ -264,6 +267,14 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
     void askList({ connectionId: m.connectionId, jiraProjectKey: m.jiraProjectKey, countOnly: true }).then((r) => updateCounts((c) => withAnswer(c, [m], s.jql, r)));
   }
 
+  /** The saved queries of `rows` are still the ones that run: their figures, when a check took their place. */
+  function recount(rows: readonly JiraProjectMapping[]): void {
+    const jql = useJiraStore.getState().settings?.jql;
+    if (jql === undefined) return;
+    updateCounts((c) => withoutCounting(c, rows, jql));
+    askCounts(rows, jql);
+  }
+
   /** True while no newer commit of `id` was made. */
   function commitOf(id: string): () => boolean {
     const n = (commitSeq.current[id] ?? 0) + 1;
@@ -291,16 +302,25 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
         updateCounts((c) => withAnswer(c, [{ ...m, jql: input.jql }], s.jql, r));
         return r;
       },
-      save: (jql) =>
-        save((latest) => ({
-          ...latest,
-          mappings: latest.mappings.map((x) => {
-            if (mappingId(x) !== id) return x;
-            const { jql: _old, ...rest } = x;
-            return jql === undefined ? rest : { ...rest, jql };
-          }),
-        })),
+      save: async (jql) => {
+        let there = true;
+        const saved = await save((latest) => {
+          const next = withRowQuery(latest, m, jql);
+          there = next !== null;
+          return next ?? latest;
+        });
+        return there ? saved : 'gone';
+      },
     });
+    if (result.kind === 'refused') recount([m]);
+    if (result.kind === 'gone') {
+      say(undefined);
+      // Its account was changed meanwhile: what was typed is for the row as it is now.
+      const now = useJiraStore.getState().settings;
+      const moved = now && movedRow(now, m);
+      if (moved) await commitRow(moved, draft);
+      return;
+    }
     const refusal = result.kind === 'failed' ? (lastRefusal.current as AppError | null) : null;
     if (refusal?.code === 'JIRA_JQL_INVALID') {
       setSaveError(null); // said under the field instead
@@ -329,6 +349,7 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
       },
       save: () => save((latest) => ({ ...latest, jql })),
     });
+    if (result.kind === 'refused') recount(users);
     if (current()) setDefaultCommit(result.kind === 'refused' ? result : undefined);
   }
 

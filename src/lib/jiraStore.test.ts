@@ -329,8 +329,10 @@ describe('the accounts of Settings › Jira (jira-multi-account FR-36)', () => {
   it('removing one takes its mappings and options, and keeps the other', async () => {
     const { removeAccount, st } = await setup([connected, other]);
     st().setSettings({ ...settings, mappings: [...settings.mappings, ...moved.mappings], connections: [...settings.connections, ...moved.connections] });
+    st().setLastListCount(null, 9);
     replies = { jira_remove_connection: { ok: true, data: null } };
     expect((await removeAccount(connected.id)).ok).toBe(true);
+    expect(st().lastListCounts).toEqual({});
     expect(st().connections).toEqual([other]);
     expect(st().settings).toEqual(moved);
   });
