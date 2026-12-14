@@ -1,7 +1,7 @@
 // New task › From a ticket — Figma 77 (`466:56237`, light `468:58356`), jira-tickets FR-22–FR-24 and
 // jira-multi-account FR-41–FR-45. NewTaskDialog owns the modal and its header segment; this is the
 // body: the ticket list on the left (filter, one section per mapped project, the JQL —
-// TicketSections.tsx, ticket-picker-sections.ts), the selected ticket on the right (meta, Open in Jira,
+// TicketPickerSections.tsx, ticket-picker-sections.ts), the selected ticket on the right (meta, Open in Jira,
 // the editable brief, project / branch / model, the short name, the one start write) and the
 // footer with **Start work on <KEY> ⌘⏎**. Every rule is in ticket-picker.ts.
 //
@@ -42,11 +42,11 @@ import { isValidBranchName } from '../sessions/worktree';
 import { requestJiraSettings, type JiraSettingsTarget } from './settings-request';
 import type { PickedTicket } from './ticket-task-request';
 import { TicketKey } from './TicketKey';
-import { TicketSections } from './TicketSections';
+import { TicketPickerSections } from './TicketPickerSections';
 import { ThroughCohorte } from './ThroughCohorte';
 import { cohorteRowLine, filingFooter } from './through-cohorte';
 import { useThroughCohorte } from './useThroughCohorte';
-import { useTicketSections } from './useTicketSections';
+import { useTicketPickerSections } from './useTicketPickerSections';
 import { cursorIn, detailErrorLine, listOf, queryLine } from './ticket-picker-sections';
 import {
   briefProblem,
@@ -147,7 +147,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initial }: Omit<
   const scopeId = useStore((s) => s.activeProjectId);
 
   // ---- list (FR-23; jira-multi-account FR-41: each account answers for its own sections)
-  const { defs, states, refresh, retry } = useTicketSections(scopeId);
+  const { defs, states, refresh, retry } = useTicketPickerSections(scopeId);
   const [query, setQuery] = useState('');
   /** The ticket the arrows are on, by uid: a section that arrives above does not move it. */
   const [cursorUid, setCursorUid] = useState<string | null>(null);
@@ -379,7 +379,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initial }: Omit<
               </div>
             )}
             {list.noMatch && <p className="ticket-task__notice ticket-task__notice-line">No ticket matches this filter.</p>}
-            <TicketSections
+            <TicketPickerSections
               sections={list.sections}
               single={defs.length === 1}
               row={(t, i) => ({

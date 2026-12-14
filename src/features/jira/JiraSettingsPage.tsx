@@ -262,6 +262,8 @@ export default function JiraSettingsPage({ home }: { home: string }): JSX.Elemen
   /** Opening a row counts again: what it lists may have changed since the page opened. */
   function toggleRow(id: string | null): void {
     setOpenRow(id);
+    // Reopened, a row shows the saved query: a draft Jira refused is gone, and so is what it said.
+    setCommits((all) => Object.fromEntries(Object.entries(all).filter(([, c]) => c?.kind !== 'refused')));
     const s = useJiraStore.getState().settings;
     const m = s?.mappings.find((x) => mappingId(x) === id);
     if (!s || !m || !live.some((c) => c.id === m.connectionId)) return;

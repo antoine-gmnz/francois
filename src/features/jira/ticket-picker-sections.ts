@@ -1,7 +1,7 @@
 // jira-multi-account FR-41–FR-45 (MJ-7, FRAN-100) — the pure half of New task › From a ticket's list
 // (Figma 77 `466:56237`, 77a–77d): one section per mapped Jira project, filled by the answer of its
 // own account, and one list across them for the filter, the cursor and the selection. A ticket is told
-// by its uid (site + id): `WEB-12` of two sites is two rows. TicketSections.tsx draws it.
+// by its uid (site + id): `WEB-12` of two sites is two rows. TicketPickerSections.tsx draws it.
 
 import type { AppError, Result } from '../../../contract/common';
 import type { JiraConnection, JiraConnectionId, JiraListData, JiraSettings, JiraTicketSummary } from '../../../contract/jira-tickets';

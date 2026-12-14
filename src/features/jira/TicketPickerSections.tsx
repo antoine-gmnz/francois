@@ -16,7 +16,7 @@ import './ticket-picker.css';
 
 const SKELETON_MS = 300;
 
-export interface TicketSectionsProps {
+export interface TicketPickerSectionsProps {
   sections: readonly ShownSection[];
   /** One project in scope: a head would say nothing. */
   single: boolean;
@@ -26,7 +26,7 @@ export interface TicketSectionsProps {
   onSettings: (target: JiraSettingsTarget) => void;
 }
 
-export function TicketSections({ sections, single, row, onRetry, onSettings }: TicketSectionsProps): JSX.Element {
+export function TicketPickerSections({ sections, single, row, onRetry, onSettings }: TicketPickerSectionsProps): JSX.Element {
   const connections = useJiraStore((s) => s.connections);
   const names = useJiraStore((s) => s.jiraProjects);
   const several = severalAccounts(connections);
@@ -52,13 +52,13 @@ export function TicketSections({ sections, single, row, onRetry, onSettings }: T
         );
         const label = [name ?? def.jiraProjectKey, several && def.account, data.phase === 'ok' && `${sectionCount(data)} ${data.tickets.length === 1 ? 'ticket' : 'tickets'}`].filter(Boolean).join(', ');
         return (
-          <div key={def.id} className={single ? undefined : 'ticket-section'} role="group" aria-label={label} aria-busy={data.phase === 'loading' || undefined}>
+          <div key={def.id} className={single ? undefined : 'ticket-picker-section'} role="group" aria-label={label} aria-busy={data.phase === 'loading' || undefined}>
             {!single && (
-              <div className="ticket-section__head" aria-hidden="true">
-                <span className="ticket-section__key">{def.jiraProjectKey}</span>
+              <div className="ticket-picker-section__head" aria-hidden="true">
+                <span className="ticket-picker-section__key">{def.jiraProjectKey}</span>
                 {name && <span>{name}</span>}
-                {several && <span className="ticket-section__account">{def.account}</span>}
-                <span className="ticket-section__count">{sectionCount(data)}</span>
+                {several && <span className="ticket-picker-section__account">{def.account}</span>}
+                <span className="ticket-picker-section__count">{sectionCount(data)}</span>
               </div>
             )}
             {data.phase === 'loading' &&
@@ -74,7 +74,7 @@ export function TicketSections({ sections, single, row, onRetry, onSettings }: T
               <TicketRow key={refUid(t)} ticket={t} {...row(t, start + i)} />
             ))}
             {notice && (
-              <div className={notice.bad ? 'ticket-section__notice ticket-section__notice--bad' : 'ticket-section__notice'}>
+              <div className={notice.bad ? 'ticket-picker-section__notice ticket-picker-section__notice--bad' : 'ticket-picker-section__notice'}>
                 <p>{notice.text}</p>
                 {notice.action === 'edit' && editQuery}
                 {notice.action === 'retry' && (
@@ -90,7 +90,7 @@ export function TicketSections({ sections, single, row, onRetry, onSettings }: T
               </div>
             )}
             {data.phase === 'ok' && data.truncated && (
-              <div className="ticket-section__notice">
+              <div className="ticket-picker-section__notice">
                 <p>{truncatedLine(data.tickets.length, data.total)}</p>
                 {editQuery}
               </div>

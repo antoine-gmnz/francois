@@ -10,7 +10,7 @@ import { useMounted } from '../../lib/hooks/useMounted';
 import { loadJiraProjects, useJiraStore } from '../../lib/jiraStore';
 import { answered, arrivedCount, asked, sectionsInScope, type SectionDef, type SectionStates } from './ticket-picker-sections';
 
-export interface TicketSectionsFeed {
+export interface TicketPickerSectionsFeed {
   defs: SectionDef[];
   states: SectionStates;
   /** Every section again, past the 30 s cache. */
@@ -19,7 +19,7 @@ export interface TicketSectionsFeed {
   retry: (def: SectionDef) => void;
 }
 
-export function useTicketSections(scopeId: ProjectId | null): TicketSectionsFeed {
+export function useTicketPickerSections(scopeId: ProjectId | null): TicketPickerSectionsFeed {
   const settings = useJiraStore((s) => s.settings);
   const connections = useJiraStore((s) => s.connections);
   const mounted = useMounted();

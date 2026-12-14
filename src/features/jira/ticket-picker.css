@@ -181,7 +181,7 @@
 }
 
 /* ── one section per mapped project (Figma "Jira / Ticket section head" 464:55771) ── */
-.ticket-section__head {
+.ticket-picker-section__head {
   position: sticky;
   top: 0;
   z-index: 1;
@@ -195,10 +195,10 @@
   font: var(--type-small-medium);
   white-space: nowrap;
 }
-.ticket-section__key {
+.ticket-picker-section__key {
   font: var(--type-mono-small);
 }
-.ticket-section__account {
+.ticket-picker-section__account {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -206,23 +206,23 @@
   font: var(--type-small);
   text-overflow: ellipsis;
 }
-.ticket-section__count {
+.ticket-picker-section__count {
   margin-left: auto;
   color: var(--text-muted);
   font: var(--type-mono-small);
 }
 /* A row reached with the arrows stops below the head, not behind it. */
-.ticket-section .ticket-row {
+.ticket-picker-section .ticket-row {
   scroll-margin-top: 34px;
 }
-.ticket-section__notice {
+.ticket-picker-section__notice {
   display: flex;
   align-items: center;
   gap: var(--space-12);
   padding: var(--space-10) var(--space-16);
   border-bottom: 1px solid var(--line-subtle);
 }
-.ticket-section__notice > p {
+.ticket-picker-section__notice > p {
   flex: 1;
   min-width: 0;
   margin: 0;
@@ -230,10 +230,10 @@
   font: var(--type-small);
   overflow-wrap: anywhere;
 }
-.ticket-section__notice--bad > p {
+.ticket-picker-section__notice--bad > p {
   color: var(--state-danger-text);
 }
-.ticket-section__notice > .btn {
+.ticket-picker-section__notice > .btn {
   flex-shrink: 0;
 }
 
