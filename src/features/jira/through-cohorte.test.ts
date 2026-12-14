@@ -15,7 +15,7 @@ describe('bridgeOffer (FR-1)', () => {
     expect(bridgeOffer('ready', { ...bridge, enabled: false }, detected, 'ORB-412')).toBeNull();
     expect(bridgeOffer('ready', null, detected, 'ORB-412')).toBeNull();
     expect(bridgeOffer('ready', bridge, undefined, 'ORB-412')).toBeNull();
-    // cohorte < 4.2 or ≥ 5 is `cli-incompatible`; missing is `cli-missing` — no section either way.
+    // the old package or cohorte ≥ 2 is `cli-incompatible`; missing is `cli-missing` — no section either way.
     expect(bridgeOffer('ready', bridge, { ...detected, state: 'cli-incompatible' }, 'ORB-412')).toBeNull();
     expect(bridgeOffer('ready', bridge, { ...detected, state: 'cli-missing' }, 'ORB-412')).toBeNull();
     expect(bridgeOffer('ready', bridge, detected, `${'A'.repeat(45)}-1`)).toBeNull();

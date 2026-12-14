@@ -28,7 +28,7 @@ const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 
 // ---------- helpers ----------
 
-/// The root must be one this app has detected as a usable Cohorte 4 project.
+/// The root must be one this app has detected as a usable Cohorte project.
 fn require_detected(state: &CohorteState, root: &str) -> Result<(), AppError> {
     let inner = state.lock();
     let known = inner
@@ -40,7 +40,7 @@ fn require_detected(state: &CohorteState, root: &str) -> Result<(), AppError> {
     } else {
         Err(AppError::new(
             ErrorCode::CohorteNotDetected,
-            "This is not a detected Cohorte 4 project.",
+            "This is not a detected Cohorte project.",
         ))
     }
 }

@@ -247,6 +247,7 @@ pub fn adapt_for_shim(program: PathBuf, plan: &Plan, node: Option<PathBuf>) -> (
         .parent()
         .map(|d| {
             d.join("node_modules")
+                .join("@plica")
                 .join("cohorte")
                 .join("bin")
                 .join("cli.js")
@@ -391,7 +392,11 @@ mod tests {
     #[test]
     fn a_multiline_argument_never_reaches_a_batch_shim_as_is() {
         let tmp = std::env::temp_dir().join(format!("francois-shim-{}", crate::ids::uuid()));
-        let pkg = tmp.join("node_modules").join("cohorte").join("bin");
+        let pkg = tmp
+            .join("node_modules")
+            .join("@plica")
+            .join("cohorte")
+            .join("bin");
         std::fs::create_dir_all(&pkg).unwrap();
         std::fs::write(pkg.join("cli.js"), "").unwrap();
         let shim = tmp.join("cohorte.cmd");

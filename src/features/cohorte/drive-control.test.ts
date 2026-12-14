@@ -8,7 +8,7 @@ const running = (controls: boolean | 'absent' = true, waiting: Parameters<typeof
   featureState(waiting, { phase }, controls === 'absent' ? {} : { controls });
 
 describe('showsControls', () => {
-  it('shows on a running autopilot when the CLI has drive controls (cohorte 4.3)', () => {
+  it('shows on a running autopilot when the CLI has drive controls', () => {
     expect(showsControls(running(true))).toBe(true);
   });
 

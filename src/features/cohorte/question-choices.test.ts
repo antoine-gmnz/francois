@@ -4,7 +4,7 @@ import { cardActions, canRun } from './waiting-card';
 import { askedBesideChoices, choicesOf, choicesSignature, composeNote, isChosen, noteFor, pickOption, picksFor, readQuestions, type Picks } from './question-choices';
 
 // What the core hands over as `waiting.questions`: every `waiting[].questions[]` item, verbatim
-// (documents.rs `question_texts`). The fixture is SYNTHETIC — not a recorded cohorte 4.3 CP2.
+// (documents.rs `question_texts`). The fixture is SYNTHETIC — not a recorded CP2.
 const fromFixture: unknown[] = STATUS_QUESTION.waiting.flatMap((w) => w.questions);
 
 describe('readQuestions (CL-2 FR-9)', () => {

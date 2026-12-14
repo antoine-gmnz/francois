@@ -1,4 +1,4 @@
-//! cohorte-native-v4 FR-4 / FR-5: is this a Cohorte 4 project, and can we drive it?
+//! cohorte-native-v4 FR-4 / FR-5: is this a Cohorte project, and can we drive it?
 //!
 //! A directory is a Cohorte root iff it holds `PIPELINE.md` **and**
 //! `.claude/pipeline.json` — Cohorte's own test (`lib/registry.js` is laxer, but

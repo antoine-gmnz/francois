@@ -182,7 +182,7 @@ describe('stageOptions (FR-21)', () => {
   });
 });
 
-describe('cohorteSection — shown only when a mapped project has cohorte ≥ 4.2', () => {
+describe('cohorteSection — shown only when a mapped project has a supported cohorte', () => {
   const project = (id: string, name: string, root: string) => ({ id, name, root }) as ProjectMeta;
   const projects = [project('p1', 'orbit', '/code/orbit'), project('p2', 'docs', '/code/docs')];
   const detected = (root: string, version = '1.0.1'): CohorteDetection => ({ state: 'detected', root, cli: { version, path: '/bin/cohorte' }, supportedRange: '>=1.0.0 <2.0.0' });

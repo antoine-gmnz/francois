@@ -1,4 +1,4 @@
-//! cohorte-native-v4 FR-1: the native Cohorte 4 integration — detection of a
+//! cohorte-native-v4 FR-1: the native Cohorte integration — detection of a
 //! Cohorte root, a poller over the `cohorte` CLI's `--json` documents, the
 //! relayed verbs, and the in-card confirmation PTY for person-only decisions.
 //!
