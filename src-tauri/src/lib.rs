@@ -30,6 +30,7 @@ pub mod editor;
 pub mod extensions;
 pub(crate) mod fs_util;
 pub mod github;
+pub mod http_agent;
 pub(crate) mod ids;
 pub(crate) mod ipc;
 pub mod jira;

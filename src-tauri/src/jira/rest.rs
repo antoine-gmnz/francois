@@ -102,7 +102,7 @@ pub struct UreqHttp {
 impl Default for UreqHttp {
     fn default() -> Self {
         UreqHttp {
-            agent: ureq::AgentBuilder::new()
+            agent: crate::http_agent::builder()
                 .timeout(TIMEOUT)
                 .redirects(0)
                 .https_only(true)

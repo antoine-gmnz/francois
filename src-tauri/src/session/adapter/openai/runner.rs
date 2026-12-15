@@ -473,7 +473,7 @@ fn run_loop(
         caller_env: &caller_env,
     };
     let ctx_limit = wire::context_tokens_for(&model_id);
-    let agent = ureq::AgentBuilder::new()
+    let agent = crate::http_agent::builder()
         .timeout_connect(Duration::from_secs(10))
         .build();
 

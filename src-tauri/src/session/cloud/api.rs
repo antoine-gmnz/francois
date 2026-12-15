@@ -375,7 +375,7 @@ pub fn classify_status(status: u16, body: &str) -> CloudFetch {
 }
 
 fn http_agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
+    crate::http_agent::builder()
         .timeout_connect(Duration::from_secs(CLOUD_HTTP_TIMEOUT_SECS))
         .timeout_read(Duration::from_secs(CLOUD_HTTP_TIMEOUT_SECS))
         .build()

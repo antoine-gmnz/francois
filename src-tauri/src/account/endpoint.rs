@@ -315,7 +315,7 @@ pub struct EndpointProbe {
 }
 
 fn http_agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
+    crate::http_agent::builder()
         .timeout_connect(PROBE_TIMEOUT)
         .timeout(PROBE_TIMEOUT)
         .build()
