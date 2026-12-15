@@ -492,6 +492,30 @@ fn linked_tickets_carry_their_group_and_the_post_sources() {
     );
 }
 
+/// jira-epic-cohorte §5 (study §11.4): on the real CLI the ticket's `pr` is `#1` and the feature's
+/// is an object. The link — and the Review comment written to Jira — is the feature's url.
+#[test]
+fn the_pr_link_is_the_features_url_not_the_tickets_number() {
+    let doc: Value = serde_json::from_str(include_str!(
+        "../cohorte/fixtures/v4.2.0/status-pr-open.json"
+    ))
+    .unwrap();
+    let mut t = doc["ticket"].clone();
+    t["id"] = json!("orb-1-login");
+    t["title"] = json!("ORB-1 Login");
+    assert_eq!(t["pr"], "#1");
+    let mut f = doc["feature"].clone();
+    f["ticketId"] = t["id"].clone();
+    let v = view(vec![crate::cohorte::parse_ticket(&t).unwrap()], vec![f]);
+    let l = linked_tickets(&v, &[mapped("ORB")]).remove(0);
+    let url = "https://github.com/acme/cohorte-probe/pull/1";
+    assert_eq!(l.pr.as_deref(), Some(url));
+    assert_eq!(
+        comment_for(&table(), &l).unwrap(),
+        format!("cohorte · pr\n\nPull request: {url}")
+    );
+}
+
 #[test]
 fn an_abandon_without_words_has_no_reason() {
     let f = crate::cohorte::parse_feature(&json!({"id": "a", "phase": "abandoned",
