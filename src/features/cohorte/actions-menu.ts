@@ -42,6 +42,9 @@ export function pickableTickets(item: CohorteMenuItem, tickets: readonly Cohorte
 }
 
 /** Ctrl/Cmd+Shift+C. */
+/** ⌘⇧C with no project in scope (All projects, no session): the toast it shows. */
+export const NO_PROJECT_FOR_ACTIONS = 'Cohorte actions run in a project — choose one in the project menu first.';
+
 export function isActionsCombo(e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'metaKey' | 'ctrlKey' | 'altKey'>): boolean {
   return e.key.toLowerCase() === 'c' && e.shiftKey && (e.metaKey || e.ctrlKey) && !e.altKey;
 }

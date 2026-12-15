@@ -5,7 +5,8 @@
 import { useEffect } from 'react';
 import { useCohorteStore } from '../../lib/cohorteStore';
 import { useStore } from '../../lib/store';
-import { isActionsCombo } from './actions-menu';
+import { showToast } from '../../lib/toast';
+import { isActionsCombo, NO_PROJECT_FOR_ACTIONS } from './actions-menu';
 import { menuContext } from './menu-run';
 
 export function useCohorteActionsShortcut(): void {
@@ -28,8 +29,9 @@ export function useCohorteActionsShortcut(): void {
       )
         return;
       const ctx = menuContext();
-      if (!ctx) return;
       e.preventDefault();
+      // Silence read as a dead shortcut: say what it needs instead.
+      if (!ctx) return showToast(NO_PROJECT_FOR_ACTIONS, 'info');
       useCohorteStore.getState().openMenu(ctx);
     };
     window.addEventListener('keydown', onKey);

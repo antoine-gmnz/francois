@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runRow, ticket, ticketRun } from './cohorte.testutil';
-import { INIT_ITEM, isActionsCombo, MENU_ITEMS, pickableTickets, slashCommand, targetMode } from './actions-menu';
+import { INIT_ITEM, isActionsCombo, NO_PROJECT_FOR_ACTIONS, MENU_ITEMS, pickableTickets, slashCommand, targetMode } from './actions-menu';
 
 const item = (id: string) => MENU_ITEMS.find((i) => i.id === id)!;
 
@@ -52,5 +52,11 @@ describe('keys and target', () => {
     expect(targetMode({ alt: true, focusedIdleSession: true })).toBe('focused');
     expect(targetMode({ alt: true, focusedIdleSession: false })).toBe('new');
     expect(targetMode({ alt: false, focusedIdleSession: true })).toBe('new');
+  });
+});
+
+describe('⌘⇧C with no project in scope', () => {
+  it('says what it needs instead of doing nothing', () => {
+    expect(NO_PROJECT_FOR_ACTIONS).toMatch(/choose one in the project menu/);
   });
 });
