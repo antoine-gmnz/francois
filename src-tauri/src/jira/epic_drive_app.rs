@@ -154,9 +154,11 @@ pub fn start(app: &AppHandle) {
     let _ = std::thread::Builder::new()
         .name("epic-drive".into())
         .spawn(move || loop {
-            let wait = driver.next_due().map_or(Duration::from_secs(3600), |due| {
-                Duration::from_millis(due.saturating_sub(io.now()))
-            });
+            let wait = driver
+                .next_due(io.now())
+                .map_or(Duration::from_secs(3600), |due| {
+                    Duration::from_millis(due.saturating_sub(io.now()))
+                });
             let first = match rx.recv_timeout(wait) {
                 Ok(job) => job,
                 Err(RecvTimeoutError::Timeout) => Job::All,

@@ -316,6 +316,14 @@ pub fn fetch_list(
 /// documents (its events emitted, as a poll's would be), then the root's view. jira-epic-cohorte
 /// FR-17/FR-18: the epic driver looks a ticket up again before any `create` or `take`.
 pub(crate) fn refresh_list(app: &AppHandle, root: &str) -> Result<super::RootView, AppError> {
+    let not_detected = || {
+        AppError::new(
+            ErrorCode::CohorteNotDetected,
+            "This is not a detected Cohorte 4 project.",
+        )
+    };
+    // As `act`: nothing is spawned in a root this app has not detected.
+    super::view_for_dir(&app.state::<CohorteState>(), root).ok_or_else(not_detected)?;
     let (account_id, config_dir) = account_for(app, root, None);
     let list = fetch_list(app, root, config_dir)?;
     let state = app.state::<CohorteState>();
@@ -330,12 +338,7 @@ pub(crate) fn refresh_list(app: &AppHandle, root: &str) -> Result<super::RootVie
         )
     };
     events.into_iter().for_each(|e| emit(app, e));
-    super::view_for_dir(&state, root).ok_or_else(|| {
-        AppError::new(
-            ErrorCode::CohorteNotDetected,
-            "This is not a detected Cohorte 4 project.",
-        )
-    })
+    super::view_for_dir(&state, root).ok_or_else(not_detected)
 }
 
 pub fn fetch_status(

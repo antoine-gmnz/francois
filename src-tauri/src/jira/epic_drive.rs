@@ -84,6 +84,8 @@ struct Retry {
 pub(crate) struct Driver {
     retries: Mutex<HashMap<String, Retry>>,
     hosts_tried: Mutex<HashSet<String>>,
+    /// *Start now* on a step whose filing is never retried by itself (a mismatched id).
+    forced: Mutex<HashSet<String>>,
 }
 
 fn slot(orchestrator_id: &str, key: &str) -> String {
@@ -162,6 +164,7 @@ impl Driver {
     /// One pass over one fleet: file, start, host (FR-16's triggers all come here).
     pub(crate) fn pass(&self, io: &dyn EpicIo, orchestrator_id: &str) {
         self.file(io, orchestrator_id);
+        self.project(io, orchestrator_id);
         self.start(io, orchestrator_id);
         self.hosts(io, orchestrator_id);
     }
@@ -174,13 +177,59 @@ impl Driver {
 
     /// *Start now* (FR-17, FR-19): what is held by a failure is tried at once.
     pub(crate) fn retry_now(&self, orchestrator_id: &str, key: &str) {
-        self.lock_retries().remove(&slot(orchestrator_id, key));
+        let at = slot(orchestrator_id, key);
+        self.lock_retries().remove(&at);
+        self.forced
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(at);
     }
 
-    /// The earliest time a retry is due, for the worker's timer.
-    pub(crate) fn next_due(&self) -> Option<u64> {
+    /// The earliest retry still to come, for the worker's timer. A date already past woke it once:
+    /// whatever was not consumed then waits for a trigger, never for a timer firing at once.
+    pub(crate) fn next_due(&self, now: u64) -> Option<u64> {
         let r = self.lock_retries();
-        r.values().map(|r| r.due).filter(|d| *d != u64::MAX).min()
+        r.values()
+            .map(|r| r.due)
+            .filter(|d| *d != u64::MAX && *d > now)
+            .min()
+    }
+
+    /// The fleet's roots as the app holds them now (no command): `epic_fleet` projects them on
+    /// the same event, on its own thread, and a pass must not depend on which of the two is first.
+    fn project(&self, io: &dyn EpicIo, orchestrator_id: &str) {
+        let Some(fleet) = snapshot(io, orchestrator_id) else {
+            return;
+        };
+        let mut roots: Vec<String> = fleet
+            .steps
+            .iter()
+            .filter_map(|s| ticket_of(s).map(|t| t.root.clone()))
+            .collect();
+        roots.sort();
+        roots.dedup();
+        for root in roots {
+            if let Some(view) = io.view(&root) {
+                let now = io.now();
+                io.with_fleet(orchestrator_id, &mut |f| projection::project(f, &view, now));
+            }
+        }
+    }
+
+    /// A filing never retried by itself whose error is saved with the step: a mismatched id. After
+    /// a restart too, since the next try would not find that ticket by its key.
+    fn never_by_itself(&self, orchestrator_id: &str, step: &FleetStep) -> bool {
+        let mismatch = step
+            .cohorte
+            .as_ref()
+            .and_then(|c| c.hold_error.as_ref())
+            .is_some_and(|e| e.code == ErrorCode::JiraCohorteIdMismatch);
+        let forced = self
+            .forced
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&slot(orchestrator_id, &step.key));
+        mismatch && !forced
     }
 
     fn lock_retries(&self) -> std::sync::MutexGuard<'_, HashMap<String, Retry>> {
@@ -236,7 +285,9 @@ impl Driver {
         };
         for step in fleet.steps.iter().filter(|s| unfiled(s)) {
             let now = io.now();
-            if !self.due(orchestrator_id, &step.key, now) {
+            if !self.due(orchestrator_id, &step.key, now)
+                || self.never_by_itself(orchestrator_id, step)
+            {
                 continue;
             }
             let Some(t) = ticket_of(step) else { continue };
@@ -511,6 +562,11 @@ impl Driver {
         let Some(cohorte_id) = t.cohorte_id.clone() else {
             return;
         };
+        // Before cohorte has read the root (the app just started) no host can be checked: that
+        // is no try.
+        if !io.view(&t.root).is_some_and(|v| v.snapshotted) {
+            return;
+        }
         // Once per step and process: a host that could not be created is *Add a session*'s.
         if !self
             .hosts_tried

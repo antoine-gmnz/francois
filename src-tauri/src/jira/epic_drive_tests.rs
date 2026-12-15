@@ -69,6 +69,8 @@ struct Fake {
     /// The id `create` answers instead of cohorte's own; `Some(None)`: no document.
     create_id: Mutex<Option<Option<String>>>,
     behind: Mutex<Option<u32>>,
+    /// The app has not read the root yet (just started).
+    unread: Mutex<bool>,
 }
 
 impl Fake {
@@ -82,6 +84,7 @@ impl Fake {
             ambiguous: Mutex::new(false),
             create_id: Mutex::new(None),
             behind: Mutex::new(Some(2)),
+            unread: Mutex::new(false),
         }
     }
     fn alive(&self) -> bool {
@@ -152,7 +155,9 @@ impl EpicIo for Fake {
         Ok(self.world.lock().unwrap().view())
     }
     fn view(&self, _root: &str) -> Option<RootView> {
-        self.alive().then(|| self.world.lock().unwrap().view())
+        let mut v = self.alive().then(|| self.world.lock().unwrap().view())?;
+        v.snapshotted = !*self.unread.lock().unwrap();
+        Some(v)
     }
     fn create(&self, _root: &str, draft: &TicketCreateDraft) -> Result<Option<String>, AppError> {
         self.command("create", format!("create {}", draft.title))?;
@@ -691,4 +696,64 @@ fn a_stop_between_any_two_commands_makes_no_duplicate_ticket_or_session() {
         assert_eq!(s.state, Active, "k={k}");
         assert_eq!(s.session_id.as_deref(), Some("h-ORB-1"), "k={k}");
     }
+}
+
+// ---------- the worker's timer and its triggers ----------
+
+#[test]
+fn a_retry_that_fell_due_never_wakes_the_worker_again() {
+    let f = fake(vec![planned(1)]);
+    f.fails("create", AppError::new(ErrorCode::CohorteCliFailed, "boom"));
+    let d = Driver::default();
+    d.pass(&f, O);
+    assert_eq!(d.next_due(f.now()), Some(f.now() + 60_000));
+    // The step is dropped meanwhile: its retry is never consumed.
+    f.with_fleet(O, &mut |fl| {
+        fl.steps[0].state = Dropped;
+        true
+    });
+    f.later(60_000);
+    d.pass(&f, O);
+    assert_eq!(d.next_due(f.now()), None, "no hot loop on a past date");
+}
+
+#[test]
+fn a_pass_reads_the_documents_itself_and_does_not_wait_for_the_projection() {
+    let f = fake(vec![planned(1)]);
+    let d = Driver::default();
+    d.pass(&f, O);
+    f.world.lock().unwrap().cp0(); // no event: epic_fleet has not projected yet
+    d.pass(&f, O);
+    assert_eq!(f.world.lock().unwrap().count("take"), 1);
+}
+
+#[test]
+fn no_host_is_tried_before_cohorte_has_read_the_root() {
+    let (f, d) = filed(vec![planned(1)]);
+    *f.unread.lock().unwrap() = true;
+    f.fails(
+        "host",
+        AppError::new(ErrorCode::CohorteNotDetected, "not yet"),
+    );
+    d.pass(&f, O);
+    assert_eq!(f.step(0).session_id, None);
+    *f.unread.lock().unwrap() = false;
+    f.heals("host");
+    d.pass(&f, O);
+    assert_eq!(f.step(0).session_id.as_deref(), Some("h-ORB-1"));
+}
+
+#[test]
+fn a_mismatched_id_is_not_filed_again_after_a_restart_either() {
+    let f = fake(vec![planned(1)]);
+    *f.create_id.lock().unwrap() = Some(Some("something-else".into()));
+    Driver::default().pass(&f, O);
+    let again = Driver::default();
+    again.pass(&f, O);
+    assert_eq!(f.world.lock().unwrap().count("create"), 1);
+    // Start now tries again.
+    *f.create_id.lock().unwrap() = None;
+    again.retry_now(O, &f.step(0).key);
+    again.pass(&f, O);
+    assert_eq!(cohorte_id(&f, 0), Some(id(1)));
 }

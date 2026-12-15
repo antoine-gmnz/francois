@@ -91,8 +91,14 @@ pub fn orchestrator_start_now(
         // jira-epic-cohorte FR-17, FR-19: a ticket held by a failed filing or fetch is tried at
         // once. An unfiled one is still refused here (`notFiled`): the driver files it meanwhile.
         crate::jira::epic_drive_app::retry_now(&app, &orchestrator_id, &step_key);
-        crate::jira::epic_drive_app::kick(&app, &orchestrator_id);
-        let step = engine.reserve_start_now(&orchestrator_id, &step_key)?;
+        let step = engine
+            .reserve_start_now(&orchestrator_id, &step_key)
+            .inspect_err(|e| {
+                let unfiled = e.detail.as_ref().is_some_and(|d| d["hold"] == "notFiled");
+                if e.code == crate::ipc::ErrorCode::OrchStepHeld && unfiled {
+                    crate::jira::epic_drive_app::kick(&app, &orchestrator_id);
+                }
+            })?;
         pump::start_reserved(&app, &orchestrator_id, &[step]);
         pump::kick(&app, &orchestrator_id);
         fleet_value(&app, &engine, &orchestrator_id)
