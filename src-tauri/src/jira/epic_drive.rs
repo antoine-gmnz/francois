@@ -530,11 +530,9 @@ impl Driver {
                 session_name: host_name(&step.step.name, &t.ticket.key),
             }) {
                 Ok(id) => id,
-                Err(e) => {
-                    // Never fails the step: the card works without a host.
-                    eprintln!("francois: epic host for {}: {}", t.ticket.key, e.message);
-                    return;
-                }
+                // Never fails the step: the card works without a host, and nothing is logged
+                // (a ticket's key is the user's data).
+                Err(_) => return,
             },
         };
         io.with_fleet(orchestrator_id, &mut |f| {
