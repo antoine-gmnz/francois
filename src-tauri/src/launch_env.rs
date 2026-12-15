@@ -147,17 +147,14 @@ mod tests {
         };
         let env = v(NPM);
         let drop = npm_vars(&env);
-        let kept: Vec<_> = env
-            .iter()
-            .filter(|(k, _)| !drop.contains(k))
-            .cloned()
-            .collect();
         let out = crate::process_util::spawn(sh)
             .args(["-c", "env"])
             .configure(|c| {
-                c.env_clear();
-                c.env("PATH", "/usr/bin:/bin");
-                c.envs(kept.iter().map(|(k, v)| (k, v)));
+                // npm's variables are set, then the scrub's list is removed.
+                c.envs(env.iter().map(|(k, v)| (k, v)));
+                for k in &drop {
+                    c.env_remove(k);
+                }
             })
             .output()
             .expect("sh runs");
