@@ -47,6 +47,9 @@ mod endpoint;
 /// — multi-account FR-25's config-dir reachability plus pi-provider-auth's
 /// pinned runtime/distro, one concern, out of this file for the size cap.
 mod environment;
+/// multi-account A2: a Claude Code account on a config directory
+/// the user already has; Francois never seeds nor deletes it.
+mod existing;
 /// multi-provider-grok FR-19..FR-22: `grok-cli` accounts — a per-account
 /// `GROK_HOME` that `grok login` fills in. Structurally identical to codex.rs
 /// (same trade, same file layout); a CHILD of its own rather than folded into
@@ -61,6 +64,7 @@ pub(crate) use codex::*;
 pub use commands::*;
 pub(crate) use endpoint::*;
 pub use environment::*;
+pub use existing::*;
 pub(crate) use grok::*;
 pub use login::*;
 pub(crate) use mirror::*;
@@ -181,6 +185,9 @@ pub struct Account {
     /// here — `Account.config_dir` above already carries it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pi: Option<PiAccountConfig>,
+    /// multi-account A2: the user's own pre-existing config directory.
+    #[serde(rename = "existingDir", skip_serializing_if = "std::ops::Not::not")]
+    existing_dir: bool,
 }
 
 /// Mirrors `PiAccountConfig` with `configDir` OMITTED (contract:
@@ -299,6 +306,14 @@ pub struct AccountRecord {
     /// `endpoint` above.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pi: Option<PiRecord>,
+    /// multi-account A2: `config_dir` is the user's own directory,
+    /// registered as is — never seeded from `~/.claude`, never deleted.
+    #[serde(
+        rename = "existingDir",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    existing_dir: bool,
 }
 
 /// The persisted half of a `pi` account (pi-provider-auth FR-1/FR-4).
@@ -355,6 +370,8 @@ pub struct LoginHandle {
     /// Pi account's dir is the user's OWN pre-existing directory and must
     /// never be deleted by Francois (FR-8).
     pub(crate) kind: AccountKind,
+    /// multi-account multi-account A2: the directory is the user's — discard never deletes it.
+    pub(crate) existing_dir: bool,
 }
 
 /// The second field is FR-16's `login_pending` reservation flag, kept OUTSIDE

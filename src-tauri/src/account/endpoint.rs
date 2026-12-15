@@ -163,6 +163,7 @@ pub fn apply_add_endpoint(
             model_ids,
         }),
         pi: None,
+        existing_dir: false,
     });
     build_list(inner)
         .into_iter()

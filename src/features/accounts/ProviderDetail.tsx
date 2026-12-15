@@ -69,6 +69,8 @@ export interface ProviderDetailProps {
   onEditEndpoint: (account: Account) => void;
   onAddLogin: () => void;
   onAddKey: () => void;
+  /** multi-account A2: register a Claude Code folder the user already has. */
+  onAddExisting?: () => void;
 }
 
 export function ProviderDetail({
@@ -97,6 +99,7 @@ export function ProviderDetail({
   onEditEndpoint,
   onAddLogin,
   onAddKey,
+  onAddExisting,
 }: ProviderDetailProps): JSX.Element {
   const cli = cliSectionState(group.spec);
   const keys = keySectionState(group.spec);
@@ -124,6 +127,16 @@ export function ProviderDetail({
             title={loginBlocked ?? `Sign in to ${group.spec.name} with the ${group.spec.cliLogin} CLI`}
           >
             Add login
+          </Button>
+        )}
+        {cli.available && group.spec.cliLogin === 'claude' && onAddExisting && (
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={onAddExisting}
+            title="Use a Claude Code config folder you already have (e.g. ~/.claude-perso) — no new login"
+          >
+            Use existing folder
           </Button>
         )}
       </div>

@@ -156,6 +156,7 @@ pub fn spawn_login(
             killer,
             settled: settled.clone(),
             kind: AccountKind::ClaudeCodeOauth,
+            existing_dir: false,
         },
         threads: LoginThreads {
             login_id,
@@ -327,7 +328,7 @@ fn claim(app: &AppHandle, login_id: &str) -> Option<LoginHandle> {
 /// anything on disk.
 pub(crate) fn discard(handle: &mut LoginHandle) {
     let _ = handle.killer.kill();
-    if handle.kind != AccountKind::Pi {
+    if crate::account::francois_owns_dir(handle.kind, handle.existing_dir) {
         let _ = std::fs::remove_dir_all(&handle.config_dir);
     }
 }
@@ -508,6 +509,7 @@ fn register(
                 kind: AccountKind::ClaudeCodeOauth,
                 endpoint: None,
                 pi: None,
+                existing_dir: false,
             });
         }
     }

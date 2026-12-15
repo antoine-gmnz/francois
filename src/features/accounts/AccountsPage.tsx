@@ -33,11 +33,13 @@ import {
     accountCliTools,
     accountGrokLogin,
     accountInstallCli,
+    accountAddExisting,
     accountLoginCancel,
     accountRemove,
     accountRename,
     accountSetDefault,
     projectList,
+    sessionPickDirectory,
 } from '../../lib/api';
 import { useMounted } from '../../lib/hooks/useMounted';
 import { useStore } from '../../lib/store';
@@ -45,6 +47,7 @@ import { seedAccountUsage } from '../usage/usage';
 import AccountLoginView from './AccountLoginView';
 import { CodexForm } from './CodexForm';
 import { EndpointForm } from './EndpointForm';
+import { addExistingDir } from './existing-dir';
 import { GrokForm } from './GrokForm';
 import { ProviderDetail } from './ProviderDetail';
 import { ProviderRail } from './ProviderRail';
@@ -452,6 +455,18 @@ export default function AccountsPage(): JSX.Element {
     setEndpointForm({ baseUrl: group.spec.apiBaseUrl ?? '', label: isCustom ? '' : group.spec.name });
   };
 
+  // multi-account A2: a folder the user already has, registered as is.
+  const addExisting = () => {
+    setError(null);
+    void addExistingDir(sessionPickDirectory, accountAddExisting)
+      .then((res) => {
+        if (!alive.current || res === null) return;
+        if (res.ok) setAccounts(res.data);
+        else setError(res.error);
+      })
+      .catch(onIpcRejected);
+  };
+
   /** The header's "Add account": a Claude Code login, on Anthropic's pane (the palette's "Add account" too). */
   const addAccount = () => {
     setProviderPref('anthropic');
@@ -701,6 +716,7 @@ export default function AccountsPage(): JSX.Element {
             onEditEndpoint={(account) => setEndpointForm({ account })}
             onAddLogin={addLogin}
             onAddKey={addKey}
+            onAddExisting={addExisting}
           />
         </div>
 

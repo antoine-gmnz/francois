@@ -26,6 +26,28 @@ session-profiles sweep, including its boot-time reconcile and the empty-registry
 `known_ids` always contains the built-in `default` id, so its presence alone proves nothing about
 whether accounts.json was read.
 
+### A2 — 2026-12-15 · an account on a config folder the user already has
+
+A Claude Code account can be registered on an existing `CLAUDE_CONFIG_DIR` (e.g. `~/.claude-perso`)
+instead of a directory Francois mints under `<app_data>/accounts/`. Accounts › Anthropic › **Use
+existing folder** opens a folder picker; `francois:account:addExisting` (`{ configDir, label? }` →
+`Result<Account[]>`) registers it. No login PTY is opened.
+
+- **Check.** The folder must exist, be absolute and hold a `.claude.json` whose
+  `oauthAccount.emailAddress` is non-empty; that email (and organization) become the row's identity
+  and, without a label, its label. Refused with `INVALID_INPUT`: a missing folder, no signed-in
+  identity, the Default account's `~/.claude`, and a folder another account already uses (paths are
+  compared canonicalized).
+- **Ownership.** The row carries `existingDir: true` (persisted in `accounts.json`, absent on older
+  records). Like a Pi account's directory, the folder is the user's: it is never seeded from
+  `~/.claude` (neither at registration, nor at Re-login, nor by the load-time backfill), never copied,
+  and never deleted — not by `account_remove`, not by an abandoned or failed Re-login. A Re-login runs
+  `claude` in that same folder (FR-17).
+- **Use.** Nothing else differs from a minted account: every session and every `cohorte` spawn on it
+  gets `CLAUDE_CONFIG_DIR=<folder>` through `config_dir_of` (FR-21), and it can be a project's
+  default account (FR-20). The card's footer reads `Your folder <path> — never seeded nor deleted`.
+- On macOS the picker hides dot-folders: ⌘⇧. shows them.
+
 ## 1. Summary
 
 Francois can register several Anthropic accounts and run each session under the one the user picks.

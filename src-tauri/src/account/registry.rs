@@ -83,6 +83,7 @@ pub fn parse_registry(bytes: &[u8]) -> (Vec<AccountRecord>, Option<String>) {
                         kind: AccountKind::Pi,
                         endpoint: None,
                         pi: None,
+                        existing_dir: false,
                     })
                 })
         })
@@ -173,6 +174,7 @@ pub(crate) fn build_list(inner: &AccountInner) -> Vec<Account> {
         endpoint: None,
         signed_in: None,
         pi: None,
+        existing_dir: false,
     }];
     out.extend(inner.records.iter().map(|r| {
         Account {
@@ -214,6 +216,7 @@ pub(crate) fn build_list(inner: &AccountInner) -> Vec<Account> {
                 inherit_environment_credentials: p.inherit_environment_credentials,
                 trusted: p.trusted,
             }),
+            existing_dir: r.existing_dir,
         }
     }));
     out
@@ -441,7 +444,7 @@ pub fn load_accounts(app: &AppHandle) {
     // account is never resurrected as a shell of symlinks.
     for r in records
         .iter()
-        .filter(|r| r.kind == AccountKind::ClaudeCodeOauth)
+        .filter(|r| r.kind == AccountKind::ClaudeCodeOauth && !r.existing_dir)
     {
         let dir = Path::new(&r.config_dir);
         if dir.is_dir() {

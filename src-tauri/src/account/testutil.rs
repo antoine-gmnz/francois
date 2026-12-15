@@ -15,6 +15,7 @@ pub(crate) fn record_fixture(id: &str, label: &str) -> AccountRecord {
         kind: AccountKind::ClaudeCodeOauth,
         endpoint: None,
         pi: None,
+        existing_dir: false,
     }
 }
 
@@ -39,6 +40,7 @@ pub(crate) fn pi_record_fixture(id: &str, label: &str, trusted: bool) -> Account
             trusted,
             fingerprint,
         }),
+        existing_dir: false,
     }
 }
 
@@ -60,6 +62,7 @@ pub(crate) fn endpoint_record_fixture(id: &str, label: &str, base_url: &str) -> 
             model_ids: None,
         }),
         pi: None,
+        existing_dir: false,
     }
 }
 

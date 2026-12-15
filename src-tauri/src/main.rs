@@ -335,6 +335,7 @@ fn main() {
             account::account_add_codex,
             account::account_codex_login,
             account::account_add_grok,
+            account::account_add_existing,
             account::account_grok_login,
             account::account_update_endpoint,
             account::account_test_endpoint,
