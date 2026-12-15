@@ -228,7 +228,7 @@ impl Http for Sites {
             .unwrap()
             .push((host.to_string(), req.authorization.clone()));
         if self.down.lock().unwrap().iter().any(|d| d == host) {
-            return Err(TransportFailure);
+            return Err(TransportFailure("the connection failed"));
         }
         let ok = self
             .accepted

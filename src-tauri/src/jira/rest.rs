@@ -62,9 +62,27 @@ pub struct HttpResponse {
     pub retry_after: Option<u64>,
 }
 
-/// No connection, TLS failure, DNS, timeout: no HTTP status. Carries no text on purpose.
+/// No connection, TLS failure, DNS, timeout: no HTTP status. Carries only a fixed phrase naming
+/// the kind of failure (never ureq's text, which can hold a URL or a header).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TransportFailure;
+pub struct TransportFailure(pub &'static str);
+
+/// The phrase a transport failure shows under the site field.
+pub fn transport_kind(kind: ureq::ErrorKind) -> &'static str {
+    use ureq::ErrorKind as K;
+    match kind {
+        K::Dns => "the name did not resolve (DNS)",
+        K::ConnectionFailed => "the connection failed",
+        K::TooManyRedirects => "it redirected",
+        K::BadStatus | K::BadHeader => "its answer was not valid HTTP",
+        K::Io => "the connection broke or timed out (TLS, network or timeout)",
+        K::InvalidUrl | K::UnknownScheme | K::InsecureRequestHttpsOnly => {
+            "the address is not a valid https URL"
+        }
+        K::InvalidProxyUrl | K::ProxyConnect | K::ProxyUnauthorized => "the proxy refused it",
+        _ => "the request failed before any answer",
+    }
+}
 
 pub trait Http: Send + Sync {
     fn send(&self, req: &HttpRequest) -> Result<HttpResponse, TransportFailure>;
@@ -109,7 +127,9 @@ impl Http for UreqHttp {
         // ureq 2: a non-2xx status is `Err(Status)` and still carries the response.
         let resp = match sent {
             Ok(resp) | Err(ureq::Error::Status(_, resp)) => resp,
-            Err(ureq::Error::Transport(_)) => return Err(TransportFailure),
+            Err(ureq::Error::Transport(t)) => {
+                return Err(TransportFailure(transport_kind(t.kind())))
+            }
         };
         let status = resp.status();
         let retry_after = resp
@@ -119,7 +139,7 @@ impl Http for UreqHttp {
         resp.into_reader()
             .take(BODY_CAP as u64 + 1)
             .read_to_end(&mut body)
-            .map_err(|_| TransportFailure)?;
+            .map_err(|_| TransportFailure("the answer was cut off while reading it"))?;
         let capped = body.len() > BODY_CAP;
         body.truncate(BODY_CAP);
         Ok(HttpResponse {
@@ -207,10 +227,11 @@ fn not_connected_no_token() -> AppError {
     )
 }
 
-fn unreachable(site: &str) -> AppError {
-    AppError::new(
+fn unreachable(site: &str, why: &str) -> AppError {
+    AppError::with_detail(
         ErrorCode::JiraUnreachable,
-        format!("Couldn't reach {site}."),
+        format!("Couldn't reach {site}: {why}."),
+        j!({ "transport": why }),
     )
 }
 
@@ -382,7 +403,7 @@ impl RestClientRef<'_> {
         let resp = self
             .http
             .send(&req)
-            .map_err(|TransportFailure| unreachable(&creds.site))?;
+            .map_err(|TransportFailure(why)| unreachable(&creds.site, why))?;
         if !(200..300).contains(&resp.status) {
             return Err(classify(op, &creds.site, &resp));
         }
