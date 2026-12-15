@@ -119,6 +119,10 @@ fn project_step(
             _ => doc.holds_slot,
         };
     set_hold(&mut doc, step.state, ticket.is_none() && seen.is_none());
+    if doc.hold == Some(TicketHold::CohorteMissing) && doc.hold_error.is_none() {
+        let account = step.step.ticket.as_ref().and_then(|t| t.account_id.clone());
+        doc.hold_error = account.map(|a| missing_from(&a));
+    }
     if step.state != FleetStepState::Queued {
         step.starting = false;
     }
@@ -145,6 +149,16 @@ fn move_to(step: &mut FleetStep, verdict: Verdict, feature: Option<&Feature>, no
     step.state = to;
     step.error = None;
     step.ended_at = None;
+}
+
+/// FR-22: cohorte keeps its tickets per Claude config dir. When the project's default account
+/// changes, the one the ticket was filed with is the one that still sees it.
+fn missing_from(account_id: &str) -> AppError {
+    AppError::with_detail(
+        ErrorCode::CohorteCliFailed,
+        format!("cohorte does not list this ticket for the project's account: it was filed with {account_id}."),
+        serde_json::json!({ "accountId": account_id }),
+    )
 }
 
 fn set_hold(doc: &mut StepCohorte, state: FleetStepState, missing: bool) {

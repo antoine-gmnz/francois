@@ -479,3 +479,19 @@ fn a_ticket_adopted_while_closing_is_done_at_once_and_lets_its_dependents_start(
     let started = super::super::queue::reserve_tickets(&mut f);
     assert_eq!(started.iter().map(|s| s.index).collect::<Vec<_>>(), [2]);
 }
+
+/// jira-epic-cohorte FR-22: the default account changed, so the ticket is missing from the
+/// documents; the hold names the account it was filed with.
+#[test]
+fn a_missing_ticket_names_the_account_it_was_filed_with() {
+    let mut step = filed_as(with_slot(ticket_step(1, Active, "x"), true), "nowhere");
+    step.step.ticket.as_mut().unwrap().account_id = Some("acc-work".into());
+    let s = after(step.clone(), PHASES);
+    assert_eq!(hold(&s), Some(TicketHold::CohorteMissing));
+    let e = s.cohorte.as_ref().unwrap().hold_error.clone().unwrap();
+    assert_eq!(e.detail.unwrap()["accountId"], "acc-work");
+    assert!(e.message.contains("acc-work"), "{}", e.message);
+    // Filed before the account was recorded: the hold alone.
+    step.step.ticket.as_mut().unwrap().account_id = None;
+    assert_eq!(after(step, PHASES).cohorte.unwrap().hold_error, None);
+}
