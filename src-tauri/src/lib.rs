@@ -34,6 +34,7 @@ pub mod http_agent;
 pub(crate) mod ids;
 pub(crate) mod ipc;
 pub mod jira;
+pub mod launch_env;
 pub mod lsp;
 pub(crate) mod orchestrator;
 pub mod permissions;
