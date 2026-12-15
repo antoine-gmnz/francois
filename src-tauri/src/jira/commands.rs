@@ -377,7 +377,24 @@ pub fn jira_cohorte_draft(
     root: String,
     name: Option<String>,
 ) -> IpcResult<super::bridge::CohorteDraftData> {
+    let result = cohorte_draft(&app, &site, &key, &root, name.as_deref());
+    if let Err(e) = &result {
+        after_error(&app, e);
+    }
+    result.into()
+}
+
+/// `jira_cohorte_draft`'s work, which the epic driver also runs (jira-epic-cohorte FR-17 step 3).
+pub(super) fn cohorte_draft(
+    app: &AppHandle,
+    site: &str,
+    key: &str,
+    root: &str,
+    name: Option<&str>,
+) -> Result<super::bridge::CohorteDraftData, AppError> {
     use super::bridge;
+    let app = app.clone();
+    let (site, root) = (site.to_string(), root.to_string());
     let run = || {
         let key = key.trim();
         super::link::check_fileable(key)?;
@@ -415,17 +432,23 @@ pub fn jira_cohorte_draft(
         let mut src = bridge::DraftSource::from_issue(&issue, &route.settings.criteria_source);
         src.key = key.to_string();
         let name = name
-            .as_deref()
             .map(str::trim)
             .filter(|n| !n.is_empty())
             .unwrap_or(issue.summary.as_str());
         bridge::draft(&src, name)
     };
-    let result = run();
-    if let Err(e) = &result {
-        after_error(&app, e);
-    }
-    result.into()
+    run()
+}
+
+/// jira-epic-cohorte FR-17 step 2 (jira-multi-account FR-49): two sites share this ticket's key in
+/// its cohorte root. Reads the kept documents only.
+pub(super) fn epic_ambiguous(app: &AppHandle, ticket: &TicketRef) -> Option<AppError> {
+    let routes = routes(app).ok()?;
+    let site = ticket.site.as_deref().unwrap_or_default();
+    let found = roots(app, &routes);
+    let project = super::project_of(&ticket.key);
+    let sites = roots::root_of(&found, site, &ticket.key)?.ambiguous(project)?;
+    Some(roots::ambiguous_key(project, &sites))
 }
 
 /// jira-cohorte-bridge FR-9b: `CohorteHostInput`, checked against the ticket's account and its

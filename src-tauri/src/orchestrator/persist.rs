@@ -32,6 +32,28 @@ pub(crate) trait FleetStore: Send + Sync {
 /// Managed state.
 pub(crate) struct FleetSlot(pub(crate) std::sync::Arc<dyn FleetStore>);
 
+/// jira-epic-cohorte FR-15, FR-21: the way back from the driver (`jira::epic_drive`) to the engine —
+/// *this fleet changed* and *this step has its host*. `session` implements it and the crate root
+/// installs it, so that `jira` never names `session`.
+pub(crate) trait FleetHost: Send + Sync {
+    /// Every orchestrator that has a fleet.
+    fn orchestrators(&self) -> Vec<String>;
+    /// Runs `f` on one fleet under the engine's lock; when it says the fleet changed, it is saved and
+    /// shown. `false` when there is no such fleet. No command may run inside `f`.
+    fn with_fleet(
+        &self,
+        orchestrator_id: &str,
+        f: &mut dyn FnMut(&mut PersistedFleet) -> bool,
+    ) -> bool;
+    /// A live session that already works this ticket (FR-21: it is used as it is).
+    fn live_host(&self, ticket: &crate::ticket_ref::TicketRef) -> Option<String>;
+    /// Creates the host session (jira-cohorte-bridge FR-9b, with `parentId`): its id.
+    fn host(&self, request: &super::ticket::HostRequest) -> Result<String, AppError>;
+}
+
+/// Managed state.
+pub(crate) struct FleetHostSlot(pub(crate) std::sync::Arc<dyn FleetHost>);
+
 /// FR-24. A fleet with queued steps loads paused, and nothing auto-starts; an
 /// `active` step whose child is missing or whose turn did not survive becomes
 /// `failed`, dated `now` — when the failure was found, since nothing recorded

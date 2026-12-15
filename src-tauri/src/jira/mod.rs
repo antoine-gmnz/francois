@@ -72,6 +72,9 @@ pub mod cp4;
 mod credentials;
 mod criteria;
 pub mod epic;
+mod epic_drive;
+pub mod epic_drive_app;
+mod epic_drive_git;
 pub mod epic_fleet;
 #[cfg(test)]
 mod epic_tests;

@@ -380,7 +380,9 @@ pub fn cohorte_act(
     act(&app, &state, root, session_id, action).into()
 }
 
-fn act(
+/// One relayed verb, as `cohorte_act` runs it. jira-epic-cohorte FR-17/FR-19: the epic driver files
+/// and takes through here, with no window open.
+pub(crate) fn act(
     app: &AppHandle,
     state: &CohorteState,
     root: String,

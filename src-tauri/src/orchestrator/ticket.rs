@@ -72,6 +72,17 @@ pub(crate) struct TicketStep {
     pub host_removed: bool,
 }
 
+/// What the driver asks of the engine to host a ticket step (jira-epic-cohorte FR-21): an ordinary
+/// session in the mapped project's root, child of the orchestrator, with no first turn.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct HostRequest {
+    pub orchestrator_id: String,
+    pub ticket: TicketRef,
+    pub root: String,
+    pub cohorte_id: String,
+    pub session_name: String,
+}
+
 /// Why a queued ticket step does not start, or why cohorte cannot be read.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

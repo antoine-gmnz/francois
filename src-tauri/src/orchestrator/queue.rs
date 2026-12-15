@@ -124,10 +124,14 @@ fn held(step: &FleetStep) -> Option<TicketHold> {
         .or((!ready).then_some(TicketHold::CohorteUnavailable))
 }
 
+/// A queued ticket step nothing holds back but its slot and its dependencies (§4.3 row 8).
+pub(crate) fn startable(step: &FleetStep) -> bool {
+    step.is_ticket() && step.state == FleetStepState::Queued && held(step).is_none()
+}
+
 /// jira-epic-cohorte FR-10, FR-11, FR-13: reserve every ticket step that may
 /// start, in plan order, and return them. Each is marked `starting` and stays
 /// `queued` until cohorte has its feature. The token budget does not hold them.
-#[allow(dead_code)] // reason: FRAN-108's driver is the caller; nothing else may start a ticket
 pub(crate) fn reserve_tickets(fleet: &mut PersistedFleet) -> Vec<FleetStep> {
     if fleet.paused || cost_reached(fleet) {
         return Vec::new();
@@ -359,6 +363,25 @@ pub(crate) fn settle(fleet: &mut PersistedFleet, child: &str, outcome: Outcome, 
         ),
     }
     true
+}
+
+/// jira-epic-cohorte FR-21: the host of a ticket step was removed. The step is not failed, and the
+/// host is not created again on its own. Found by session id, not by `parentId`: an adopted host
+/// has none. Returns whether the fleet changed.
+pub(crate) fn host_removed(fleet: &mut PersistedFleet, session: &str) -> bool {
+    let mut changed = false;
+    for s in &mut fleet.steps {
+        if s.session_id.as_deref() != Some(session) {
+            continue;
+        }
+        let Some(t) = s.step.ticket.as_mut() else {
+            continue;
+        };
+        s.session_id = None;
+        t.host_removed = true;
+        changed = true;
+    }
+    changed
 }
 
 /// FR-14/FR-25: the child was removed before its first turn ended.

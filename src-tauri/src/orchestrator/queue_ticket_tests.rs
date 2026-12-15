@@ -227,3 +227,33 @@ fn stop_all_does_not_queue_again_a_ticket_at_work_without_a_host() {
     assert_eq!(revert_reserved(&mut f), 1);
     assert_eq!((f.steps[0].state, f.steps[1].state), (Active, Queued));
 }
+
+#[test]
+fn removing_a_host_never_fails_its_step_and_marks_it_removed() {
+    let mut hosted = at(1, "autopilot", true);
+    hosted.session_id = Some("host".into());
+    let mut child = step(2, Active, Some("host2"));
+    child.after_keys = vec![];
+    let mut f = fleet(2, vec![hosted, child]);
+    assert!(host_removed(&mut f, "host"));
+    assert_eq!(f.steps[0].state, Active, "the step goes on");
+    assert_eq!(f.steps[0].session_id, None);
+    assert!(f.steps[0].step.ticket.as_ref().unwrap().host_removed);
+    assert!(!host_removed(&mut f, "host"), "once");
+    assert!(
+        !host_removed(&mut f, "host2"),
+        "a session step's child is child_removed's business"
+    );
+    assert_eq!(f.steps[1].session_id.as_deref(), Some("host2"));
+}
+
+#[test]
+fn only_a_ready_ticket_is_startable() {
+    assert!(startable(&ready(1)));
+    assert!(!startable(&held_by(1, TicketHold::FetchFailed)));
+    assert!(!startable(&at(1, "framing", true)));
+    assert!(!startable(&step(1, Queued, None)));
+    let mut unfiled = ready(1);
+    unfiled.step.ticket.as_mut().unwrap().cohorte_id = None;
+    assert!(!startable(&unfiled));
+}

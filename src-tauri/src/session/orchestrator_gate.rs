@@ -9,8 +9,11 @@
 use super::{persist, Engine};
 use crate::ipc::{AppError, ErrorCode};
 use crate::orchestrator::gate::{cli_slot, AcceptedStep, CallerKind, GateHost, OrchestratorGate};
-use crate::orchestrator::persist::{FleetSlot, FleetStore, PersistedFleet};
+use crate::orchestrator::persist::{
+    FleetHost, FleetHostSlot, FleetSlot, FleetStore, PersistedFleet,
+};
 use crate::orchestrator::policy::{PolicySnapshot, ScopeProjectInfo};
+use crate::orchestrator::ticket::HostRequest;
 use crate::orchestrator::{fleet, SpawnPlan};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
@@ -27,6 +30,8 @@ pub fn install_orchestrator_gate(app: &AppHandle) {
     app.manage(cli_slot(gate.clone()));
     app.manage(OrchestratorGateState(gate));
     app.manage(FleetSlot(Arc::new(AppFleetStore(app.clone()))));
+    // jira-epic-cohorte FR-15: the epic driver's way back to the engine.
+    app.manage(FleetHostSlot(Arc::new(AppFleetStore(app.clone()))));
 }
 
 /// What cohorte's documents move in a fleet comes in through here (jira-epic-cohorte FR-7).
@@ -43,6 +48,45 @@ impl FleetStore for AppFleetStore {
         for id in &changed {
             super::orchestrator_pump::emit_now(&self.0, id);
         }
+    }
+}
+
+impl FleetHost for AppFleetStore {
+    fn orchestrators(&self) -> Vec<String> {
+        let engine = self.0.state::<Engine>();
+        let map = engine.sessions_guard();
+        map.values()
+            .filter(|s| s.fleet.is_some())
+            .map(|s| s.id.clone())
+            .collect()
+    }
+
+    fn with_fleet(
+        &self,
+        orchestrator_id: &str,
+        f: &mut dyn FnMut(&mut PersistedFleet) -> bool,
+    ) -> bool {
+        let engine = self.0.state::<Engine>();
+        let changed = engine.with_session_mut(orchestrator_id, |s| s.fleet.as_mut().map(&mut *f));
+        match changed.flatten() {
+            None => false,
+            Some(changed) => {
+                if changed {
+                    persist(&self.0, &engine);
+                    super::orchestrator_pump::emit_now(&self.0, orchestrator_id);
+                }
+                true
+            }
+        }
+    }
+
+    fn live_host(&self, ticket: &crate::ticket_ref::TicketRef) -> Option<String> {
+        let engine = self.0.state::<Engine>();
+        super::commands::epic_live_host(&engine, ticket)
+    }
+
+    fn host(&self, request: &HostRequest) -> Result<String, AppError> {
+        super::commands::epic_host(&self.0, request)
     }
 }
 

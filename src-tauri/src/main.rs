@@ -151,6 +151,9 @@ fn main() {
             session::install_orchestrator_gate(app.handle());
             // jira-epic-cohorte FR-7: cohorte's documents move the ticket steps of the fleets.
             francois::jira::epic_fleet::start(app.handle());
+            // jira-epic-cohorte FR-15/FR-16: the driver files, fetches, takes and hosts the ticket
+            // steps, with no window open. After the gate: it reaches the fleets through its slot.
+            francois::jira::epic_drive_app::start(app.handle());
             cli::start(app.handle());
             // usage-bar FR-11/FR-12: probe once now, then every 5 minutes.
             usage::start_timers(app.handle().clone());

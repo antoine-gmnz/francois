@@ -10,7 +10,7 @@ use super::{
     cli, detect, emit, watch, CohorteState, Event, FeatureState, Health, Inner, PollError,
     RootDocs, Ticket, WaitingCode,
 };
-use crate::ipc::AppError;
+use crate::ipc::{AppError, ErrorCode};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -310,6 +310,32 @@ pub fn fetch_list(
     let mut list = documents::parse_ticket_list(&out.stdout)?;
     list.specs = spec_path::list_specs(root, &list.features);
     Ok(list)
+}
+
+/// A fresh `ticket list` of `root` with the project's default account, folded into the app's
+/// documents (its events emitted, as a poll's would be), then the root's view. jira-epic-cohorte
+/// FR-17/FR-18: the epic driver looks a ticket up again before any `create` or `take`.
+pub(crate) fn refresh_list(app: &AppHandle, root: &str) -> Result<super::RootView, AppError> {
+    let (account_id, config_dir) = account_for(app, root, None);
+    let list = fetch_list(app, root, config_dir)?;
+    let state = app.state::<CohorteState>();
+    let events = {
+        let mut inner = state.lock();
+        apply_list(
+            inner.docs.entry(root.to_string()).or_default(),
+            root,
+            list,
+            account_id.as_deref(),
+            crate::ids::now_ms(),
+        )
+    };
+    events.into_iter().for_each(|e| emit(app, e));
+    super::view_for_dir(&state, root).ok_or_else(|| {
+        AppError::new(
+            ErrorCode::CohorteNotDetected,
+            "This is not a detected Cohorte 4 project.",
+        )
+    })
 }
 
 pub fn fetch_status(

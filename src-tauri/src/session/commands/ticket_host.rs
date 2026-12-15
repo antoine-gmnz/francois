@@ -23,13 +23,20 @@ fn ipc_result<T: serde::Serialize>(r: IpcResult<T>) -> Result<T, AppError> {
 }
 
 /// The session in the mapped project's root, with its defaults (projects FR-24) and `ticket`.
-fn create(app: &AppHandle, engine: &Engine, plan: &HostPlan) -> Result<Value, AppError> {
+/// `parent_id`: the orchestrator of an epic's ticket step (jira-epic-cohorte FR-21); `None` from
+/// *Through cohorte* (bridge FR-9b), unchanged.
+fn create(
+    app: &AppHandle,
+    engine: &Engine,
+    plan: &HostPlan,
+    parent_id: Option<String>,
+) -> Result<Value, AppError> {
     let (_, root) = crate::project::name_and_root(app, &plan.project_id)?;
     let seed = crate::project::session_seed(app, &plan.project_id).unwrap_or_default();
     let preset = CreatePreset {
         id: None,
         kind: None,
-        parent_id: None,
+        parent_id,
         ticket: Some(plan.ticket.clone()),
     };
     ipc_result(super::create_session_impl(
@@ -76,18 +83,61 @@ pub fn jira_cohorte_host(
         }))
         .map_err(|e| AppError::new(ErrorCode::InvalidInput, e.to_string()))?;
         let plan = crate::jira::validate_host_in_app(&app, input)?;
-        let session = create(&app, &engine, &plan)?;
-        // FR-20 (jira-tickets): the ticket's work record, created with its host.
-        let _ = crate::jira::work_ensure(
-            &app,
-            &plan.ticket.identity(),
-            &plan.ticket.key,
-            &ticket_session_ids(&engine, &plan.ticket.identity()),
-        );
-        Ok(session)
+        hosted(&app, &engine, &plan, None)
     };
     match run() {
         Ok(v) => ok(v),
         Err(e) => e.into(),
     }
+}
+
+/// The host, then the ticket's work record (jira-tickets FR-20).
+fn hosted(
+    app: &AppHandle,
+    engine: &Engine,
+    plan: &HostPlan,
+    parent_id: Option<String>,
+) -> Result<Value, AppError> {
+    let session = create(app, engine, plan, parent_id)?;
+    let _ = crate::jira::work_ensure(
+        app,
+        &plan.ticket.identity(),
+        &plan.ticket.key,
+        &ticket_session_ids(engine, &plan.ticket.identity()),
+    );
+    Ok(session)
+}
+
+/// jira-epic-cohorte FR-21: a live session already working this ticket, oldest first.
+pub(crate) fn epic_live_host(
+    engine: &Engine,
+    ticket: &crate::ticket_ref::TicketRef,
+) -> Option<String> {
+    ticket_session_ids(engine, &ticket.identity())
+        .into_iter()
+        .next()
+}
+
+/// jira-epic-cohorte FR-21: the host of an epic's ticket step — bridge FR-9b's checks and session,
+/// with `parentId` = the orchestrator. No first turn, no Jira write.
+pub(crate) fn epic_host(
+    app: &AppHandle,
+    request: &crate::orchestrator::ticket::HostRequest,
+) -> Result<String, AppError> {
+    use tauri::Manager;
+    let engine = app.state::<Engine>();
+    let plan = crate::jira::validate_host_in_app(
+        app,
+        CohorteHostInput {
+            ticket: request.ticket.clone(),
+            root: request.root.clone(),
+            cohorte_id: request.cohorte_id.clone(),
+            session_name: request.session_name.clone(),
+        },
+    )?;
+    let session = hosted(app, &engine, &plan, Some(request.orchestrator_id.clone()))?;
+    session["id"]
+        .as_str()
+        .map(String::from)
+        .ok_or_else(|| AppError::new(ErrorCode::Internal, "the created session carries no id"))
 }

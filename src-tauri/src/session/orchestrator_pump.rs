@@ -223,6 +223,8 @@ pub(crate) fn changed(app: &AppHandle, orchestrator_id: &str) {
 /// possibly `git worktree add`, and the triggers sit on reader threads and the
 /// CLI server's.
 pub(crate) fn kick(app: &AppHandle, orchestrator_id: &str) {
+    // jira-epic-cohorte FR-16: the same triggers file and start the ticket steps.
+    crate::jira::epic_drive_app::kick(app, orchestrator_id);
     let (app, id) = (app.clone(), orchestrator_id.to_string());
     std::thread::spawn(move || pump(&app, &id));
 }
@@ -257,6 +259,20 @@ pub(crate) fn on_child_removed(app: &AppHandle, orchestrator_id: &str, child_id:
     }
 }
 
+/// `session_remove` of any session: if it hosted a ticket step, that step goes on without it and
+/// gets no other on its own (jira-epic-cohorte FR-21).
+pub(crate) fn on_host_removed(app: &AppHandle, session_id: &str) {
+    let engine = app.state::<Engine>();
+    let changed = engine.update_fleets(&|f| queue::host_removed(f, session_id));
+    if changed.is_empty() {
+        return;
+    }
+    persist(app, &engine);
+    for id in &changed {
+        emit_now(app, id);
+    }
+}
+
 /// `session_remove` of an orchestrator: its record (and so its queued steps)
 /// goes with it; its children keep a dangling `parentId` (FR-25).
 pub(crate) fn on_orchestrator_removed(orchestrator_id: &str) {
@@ -287,11 +303,10 @@ pub(crate) fn start_reserved(app: &AppHandle, orchestrator_id: &str, steps: &[Fl
         .flatten()
         .unwrap_or(false);
     for step in steps {
-        // jira-epic-cohorte: cohorte drives a ticket step, and no session is created to work on
-        // it. FRAN-108's driver takes the reservation from here; until then it is given back.
+        // jira-epic-cohorte FR-19: cohorte drives a ticket step, and no session is created to work
+        // on it. The driver takes the reservation: fetch, take, host.
         if step.is_ticket() {
-            let _ = engine.fleet_op(orchestrator_id, |f| queue::release_start(f, &step.key));
-            changed(app, orchestrator_id);
+            crate::jira::epic_drive_app::start_reserved(app, orchestrator_id, &step.key);
             continue;
         }
         // Removed (or failed) while waiting its turn: create nothing.
