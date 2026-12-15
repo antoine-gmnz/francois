@@ -37,16 +37,9 @@ const KEPT: &str = "epics";
 
 // ---------- contract mirror (contract/jira-epic-cohorte.ts) ----------
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum EpicExclusion {
-    Done,
-    ProjectNotMapped,
-    Ambiguous,
-    NoCohorte,
-    CohorteReading,
-    KeyTooLong,
-}
+/// Owned by `orchestrator`, which keeps it in a fleet's snapshot: `jira` names `orchestrator`,
+/// never the reverse.
+pub use crate::orchestrator::ticket::EpicExclusion;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]

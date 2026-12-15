@@ -4,7 +4,9 @@
 // fields (`parentId`, `orchestrator`) live in common.ts; SpawnRequestId / SpawnRequestState are
 // cli-companion's and are imported, never redefined.
 
-import type { AppError, PermissionMode, ProjectId, SessionId } from './common';
+import type { AppError, PermissionMode, ProjectId, SessionId, TicketRef } from './common';
+import type { CohortePhase, CohortePullRequest, CohorteTicketStatus } from './cohorte-native-v4';
+import type { EpicSnapshot } from './jira-epic-cohorte';
 import type { SessionCreateInput } from './session-engine';
 import type { SpawnRequestId, SpawnRequestState } from './cli-companion';
 
@@ -12,6 +14,9 @@ export interface OrchestratorLimits {
   maxParallel: number; // 1..8, default 4
   maxSessions: number; // 1..32, >= maxParallel, default 8
   tokenBudget: number; // 100_000..50_000_000, default 3_000_000
+  /** jira-epic-cohorte FR-13: in dollars, > 0, ≤ 10_000; absent = no limit. Once the fleet's cost
+   *  reaches it no ticket step starts; nothing running is stopped. */
+  costBudgetUsd?: number;
 }
 
 export interface ChildDefaults {
@@ -29,6 +34,8 @@ export interface OrchestratorConfig {
   limits: OrchestratorLimits;
   childDefaults: ChildDefaults;
   askBeforeSpawning: boolean; // default true
+  /** jira-epic-cohorte: present ⇔ this orchestrator conducts a Jira epic (set by jira_epic_start). */
+  epic?: EpicSnapshot;
 }
 
 export interface OrchestratorCreateInput {
@@ -51,6 +58,43 @@ export interface PlanStep {
   branch?: string; // present iff worktree
   baseRef?: string; // present iff worktree
   after: number[]; // 1-based, earlier steps only
+  /** jira-epic-cohorte FR-6: present ⇔ a *ticket step*, driven by cohorte. Its modelId and modelLabel
+   *  are then '', permissionMode 'default', worktree true, no branch or baseRef: inert, never shown. */
+  ticket?: TicketStep;
+}
+
+/** jira-epic-cohorte §5: what makes a plan step a ticket step. */
+export interface TicketStep {
+  ref: TicketRef;
+  root: string; // the cohorte root
+  acceptedAt?: number; // set when the plan is accepted (§4.3 row 6)
+  cohorteId?: string; // once filed or adopted
+  accountId?: string; // the Claude account (FR-22)
+  startedWithout?: string[]; // step keys (FR-43)
+  hostRemoved?: true; // FR-21
+}
+
+/** Why a queued ticket step does not start (jira-epic-cohorte §7). */
+export type TicketHold =
+  | 'notFiled'
+  | 'cp0'
+  | 'fetchFailed'
+  | 'takeFailed'
+  | 'cohorteUnavailable'
+  | 'cohorteMissing';
+
+/** `FleetStep.cohorte`: the last projection of a ticket step (jira-epic-cohorte §4.3). Persisted
+ *  without `pause`, so a card has something to show before the root's first snapshot. */
+export interface FleetStepCohorte {
+  status: CohorteTicketStatus | null;
+  phase: CohortePhase | null;
+  pr: CohortePullRequest | null;
+  costUsd: number;
+  holdsSlot: boolean;
+  hold?: TicketHold;
+  holdError?: AppError;
+  behind?: number; // FR-23
+  pause?: 'requested' | 'unsupported' | 'notPausable' | 'elsewhere' | 'failed'; // memory only, FR-50
 }
 
 export interface SpawnPlan {
@@ -73,18 +117,22 @@ export interface FleetStep {
   afterKeys: string[];
   error?: AppError; // failed only
   /** Epoch ms the step became done or failed (FR-14a); never moves afterwards. Absent on a step that
-   *  has not ended, and on one that ended before this field existed. */
+   *  has not ended, and on one that ended before this field existed. A failed ticket step that runs
+   *  again loses it (jira-epic-cohorte FR-9). */
   endedAt?: number;
+  cohorte?: FleetStepCohorte; // a ticket step only
 }
 
 export interface FleetMeters {
-  active: number;
+  active: number; // slots in use: a ticket step whose PR is open holds none (jira-epic-cohorte FR-10)
   maxParallel: number;
   sessions: number; // live steps (FR-7 limit)
   maxSessions: number;
   tokensUsed: number;
   tokensPartial: boolean; // some child's counters were null (FR-17)
   tokenBudget: number;
+  costUsd?: number; // present ⇔ the orchestrator conducts an epic (jira-epic-cohorte FR-12)
+  costBudgetUsd?: number;
 }
 
 export interface FleetState {
@@ -111,6 +159,7 @@ export interface DecideInput {
 export interface StepInput {
   orchestratorId: SessionId;
   stepKey: string;
+  acknowledgeUnmerged?: boolean; // startNow only, jira-epic-cohorte FR-43
 }
 export interface SetPausedInput {
   orchestratorId: SessionId;
@@ -141,6 +190,8 @@ export type OrchestratorErrorCode =
   | 'ORCH_NOT_ORCHESTRATOR' // the id is not an orchestrator session
   | 'ORCH_REQUEST_NOT_PENDING' // edit/decide on a request that left awaitingApproval
   | 'ORCH_STEP_NOT_QUEUED' // startNow/drop on a non-queued step
-  | 'ORCH_LIMIT_REACHED'; // FR-16; detail: { limit: 'parallel' | 'budget' }
+  | 'ORCH_LIMIT_REACHED' // FR-16; detail: { limit: 'parallel' | 'budget' | 'cost' }
+  | 'ORCH_STEP_HELD' // jira-epic-cohorte FR-43; detail: { hold: TicketHold | 'unmergedDependency' }
+  | 'ORCH_STEP_NOT_FAILED'; // jira-epic-cohorte FR-43a: nothing to retry
 
 export type { SpawnRequestState };

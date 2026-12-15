@@ -172,6 +172,7 @@ mod tests {
         let mut o = test_session().into_orchestrator(
             OrchestratorMarker {
                 scope: config().scope,
+                epic: None,
             },
             config(),
         );

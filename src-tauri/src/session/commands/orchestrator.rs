@@ -126,6 +126,7 @@ pub fn orchestrator_create(
         kind: Some((
             OrchestratorMarker {
                 scope: input.config.scope.clone(),
+                epic: None,
             },
             input.config,
         )),
@@ -408,6 +409,7 @@ mod tests {
         let orch = test_session().into_orchestrator(
             OrchestratorMarker {
                 scope: config().scope,
+                epic: None,
             },
             config(),
         );

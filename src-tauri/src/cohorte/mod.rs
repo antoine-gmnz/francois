@@ -43,7 +43,7 @@ pub use actions::{
 };
 pub use commands::*;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter};
@@ -118,6 +118,25 @@ pub struct Checkpoint {
     pub opened_at: String,
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum PullRequestState {
+    Open,
+    Closed,
+    Merged,
+}
+
+/// `CohortePullRequest` — what cohorte last read of the feature's PR. Also kept on an epic's fleet
+/// step (jira-epic-cohorte §5), hence `Deserialize`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct PullRequest {
+    pub number: u64,
+    pub url: String,
+    pub state: PullRequestState,
+    #[serde(default)]
+    pub checks: Option<String>,
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Feature {
@@ -128,7 +147,11 @@ pub struct Feature {
     pub checkpoint: Option<Checkpoint>,
     pub worktree: Option<String>,
     pub branch: Option<String>,
+    /// The PR's url.
     pub pr: Option<String>,
+    /// The whole object cohorte writes under `pr`; omitted when there is none, or none it can read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<PullRequest>,
     pub rounds: u64,
     pub cost_usd: f64,
     pub error: Option<String>,

@@ -13,6 +13,7 @@ fn orchestrator(steps: Vec<crate::orchestrator::FleetStep>) -> Session {
     let mut s = test_session().into_orchestrator(
         OrchestratorMarker {
             scope: config().scope,
+            epic: None,
         },
         config(),
     );
@@ -278,4 +279,50 @@ fn the_meters_emit_only_when_the_figure_moved() {
 fn a_partial_total_counts_null_counters_as_zero() {
     let e = engine(vec![], vec![with_tokens(child("a", "idle"), Some(5), None)]);
     assert_eq!(e.orchestrator_tokens("o"), (5, true));
+}
+
+/// jira-epic-cohorte FR-7: the way cohorte's documents reach the fleets.
+#[test]
+fn update_fleets_runs_on_orchestrators_only_and_names_the_changed_ones() {
+    let e = epic_engine(vec![]);
+    let mut plain = test_session();
+    plain.id = "plain".into();
+    e.sessions_guard().insert("plain".into(), plain);
+    assert!(e.update_fleets(&|_| false).is_empty());
+    let changed = e.update_fleets(&|f| {
+        f.paused = true;
+        true
+    });
+    assert_eq!(changed, ["o"]);
+}
+
+/// jira-epic-cohorte FR-7: the turns and the removal of a ticket's host move nothing.
+#[test]
+fn a_host_settling_or_removed_leaves_its_ticket_step_alone() {
+    let mut step =
+        crate::orchestrator::ticket::testutil::ticket_step(1, FleetStepState::Active, "orb-1");
+    step.session_id = Some("h".into());
+    let e = epic_engine(vec![step.clone()]);
+    let mut host = test_session();
+    host.id = "h".into();
+    host.status = "idle".into();
+    host.parent_id = Some("o".into());
+    e.sessions_guard().insert("h".into(), host);
+    assert_eq!(e.settle_child("h"), None);
+    assert!(!e.child_removed("o", "h"));
+    let now = e.with_session("o", |s| s.fleet.as_ref().unwrap().steps[0].clone());
+    assert_eq!(now, Some(step));
+}
+
+fn epic_engine(steps: Vec<crate::orchestrator::FleetStep>) -> Engine {
+    let mut o = test_session().into_orchestrator(
+        OrchestratorMarker {
+            scope: config().scope,
+            epic: None,
+        },
+        crate::orchestrator::ticket::testutil::epic_config(),
+    );
+    o.id = "o".into();
+    o.fleet.as_mut().unwrap().steps = steps;
+    test_engine_with(o)
 }

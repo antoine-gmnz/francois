@@ -3,6 +3,7 @@
 //! memory-only meters, FR-17/FR-23) the `fleet.update` event carries.
 
 use super::persist::PersistedFleet;
+use super::queue;
 use super::{FleetMeters, FleetState, FleetStep, FleetStepState, SpawnPlan};
 
 /// FR-12 (the part OR-4 owns): every step of an accepted plan joins the fleet
@@ -23,8 +24,18 @@ pub(crate) fn queued_steps(plan: &SpawnPlan) -> Vec<FleetStep> {
             after_keys: step.after.iter().map(|&a| key(a)).collect(),
             error: None,
             ended_at: None,
+            cohorte: None,
+            starting: false,
         })
         .collect()
+}
+
+/// jira-epic-cohorte §4.3 row 6: dates the ticket steps of a plan being
+/// accepted, so that what cohorte did with a ticket before it does not count.
+pub(crate) fn stamp_accepted(steps: &mut [FleetStep], now: u64) {
+    for t in steps.iter_mut().filter_map(|s| s.step.ticket.as_mut()) {
+        t.accepted_at = Some(now);
+    }
 }
 
 /// FR-7 `limit`: started, done or queued steps count; dropped and failed don't.
@@ -65,24 +76,21 @@ pub(crate) fn state_of(
     (tokens_used, tokens_partial): (u64, bool),
 ) -> FleetState {
     let limits = &fleet.config.limits;
-    let active = fleet
-        .steps
-        .iter()
-        .filter(|s| s.state == FleetStepState::Active)
-        .count();
     FleetState {
         orchestrator_id: orchestrator_id.to_string(),
         paused: fleet.paused,
         pending,
         steps: fleet.steps.clone(),
         meters: FleetMeters {
-            active: u32::try_from(active).unwrap_or(u32::MAX),
+            active: u32::try_from(queue::slots_used(fleet)).unwrap_or(u32::MAX),
             max_parallel: limits.max_parallel,
             sessions: live_steps(&fleet.steps),
             max_sessions: limits.max_sessions,
             tokens_used,
             tokens_partial,
             token_budget: limits.token_budget,
+            cost_usd: fleet.config.epic.is_some().then(|| queue::cost_usd(fleet)),
+            cost_budget_usd: limits.cost_budget_usd,
         },
     }
 }
@@ -115,6 +123,17 @@ mod tests {
         assert!(steps.iter().all(|s| s.state == FleetStepState::Queued
             && s.session_id.is_none()
             && s.request_id == "r9"));
+    }
+
+    #[test]
+    fn accepting_a_plan_dates_its_ticket_steps() {
+        use crate::orchestrator::ticket::testutil::ticket_step;
+        let mut p = plan();
+        p.steps[0].ticket = ticket_step(1, FleetStepState::Queued, "x").step.ticket;
+        let mut steps = queued_steps(&p);
+        stamp_accepted(&mut steps, 77);
+        assert_eq!(steps[0].step.ticket.as_ref().unwrap().accepted_at, Some(77));
+        assert!(steps[1].step.ticket.is_none());
     }
 
     #[test]

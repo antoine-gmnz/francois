@@ -149,6 +149,8 @@ fn main() {
             // orchestrator FR-6: the real spawn gate replaces DenyAllGate —
             // installed before the server can take its first request.
             session::install_orchestrator_gate(app.handle());
+            // jira-epic-cohorte FR-7: cohorte's documents move the ticket steps of the fleets.
+            francois::jira::epic_fleet::start(app.handle());
             cli::start(app.handle());
             // usage-bar FR-11/FR-12: probe once now, then every 5 minutes.
             usage::start_timers(app.handle().clone());

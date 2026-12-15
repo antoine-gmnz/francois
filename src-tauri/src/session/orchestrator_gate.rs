@@ -9,6 +9,7 @@
 use super::{persist, Engine};
 use crate::ipc::{AppError, ErrorCode};
 use crate::orchestrator::gate::{cli_slot, AcceptedStep, CallerKind, GateHost, OrchestratorGate};
+use crate::orchestrator::persist::{FleetSlot, FleetStore, PersistedFleet};
 use crate::orchestrator::policy::{PolicySnapshot, ScopeProjectInfo};
 use crate::orchestrator::{fleet, SpawnPlan};
 use std::sync::Arc;
@@ -20,11 +21,29 @@ pub(crate) const ORCHESTRATOR_EVENT_CHANNEL: &str = "francois://orchestrator/eve
 pub(crate) struct OrchestratorGateState(pub(crate) Arc<OrchestratorGate>);
 
 /// Crate-root wiring (main.rs `.setup()`): one gate, managed twice — as itself
-/// for the commands, and as the CLI server's `SpawnGate`.
+/// for the commands, and as the CLI server's `SpawnGate` — and the fleets' `FleetStore`.
 pub fn install_orchestrator_gate(app: &AppHandle) {
     let gate = Arc::new(OrchestratorGate::new(Arc::new(AppGateHost(app.clone()))));
     app.manage(cli_slot(gate.clone()));
     app.manage(OrchestratorGateState(gate));
+    app.manage(FleetSlot(Arc::new(AppFleetStore(app.clone()))));
+}
+
+/// What cohorte's documents move in a fleet comes in through here (jira-epic-cohorte FR-7).
+struct AppFleetStore(AppHandle);
+
+impl FleetStore for AppFleetStore {
+    fn update(&self, f: &dyn Fn(&mut PersistedFleet) -> bool) {
+        let engine = self.0.state::<Engine>();
+        let changed = engine.update_fleets(f);
+        if changed.is_empty() {
+            return;
+        }
+        persist(&self.0, &engine);
+        for id in &changed {
+            super::orchestrator_pump::emit_now(&self.0, id);
+        }
+    }
 }
 
 /// The installed gate; `None` before setup (or in a build without one).
@@ -149,7 +168,8 @@ impl GateHost for AppGateHost {
 
     fn accept(&self, plan: &SpawnPlan) -> Result<Vec<AcceptedStep>, AppError> {
         let engine = self.0.state::<Engine>();
-        let added = fleet::queued_steps(plan);
+        let mut added = fleet::queued_steps(plan);
+        fleet::stamp_accepted(&mut added, super::now_ms());
         let recorded = engine.with_session_mut(&plan.orchestrator_id, |s| {
             s.fleet
                 .as_mut()

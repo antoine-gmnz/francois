@@ -167,6 +167,7 @@ fn resolve_step(snap: &PolicySnapshot, project: &ScopeProjectInfo, step: &SpawnS
             .flatten()
             .map(|&a| u32::try_from(a).unwrap_or(0))
             .collect(),
+        ticket: None,
     }
 }
 

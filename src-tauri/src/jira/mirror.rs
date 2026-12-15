@@ -218,10 +218,10 @@ pub fn linked_tickets(view: &crate::cohorte::RootView, mapped: &[RootMapping]) -
                 cohorte_id: found.id.clone(),
                 stage,
                 group,
-                pr: ticket
-                    .pr
-                    .clone()
-                    .or_else(|| feature.and_then(|f| f.pr.clone()))
+                // The feature's is the link; the ticket's own is `#2` on the real CLI.
+                pr: feature
+                    .and_then(|f| f.pr.clone())
+                    .or_else(|| ticket.pr.clone())
                     .filter(|p| !p.trim().is_empty()),
                 acceptance: ticket.acceptance.clone(),
                 plan: feature

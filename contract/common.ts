@@ -525,6 +525,7 @@ export interface SessionMeta {
  *  rides every session.meta event and sessions.list row (decision 2026-08-25). */
 export interface OrchestratorMarker {
   scope: ProjectId[]; // the header's `orchestrator / orbit · docs · infra`, and FR-28
+  epic?: TicketRef; // jira-epic-cohorte: the Jira epic it conducts
 }
 
 /** The id of a Claude Code on the web session — `'session_…'` or `'cse_…'`. */

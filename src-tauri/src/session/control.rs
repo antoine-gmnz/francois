@@ -675,8 +675,9 @@ EOF",
         };
         assert!(!flag(&|_| {}));
         assert!(!flag(&|s| s.parent_id = Some("orch".into())));
-        assert!(flag(
-            &|s| s.orchestrator = Some(OrchestratorMarker { scope: vec![] })
-        ));
+        assert!(flag(&|s| s.orchestrator = Some(OrchestratorMarker {
+            scope: vec![],
+            epic: None
+        })));
     }
 }

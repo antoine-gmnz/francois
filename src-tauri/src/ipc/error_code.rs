@@ -55,6 +55,11 @@ pub enum ErrorCode {
     OrchStepNotQueued,
     /// orchestrator FR-16: detail `{ limit: 'parallel' | 'budget' }`
     OrchLimitReached,
+    /// jira-epic-cohorte FR-43: *Start now* on a ticket step that cannot start
+    /// (detail: `{ hold }`).
+    OrchStepHeld,
+    /// jira-epic-cohorte FR-43a: *Retry* on a step with nothing to retry.
+    OrchStepNotFailed,
     /// usage bar: the CLI ran but returned no parseable meters
     UsageUnavailable,
     /// session-questions: answer arrived for a question that is not pending
@@ -357,6 +362,8 @@ impl ErrorCode {
         ErrorCode::OrchRequestNotPending,
         ErrorCode::OrchStepNotQueued,
         ErrorCode::OrchLimitReached,
+        ErrorCode::OrchStepHeld,
+        ErrorCode::OrchStepNotFailed,
         ErrorCode::UsageUnavailable,
         ErrorCode::QuestionNotPending,
         ErrorCode::PermissionNotPending,
@@ -521,6 +528,8 @@ impl ErrorCode {
             ErrorCode::OrchRequestNotPending => "ORCH_REQUEST_NOT_PENDING",
             ErrorCode::OrchStepNotQueued => "ORCH_STEP_NOT_QUEUED",
             ErrorCode::OrchLimitReached => "ORCH_LIMIT_REACHED",
+            ErrorCode::OrchStepHeld => "ORCH_STEP_HELD",
+            ErrorCode::OrchStepNotFailed => "ORCH_STEP_NOT_FAILED",
             ErrorCode::UsageUnavailable => "USAGE_UNAVAILABLE",
             ErrorCode::QuestionNotPending => "QUESTION_NOT_PENDING",
             ErrorCode::PermissionNotPending => "PERMISSION_NOT_PENDING",

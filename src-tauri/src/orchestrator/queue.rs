@@ -5,8 +5,14 @@
 //! `reserve_now` mark the steps `active` *before* the lock is released, which
 //! is what stops two triggers starting the same step or exceeding
 //! `maxParallel` — and does the creation afterwards.
+//!
+//! A **ticket step** (jira-epic-cohorte) shares the slots and the dependencies,
+//! nothing else. cohorte's documents move it (`projection.rs`), so every
+//! function here that follows a child session skips it, and a reservation marks
+//! it `starting` while it stays `queued`: no session is created for it.
 
 use super::persist::PersistedFleet;
+use super::ticket::TicketHold;
 use super::{FleetStep, FleetStepState};
 use crate::ipc::{AppError, ErrorCode};
 
@@ -18,23 +24,51 @@ pub(crate) enum Outcome {
     Failed(String),
 }
 
-fn active_count(fleet: &PersistedFleet) -> usize {
-    fleet
-        .steps
-        .iter()
-        .filter(|s| s.state == FleetStepState::Active)
-        .count()
+/// An active session step holds a slot. A ticket step holds one while cohorte
+/// works on it — not once its PR is open — and while its start is in progress
+/// (jira-epic-cohorte FR-10).
+fn holds_slot(step: &FleetStep) -> bool {
+    if !step.is_ticket() {
+        return step.state == FleetStepState::Active;
+    }
+    match step.state {
+        FleetStepState::Queued => step.starting,
+        FleetStepState::Active => step.cohorte.as_ref().is_none_or(|c| c.holds_slot),
+        _ => false,
+    }
+}
+
+/// The slots in use, which is what `FleetMeters.active` shows.
+pub(crate) fn slots_used(fleet: &PersistedFleet) -> usize {
+    fleet.steps.iter().filter(|s| holds_slot(s)).count()
 }
 
 fn slots_free(fleet: &PersistedFleet) -> usize {
     let max = usize::try_from(fleet.config.limits.max_parallel).unwrap_or(usize::MAX);
-    max.saturating_sub(active_count(fleet))
+    max.saturating_sub(slots_used(fleet))
 }
 
 /// FR-17: the budget is reached once the figure equals it (the FR-7 `budget`
 /// check reads the same comparison).
 fn budget_reached(fleet: &PersistedFleet, tokens_used: u64) -> bool {
     tokens_used >= fleet.config.limits.token_budget
+}
+
+/// jira-epic-cohorte FR-12, in dollars. A dropped step no longer counts.
+pub(crate) fn cost_usd(fleet: &PersistedFleet) -> f64 {
+    fleet
+        .steps
+        .iter()
+        .filter(|s| s.is_ticket() && s.state != FleetStepState::Dropped)
+        .filter_map(|s| s.cohorte.as_ref())
+        .map(|c| c.cost_usd)
+        .sum()
+}
+
+/// jira-epic-cohorte FR-13: no limit, never reached.
+fn cost_reached(fleet: &PersistedFleet) -> bool {
+    let limit = fleet.config.limits.cost_budget_usd;
+    limit.is_some_and(|max| cost_usd(fleet) >= max)
 }
 
 fn is_done(fleet: &PersistedFleet, key: &str) -> bool {
@@ -44,8 +78,8 @@ fn is_done(fleet: &PersistedFleet, key: &str) -> bool {
         .any(|s| s.key == key && s.state == FleetStepState::Done)
 }
 
-/// FR-15: mark every queued step that may start `active` (plan order), and
-/// return them. Nothing starts while paused or once the budget is reached; a
+/// FR-15: mark every queued session step that may start `active` (plan order),
+/// and return them. Nothing starts while paused or once the budget is reached; a
 /// dependency that is failed, dropped or unknown is simply not done.
 pub(crate) fn reserve(fleet: &mut PersistedFleet, tokens_used: u64) -> Vec<FleetStep> {
     if fleet.paused || budget_reached(fleet, tokens_used) {
@@ -59,6 +93,7 @@ pub(crate) fn reserve(fleet: &mut PersistedFleet, tokens_used: u64) -> Vec<Fleet
         }
         let step = &fleet.steps[i];
         if step.state != FleetStepState::Queued
+            || step.is_ticket()
             || !step.after_keys.iter().all(|k| is_done(fleet, k))
         {
             continue;
@@ -68,6 +103,112 @@ pub(crate) fn reserve(fleet: &mut PersistedFleet, tokens_used: u64) -> Vec<Fleet
         free -= 1;
     }
     started
+}
+
+/// What stops a queued ticket step from starting, its dependencies aside: its
+/// ticket must be in `backlog` with no feature (jira-epic-cohorte §4.3 row 8).
+fn held(step: &FleetStep) -> Option<TicketHold> {
+    let filed = step
+        .step
+        .ticket
+        .as_ref()
+        .and_then(|t| t.cohorte_id.as_ref());
+    if filed.is_none() {
+        return Some(TicketHold::NotFiled);
+    }
+    let Some(c) = &step.cohorte else {
+        return Some(TicketHold::CohorteUnavailable);
+    };
+    let ready = c.status.as_deref() == Some("backlog") && c.phase.is_none();
+    c.hold
+        .or((!ready).then_some(TicketHold::CohorteUnavailable))
+}
+
+/// jira-epic-cohorte FR-10, FR-11, FR-13: reserve every ticket step that may
+/// start, in plan order, and return them. Each is marked `starting` and stays
+/// `queued` until cohorte has its feature. The token budget does not hold them.
+#[allow(dead_code)] // reason: FRAN-108's driver is the caller; nothing else may start a ticket
+pub(crate) fn reserve_tickets(fleet: &mut PersistedFleet) -> Vec<FleetStep> {
+    if fleet.paused || cost_reached(fleet) {
+        return Vec::new();
+    }
+    let mut free = slots_free(fleet);
+    let mut started = Vec::new();
+    for i in 0..fleet.steps.len() {
+        if free == 0 {
+            break;
+        }
+        let step = &fleet.steps[i];
+        if step.state != FleetStepState::Queued
+            || !step.is_ticket()
+            || step.starting
+            || held(step).is_some()
+            || !step.after_keys.iter().all(|k| is_done(fleet, k))
+        {
+            continue;
+        }
+        fleet.steps[i].starting = true;
+        started.push(fleet.steps[i].clone());
+        free -= 1;
+    }
+    started
+}
+
+/// The start of a ticket step is over, or was given up: it no longer holds a
+/// slot by itself.
+pub(crate) fn release_start(fleet: &mut PersistedFleet, key: &str) {
+    if let Some(s) = fleet.steps.iter_mut().find(|s| s.key == key) {
+        s.starting = false;
+    }
+}
+
+fn step_held(hold: &str, message: &str) -> AppError {
+    AppError::with_detail(
+        ErrorCode::OrchStepHeld,
+        message,
+        serde_json::json!({ "hold": hold }),
+    )
+}
+
+fn hold_error(hold: TicketHold) -> AppError {
+    let (word, message) = match hold {
+        TicketHold::NotFiled => ("notFiled", "the ticket is not filed in cohorte yet"),
+        TicketHold::Cp0 => ("cp0", "the ticket is waiting for your yes (CP0)"),
+        TicketHold::FetchFailed => ("fetchFailed", "the last git fetch failed"),
+        TicketHold::TakeFailed => ("takeFailed", "cohorte refused to take the ticket"),
+        TicketHold::CohorteUnavailable => (
+            "cohorteUnavailable",
+            "cohorte does not say the ticket can start",
+        ),
+        TicketHold::CohorteMissing => ("cohorteMissing", "cohorte no longer has the ticket"),
+    };
+    step_held(word, message)
+}
+
+/// FR-16 on a ticket step: the parallel limit, then the cost, then what holds
+/// it. A failed fetch or take is what *Start now* retries (jira-epic-cohorte
+/// FR-19). Starting without an unmerged dependency is FRAN-112's second click:
+/// until then it is always refused.
+fn reserve_ticket_now(fleet: &mut PersistedFleet, i: usize) -> Result<FleetStep, AppError> {
+    if slots_free(fleet) == 0 {
+        return Err(no_slot());
+    }
+    if cost_reached(fleet) {
+        return Err(limit_reached("cost", "the epic's cost limit is reached"));
+    }
+    let step = &fleet.steps[i];
+    match held(step) {
+        None | Some(TicketHold::FetchFailed | TicketHold::TakeFailed) => {}
+        Some(hold) => return Err(hold_error(hold)),
+    }
+    if !step.after_keys.iter().all(|k| is_done(fleet, k)) {
+        return Err(step_held(
+            "unmergedDependency",
+            "a ticket it depends on is not merged",
+        ));
+    }
+    fleet.steps[i].starting = true;
+    Ok(fleet.steps[i].clone())
 }
 
 fn not_queued(key: &str) -> AppError {
@@ -85,11 +226,18 @@ fn limit_reached(limit: &str, message: &str) -> AppError {
     )
 }
 
+fn no_slot() -> AppError {
+    limit_reached(
+        "parallel",
+        "the fleet is already running its maximum number of sessions",
+    )
+}
+
 fn queued_index(fleet: &PersistedFleet, key: &str) -> Result<usize, AppError> {
     fleet
         .steps
         .iter()
-        .position(|s| s.key == key && s.state == FleetStepState::Queued)
+        .position(|s| s.key == key && s.state == FleetStepState::Queued && !s.starting)
         .ok_or_else(|| not_queued(key))
 }
 
@@ -101,11 +249,11 @@ pub(crate) fn reserve_now(
     tokens_used: u64,
 ) -> Result<FleetStep, AppError> {
     let i = queued_index(fleet, key)?;
+    if fleet.steps[i].is_ticket() {
+        return reserve_ticket_now(fleet, i);
+    }
     if slots_free(fleet) == 0 {
-        return Err(limit_reached(
-            "parallel",
-            "the fleet is already running its maximum number of sessions",
-        ));
+        return Err(no_slot());
     }
     if budget_reached(fleet, tokens_used) {
         return Err(limit_reached(
@@ -133,11 +281,12 @@ pub(crate) fn drop_step(fleet: &mut PersistedFleet, key: &str) -> Result<(), App
 
 /// FR-18: *Stop all* takes back every reservation whose child does not exist
 /// yet (`active`, no `sessionId`), so the pump that made it creates nothing
-/// afterwards. Steps with a child are the brakes' business.
+/// afterwards. Steps with a child are the brakes' business. An active ticket
+/// step without a host is no reservation: cohorte is working on it.
 pub(crate) fn revert_reserved(fleet: &mut PersistedFleet) -> usize {
     let mut n = 0;
     for s in &mut fleet.steps {
-        if s.state == FleetStepState::Active && s.session_id.is_none() {
+        if s.state == FleetStepState::Active && s.session_id.is_none() && !s.is_ticket() {
             s.state = FleetStepState::Queued;
             n += 1;
         }
@@ -160,9 +309,9 @@ pub(crate) fn attach_session(fleet: &mut PersistedFleet, key: &str, session_id: 
     })
 }
 
-/// FR-14a: the step ended, at `now`. The callers only reach an `active` step,
+/// FR-14a: the step ended, at `now`. The callers never reach a `done` step,
 /// which is what keeps the date from ever moving.
-fn set_done(step: &mut FleetStep, now: u64) {
+pub(super) fn set_done(step: &mut FleetStep, now: u64) {
     step.state = FleetStepState::Done;
     step.ended_at = Some(now);
 }
@@ -182,11 +331,14 @@ pub(crate) fn fail(fleet: &mut PersistedFleet, key: &str, error: AppError, now: 
     })
 }
 
+/// The session step whose child this is. The host of a ticket step moves
+/// nothing (jira-epic-cohorte FR-7): neither its turns nor its removal.
 fn active_of_child<'a>(fleet: &'a mut PersistedFleet, child: &str) -> Option<&'a mut FleetStep> {
-    fleet
-        .steps
-        .iter_mut()
-        .find(|s| s.state == FleetStepState::Active && s.session_id.as_deref() == Some(child))
+    fleet.steps.iter_mut().find(|s| {
+        s.state == FleetStepState::Active
+            && !s.is_ticket()
+            && s.session_id.as_deref() == Some(child)
+    })
 }
 
 /// FR-14: the child's turn settled. Only an `active` step moves, so every later
@@ -227,3 +379,7 @@ pub(crate) fn child_removed(fleet: &mut PersistedFleet, child: &str, now: u64) -
 #[cfg(test)]
 #[path = "queue_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "queue_ticket_tests.rs"]
+mod ticket_tests;

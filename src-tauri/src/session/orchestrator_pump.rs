@@ -72,6 +72,17 @@ impl Engine {
         Ok(f(fleet))
     }
 
+    /// `f` on every fleet under one lock: the orchestrators whose fleet it says changed.
+    pub(crate) fn update_fleets(&self, f: &dyn Fn(&mut PersistedFleet) -> bool) -> Vec<String> {
+        self.sessions_guard()
+            .values_mut()
+            .filter_map(|s| {
+                let fleet = s.fleet.as_mut()?;
+                f(fleet).then(|| s.id.clone())
+            })
+            .collect()
+    }
+
     /// FR-15: decide and RESERVE (mark `active`) under one lock. The token
     /// figure is read first: `orchestrator_tokens` takes the same lock.
     pub(crate) fn reserve_starts(&self, orchestrator_id: &str) -> Result<Vec<FleetStep>, AppError> {
@@ -276,6 +287,13 @@ pub(crate) fn start_reserved(app: &AppHandle, orchestrator_id: &str, steps: &[Fl
         .flatten()
         .unwrap_or(false);
     for step in steps {
+        // jira-epic-cohorte: cohorte drives a ticket step, and no session is created to work on
+        // it. FRAN-108's driver takes the reservation from here; until then it is given back.
+        if step.is_ticket() {
+            let _ = engine.fleet_op(orchestrator_id, |f| queue::release_start(f, &step.key));
+            changed(app, orchestrator_id);
+            continue;
+        }
         // Removed (or failed) while waiting its turn: create nothing.
         if !engine.step_is_active(orchestrator_id, &step.key) {
             continue;

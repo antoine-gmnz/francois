@@ -26,7 +26,9 @@ export type ErrorCode =
   | 'ORCH_NOT_ORCHESTRATOR' // orchestrator: the id is not an orchestrator session
   | 'ORCH_REQUEST_NOT_PENDING' // orchestrator: edit/decide on a request that left awaitingApproval
   | 'ORCH_STEP_NOT_QUEUED' // orchestrator: startNow/drop on a non-queued step
-  | 'ORCH_LIMIT_REACHED' // orchestrator FR-16: detail: { limit: 'parallel' | 'budget' }
+  | 'ORCH_LIMIT_REACHED' // orchestrator FR-16: detail: { limit: 'parallel' | 'budget' | 'cost' }
+  | 'ORCH_STEP_HELD' // jira-epic-cohorte FR-43: detail: { hold: TicketHold | 'unmergedDependency' }
+  | 'ORCH_STEP_NOT_FAILED' // jira-epic-cohorte FR-43a: retry on a step with nothing to retry
   | 'USAGE_UNAVAILABLE' // usage bar: the CLI ran but returned no parseable meters
   | 'QUESTION_NOT_PENDING' // session-questions: answer arrived for a question that is not pending
   | 'PERMISSION_NOT_PENDING' // permission-guardrails: decision arrived for an ask that is not pending

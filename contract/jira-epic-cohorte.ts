@@ -70,3 +70,21 @@ export interface JiraEpicInput {
   key: JiraKey;
   site?: JiraSite;
 }
+
+// ---------- EP-3 (fleet), EP-5 (launch) ----------
+/** Persisted with the orchestrator in `OrchestratorConfig.epic`: identities only, no Jira prose (FR-25). */
+export interface EpicSnapshot {
+  epic: TicketRef;
+  site: JiraSite; // = epic.site. One site per epic: inside a fleet a bare key names one ticket
+  children: EpicSnapshotChild[];
+  takenAt: number;
+}
+export interface EpicSnapshotChild {
+  ref: TicketRef;
+  projectId?: ProjectId;
+  root?: string;
+  blockedBy: JiraKey[];
+  excluded?: EpicExclusion;
+  chosen: boolean;
+  leftEpic?: true; // planned, then no longer a child (FR-32)
+}

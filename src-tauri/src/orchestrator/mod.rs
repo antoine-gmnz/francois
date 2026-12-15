@@ -11,12 +11,15 @@
 //!  * `argv.rs` — FR-11's canonical plan command line, pure.
 //!  * `branch.rs` — the plan-time branch check (FR-7/FR-10), pure.
 //!  * `fleet.rs` — accepted steps and the `FleetState` view, pure.
+//!  * `ticket.rs` — a fleet step cohorte drives, and its epic (jira-epic-cohorte §5).
+//!  * `projection.rs` — its state, read from cohorte's documents (its §4.3), pure.
 //!  * `queue.rs` — FR-14..FR-18: which steps start, settle, drop, pure.
 //!  * `gate.rs` — `OrchestratorGate` (FR-6..FR-11, FR-13) over `GateHost`.
 //!  * `allow.rs` — FR-5's `francois` auto-allow grammar, pure.
 //!
-//! Everything here depends only on leaves (`ipc`, `cli::gate`); `session`
-//! depends on it, never the reverse. The commands that need the engine
+//! Everything here depends only on leaves (`ipc`, `ticket_ref`, `cli::gate`) and
+//! on `cohorte`'s document types; `session` and `jira` depend on it, never the
+//! reverse. The commands that need the engine
 //! (`orchestrator_create`, `orchestrator_config`, the FR-2 validation ladder,
 //! the FR-27 guards) therefore live in `session/commands/orchestrator.rs` and
 //! `orchestrator_validate.rs` — the conventions gate forbids the cycle.
@@ -27,12 +30,15 @@ pub(crate) mod fleet;
 pub(crate) mod gate;
 pub(crate) mod persist;
 pub(crate) mod policy;
+pub(crate) mod projection;
 pub(crate) mod prompt;
 pub(crate) mod queue;
+pub(crate) mod ticket;
 pub(crate) mod turn;
 
 use crate::cli::gate::SpawnRequestId;
 use crate::ipc::AppError;
+use crate::ticket_ref::TicketRef;
 use serde::{Deserialize, Serialize};
 
 /// `INVALID_INPUT` carrying `detail: { field }` (FR-2).
@@ -57,6 +63,9 @@ pub(crate) type ProjectId = String;
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub(crate) struct OrchestratorMarker {
     pub scope: Vec<ProjectId>,
+    /// jira-epic-cohorte: the epic it conducts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epic: Option<TicketRef>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -65,6 +74,9 @@ pub(crate) struct OrchestratorLimits {
     pub max_parallel: u32,
     pub max_sessions: u32,
     pub token_budget: u64,
+    /// jira-epic-cohorte FR-13, in dollars: ticket steps stop *starting* once it is reached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_budget_usd: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -89,6 +101,9 @@ pub(crate) struct OrchestratorConfig {
     pub limits: OrchestratorLimits,
     pub child_defaults: ChildDefaults,
     pub ask_before_spawning: bool,
+    /// Present iff this orchestrator conducts a Jira epic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epic: Option<ticket::EpicSnapshot>,
 }
 
 /// The only four `SessionCreateInput` keys an orchestrator create accepts
@@ -132,6 +147,9 @@ pub(crate) struct PlanStep {
     pub base_ref: Option<String>,
     /// 1-based, earlier steps only.
     pub after: Vec<u32>,
+    /// Present iff it is a *ticket step* (jira-epic-cohorte FR-6): cohorte drives it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<ticket::TicketStep>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -170,13 +188,29 @@ pub(crate) struct FleetStep {
     /// `failed` only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<AppError>,
-    /// FR-14a: epoch ms the step became `done` or `failed`; never moves after.
+    /// FR-14a: epoch ms the step became `done` or `failed`; never moves after
+    /// (a failed ticket step that runs again loses it).
     /// Absent on every fleet written before the field existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<u64>,
+    /// A ticket step only: what cohorte last said of its ticket.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cohorte: Option<ticket::StepCohorte>,
+    /// A ticket step whose start is in progress (jira-epic-cohorte FR-10): it is still `queued`
+    /// and holds a slot. Memory only, and not on the wire.
+    #[serde(skip)]
+    pub starting: bool,
 }
 
-/// Memory-only: recomputed from the children's metrics (FR-23).
+impl FleetStep {
+    /// jira-epic-cohorte FR-6: cohorte drives it. Every other step is a session step.
+    pub fn is_ticket(&self) -> bool {
+        self.step.ticket.is_some()
+    }
+}
+
+/// Memory-only: recomputed from the children's metrics (FR-23). `active` counts the slots in use,
+/// which a ticket step whose PR is open does not hold.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FleetMeters {
@@ -187,6 +221,11 @@ pub(crate) struct FleetMeters {
     pub tokens_used: u64,
     pub tokens_partial: bool,
     pub token_budget: u64,
+    /// Present iff the orchestrator conducts an epic (jira-epic-cohorte FR-12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_budget_usd: Option<f64>,
 }
 
 /// The wire/memory view of a fleet. NEVER persisted as such: `pending` and
@@ -257,6 +296,9 @@ pub(crate) struct DecideInput {
 pub(crate) struct StepInput {
     pub orchestrator_id: SessionId,
     pub step_key: String,
+    /// `startNow` only (jira-epic-cohorte FR-43).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acknowledge_unmerged: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -317,6 +359,7 @@ pub(crate) mod testutil {
             branch: Some(format!("feat/{name}")),
             base_ref: Some("main".into()),
             after: vec![],
+            ticket: None,
         }
     }
 
@@ -331,6 +374,8 @@ pub(crate) mod testutil {
             after_keys: vec![],
             error: None,
             ended_at: None,
+            cohorte: None,
+            starting: false,
         }
     }
 
@@ -342,6 +387,7 @@ pub(crate) mod testutil {
                 max_parallel: 4,
                 max_sessions: 8,
                 token_budget: 3_000_000,
+                cost_budget_usd: None,
             },
             child_defaults: ChildDefaults {
                 model_id: None,
@@ -351,6 +397,7 @@ pub(crate) mod testutil {
                 base_ref: None,
             },
             ask_before_spawning: true,
+            epic: None,
         }
     }
 
@@ -363,6 +410,8 @@ pub(crate) mod testutil {
             tokens_used: 10,
             tokens_partial: false,
             token_budget: 3_000_000,
+            cost_usd: None,
+            cost_budget_usd: None,
         }
     }
 }
@@ -530,7 +579,8 @@ mod tests {
         assert_eq!(
             round_trip(&StepInput {
                 orchestrator_id: "o".into(),
-                step_key: "r:1".into()
+                step_key: "r:1".into(),
+                acknowledge_unmerged: None,
             })["stepKey"],
             "r:1"
         );
@@ -592,6 +642,7 @@ mod tests {
     fn marker_serializes_scope_only() {
         let m = OrchestratorMarker {
             scope: vec!["p1".into()],
+            epic: None,
         };
         assert_eq!(round_trip(&m), json!({"scope":["p1"]}));
     }

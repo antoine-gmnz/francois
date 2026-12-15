@@ -10,6 +10,7 @@ fn orchestrator_session() -> crate::session::Session {
     test_session().into_orchestrator(
         OrchestratorMarker {
             scope: config().scope,
+            epic: None,
         },
         config(),
     )

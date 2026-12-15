@@ -51,7 +51,8 @@ fn a_record_with_the_fields_and_unknown_extra_keys_loads() {
             assert_eq!(
                 s.orchestrator,
                 Some(OrchestratorMarker {
-                    scope: vec!["p1".into()]
+                    scope: vec!["p1".into()],
+                    epic: None,
                 })
             );
             assert_eq!(s.fleet.as_ref().unwrap().steps.len(), 1);
@@ -144,6 +145,7 @@ fn the_appended_prompt_and_turn_args_are_never_persisted() {
     let s = crate::session::testutil::test_session().into_orchestrator(
         OrchestratorMarker {
             scope: config().scope,
+            epic: None,
         },
         config(),
     );

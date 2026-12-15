@@ -35,6 +35,7 @@
 //!    so this module never reaches into `session` (no `jira <-> session` module cycle).
 //!  * `writes`     — the only caller of a `JiraClient` write method (FR-30); JI-4 adds the start
 //!    transition (FR-31, FR-33).
+//!  * `epic_fleet` — jira-epic-cohorte EP-3: cohorte's documents, handed to the epics' fleets.
 //!  * `identity`   — which ticket is which: site + issue id (jira-multi-account FR-12–FR-15).
 //!  * `work`       — the ticket work record, `jira-work.json` (JI-7, FR-20/FR-26/FR-27): criteria
 //!    checks aligned by text, set only by the user; session proposals in memory.
@@ -71,6 +72,7 @@ pub mod cp4;
 mod credentials;
 mod criteria;
 pub mod epic;
+pub mod epic_fleet;
 #[cfg(test)]
 mod epic_tests;
 mod identity;
