@@ -958,4 +958,31 @@ mod tests {
         let none = serde_json::to_value(of(Value::Null)).unwrap();
         assert!(none["pr"].is_null() && none.get("pullRequest").is_none());
     }
+
+    /// jira-epic-cohorte §4.3 row 2 rests on this: the real merged documents give a MERGED state.
+    #[test]
+    fn the_probes_merged_documents_read_as_merged() {
+        use super::super::PullRequestState;
+        for doc in [
+            include_str!("fixtures/v4.2.0/autopilot-pr-merged.json"),
+            include_str!("fixtures/v4.3.0/autopilot-pr-merged.json"),
+        ] {
+            let v: Value = serde_json::from_str(doc).unwrap();
+            let f = parse_feature(&v["feature"]).unwrap();
+            assert_eq!(f.pull_request.unwrap().state, PullRequestState::Merged);
+        }
+        // `cohorte watch` writes the object without `checks`: every pr it sent is read whole.
+        let mut states = Vec::new();
+        for line in include_str!("fixtures/v4.3.0/watch-pr-merged.ndjson").lines() {
+            let v: Value = serde_json::from_str(line).unwrap();
+            let features = v["features"].as_array().cloned().unwrap_or_default();
+            for f in features.iter().chain(std::iter::once(&v["feature"])) {
+                if f["pr"].is_object() {
+                    states.push(parse_feature(f).unwrap().pull_request.unwrap().state);
+                }
+            }
+        }
+        assert!(states.contains(&PullRequestState::Open));
+        assert!(states.contains(&PullRequestState::Merged));
+    }
 }

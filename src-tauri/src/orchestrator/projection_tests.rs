@@ -457,3 +457,25 @@ fn the_drivers_own_fields_are_kept() {
     let c = after(filed_as(step, "shipping"), PHASES).cohorte.unwrap();
     assert!(c.hold.is_none() && c.hold_error.is_none());
 }
+
+/// FRAN-106's note: a ticket at `closing` stays takeable (FR-4), and its step is done on the first
+/// projection (row 3). That is the same fact read twice — it is merged — so its dependents may start.
+#[test]
+fn a_ticket_adopted_while_closing_is_done_at_once_and_lets_its_dependents_start() {
+    let mut dependent = ticket_step(2, Queued, "backlog");
+    dependent.after_keys = vec!["r1:1".into()];
+    dependent.cohorte = Some(StepCohorte {
+        status: Some("backlog".into()),
+        ..StepCohorte::default()
+    });
+    let mut f = fleet(vec![ticket_step(1, Queued, "interrupted-43"), dependent]);
+    assert!(super::super::queue::reserve_tickets(&mut f).is_empty());
+    project(
+        &mut f,
+        &view(&[PHASES, fixture!("v4.3.0/status-closing-drive-killed")]),
+        NOW,
+    );
+    assert_eq!((f.steps[0].state, f.steps[0].ended_at), (Done, Some(NOW)));
+    let started = super::super::queue::reserve_tickets(&mut f);
+    assert_eq!(started.iter().map(|s| s.index).collect::<Vec<_>>(), [2]);
+}
