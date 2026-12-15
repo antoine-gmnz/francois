@@ -1,21 +1,20 @@
-// multi-account A2: "Use an existing folder" for a Claude Code
-// account. Pick a directory, then register it as is: no login PTY, no seed
-// from ~/.claude. The core checks the folder (signed-in .claude.json, not the
-// Default account's, not already used) and answers with the fresh list.
+// multi-account A2: "Use existing folder" for a Claude Code account. The
+// folder comes from the auto-found list, a pasted path (`~` accepted) or the
+// dialog, and is registered as is: no login PTY, no seed from ~/.claude. The
+// core checks it (signed-in .claude.json, not ~/.claude, not already used).
 
-import type { Result } from '../../../contract/common';
-import type { Account, AccountAddExistingPayload } from '../../../contract/multi-account';
-import type { PickDirectoryData } from '../../../contract/sessions-sidebar';
+import type { Account, ExistingDirFound } from '../../../contract/multi-account';
 
-/** `null` when the picker was cancelled; otherwise the core's answer. */
-export async function addExistingDir(
-  pick: () => Promise<Result<PickDirectoryData>>,
-  add: (payload: AccountAddExistingPayload) => Promise<Result<Account[]>>,
-): Promise<Result<Account[]> | null> {
-  const picked = await pick();
-  if (!picked.ok) return picked;
-  if (picked.data === null) return null;
-  return add({ configDir: picked.data.path });
+/** The path the Add button sends, or null while the field is blank. */
+export function existingDirPath(raw: string): string | null {
+  const path = raw.trim();
+  return path === '' ? null : path;
+}
+
+/** One auto-found folder, as its choice reads: `perso@acme.io — ~/.claude-perso`. */
+export function existingDirChoice(found: ExistingDirFound, home: string | null): string {
+  const path = home && found.configDir.startsWith(`${home}/`) ? `~${found.configDir.slice(home.length)}` : found.configDir;
+  return `${found.email} — ${path}`;
 }
 
 /** The line a card shows for an account on the user's own folder (multi-account A2). */

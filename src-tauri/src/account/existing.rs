@@ -9,7 +9,7 @@
 //! `.claude.json` with a signed-in identity, and that identity is what the row
 //! shows. A later Re-login runs in that same directory.
 
-use super::registry::{build_list, label_fallback, read_identity, validate_label};
+use super::registry::{build_list, read_identity, validate_label};
 use super::{emit, persist, AccountEvent, AccountInner, AccountKind, AccountRecord, AccountState};
 use crate::account::Account;
 use crate::ipc::{err, ok, AppError, ErrorCode, IpcResult};
@@ -25,10 +25,12 @@ pub const MSG_DEFAULT_DIR: &str =
 pub const MSG_TAKEN: &str = "another account already uses this folder";
 
 /// What a valid existing directory yields: its canonical path and identity.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ExistingDir {
     pub config_dir: String,
     pub email: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub organization: Option<String>,
 }
 
@@ -77,7 +79,9 @@ pub fn apply_add_existing(
     dir: ExistingDir,
     label: Option<&str>,
 ) -> Account {
-    let label = label_fallback(label, Some(&dir.email), inner.records.len());
+    let label = label
+        .map(str::to_string)
+        .unwrap_or_else(|| default_label(&dir));
     inner.records.push(AccountRecord {
         id: id.clone(),
         label,
@@ -96,7 +100,43 @@ pub fn apply_add_existing(
         .expect("just inserted")
 }
 
-/// multi-account A2: may Francois delete or seed this directory? Never for a Pi row nor
+/// A2: `<email> · <folder>`, so two rows on one Anthropic identity read apart.
+pub fn default_label(dir: &ExistingDir) -> String {
+    let folder = Path::new(&dir.config_dir)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    format!("{} · {folder}", dir.email)
+}
+
+/// A2: a pasted path may start with `~`.
+pub fn expand_tilde(raw: &str, home: Option<&Path>) -> PathBuf {
+    let raw = raw.trim();
+    match (raw.strip_prefix('~'), home) {
+        (Some(rest), Some(h)) if rest.is_empty() || rest.starts_with('/') => {
+            h.join(rest.trim_start_matches('/'))
+        }
+        _ => PathBuf::from(raw),
+    }
+}
+
+/// A2: the signed-in `~/.claude*` folders not yet registered — `~/.claude`
+/// itself (the Default account) excluded — so no picker is needed.
+pub fn find_existing_dirs(inner: &AccountInner, home: &Path) -> Vec<ExistingDir> {
+    let default_dir = home.join(".claude");
+    let Ok(entries) = std::fs::read_dir(home) else {
+        return Vec::new();
+    };
+    let mut out: Vec<ExistingDir> = entries
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with(".claude"))
+        .filter_map(|e| check_existing_dir(inner, &e.path(), Some(&default_dir)).ok())
+        .collect();
+    out.sort_by(|a, b| a.config_dir.cmp(&b.config_dir));
+    out
+}
+
+/// A2: may Francois delete or seed this directory? Never for a Pi row nor
 /// for an existing directory — both belong to the user.
 pub fn francois_owns_dir(kind: AccountKind, existing_dir: bool) -> bool {
     kind != AccountKind::Pi && !existing_dir
@@ -120,11 +160,9 @@ pub fn account_add_existing(
         let Ok(mut inner) = state.0.lock() else {
             return err(ErrorCode::Internal, "account state is unavailable");
         };
-        let dir = match check_existing_dir(
-            &inner,
-            Path::new(config_dir.trim()),
-            default_dir.as_deref(),
-        ) {
+        let home = dirs::home_dir();
+        let path = expand_tilde(&config_dir, home.as_deref());
+        let dir = match check_existing_dir(&inner, &path, default_dir.as_deref()) {
             Ok(d) => d,
             Err(e) => return e.into(),
         };
@@ -141,6 +179,34 @@ pub fn account_add_existing(
         },
     );
     ok(accounts)
+}
+
+/// francois:account:findExisting (A2): the folders `find_existing_dirs` sees.
+#[tauri::command(async)]
+pub fn account_find_existing(app: AppHandle) -> IpcResult<Vec<ExistingDir>> {
+    let Some(home) = dirs::home_dir() else {
+        return ok(Vec::new());
+    };
+    let state = app.state::<AccountState>();
+    let Ok(inner) = state.0.lock() else {
+        return err(ErrorCode::Internal, "account state is unavailable");
+    };
+    ok(find_existing_dirs(&inner, &home))
+}
+
+/// francois:account:pickExisting (A2): the folder dialog, parented to the
+/// calling window (unparented it can open blank behind the app) and opened on
+/// the home folder. `None` = cancelled.
+#[tauri::command(async)]
+pub fn account_pick_existing(window: tauri::Window) -> IpcResult<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    let mut dialog = window.dialog().file().set_parent(&window);
+    if let Some(home) = dirs::home_dir() {
+        dialog = dialog.set_directory(home);
+    }
+    ok(dialog
+        .blocking_pick_folder()
+        .and_then(|fp| fp.as_path().map(|p| p.to_string_lossy().into_owned())))
 }
 
 #[cfg(test)]
@@ -182,6 +248,67 @@ mod tests {
         names.sort();
         assert_eq!(names, vec![".claude.json", "settings.json"]);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_default_label_names_the_folder() {
+        let dir = signed_in("existing-lbl");
+        let mut inner = inner_fixture(&[], "default");
+        let found = check_existing_dir(&inner, &dir, None).unwrap();
+        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+        let account = apply_add_existing(&mut inner, "x".into(), found, None);
+        assert_eq!(account.label, format!("perso@acme.io · {name}"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_tilde_path_expands_against_home() {
+        let home = Path::new("/Users/me");
+        assert_eq!(
+            expand_tilde(" ~/.claude-perso ", Some(home)),
+            home.join(".claude-perso")
+        );
+        assert_eq!(expand_tilde("~", Some(home)), home.to_path_buf());
+        assert_eq!(expand_tilde("/abs/x", Some(home)), PathBuf::from("/abs/x"));
+        assert_eq!(
+            expand_tilde("~other/x", Some(home)),
+            PathBuf::from("~other/x")
+        );
+    }
+
+    #[test]
+    fn the_scan_lists_signed_in_claude_folders_only() {
+        let home = tmp_account_dir("existing-home");
+        let ok_dir = home.join(".claude-perso");
+        std::fs::create_dir_all(&ok_dir).unwrap();
+        let doc = json!({ "oauthAccount": { "emailAddress": "perso@acme.io" } });
+        std::fs::write(ok_dir.join(".claude.json"), doc.to_string()).unwrap();
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        std::fs::write(home.join(".claude/.claude.json"), doc.to_string()).unwrap();
+        std::fs::create_dir_all(home.join(".claude-empty")).unwrap();
+        std::fs::create_dir_all(home.join("other")).unwrap();
+        std::fs::write(home.join("other/.claude.json"), doc.to_string()).unwrap();
+        let mut inner = inner_fixture(&[], "default");
+        let found = find_existing_dirs(&inner, &home);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].config_dir.ends_with(".claude-perso"));
+        assert_eq!(found[0].email, "perso@acme.io");
+        apply_add_existing(&mut inner, "x".into(), found[0].clone(), None);
+        assert!(find_existing_dirs(&inner, &home).is_empty());
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn the_same_identity_on_another_folder_is_accepted() {
+        let a = signed_in("existing-same-a");
+        let b = signed_in("existing-same-b");
+        let mut inner = inner_fixture(&[], "default");
+        inner.default_email = Some("perso@acme.io".into());
+        let first = check_existing_dir(&inner, &a, None).unwrap();
+        apply_add_existing(&mut inner, "x".into(), first, None);
+        assert!(check_existing_dir(&inner, &b, None).is_ok());
+        std::fs::remove_dir_all(&a).ok();
+        std::fs::remove_dir_all(&b).ok();
     }
 
     #[test]

@@ -91,6 +91,8 @@ import type {
     AccountAddEndpointResponse,
   AccountAddExistingPayload,
   AccountAddExistingResponse,
+  AccountFindExistingResponse,
+  AccountPickExistingResponse,
   AccountAddGrokPayload,
     AccountAddGrokResponse,
     AccountAddPayload,
@@ -707,6 +709,8 @@ export const accountCodexLogin = (payload: AccountCodexLoginPayload) =>
 // multi-account A2: register a Claude Code account on a folder the user already has.
 export const accountAddExisting = (payload: AccountAddExistingPayload) =>
   ipc<AccountAddExistingResponse>('account_add_existing', payload);
+export const accountFindExisting = () => ipc<AccountFindExistingResponse>('account_find_existing');
+export const accountPickExisting = () => ipc<AccountPickExistingResponse>('account_pick_existing');
 export const accountAddGrok = (payload: AccountAddGrokPayload) =>
   ipc<AccountAddGrokResponse>('account_add_grok', payload);
 export const accountGrokLogin = (payload: AccountGrokLoginPayload) =>

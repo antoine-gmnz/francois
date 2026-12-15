@@ -171,6 +171,13 @@ export interface AccountAddExistingPayload {
   label?: string; // omit → the email read from the directory
 }
 export type AccountAddExistingResponse = Result<Account[]>;
+// francois:account:findExisting → invoke('account_find_existing'), no payload.
+// The signed-in ~/.claude* folders not yet registered (~/.claude excluded).
+export interface ExistingDirFound { configDir: string; email: string; organization?: string }
+export type AccountFindExistingResponse = Result<ExistingDirFound[]>;
+// francois:account:pickExisting → invoke('account_pick_existing'), no payload.
+// The folder dialog, opened on the home folder; null = cancelled.
+export type AccountPickExistingResponse = Result<string | null>;
 // errors: 'INVALID_INPUT' (missing folder | no signed-in identity | the Default
 //         account's ~/.claude | already used by another account), 'INTERNAL'
 

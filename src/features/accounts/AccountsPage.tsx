@@ -33,13 +33,11 @@ import {
     accountCliTools,
     accountGrokLogin,
     accountInstallCli,
-    accountAddExisting,
     accountLoginCancel,
     accountRemove,
     accountRename,
     accountSetDefault,
     projectList,
-    sessionPickDirectory,
 } from '../../lib/api';
 import { useMounted } from '../../lib/hooks/useMounted';
 import { useStore } from '../../lib/store';
@@ -47,7 +45,7 @@ import { seedAccountUsage } from '../usage/usage';
 import AccountLoginView from './AccountLoginView';
 import { CodexForm } from './CodexForm';
 import { EndpointForm } from './EndpointForm';
-import { addExistingDir } from './existing-dir';
+import { ExistingFolderForm } from './ExistingFolderForm';
 import { GrokForm } from './GrokForm';
 import { ProviderDetail } from './ProviderDetail';
 import { ProviderRail } from './ProviderRail';
@@ -131,6 +129,7 @@ export default function AccountsPage(): JSX.Element {
   const [codexForm, setCodexForm] = useState(false);
   // multi-provider-grok FR-20: the fourth add form, same shape as codexForm.
   const [grokForm, setGrokForm] = useState(false);
+  const [existingForm, setExistingForm] = useState(false);
   // The vendor CLIs, probed once per modal open. Machine-scoped rather than
   // account-scoped, so it lives HERE and not in the account store: the registry
   // survives the modal closing, this fact does not — a user who installs `codex`
@@ -183,7 +182,7 @@ export default function AccountsPage(): JSX.Element {
   // for the vendor rail — providerGroups filters these OUT of that rail (see
   // providers.ts), so this is their only listing anywhere in the modal.
   const piAccounts = useMemo(() => accounts.filter(accountIsRetired), [accounts]);
-  const busy = login !== null || codexLoginPending !== null || endpointForm !== null || codexForm || grokForm;
+  const busy = login !== null || codexLoginPending !== null || endpointForm !== null || codexForm || grokForm || existingForm;
 
   // Redesign hangs a reset countdown off every quota gauge. Same granularity
   // rule the usage bar follows: one text tick a minute, not motion — the
@@ -458,13 +457,7 @@ export default function AccountsPage(): JSX.Element {
   // multi-account A2: a folder the user already has, registered as is.
   const addExisting = () => {
     setError(null);
-    void addExistingDir(sessionPickDirectory, accountAddExisting)
-      .then((res) => {
-        if (!alive.current || res === null) return;
-        if (res.ok) setAccounts(res.data);
-        else setError(res.error);
-      })
-      .catch(onIpcRejected);
+    setExistingForm(true);
   };
 
   /** The header's "Add account": a Claude Code login, on Anthropic's pane (the palette's "Add account" too). */
@@ -512,7 +505,7 @@ export default function AccountsPage(): JSX.Element {
       // there only needs to swallow the keys, not route them further.
       // `piConfirmId` is deliberately NOT in this guard — its own Enter
       // handler below needs to run.
-      if (login || codexLoginPending || renamingId || endpointForm || codexForm || grokForm) return;
+      if (login || codexLoginPending || renamingId || endpointForm || codexForm || grokForm || existingForm) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
       // A focused button (the Settings nav, a card action) owns its own Enter.
@@ -589,6 +582,7 @@ export default function AccountsPage(): JSX.Element {
     endpointForm,
     codexForm,
     grokForm,
+    existingForm,
     selected,
     paneAccounts,
     groups,
@@ -700,6 +694,15 @@ export default function AccountsPage(): JSX.Element {
                     // Same as CodexForm: `account_add_grok` emits account.list,
                     // which this modal already subscribes to.
                     setGrokForm(false);
+                    setError(null);
+                  }}
+                />
+              ) : existingForm ? (
+                <ExistingFolderForm
+                  onCancel={() => setExistingForm(false)}
+                  onSaved={() => {
+                    // `account_add_existing` emits account.list too.
+                    setExistingForm(false);
                     setError(null);
                   }}
                 />
