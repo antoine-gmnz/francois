@@ -199,6 +199,7 @@ fn main() {
             session::orchestrator_decide,
             session::orchestrator_fleet,
             session::orchestrator_start_now,
+            session::orchestrator_retry_step,
             session::orchestrator_drop_step,
             session::orchestrator_set_paused,
             session::orchestrator_stop_all,

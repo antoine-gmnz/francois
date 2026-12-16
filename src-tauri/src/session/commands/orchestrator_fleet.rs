@@ -110,6 +110,24 @@ pub fn orchestrator_start_now(
     })
 }
 
+/// jira-epic-cohorte FR-43a: relaunches the drive of a failed ticket step. A start for the slots
+/// and the cost, not for the pause; the driver sends `autopilot` and the projection does the rest.
+#[tauri::command(async)]
+pub fn orchestrator_retry_step(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    orchestrator_id: String,
+    step_key: String,
+) -> IpcResult<Value> {
+    run(|| {
+        check(&engine, &orchestrator_id)?;
+        let step = engine.reserve_retry(&orchestrator_id, &step_key)?;
+        crate::jira::epic_drive_app::retry_reserved(&app, &orchestrator_id, &step.key);
+        pump::changed(&app, &orchestrator_id);
+        fleet_value(&app, &engine, &orchestrator_id)
+    })
+}
+
 #[tauri::command(async)]
 pub fn orchestrator_drop_step(
     app: AppHandle,

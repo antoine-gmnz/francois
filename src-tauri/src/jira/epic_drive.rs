@@ -47,6 +47,8 @@ pub(crate) trait EpicIo: Send + Sync {
     fn behind(&self, dir: &str, branch: &str) -> Option<u32>;
     /// `cohorte take <id> --detach`.
     fn take(&self, root: &str, cohorte_id: &str) -> Result<(), AppError>;
+    /// `cohorte autopilot <id> --detach` (FR-43a).
+    fn autopilot(&self, root: &str, cohorte_id: &str) -> Result<(), AppError>;
     /// The Claude account cohorte is driven with: the project's default (FR-22).
     fn account(&self, root: &str) -> Option<String>;
     /// `JIRA_COHORTE_AMBIGUOUS` when two sites share the ticket's key in its root (MA FR-49).

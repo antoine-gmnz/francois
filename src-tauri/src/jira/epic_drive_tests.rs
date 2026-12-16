@@ -190,6 +190,15 @@ impl EpicIo for Fake {
         }));
         Ok(())
     }
+    fn autopilot(&self, _root: &str, id: &str) -> Result<(), AppError> {
+        self.command("autopilot", format!("autopilot {id}"))?;
+        let mut w = self.world.lock().unwrap();
+        for f in w.features.iter_mut().filter(|f| f["id"] == id) {
+            f["phase"] = json!("autopilot");
+            f["updatedAt"] = json!(RECENT);
+        }
+        Ok(())
+    }
     fn account(&self, _root: &str) -> Option<String> {
         Some("acc-default".into())
     }
@@ -756,4 +765,89 @@ fn a_mismatched_id_is_not_filed_again_after_a_restart_either() {
     again.retry_now(O, &f.step(0).key);
     again.pass(&f, O);
     assert_eq!(cohorte_id(&f, 0), Some(id(1)));
+}
+
+// ---------- FR-43a: Retry ----------
+
+/// The step is active, then cohorte's feature fails.
+fn failed_feature(steps: Vec<FleetStep>) -> (Fake, Driver) {
+    let (f, d) = filed(steps);
+    d.pass(&f, O);
+    {
+        let mut w = f.world.lock().unwrap();
+        w.features[0]["phase"] = json!("failed");
+    }
+    f.event();
+    assert_eq!(f.step(0).state, Failed);
+    f.world.lock().unwrap().log.clear();
+    (f, d)
+}
+
+fn reserve_retry(f: &Fake, key: &str) -> Result<(), AppError> {
+    let mut fl = f.fleet();
+    let r = crate::orchestrator::retry::reserve_retry(&mut fl, key).map(|_| ());
+    *f.fleet.lock().unwrap() = Some(fl);
+    r
+}
+
+#[test]
+fn retry_sends_one_autopilot_and_the_step_is_active_again() {
+    let (f, _d) = failed_feature(vec![planned(1)]);
+    let key = f.step(0).key;
+    reserve_retry(&f, &key).unwrap();
+    assert!(f.step(0).starting);
+    crate::jira::epic_retry::retry(&f, O, &key);
+    assert_eq!(f.log(), [format!("autopilot {}", id(1))], "nothing else");
+    let s = f.step(0);
+    assert_eq!(s.state, Active, "FR-9");
+    assert!(!s.starting && s.error.is_none());
+}
+
+#[test]
+fn a_failed_spawn_leaves_the_step_failed_with_the_message_and_frees_the_slot() {
+    let (f, _d) = failed_feature(vec![planned(1)]);
+    let key = f.step(0).key;
+    f.fails(
+        "autopilot",
+        AppError::new(ErrorCode::CohorteCliFailed, "cohorte: no worktree"),
+    );
+    reserve_retry(&f, &key).unwrap();
+    assert_eq!(queue::slots_used(&f.fleet()), 1, "held while it is sent");
+    crate::jira::epic_retry::retry(&f, O, &key);
+    let s = f.step(0);
+    assert_eq!(s.state, Failed);
+    assert_eq!(s.error.unwrap().message, "cohorte: no worktree");
+    assert!(!s.starting);
+    assert_eq!(queue::slots_used(&f.fleet()), 0);
+}
+
+#[test]
+fn retry_is_refused_when_abandoned_or_while_it_is_sent_and_ignores_the_pause() {
+    let (f, _d) = failed_feature(vec![planned(1)]);
+    let key = f.step(0).key;
+    let mut fl = f.fleet();
+    fl.paused = true;
+    *f.fleet.lock().unwrap() = Some(fl);
+    reserve_retry(&f, &key).unwrap();
+    assert_eq!(
+        reserve_retry(&f, &key).unwrap_err().code,
+        ErrorCode::OrchStepNotFailed
+    );
+    // Abandoned: no Retry.
+    let (g, _e) = failed_feature(vec![planned(1)]);
+    g.world.lock().unwrap().features[0]["phase"] = json!("abandoned");
+    g.event();
+    let key = g.step(0).key;
+    assert_eq!(
+        reserve_retry(&g, &key).unwrap_err().code,
+        ErrorCode::OrchStepNotFailed
+    );
+}
+
+#[test]
+fn a_retry_nobody_holds_any_more_sends_nothing() {
+    let (f, _d) = failed_feature(vec![planned(1)]);
+    let key = f.step(0).key;
+    crate::jira::epic_retry::retry(&f, O, &key);
+    assert!(f.log().is_empty());
 }

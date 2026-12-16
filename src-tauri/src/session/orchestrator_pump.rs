@@ -103,6 +103,17 @@ impl Engine {
         })?
     }
 
+    /// jira-epic-cohorte FR-43a.
+    pub(crate) fn reserve_retry(
+        &self,
+        orchestrator_id: &str,
+        step_key: &str,
+    ) -> Result<FleetStep, AppError> {
+        self.fleet_op(orchestrator_id, |f| {
+            crate::orchestrator::retry::reserve_retry(f, step_key)
+        })?
+    }
+
     pub(crate) fn drop_fleet_step(
         &self,
         orchestrator_id: &str,

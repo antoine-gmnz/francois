@@ -69,6 +69,13 @@ impl EpicIo for AppIo {
         let state = self.0.state::<CohorteState>();
         crate::cohorte::act(&self.0, &state, root.to_string(), None, action).map(|_| ())
     }
+    fn autopilot(&self, root: &str, cohorte_id: &str) -> Result<(), AppError> {
+        let action = crate::cohorte::Action::Autopilot {
+            ticket: cohorte_id.to_string(),
+        };
+        let state = self.0.state::<CohorteState>();
+        crate::cohorte::act(&self.0, &state, root.to_string(), None, action).map(|_| ())
+    }
     fn account(&self, root: &str) -> Option<String> {
         crate::cohorte::account_for(&self.0, root, None).0
     }
@@ -102,6 +109,8 @@ enum Job {
     One(String),
     /// A step *Start now* reserved: (orchestrator, step key).
     Start(String, String),
+    /// A failed step *Retry* reserved (FR-43a).
+    Retry(String, String),
 }
 
 /// Managed state: the worker's queue and the driver's memory.
@@ -133,6 +142,14 @@ pub fn start_reserved(app: &AppHandle, orchestrator_id: &str, step_key: &str) {
     send(
         app,
         Job::Start(orchestrator_id.to_string(), step_key.to_string()),
+    );
+}
+
+/// A failed ticket step `retry::reserve_retry` reserved: the driver sends `autopilot` once.
+pub fn retry_reserved(app: &AppHandle, orchestrator_id: &str, step_key: &str) {
+    send(
+        app,
+        Job::Retry(orchestrator_id.to_string(), step_key.to_string()),
     );
 }
 
@@ -172,6 +189,7 @@ pub fn start(app: &AppHandle) {
                     Job::All => all = true,
                     Job::One(id) => ones.push(id),
                     Job::Start(id, key) => driver.start_reserved(&io, &id, &key),
+                    Job::Retry(id, key) => super::epic_retry::retry(&io, &id, &key),
                 }
             }
             if all {

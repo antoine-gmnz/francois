@@ -34,6 +34,8 @@ fn holds_slot(step: &FleetStep) -> bool {
     match step.state {
         FleetStepState::Queued => step.starting,
         FleetStepState::Active => step.cohorte.as_ref().is_none_or(|c| c.holds_slot),
+        // FR-43a: a failed step holds a slot while its Retry is sent.
+        FleetStepState::Failed => step.starting,
         _ => false,
     }
 }
@@ -43,7 +45,7 @@ pub(crate) fn slots_used(fleet: &PersistedFleet) -> usize {
     fleet.steps.iter().filter(|s| holds_slot(s)).count()
 }
 
-fn slots_free(fleet: &PersistedFleet) -> usize {
+pub(crate) fn slots_free(fleet: &PersistedFleet) -> usize {
     let max = usize::try_from(fleet.config.limits.max_parallel).unwrap_or(usize::MAX);
     max.saturating_sub(slots_used(fleet))
 }
@@ -66,7 +68,7 @@ pub(crate) fn cost_usd(fleet: &PersistedFleet) -> f64 {
 }
 
 /// jira-epic-cohorte FR-13: no limit, never reached.
-fn cost_reached(fleet: &PersistedFleet) -> bool {
+pub(crate) fn cost_reached(fleet: &PersistedFleet) -> bool {
     let limit = fleet.config.limits.cost_budget_usd;
     limit.is_some_and(|max| cost_usd(fleet) >= max)
 }
@@ -242,7 +244,7 @@ fn not_queued(key: &str) -> AppError {
     )
 }
 
-fn limit_reached(limit: &str, message: &str) -> AppError {
+pub(crate) fn limit_reached(limit: &str, message: &str) -> AppError {
     AppError::with_detail(
         ErrorCode::OrchLimitReached,
         message,
@@ -250,7 +252,7 @@ fn limit_reached(limit: &str, message: &str) -> AppError {
     )
 }
 
-fn no_slot() -> AppError {
+pub(crate) fn no_slot() -> AppError {
     limit_reached(
         "parallel",
         "the fleet is already running its maximum number of sessions",

@@ -123,7 +123,8 @@ fn project_step(
         let account = step.step.ticket.as_ref().and_then(|t| t.account_id.clone());
         doc.hold_error = account.map(|a| missing_from(&a));
     }
-    if step.state != FleetStepState::Queued {
+    // A failed step is `starting` only while its Retry is sent (FR-43a): the driver releases it.
+    if !matches!(step.state, FleetStepState::Queued | FleetStepState::Failed) {
         step.starting = false;
     }
     step.cohorte = Some(doc);
