@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AccountEvent } from '../../../contract/multi-account';
 
 const mocks = vi.hoisted(() => ({ login: vi.fn(), subscribe: vi.fn() }));
-vi.mock('../../lib/api', () => ({ accountCodexLogin: mocks.login, onAccountEvent: mocks.subscribe }));
-import { startCodexLogin } from './codex-login';
+vi.mock('../../lib/api', () => ({ onAccountEvent: mocks.subscribe }));
+import { startEventLogin } from './cli-login';
 
 function setup() {
   let listener: (event: AccountEvent) => void = () => {};
@@ -12,18 +12,18 @@ function setup() {
   mocks.login.mockReset().mockResolvedValue({ ok: true, data: undefined });
   const onError = vi.fn();
   const onSettled = vi.fn();
-  const stop = startCodexLogin('codex-account', { onError, onSettled });
+  const stop = startEventLogin(mocks.login, 'codex-account', { onError, onSettled });
   return { emit: (event: AccountEvent) => listener(event), unlisten, onError, onSettled, stop };
 }
 const flush = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
 
-describe('native Codex login lifecycle', () => {
+describe('event-settled CLI login lifecycle (the Codex browser round-trip)', () => {
   it('subscribes before starting and keeps the attempt pending after spawn', async () => {
     let registered!: () => void;
     mocks.subscribe.mockReset().mockImplementation(() => new Promise((resolve) => { registered = () => resolve(vi.fn()); }));
     mocks.login.mockReset().mockResolvedValue({ ok: true });
     const onSettled = vi.fn();
-    const stop = startCodexLogin('codex-account', { onError: vi.fn(), onSettled });
+    const stop = startEventLogin(mocks.login, 'codex-account', { onError: vi.fn(), onSettled });
     expect(mocks.login).not.toHaveBeenCalled();
     registered();
     await flush();
@@ -72,7 +72,7 @@ describe('native Codex login lifecycle', () => {
     mocks.subscribe.mockReset().mockImplementation(() => new Promise((resolve) => { registered = () => resolve(unlisten); }));
     mocks.login.mockReset();
     const onSettled = vi.fn();
-    const stop = startCodexLogin('codex-account', { onError: vi.fn(), onSettled });
+    const stop = startEventLogin(mocks.login, 'codex-account', { onError: vi.fn(), onSettled });
     stop();
     registered();
     await flush();

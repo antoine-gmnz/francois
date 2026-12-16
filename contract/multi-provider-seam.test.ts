@@ -171,3 +171,56 @@ describe('runtimeCapabilities', () => {
     expect(runtimeCapabilities('francois')).toBe(runtimeCapabilities('francois'));
   });
 });
+
+// MP-4 (FRAN-6): the frontend mirror of the core's ProviderDescriptor. Checked
+// against descriptor.rs itself, so the two tables cannot drift apart silently.
+import { readFileSync } from 'node:fs';
+import { runtimeDescriptor, runtimeForAccountKind } from './multi-provider-seam';
+import type { AccountKind } from './multi-account';
+
+describe('runtimeDescriptor mirrors session/adapter/descriptor.rs', () => {
+  const RUST_RUNTIME: Record<string, AgentRuntime> = {
+    ClaudeCode: 'claude-code',
+    Francois: 'francois',
+    Codex: 'codex',
+    Grok: 'grok',
+    Pi: 'pi',
+  };
+  const RUST_KIND: Record<string, AccountKind> = {
+    ClaudeCodeOauth: 'claude-code-oauth',
+    OpenAiCompatible: 'openai-compatible',
+    CodexCli: 'codex-cli',
+    GrokCli: 'grok-cli',
+    Pi: 'pi',
+  };
+  const source = readFileSync(new URL('../src-tauri/src/session/adapter/descriptor.rs', import.meta.url), 'utf8');
+  const rows = [
+    ...source.matchAll(
+      /static \w+: ProviderDescriptor = ProviderDescriptor \{[\s\S]*?runtime: AgentRuntime::(\w+),[\s\S]*?account_kind: AccountKind::(\w+),[\s\S]*?live_only_keys: &\[([^\]]*)\]/g,
+    ),
+  ];
+
+  it('reads one row per runtime', () => {
+    expect(rows.map((r) => RUST_RUNTIME[r[1]]).sort()).toEqual([...RUNTIMES].sort());
+  });
+
+  for (const [, variant, kind, keys] of rows) {
+    const runtime = RUST_RUNTIME[variant];
+    it(`${runtime}: same account kind and live-only keys`, () => {
+      const live = [...keys.matchAll(/"(\w+)"/g)].map((m) => m[1]);
+      expect(runtimeDescriptor(runtime).accountKind).toBe(RUST_KIND[kind]);
+      expect([...runtimeDescriptor(runtime).liveOnlyKeys]).toEqual(live);
+      expect(runtimeForAccountKind(RUST_KIND[kind])).toBe(runtime);
+    });
+  }
+
+  it('names the runtime-owned copy and flags', () => {
+    expect(runtimeDescriptor('codex').name).toBe('Codex');
+    expect(runtimeDescriptor('codex').nativeMcpAuth).toBe(true);
+    expect(runtimeDescriptor('codex').nativeProfileConfig).toBe(true);
+    for (const r of ['claude-code', 'francois', 'grok', 'pi'] as AgentRuntime[]) {
+      expect(runtimeDescriptor(r).nativeMcpAuth, r).toBe(false);
+      expect(runtimeDescriptor(r).nativeProfileConfig, r).toBe(false);
+    }
+  });
+});

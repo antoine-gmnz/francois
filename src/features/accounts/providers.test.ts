@@ -5,12 +5,13 @@
 
 import { describe, expect, it } from 'vitest';
 import type { SessionMeta } from '../../../contract/common';
-import type { Account } from '../../../contract/multi-account';
+import type { Account, CliToolStatus } from '../../../contract/multi-account';
 import {
   PROVIDERS,
   accountSessionNames,
   accountWantsAttention,
   baseUrlHost,
+  cliAccountRoute,
   credentialLoginLabel,
   cliSectionState,
   credentialSessionLine,
@@ -354,6 +355,50 @@ describe('credentialLoginLabel', () => {
   it('says Sign in for a never-authed Grok account, Re-login once there was a credential', () => {
     expect(credentialLoginLabel(grok({ signedIn: false }))).toBe('Sign in');
     expect(credentialLoginLabel(grok({ signedIn: true }))).toBe('Re-login');
+  });
+
+  // MP-4: the first sign-in word is the CLI descriptor's, once the probe answered.
+  it('reads the first sign-in label off the CLI descriptor', () => {
+    const tool = { loginActionLabel: 'Connect' } as CliToolStatus;
+    expect(credentialLoginLabel(grok({ signedIn: false }), tool)).toBe('Connect');
+    expect(credentialLoginLabel(grok({ signedIn: true }), tool)).toBe('Re-login');
+    expect(credentialLoginLabel(claude({ builtIn: true }), tool)).toBeNull();
+  });
+});
+
+// MP-4 (FRAN-6): the catalog, not a component, says how a CLI login is added
+// and signed in — the route every former codex/grok twin now reads.
+describe('cliAccount routes', () => {
+  it('exists exactly for the CLI logins that are not the Claude PTY takeover', () => {
+    for (const spec of PROVIDERS) {
+      if (spec.cliAccount) expect(spec.cliLogin, spec.id).not.toBeNull();
+    }
+    expect(providerSpec('anthropic').cliLogin).toBe('claude');
+    expect(providerSpec('anthropic').cliAccount).toBeNull();
+    expect(PROVIDERS.filter((p) => p.cliAccount).map((p) => p.id)).toEqual(['openai', 'xai']);
+  });
+
+  it('maps each route to its own account kind, once', () => {
+    const kinds = PROVIDERS.flatMap((p) => (p.cliAccount ? [p.cliAccount.kind] : []));
+    expect(kinds).toEqual(['codex-cli', 'grok-cli']);
+    expect(cliAccountRoute(codex())).toBe(providerSpec('openai').cliAccount);
+    expect(cliAccountRoute(grok())).toBe(providerSpec('xai').cliAccount);
+    expect(cliAccountRoute(claude())).toBeNull();
+    expect(cliAccountRoute(endpoint('https://api.openai.com/v1'))).toBeNull();
+  });
+
+  it('keeps the two forms\' placeholders and login styles', () => {
+    expect(providerSpec('openai').cliAccount?.placeholder).toBe('ChatGPT');
+    expect(providerSpec('openai').cliAccount?.awaitsLoginEvents).toBe(true);
+    expect(providerSpec('xai').cliAccount?.placeholder).toBe('SuperGrok');
+    expect(providerSpec('xai').cliAccount?.awaitsLoginEvents).toBe(false);
+  });
+
+  it('wants attention for any never-signed-in CLI row, whatever its CLI', () => {
+    expect(accountWantsAttention(codex({ signedIn: false }))).toBe(true);
+    expect(accountWantsAttention(grok({ signedIn: false }))).toBe(true);
+    expect(accountWantsAttention(grok({ signedIn: true }))).toBe(false);
+    expect(accountWantsAttention(claude())).toBe(false);
   });
 });
 

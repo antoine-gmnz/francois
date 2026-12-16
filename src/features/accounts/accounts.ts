@@ -314,16 +314,6 @@ export function accountIsEndpoint(account: Account): boolean {
   return account.kind === 'openai-compatible';
 }
 
-/** multi-provider-codex FR-24: a 'codex-cli' account. */
-export function accountIsCodex(account: Account): boolean {
-  return account.kind === 'codex-cli';
-}
-
-/** multi-provider-grok FR-2: a 'grok-cli' account. */
-export function accountIsGrok(account: Account): boolean {
-  return account.kind === 'grok-cli';
-}
-
 /**
  * Does a plan-limit probe make sense for this account?
  *
@@ -338,58 +328,38 @@ export function accountUsageProbeable(account: Account): boolean {
 
 
 /**
- * multi-provider-codex FR-25: does this row's action say *Sign in* (never
- * authenticated) rather than *Re-login* (was, isn't now)?
- *
- * Only ever true for a Codex row: `signedIn` is the one field that can say
- * "no credential yet" BEFORE a turn has failed, and it is present iff the kind
- * is 'codex-cli' (FR-21a). Claude rows keep answering this through
- * `accountNeedsLogin`, which reads `authFailedAt`.
+ * multi-provider-codex FR-25 / multi-provider-grok FR-22, made generic by MP-4:
+ * has this CLI-login row never been signed in? `signedIn` is the one field that
+ * can say "no credential yet" BEFORE a turn has failed, and the core sets it
+ * only on the kinds whose descriptor has `needsFirstLogin` (FR-21a). Claude
+ * rows keep answering through `accountNeedsLogin`, which reads `authFailedAt`.
  */
-export function codexNeedsFirstLogin(account: Account): boolean {
-  return accountIsCodex(account) && account.signedIn === false;
+export function accountNeedsFirstLogin(account: Account): boolean {
+  return account.signedIn === false;
 }
+
+/** The label of a card's login action before its first sign-in, when no descriptor is at hand. */
+export const FIRST_LOGIN_LABEL = 'Sign in';
+/** The label of a card's login action once a credential exists to renew. */
+export const RELOGIN_LABEL = 'Re-login';
 
 /**
- * FR-25: the label on a Codex row's login action. `Sign in` before there is any
- * credential, `Re-login` once there was one — the same two words the Claude
- * rows use, chosen off `signedIn` rather than off a failure flag.
+ * FR-25 / grok FR-21: `Sign in` before there is any credential, `Re-login` once
+ * there was one — the same two words the Claude rows use, chosen off
+ * `signedIn`. The first word comes from the CLI's descriptor
+ * (`CliToolStatus.loginActionLabel`) when the probe has answered.
  */
-export function codexLoginActionLabel(account: Account): string {
-  return codexNeedsFirstLogin(account) ? 'Sign in' : 'Re-login';
+export function accountLoginActionLabel(account: Account, tool?: Pick<CliToolStatus, 'loginActionLabel'> | null): string {
+  return accountNeedsFirstLogin(account) ? (tool?.loginActionLabel ?? FIRST_LOGIN_LABEL) : RELOGIN_LABEL;
 }
 
-/** FR-24: Save is disabled until the label has non-whitespace content. */
-export function codexSaveDisabled(label: string, busy: boolean): boolean {
+/** codex FR-24 / grok FR-20: Save is disabled until the label has non-whitespace content. */
+export function cliAccountSaveDisabled(label: string, busy: boolean): boolean {
   return busy || label.trim() === '';
 }
 
-/** FR-24: the `account_add_codex` payload — label only, trimmed. */
-export function codexAddPayload(label: string): { label: string } {
-  return { label: label.trim() };
-}
-
-/**
- * multi-provider-grok FR-22: the Grok analogue of `codexNeedsFirstLogin` —
- * same shape, same reasoning (`signedIn` is present iff kind is 'codex-cli' |
- * 'grok-cli'), a separate account kind so it does not read a Codex row.
- */
-export function grokNeedsFirstLogin(account: Account): boolean {
-  return accountIsGrok(account) && account.signedIn === false;
-}
-
-/** multi-provider-grok FR-21: the label on a Grok row's login action. */
-export function grokLoginActionLabel(account: Account): string {
-  return grokNeedsFirstLogin(account) ? 'Sign in' : 'Re-login';
-}
-
-/** multi-provider-grok FR-20: Save is disabled until the label has non-whitespace content. */
-export function grokSaveDisabled(label: string, busy: boolean): boolean {
-  return busy || label.trim() === '';
-}
-
-/** multi-provider-grok FR-20: the `account_add_grok` payload — label only, trimmed. */
-export function grokAddPayload(label: string): { label: string } {
+/** codex FR-24 / grok FR-20: the add payload of a CLI-login account — label only, trimmed. */
+export function cliAccountAddPayload(label: string): { label: string } {
   return { label: label.trim() };
 }
 

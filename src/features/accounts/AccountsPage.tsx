@@ -31,7 +31,6 @@ import type { AccountId, AppError } from '../../../contract/common';
 import type { Account, CliToolId, CliToolStatus } from '../../../contract/multi-account';
 import {
     accountCliTools,
-    accountGrokLogin,
     accountInstallCli,
     accountLoginCancel,
     accountRemove,
@@ -43,17 +42,14 @@ import { useMounted } from '../../lib/hooks/useMounted';
 import { useStore } from '../../lib/store';
 import { seedAccountUsage } from '../usage/usage';
 import AccountLoginView from './AccountLoginView';
-import { CodexForm } from './CodexForm';
+import { CliAccountForm } from './CliAccountForm';
 import { EndpointForm } from './EndpointForm';
-import { GrokForm } from './GrokForm';
 import { ProviderDetail } from './ProviderDetail';
 import { ProviderRail } from './ProviderRail';
 import { RemoveAccountConfirm } from './RemoveAccountConfirm';
 import {
     ACCOUNTS_KEY_HINTS,
-    accountIsCodex,
     accountIsEndpoint,
-    accountIsGrok,
     accountSessionCounts,
     accountUsageProbeable,
     moveCursor,
@@ -73,17 +69,23 @@ import {
 } from './cliTools';
 import {
     accountSessionNames,
+    cliAccountRoute,
     cliSectionState,
     findGroup,
     keySectionState,
     providerGroups,
     providerIdForAccount,
     resolveSelectedProvider,
+    providerSpec,
     splitRail,
+    type CliAccountRoute,
     type ProviderId,
+    type ProviderSpec,
 } from './providers';
 import { accountIsRetired } from '../../lib/runtimeCapability';
-import { startCodexLogin } from './codex-login';
+import { accountRuntime } from '../../lib/account-provider';
+import { runtimeDescriptor } from '../../../contract/multi-provider-seam';
+import { startEventLogin } from './cli-login';
 
 /** Which login this is: a brand-new account, or FR-17's re-login into a row. */
 type LoginTarget = { accountId?: string } | null;
@@ -113,8 +115,10 @@ export default function AccountsPage(): JSX.Element {
   // moment a credential moves between them.
   const [cursorId, setCursorId] = useState<AccountId | null>(null);
   const [login, setLogin] = useState<LoginTarget>(null);
-  const [codexLoginPending, setCodexLoginPending] = useState<AccountId | null>(null);
-  const codexLoginStop = useRef<(() => void) | null>(null);
+  // A CLI login the modal is waiting on (a route that `awaitsLoginEvents`):
+  // which account, and the CLI's name for the pending note.
+  const [cliLoginPending, setCliLoginPending] = useState<{ accountId: AccountId; name: string } | null>(null);
+  const cliLoginStop = useRef<(() => void) | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -122,19 +126,17 @@ export default function AccountsPage(): JSX.Element {
   const [freshId, setFreshId] = useState<string | null>(null);
   // multi-provider-endpoint FR-13: the inline add/edit endpoint form.
   const [endpointForm, setEndpointForm] = useState<EndpointTarget>(null);
-  // multi-provider-codex FR-24: the third add form. Separate state rather than a
-  // discriminated `addForm` union, so the two existing forms keep their exact
-  // open/close conditions and nothing about the endpoint flow moves.
-  const [codexForm, setCodexForm] = useState(false);
-  // multi-provider-grok FR-20: the fourth add form, same shape as codexForm.
-  const [grokForm, setGrokForm] = useState(false);
+  // codex FR-24 / grok FR-20: the vendor-CLI add form, open for the provider
+  // whose "+ Add login" opened it. Separate state rather than a discriminated
+  // `addForm` union, so the endpoint form keeps its exact open/close conditions.
+  const [cliForm, setCliForm] = useState<ProviderSpec | null>(null);
   // The vendor CLIs, probed once per modal open. Machine-scoped rather than
   // account-scoped, so it lives HERE and not in the account store: the registry
-  // survives the modal closing, this fact does not — a user who installs `codex`
+  // survives the modal closing, this fact does not — a user who installs a vendor CLI
   // in a terminal must see the truth on the next open, not a cached "missing".
   const [cliTools, setCliTools] = useState<CliToolStatus[]>([]);
   // Keyed by tool, not one slot: two providers' cards can be on screen across a
-  // rail switch, and a shared slot would show `grok`'s npm output under
+  // rail switch, and a shared slot would show xAI's npm output under
   // Anthropic's install.
   const [installs, setInstalls] = useState<Record<string, CliInstallState>>({});
   const alive = useMounted();
@@ -180,7 +182,7 @@ export default function AccountsPage(): JSX.Element {
   // for the vendor rail — providerGroups filters these OUT of that rail (see
   // providers.ts), so this is their only listing anywhere in the modal.
   const piAccounts = useMemo(() => accounts.filter(accountIsRetired), [accounts]);
-  const busy = login !== null || codexLoginPending !== null || endpointForm !== null || codexForm || grokForm;
+  const busy = login !== null || cliLoginPending !== null || endpointForm !== null || cliForm !== null;
 
   // Redesign hangs a reset countdown off every quota gauge. Same granularity
   // rule the usage bar follows: one text tick a minute, not motion — the
@@ -282,28 +284,31 @@ export default function AccountsPage(): JSX.Element {
       });
   };
 
-  // Subscribe before launching the browser so a fast exit cannot be missed.
-  const doCodexLogin = (account: Account) => {
-    if (codexLoginStop.current) return;
+  // A route that `awaitsLoginEvents` (the browser round-trip): subscribe before
+  // launching, and hold the pending note until the matching done/failed lands.
+  const doEventLogin = (account: Account, login: CliAccountRoute) => {
+    if (cliLoginStop.current) return;
     setError(null);
-    setCodexLoginPending(account.id);
-    codexLoginStop.current = startCodexLogin(account.id, {
+    const spec = providerSpec(providerIdForAccount(account));
+    const name = findCliTool(cliTools, spec.cliLogin)?.name ?? runtimeDescriptor(accountRuntime(account)).name;
+    setCliLoginPending({ accountId: account.id, name });
+    cliLoginStop.current = startEventLogin(login.login, account.id, {
       onError: (error) => { if (alive.current) setError(error); },
       onSettled: () => {
-        codexLoginStop.current = null;
-        if (alive.current) setCodexLoginPending(null);
+        cliLoginStop.current = null;
+        if (alive.current) setCliLoginPending(null);
       },
     });
   };
 
-  useEffect(() => () => { codexLoginStop.current?.(); }, []);
+  useEffect(() => () => { cliLoginStop.current?.(); }, []);
 
-  // multi-provider-grok FR-21: `grok login` for one card, same shape as
-  // the browser flow — no PTY, only a spawn failure to surface.
-  const doGrokLogin = async (account: Account) => {
+  // Any other CLI route (grok FR-21): the command resolving is the whole answer
+  // — no PTY, only a spawn failure to surface.
+  const doSpawnLogin = async (account: Account, login: CliAccountRoute) => {
     setError(null);
     try {
-      const res = await accountGrokLogin({ accountId: account.id });
+      const res = await login.login({ accountId: account.id });
       if (alive.current && !res.ok) setError(res.error);
     } catch {
       if (alive.current) setError({ code: 'INTERNAL', message: 'Could not reach the core' });
@@ -438,11 +443,11 @@ export default function AccountsPage(): JSX.Element {
 
   // Redesign 8b: the provider's own add affordances. Which one "+ Add login"
   // means is the provider's business, not the modal's — the catalog says
-  // whether this vendor is driven by `claude`, `codex` or `grok`.
+  // whether this vendor's CLI has an add form of its own (`cliAccount`) or is
+  // the Claude PTY takeover.
   const addLogin = () => {
-    if (group.spec.cliLogin === 'codex') setCodexForm(true);
-    else if (group.spec.cliLogin === 'grok') setGrokForm(true);
-    else if (group.spec.cliLogin === 'claude') setLogin({});
+    if (group.spec.cliAccount) setCliForm(group.spec);
+    else if (group.spec.cliLogin) setLogin({});
   };
 
   const addKey = () => {
@@ -465,13 +470,14 @@ export default function AccountsPage(): JSX.Element {
     else if (keySectionState(group.spec).available) addKey();
   };
 
-  // FR-25 / multi-provider-grok FR-21: a Codex or Grok card MUST NOT reach the
-  // Claude PTY login — that would run `claude` against their own config dir.
+  // FR-25 / multi-provider-grok FR-21: a vendor-CLI card MUST NOT reach the
+  // Claude PTY login — that would run `claude` against its own config dir.
   // Routing lives here rather than in the card so the card stays a renderer
-  // with one `onLogin`.
+  // with one `onLogin`; which route is the catalog's answer.
   const doLogin = (account: Account) => {
-    if (accountIsCodex(account)) void doCodexLogin(account);
-    else if (accountIsGrok(account)) void doGrokLogin(account);
+    const route = cliAccountRoute(account);
+    if (route?.awaitsLoginEvents) doEventLogin(account, route);
+    else if (route) void doSpawnLogin(account, route);
     else setLogin({ accountId: account.id });
   };
 
@@ -497,7 +503,7 @@ export default function AccountsPage(): JSX.Element {
       // there only needs to swallow the keys, not route them further.
       // `piConfirmId` is deliberately NOT in this guard — its own Enter
       // handler below needs to run.
-      if (login || codexLoginPending || renamingId || endpointForm || codexForm || grokForm) return;
+      if (login || cliLoginPending || renamingId || endpointForm || cliForm) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
       // A focused button (the Settings nav, a card action) owns its own Enter.
@@ -568,12 +574,11 @@ export default function AccountsPage(): JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     login,
-    codexLoginPending,
+    cliLoginPending,
     renamingId,
     confirmId,
     endpointForm,
-    codexForm,
-    grokForm,
+    cliForm,
     selected,
     paneAccounts,
     groups,
@@ -595,7 +600,7 @@ export default function AccountsPage(): JSX.Element {
         />
 
         {error && <div className="acc-error">{error.message}</div>}
-        {codexLoginPending && <p className="acc-note" role="status">Waiting for Codex sign-in to finish in your browser.</p>}
+        {cliLoginPending && <p className="acc-note" role="status">Waiting for {cliLoginPending.name} sign-in to finish in your browser.</p>}
         {confirming && (
           <RemoveAccountConfirm
             view={removeConfirmView(confirming, sessions)}
@@ -667,24 +672,16 @@ export default function AccountsPage(): JSX.Element {
                     flash(addedId);
                   }}
                 />
-              ) : codexForm ? (
-                <CodexForm
-                  onCancel={() => setCodexForm(false)}
+              ) : cliForm?.cliAccount && cliForm.cliLogin ? (
+                <CliAccountForm
+                  cli={cliForm.cliLogin}
+                  route={cliForm.cliAccount}
+                  onCancel={() => setCliForm(null)}
                   onSaved={() => {
                     // Unlike EndpointForm this does not thread the fresh list
-                    // through: `account_add_codex` emits account.list, which this
+                    // through: the add command emits account.list, which this
                     // modal already subscribes to.
-                    setCodexForm(false);
-                    setError(null);
-                  }}
-                />
-              ) : grokForm ? (
-                <GrokForm
-                  onCancel={() => setGrokForm(false)}
-                  onSaved={() => {
-                    // Same as CodexForm: `account_add_grok` emits account.list,
-                    // which this modal already subscribes to.
-                    setGrokForm(false);
+                    setCliForm(null);
                     setError(null);
                   }}
                 />

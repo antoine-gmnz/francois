@@ -1,7 +1,14 @@
 import type { AgentRuntime, SessionMeta } from '../../contract/common';
 import type { Account } from '../../contract/multi-account';
 import type { SessionProfile } from '../../contract/session-profiles';
-import { runtimeCapabilities, type CapabilityState, type RuntimeCapabilities, type RuntimeCapability } from '../../contract/multi-provider-seam';
+import {
+  runtimeCapabilities,
+  runtimeDescriptor,
+  runtimeForAccountKind,
+  type CapabilityState,
+  type RuntimeCapabilities,
+  type RuntimeCapability,
+} from '../../contract/multi-provider-seam';
 
 export const PI_UNAVAILABLE = 'Pi is unavailable in this version. Saved history is read-only.';
 // process-native-capabilities FR-4: a supported control whose transport is not
@@ -16,9 +23,13 @@ const KEYS = Object.keys(runtimeCapabilities('claude-code')) as RuntimeCapabilit
 // eslint-disable-next-line no-control-regex -- the check IS for control characters
 const UNSAFE = /[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/;
 
-/** Keys supported only while the negotiated live transport exists (FR-1/FR-2). */
+/**
+ * Keys supported only while the negotiated live transport exists (FR-1/FR-2).
+ * MP-4: read off the runtime's descriptor (`live_only_keys` in the core),
+ * never off its name.
+ */
 function liveOnly(runtime: AgentRuntime, capability: RuntimeCapability): boolean {
-  return runtime === 'codex' && (capability === 'permissions' || capability === 'remoteControl');
+  return runtimeDescriptor(runtime).liveOnlyKeys.includes(capability);
 }
 
 function validSnapshot(caps: RuntimeCapabilities): boolean {
@@ -83,12 +94,19 @@ export function advisorCapability(meta: SessionMeta | null | undefined): Capabil
     : { available: false, reason: 'The advisor is available only for Claude Code sessions.' };
 }
 
-export function accountUsesCodex(account: { kind?: Account['kind'] } | null | undefined): boolean {
-  return account?.kind === 'codex-cli';
+/**
+ * MP-4: the runtime's name when a profile on this account configures that
+ * runtime's own config rather than Claude Code's (the descriptor's
+ * `nativeProfileConfig`), else `null`.
+ */
+export function nativeProfileRuntimeName(account: { kind?: Account['kind'] } | null | undefined): string | null {
+  if (!account?.kind) return null;
+  const descriptor = runtimeDescriptor(runtimeForAccountKind(account.kind));
+  return descriptor.nativeProfileConfig ? descriptor.name : null;
 }
 
 export function sessionUsesNativeMcpAuth(meta: Pick<SessionMeta, 'agentRuntime'> | null | undefined): boolean {
-  return meta?.agentRuntime === 'codex';
+  return !!meta && runtimeDescriptor(meta.agentRuntime).nativeMcpAuth;
 }
 
 /** token-viewer FR-17: the context breakdown is Claude Code's `get_context_usage` control request. */

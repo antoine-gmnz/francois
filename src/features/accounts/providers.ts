@@ -24,17 +24,14 @@
 // branch on the capability flags below, which is the same trade
 // `runtimeCapabilities()` makes on the session side.
 
-import type { AccountId, SessionMeta } from '../../../contract/common';
-import type { Account, CliToolId } from '../../../contract/multi-account';
+import type { AccountId, Result, SessionMeta } from '../../../contract/common';
+import type { Account, AccountKind, CliToolId, CliToolStatus } from '../../../contract/multi-account';
+import { accountAddCodex, accountAddGrok, accountCodexLogin, accountGrokLogin } from '../../lib/api';
 import {
-  accountIsCodex,
   accountIsEndpoint,
-  accountIsGrok,
+  accountLoginActionLabel,
+  accountNeedsFirstLogin,
   accountNeedsLogin,
-  codexLoginActionLabel,
-  codexNeedsFirstLogin,
-  grokLoginActionLabel,
-  grokNeedsFirstLogin,
   resolveNewSessionAccountId,
 } from './accounts';
 import type { ProviderKind } from '../../ui/provider-mark';
@@ -56,7 +53,30 @@ export type ProviderId =
  * app does not drive yet — the section renders "coming soon" instead of an
  * affordance that would do nothing.
  */
-export type CliLogin = 'claude' | 'codex' | 'grok' | null;
+export type CliLogin = CliToolId | null;
+
+/**
+ * MP-4 (FRAN-6): how an account on a vendor CLI that Francois does NOT drive
+ * through the Claude PTY takeover is added and signed in — the catalog's
+ * answer to "which form, which command", so no component branches on a CLI's
+ * name. `null` for Anthropic (its login IS the PTY takeover that mints the
+ * account) and for every provider without a CLI login.
+ */
+export interface CliAccountRoute {
+  /** The account kind a login on this CLI creates — and how a row finds its way back here. */
+  kind: AccountKind;
+  /** The add form's label placeholder. */
+  placeholder: string;
+  add: (payload: { label: string }) => Promise<Result<Account[]>>;
+  login: (payload: { accountId: AccountId }) => Promise<Result<void>>;
+  /**
+   * The login settles on `account.login.done` / `account.login.failed` keyed by
+   * the account id (a browser round-trip the modal waits on, with a pending
+   * note). `false` ⇒ fire-and-forget: the command resolving is the whole
+   * answer, and the row's `signedIn` flips on a later `account.list`.
+   */
+  awaitsLoginEvents: boolean;
+}
 
 export interface ProviderSpec {
   id: ProviderId;
@@ -97,6 +117,8 @@ export interface ProviderSpec {
    * `gemini`/`kimi`/`qwen-code` are in `cliName` as prose only.
    */
   cliTool: CliToolId | null;
+  /** See `CliAccountRoute`. Non-null only where `cliLogin` is. */
+  cliAccount: CliAccountRoute | null;
 }
 
 /**
@@ -119,6 +141,7 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     hosts: ['api.anthropic.com'],
     cliName: 'claude',
     cliTool: 'claude',
+    cliAccount: null,
   },
   {
     id: 'openai',
@@ -130,6 +153,13 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     hosts: ['api.openai.com'],
     cliName: 'codex',
     cliTool: 'codex',
+    cliAccount: {
+      kind: 'codex-cli',
+      placeholder: 'ChatGPT',
+      add: accountAddCodex,
+      login: accountCodexLogin,
+      awaitsLoginEvents: true,
+    },
   },
   {
     id: 'google',
@@ -141,6 +171,7 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     hosts: ['generativelanguage.googleapis.com'],
     cliName: 'gemini',
     cliTool: null,
+    cliAccount: null,
   },
   {
     id: 'moonshot',
@@ -152,6 +183,7 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     hosts: ['api.moonshot.ai', 'api.moonshot.cn'],
     cliName: 'kimi',
     cliTool: null,
+    cliAccount: null,
   },
   {
     id: 'openrouter',
@@ -163,6 +195,7 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     hosts: ['openrouter.ai'],
     cliName: null,
     cliTool: null,
+    cliAccount: null,
   },
   {
     id: 'deepseek',
@@ -174,6 +207,7 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     hosts: ['api.deepseek.com'],
     cliName: null,
     cliTool: null,
+    cliAccount: null,
   },
   {
     id: 'xai',
@@ -188,6 +222,13 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     hosts: ['api.x.ai'],
     cliName: 'grok',
     cliTool: 'grok',
+    cliAccount: {
+      kind: 'grok-cli',
+      placeholder: 'SuperGrok',
+      add: accountAddGrok,
+      login: accountGrokLogin,
+      awaitsLoginEvents: false,
+    },
   },
   {
     id: 'qwen',
@@ -199,6 +240,7 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     hosts: ['dashscope-intl.aliyuncs.com', 'dashscope.aliyuncs.com'],
     cliName: 'qwen-code',
     cliTool: null,
+    cliAccount: null,
   },
   {
     id: 'custom',
@@ -212,6 +254,7 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     hosts: [],
     cliName: null,
     cliTool: null,
+    cliAccount: null,
   },
 ] as const;
 
@@ -275,11 +318,19 @@ export function isKeyCredential(account: Account): boolean {
 
 /**
  * "Asking for something": a Claude row whose last turn failed auth, or a
- * Codex/Grok row that has never been signed in at all. All three read as the
- * rail's red dot and all pin the card's actions visible.
+ * CLI-login row that has never been signed in at all. Both read as the rail's
+ * red dot and both pin the card's actions visible.
  */
 export function accountWantsAttention(account: Account): boolean {
-  return accountNeedsLogin(account) || codexNeedsFirstLogin(account) || grokNeedsFirstLogin(account);
+  return accountNeedsLogin(account) || accountNeedsFirstLogin(account);
+}
+
+/**
+ * The catalog route an account's own login goes through, or `null` when it is
+ * a Claude PTY login (or has no login at all — see `credentialLoginLabel`).
+ */
+export function cliAccountRoute(account: Account): CliAccountRoute | null {
+  return PROVIDERS.find((p) => p.cliAccount?.kind === account.kind)?.cliAccount ?? null;
 }
 
 /** The rail's 6×6 dot. `none` ⇒ the provider is not connected, so no dot at all. */
@@ -479,15 +530,13 @@ export function accountSessionNames(accounts: Account[], sessions: SessionMeta[]
  * The null case is load-bearing: the built-in account has no config dir of its
  * own — `claude` owns `~/.claude` directly — so there is nothing for it to
  * re-log into, and an endpoint account's credential is a key you Edit, never
- * an interactive sign-in. Codex and Grok rows both say *Sign in* until there is
- * a credential to renew (FR-25 / multi-provider-grok FR-21), which
- * `codexLoginActionLabel`/`grokLoginActionLabel` decide.
+ * an interactive sign-in. A CLI-login row says *Sign in* until there is a
+ * credential to renew (codex FR-25 / grok FR-21) — the word read off the CLI's
+ * descriptor (`tool`) when the probe has answered.
  */
-export function credentialLoginLabel(account: Account): string | null {
+export function credentialLoginLabel(account: Account, tool?: CliToolStatus | null): string | null {
   if (accountIsEndpoint(account) || account.builtIn) return null;
-  if (accountIsCodex(account)) return codexLoginActionLabel(account);
-  if (accountIsGrok(account)) return grokLoginActionLabel(account);
-  return 'Re-login';
+  return accountLoginActionLabel(account, tool);
 }
 
 /**

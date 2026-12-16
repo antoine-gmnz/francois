@@ -63,7 +63,8 @@ function collect() {
       const rust = /\.rs$/.test(rel);
       files.push({
         path: rel,
-        source: rust ? source : undefined,
+        // Rust for native-boundary, TS for provider-literal (FRAN-6).
+        source: rust || /\.tsx?$/.test(rel) ? source : undefined,
         lines: source.length === 0 ? 0 : source.split('\n').length,
         imports: /\.tsx?$/.test(rel) ? importsOf(source) : [],
         spawnSites: rust ? spawnSitesOf(source) : [],
