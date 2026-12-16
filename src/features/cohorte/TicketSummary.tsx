@@ -13,7 +13,7 @@ import { openFeature, startConfirm } from './actions';
 import ConfirmStrip from './ConfirmStrip';
 import { clock } from './feature-detail';
 import type { TicketRow } from './tickets';
-import { actErrorMessage } from './waiting-card';
+import { actErrorLine } from './waiting-card';
 import './tickets-panel.css';
 
 export default function TicketSummary({ root, row, onTake }: { root: string; row: TicketRow; onTake: (t: CohorteTicket) => void }): JSX.Element {
@@ -102,7 +102,7 @@ function Cp0Card({ root, ticket, validate }: { root: string; ticket: string; val
   if (!validate && !stripOpen) return null;
   const cp0 = (to: 'backlog' | 'rejected') => {
     setError(null);
-    void startConfirm(root, { kind: 'cp0', ticket, to }).then((err) => setError(err ? actErrorMessage(err) : null));
+    void startConfirm(root, { kind: 'cp0', ticket, to }).then((err) => setError(err ? actErrorLine(err) : null));
   };
   return (
     <div className="ticket-cp0" role="group" aria-label="Validate this ticket">

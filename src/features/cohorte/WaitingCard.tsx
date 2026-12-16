@@ -32,7 +32,7 @@ import { useOpenFile } from './useOpenFile';
 import TerminalAnswer from './TerminalAnswer';
 import WaitingCardHead from './WaitingCardHead';
 import {
-  actErrorMessage,
+  actErrorLine,
   answeredAtTerminal,
   buttonKind,
   canRun,
@@ -129,7 +129,7 @@ export default function WaitingCard({ root, state, sessionId, compact = false, o
     if (a.run.mode === 'relay') {
       void runRelay(root, ticket, a.run.build(noteFor(a, picks, choices, note)), sessionId).then(setError);
     } else {
-      void startConfirm(root, decisionFor(a.run, note), sessionId).then((err) => setError(err ? actErrorMessage(err) : null));
+      void startConfirm(root, decisionFor(a.run, note), sessionId).then((err) => setError(err ? actErrorLine(err) : null));
     }
   };
 

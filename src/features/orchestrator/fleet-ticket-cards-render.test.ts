@@ -205,3 +205,52 @@ describe('failed and merged', () => {
     expect(html).toContain('· 3 behind main');
   });
 });
+
+describe('a PR closed without a merge (FR-48)', () => {
+  it('asks nothing: no merge line, no Merge…, and the card says the PR is closed', () => {
+    seed(feat({ code: 'person', word: 'merging' }, { phase: 'merging', pullRequest: { number: 236, url: 'u', state: 'OPEN', checks: null } }));
+    const step = ticketStep(1, 'active', { cohorte: { phase: 'pr', pr: { number: 236, url: 'u', state: 'CLOSED', checks: null } } });
+    const { html, kind, buttons } = render(one(step));
+    expect(kind).toBe('active');
+    expect(html).toContain('PR #236 closed without a merge');
+    expect(html).not.toContain('is ready to merge');
+    expect(buttons).not.toContain('Merge…');
+  });
+});
+
+describe("Stop all's report stays on every card (FR-50)", () => {
+  const notPausable = { pause: 'notPausable', phase: 'closing' } as const;
+  it('a merged card says it cannot be paused', () => {
+    seed(feat({}, { phase: 'closing' }));
+    expect(render(one(ticketStep(1, 'done', { cohorte: notPausable }))).html).toContain("Can&#x27;t be paused: it is closing.");
+  });
+  it('a card that needs you says it too', () => {
+    seed(feat({ code: 'person', word: 'merging' }, { phase: 'merging' }));
+    const { kind, html } = render(one(ticketStep(1, 'active', { cohorte: { pause: 'elsewhere', phase: 'merging' } })));
+    expect(kind).toBe('needsYou');
+    expect(html).toContain('another driver runs it');
+  });
+});
+
+describe('a start without a dependency stays on the card (FR-43)', () => {
+  const dep = ticketStep(9, 'active', { key: 'ORB-398' });
+  const over = { ticket: { startedWithout: ['r1:9'] }, cohorte: { behind: 3, phase: 'autopilot' as const } };
+  it('through a question', () => {
+    seed(feat({ code: 'question', word: 'question', reason: 'Which?' }, { phase: 'autopilot', checkpoint: { kind: 'cp2', reason: null, openedAt: 'x' } }));
+    const { kind, html } = render(epicFleet([ticketStep(1, 'active', over), dep]));
+    expect(kind).toBe('needsYou');
+    expect(html).toContain('Started without ORB-398');
+    expect(html).toContain('· 3 behind main');
+  });
+  it('on a failed, a queued and a merged card', () => {
+    seed(feat({ code: 'error' }, { phase: 'failed', error: 'boom' }));
+    const failed = render(epicFleet([ticketStep(1, 'failed', over), dep]));
+    expect(failed.html).toContain('Started without ORB-398');
+    expect(failed.html).toContain('· 3 behind main');
+    const queued = render(epicFleet([ticketStep(1, 'queued', { ticket: over.ticket, cohorte: { hold: 'takeFailed' } }), dep]));
+    expect(queued.html).toContain('Started without ORB-398');
+    const done = render(epicFleet([ticketStep(1, 'done', over), dep]));
+    expect(done.html).toContain('Started without ORB-398');
+    expect(done.html).not.toContain('behind main');
+  });
+});

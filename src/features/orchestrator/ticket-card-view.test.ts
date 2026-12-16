@@ -10,6 +10,7 @@ import {
   costLimitWords,
   costMeter,
   cp0Body,
+  cp0ClickError,
   mergedLine,
   mergedWords,
   pauseLine,
@@ -136,6 +137,11 @@ describe('Start now on an unmerged dependency (FR-43)', () => {
     expect(startedWithoutLine(ticketStep(3, 'active'), epicFleet([]))).toBeNull();
   });
 
+  it('a second Start now while the first runs is said plainly', () => {
+    const meters = epicFleet([], {}).meters;
+    expect(ticketRefusal({ code: 'ORCH_STEP_NOT_QUEUED', message: 'step r:2 is not queued' }, meters)).toEqual({ kind: 'line', text: 'Already starting.' });
+  });
+
   it("turns the core's refusals into the card's lines", () => {
     const meters = epicFleet([], { costUsd: 41, costBudgetUsd: 40 }).meters;
     expect(ticketRefusal({ code: 'ORCH_STEP_HELD', message: 'x', detail: { hold: 'unmergedDependency' } }, meters)).toEqual({ kind: 'unmerged' });
@@ -193,5 +199,19 @@ describe('a PR closed without a merge (FR-48, shown only)', () => {
   it('says so on the line', () => {
     const step = ticketStep(1, 'active', { cohorte: { phase: 'pr', pr: { number: 9, url: 'u', state: 'CLOSED', checks: null } } });
     expect(cohorteLine(step, undefined).text).toBe('cohorte · PR #9 closed without a merge');
+  });
+
+  it('says so before an open checkpoint', () => {
+    const step = ticketStep(1, 'active', { cohorte: { phase: 'pr', pr: { number: 9, url: 'u', state: 'CLOSED', checks: null } } });
+    const feature = featureState({ code: 'person' }, { phase: 'merging', checkpoint: { kind: 'cp3', reason: null, openedAt: '' } });
+    expect(cohorteLine(step, feature).text).toBe('cohorte · PR #9 closed without a merge');
+  });
+});
+
+describe('a click on Move to backlog… that fails (FR-40)', () => {
+  it('shows the failure, never the busy refusal', () => {
+    expect(cp0ClickError(null)).toBeNull();
+    expect(cp0ClickError({ code: 'COHORTE_CONFIRM_BUSY', message: 'busy' })).toBeNull();
+    expect(cp0ClickError({ code: 'INTERNAL', message: 'Could not reach the core.' })).toBe('Could not reach the core.');
   });
 });

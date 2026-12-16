@@ -7,7 +7,9 @@ import type { CohorteFeatureState, CohorteRun } from '../../../contract/cohorte-
 import type { AppError } from '../../../contract/common';
 import { formatRelativeTime } from '../../../contract/fleet-board';
 import type { FleetMeters, FleetState, FleetStep, FleetStepCohorte, TicketHold } from '../../../contract/orchestrator';
+import { isConfirmBusy } from '../../lib/confirm-lock';
 import { stepDeadDeps } from '../../lib/fleet-cards';
+import { actErrorLine } from '../cohorte/waiting-card';
 
 // ---------- names and money ----------
 
@@ -60,12 +62,13 @@ const isKnown = (p: string): p is KnownPhase => p in PHASE_WORDS;
 /** What cohorte is at: the open checkpoint first, then the phase in words, then the ticket's status. */
 export function stageWords(c: FleetStepCohorte | undefined, feature: CohorteFeatureState | undefined): string | null {
   const f = feature?.feature;
+  // FR-48: a PR closed without a merge is said first, whatever the feature still shows.
+  if (c?.pr?.state === 'CLOSED') return `PR #${c.pr.number} closed without a merge`;
   if (f?.checkpoint) return f.checkpoint.kind.toUpperCase();
   const phase = f?.phase ?? c?.phase ?? null;
   if (phase) {
     if (phase === 'autopilot' && f && f.rounds > 0) return `autopilot · review round ${f.rounds}`;
-    // FR-48: a PR closed without a merge is said; Francois decides nothing about it.
-    if (phase === 'pr' && c?.pr) return c.pr.state === 'CLOSED' ? `PR #${c.pr.number} closed without a merge` : `PR #${c.pr.number} open`;
+    if (phase === 'pr' && c?.pr) return `PR #${c.pr.number} open`;
     return isKnown(phase) ? PHASE_WORDS[phase] : phase;
   }
   return c?.status ?? null;
@@ -257,8 +260,14 @@ export function ticketRefusal(error: AppError, meters: FleetMeters): TicketRefus
   if (error.code === 'ORCH_STEP_HELD' && d.hold === 'unmergedDependency') return { kind: 'unmerged' };
   if (error.code === 'ORCH_LIMIT_REACHED' && d.limit === 'parallel') return { kind: 'line', text: 'Waits for a free slot' };
   if (error.code === 'ORCH_LIMIT_REACHED' && d.limit === 'cost') return { kind: 'line', text: costHeldLine(meters) ?? 'Held: cost limit reached' };
+  if (error.code === 'ORCH_STEP_NOT_QUEUED') return { kind: 'line', text: 'Already starting.' };
   if (error.code === 'ORCH_STEP_NOT_FAILED') return { kind: 'line', text: 'Nothing to retry now: a Retry was just sent, or cohorte no longer says it failed.' };
   return { kind: 'line', text: error.message };
+}
+
+/** The line under **Move to backlog…** when its click failed; a busy confirmation is no failure (FR-40). */
+export function cp0ClickError(error: AppError | null): string | null {
+  return error && !isConfirmBusy(error) ? actErrorLine(error) : null;
 }
 
 // ---------- failed (74b) ----------

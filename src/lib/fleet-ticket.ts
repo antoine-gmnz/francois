@@ -83,6 +83,9 @@ export function ticketCardKind(
     case 'done':
       return { kind: 'done', ask: null };
     case 'active': {
+      // FR-48: the core's reading of GitHub wins over cohorte's own `pullRequest`; a PR closed without
+      // a merge is no merge to answer, Francois decides nothing and the card says so.
+      if (step.cohorte?.pr?.state === 'CLOSED') return { kind: 'active', ask: null };
       const ask = feature ? WAITING_ASK[feature.waiting.code] : null;
       return ask ? { kind: 'needsYou', ask } : { kind: 'active', ask: null };
     }

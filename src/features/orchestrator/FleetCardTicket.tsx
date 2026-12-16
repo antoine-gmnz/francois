@@ -4,7 +4,7 @@
 // documents. *Needs you* is FleetCardTicketAsk.tsx.
 
 import { ShieldCheck } from 'lucide-react';
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import type { FleetState, FleetStep } from '../../../contract/orchestrator';
 import { deepEqual } from '../../lib/deep-equal';
 import { useStore } from '../../lib/store';
@@ -25,6 +25,7 @@ import { CardDiff } from './FleetCardWork';
 import { keyOf, openTicket } from './ticket-open';
 import {
   cohorteLine,
+  cp0ClickError,
   mergedLine,
   pauseLine,
   startedWithoutLine,
@@ -107,14 +108,18 @@ function TicketStepList({ settled, live }: { settled: readonly TicketStepRow[]; 
 
 // ---------- merged ----------
 
-export const FleetCardTicketDone = memo(function FleetCardTicketDone({ card, motion }: TicketCardProps): JSX.Element {
+export const FleetCardTicketDone = memo(function FleetCardTicketDone({ card, motion, fleet }: TicketCardProps): JSX.Element {
   const { step, child } = card;
   const feature = useTicketFeature(step);
   const line = mergedLine(step, feature);
   const t = step.step.ticket;
+  const without = startedWithoutLine(step, fleet);
+  const pause = pauseLine(step.cohorte);
   return (
     <FleetCardFrame card={card} motion={motion}>
       <FleetCardHead card={card} name={ticketTitle(step)} line={line.text} />
+      {without && <div className="fleet-ticket__note">{without}</div>}
+      {pause && <div className="fleet-ticket__note">{pause}</div>}
       <footer className="fleet-card__foot">
         {child ? <CardDiff child={child} clean="no changes" /> : <span className="fleet-card__note">{ticketCost(step, feature)}</span>}
         <span className="fleet__gap" />
@@ -140,9 +145,11 @@ export const FleetCardTicketFailed = memo(function FleetCardTicketFailed({ card,
   const feature = useTicketFeature(step);
   const cmd = useTicketCommand(fleet.orchestratorId, step);
   const failure = ticketFailure(step, feature);
+  const without = startedWithoutLine(step, fleet);
   return (
     <FleetCardFrame card={card} motion={motion}>
-      <FleetCardHead card={card} name={ticketTitle(step)} line={failure.line} />
+      <FleetCardHead card={card} name={ticketTitle(step)} line={failure.line} extra={cohorteLine(step, feature).behind} />
+      {without && <div className="fleet-ticket__note">{without}</div>}
       {cmd.refused && <div className="fleet-ticket__note">{cmd.refused}</div>}
       <footer className="fleet-card__foot">
         <span className="fleet-ticket__cost">{ticketCost(step, feature)}</span>
@@ -178,9 +185,11 @@ export const FleetCardTicketQueued = memo(
     // A refusal keeps its own line in place of the hold's (74b: "the card keeps this line").
     const text = cmd.refused ?? hold.text;
     const summary = step.step.ticket?.ref.summary ?? step.step.task;
+    const without = startedWithoutLine(step, fleet);
     return (
       <FleetCardFrame card={card} motion={motion}>
         <FleetCardHead card={card} name={ticketTitle(step)} line={summary} />
+        {without && <div className="fleet-ticket__note">{without}</div>}
         {text && <div className={`fleet-ticket__hold fleet-ticket__hold--${cmd.refused ? 'muted' : hold.tone}`}>{text}</div>}
         {cmd.asking && <UnmergedAsk keys={cmd.asking} onKeep={cmd.keepWaiting} onStart={cmd.startWithout} busy={cmd.pending === 'start'} />}
         <footer className="fleet-card__foot">
@@ -258,16 +267,22 @@ export function Cp0Button({ step, fleet }: { step: FleetStep; fleet: FleetState 
   const root = t?.root ?? '';
   const id = t?.cohorteId ?? '';
   const open = useCohorteStore((s) => s.confirms[root]);
+  const [error, setError] = useState<string | null>(null);
   if (!t?.cohorteId) return null;
   const mine = open?.ticket === id;
   const lock = confirmLock(open, id);
   return (
     <>
       {!mine && !lock && <span className="cohorte-card__yes-hint">confirm by typing yes</span>}
-      <Button size="sm" variant="attention" disabled={mine || lock !== null} title={lock ? confirmLockLine(keyOf(fleet, lock.ticket)) : undefined} onClick={() => void startConfirm(root, { kind: 'cp0', ticket: id, to: 'backlog' })}>
+      <Button size="sm" variant="attention" disabled={mine || lock !== null} title={lock ? confirmLockLine(keyOf(fleet, lock.ticket)) : undefined} onClick={() => {
+          setError(null);
+          void startConfirm(root, { kind: 'cp0', ticket: id, to: 'backlog' }).then((err) => setError(cp0ClickError(err)));
+        }}
+      >
         <ShieldCheck size={12} aria-hidden />
         Move to backlog…
       </Button>
+      {error && <div className="fleet-ticket__note" role="alert">{error}</div>}
     </>
   );
 }

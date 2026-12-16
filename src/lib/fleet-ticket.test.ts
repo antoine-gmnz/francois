@@ -26,6 +26,13 @@ describe('ticketCardKind', () => {
     });
   });
 
+  it('a PR closed without a merge is no merge to answer (FR-48)', () => {
+    const closed = ticketStep(1, 'active', { cohorte: { phase: 'pr', pr: { number: 9, url: 'u', state: 'CLOSED', checks: null } } });
+    expect(ticketCardKind(closed, waitingOn('person'), undefined)).toEqual({ kind: 'active', ask: null });
+    const open = ticketStep(1, 'active', { cohorte: { phase: 'pr', pr: { number: 9, url: 'u', state: 'OPEN', checks: null } } });
+    expect(ticketCardKind(open, waitingOn('person'), undefined)).toEqual({ kind: 'needsYou', ask: 'approval' });
+  });
+
   it('keeps an active ticket active until its feature is read', () => {
     expect(ticketCardKind(ticketStep(1, 'active'), undefined, undefined)).toEqual({ kind: 'active', ask: null });
   });

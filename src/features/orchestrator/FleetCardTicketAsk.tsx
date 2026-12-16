@@ -24,7 +24,7 @@ import { CardClock, CardProvider, CardTile } from './FleetCardHead';
 import { FleetCardNeedsYou } from './FleetCardNeedsYou';
 import { Cp0Button, Cp0Strip, type TicketCardProps } from './FleetCardTicket';
 import { keyOf, openTicket } from './ticket-open';
-import { cp0Body, FLEET_OMITTED_ACTIONS, ticketTitle, ticketWants } from './ticket-card-view';
+import { cohorteLine, cp0Body, FLEET_OMITTED_ACTIONS, pauseLine, startedWithoutLine, ticketTitle, ticketWants } from './ticket-card-view';
 import { useTicketFeature } from './useTicketFeature';
 import './fleet-card-needs-you.css';
 import './fleet-card-ticket.css';
@@ -56,12 +56,18 @@ function FeatureAsk({ card, motion, fleet, feature }: TicketCardProps & { featur
   const t = card.step.step.ticket;
   const kind = cardKind(feature);
   const pr = mergeLine(card.step, fleet, feature);
+  const without = startedWithoutLine(card.step, fleet);
+  const pause = pauseLine(card.step.cohorte);
+  const behind = cohorteLine(card.step, feature).behind;
   return (
     <FleetCardFrame card={card} motion={motion}>
       <CardTile card={card} />
       <div className="fleet-ask fleet-ticket-ask">
         <AskHead card={card} wants={ticketWants(kind, answeredAtTerminal(feature))} />
         {pr && <div className="fleet-ticket-ask__pr">{pr}</div>}
+        {behind && <div className="fleet-ticket__note">{behind}</div>}
+        {without && <div className="fleet-ticket__note">{without}</div>}
+        {pause && <div className="fleet-ticket__note">{pause}</div>}
         {t && (
           <WaitingCard
             root={t.root}
@@ -85,7 +91,7 @@ function FeatureAsk({ card, motion, fleet, feature }: TicketCardProps & { featur
 
 /** `PR #236 · ORB-417 starts once it is merged` (74). No word about CI: the documents don't carry it. */
 function mergeLine(step: FleetStep, fleet: FleetState, feature: CohorteFeatureState): string | null {
-  const pr = feature.feature.pullRequest ?? step.cohorte?.pr ?? null;
+  const pr = step.cohorte?.pr ?? feature.feature.pullRequest ?? null;
   if (cardKind(feature) !== 'merge' || !pr) return null;
   const next = fleet.steps.filter((s) => s.state === 'queued' && s.afterKeys.includes(step.key)).map((s) => s.step.ticket?.ref.key ?? s.step.name);
   return next.length > 0 ? `PR #${pr.number} · ${next.join(', ')} ${next.length === 1 ? 'starts' : 'start'} once it is merged` : `PR #${pr.number}`;
