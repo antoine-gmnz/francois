@@ -224,3 +224,17 @@ La valeur est un libellé d'option (l'agent le reconnaît et le range dans `pick
 | Répondre (`session_answer_question`, map `question → réponse`, multi-sélection jointe par `", "`) | `{"outcome":"accepted","answers":{…}}` ; une réponse multi-sélection dont chaque morceau est un libellé connu part en tableau, sinon la chaîne telle quelle |
 | Annuler / tour interrompu / session fermée | `{"outcome":"cancelled"}` |
 | `chat_about_this`, `skip_interview` | non exposés (aucune carte Francois ne les porte) |
+
+## 8. FRAN-7 — client sans `fs` ni `terminal`, et adaptateur réel
+
+> 2026-12-16 · `grok` 1.0.106. Fixture `fixtures/acp/grok-client-io-off.ndjson` (run `p3`, 1 prompt).
+
+**Question** : §4.2 point 1 laissait ouverte l'alternative « ne pas annoncer `fs`/`terminal` et laisser l'agent faire ses E/S ». Elle compte : en implémentant `terminal/*`, Francois exécuterait lui-même les commandes de l'agent, **hors du sandbox Grok** (qui confine le processus agent), et la règle de qualité `native-tool-executor` interdit que Francois exécute un appel d'outil d'un provider.
+
+**Sonde** : `initialize` avec `clientCapabilities: {fs:{readTextFile:false,writeTextFile:false}}` (pas de `terminal`), mode par défaut, prompt « change `beta` en `BETA` dans notes.txt, puis lance `echo hi` ».
+
+**Résultat** : Grok liste le dossier, cherche, lit, puis envoie quand même `session/request_permission` pour l'édition (`kind:"edit"`, options `allow_always`/`allow_once`/`reject_once`) ; après `allow_once`, `tool_call_update` porte le diff (`{"type":"diff","path":…,"oldText":"beta","newText":"BETA"}`) et `status:"completed"` ; `echo hi` s'exécute côté agent (sortie `hi` dans le `tool_call_update`). Le fichier est modifié. **Aucune** requête `fs/*` ni `terminal/*` n'est émise.
+
+**Décision (FRAN-7)** : l'adaptateur n'annonce ni `fs` ni `terminal` et répond `-32601` si un agent les appelle quand même. Écart assumé au ticket, qui demandait d'implémenter ces méthodes côté client.
+
+**Adaptateur réel** : le test ignoré `live_grok_turn_asks_and_the_approval_reaches_the_cli` (`src-tauri/src/session/adapter/acp/tests.rs`) a passé une fois contre le vrai CLI via le lanceur de production et l'argv réel (`grok --sandbox workspace --no-auto-update agent --no-leader -m grok-4.6 stdio`). Séquence observée : `capabilities`, ancre (UUID v7 minté par Grok), réflexion, texte, carte `Edit`, carte d'approbation, `allow-once` renvoyé, fichier modifié, usage (`totalTokens` 22170), `finished`.

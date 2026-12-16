@@ -1,10 +1,10 @@
 ---
 id: grok-interactive-session
 title: "05 · Sessions Grok interactives"
-status: draft
-branch: feat/grok-interactive-session
+status: in-review
+branch: feat/FRAN-7-mp5-acp-adapter
 created: 2026-09-17
-depends_on: [provider-effective-capabilities]
+depends_on: [provider-effective-capabilities, multi-provider-grok, session-questions, permission-guardrails]
 reviewed_base:
 reviewed_digest:
 design_files: []
@@ -12,57 +12,113 @@ design_files: []
 
 # 05 · Sessions Grok interactives
 
-> Draft de découpage — non dispatchable. Les critères ci-dessous fixent la cible, pas un contrat gelé.
+> Fermée par **MP-5 (FRAN-7)**, 2026-12-16, sur la branche `feat/FRAN-7-mp5-acp-adapter`. La cible du
+> draft du 2026-09-17 est atteinte par l'adaptateur ACP générique ; ce document dit ce qui a été livré,
+> sur quelles preuves, et ce qui reste ouvert. Les preuves sont versionnées dans
+> `specs/research/acp-transport.md` et `specs/research/fixtures/acp/`.
 > Programme : [provider-capability-parity](provider-capability-parity.md), phase 2.
-> Ordre choisi sur délégation utilisateur du 2026-09-17 ; un ticket Obsidian porte exactement cet identifiant.
 
 ## 1. Summary
 
-Exploiter ACP pour les interactions Grok que le mode headless actuel ne peut pas porter.
+Grok tourne sur `grok agent stdio` (ACP) au lieu du mode headless : ses demandes de permission et ses
+questions arrivent sur les cartes existantes de Francois, la réponse repart au CLI, l'arrêt et la
+reprise passent par le protocole.
 
 ## 2. Goals & non-goals
 
-- Capturer puis intégrer grok agent stdio sur une version cible.
-- Relier texte/outils, demandes de permission, questions et annulation aux vues communes.
-- Préserver compte, sandbox/OS et reprise des sessions existantes.
-
-La cible globale reste celle du programme ; les capacités des lots voisins n'en sont pas exclues. Aucun nouveau provider ni parité de qualité des modèles. Découper encore avant gel si le contrat dépasse environ 300 lignes, en créant les tickets correspondants.
+- **Fait** : capture authentifiée de `grok agent stdio` 1.0.106 (spike FRAN-2, FRAN-16, FRAN-7) puis
+  intégration ; texte, réflexion, outils, permissions, questions et annulation reliés aux vues communes ;
+  compte (`GROK_HOME` par compte), sandbox OS et reprise préservés.
+- **Non-goals** : aucun nouveau provider ; pas de règle permanente (« toujours autoriser ») pour Grok —
+  les règles restent celles de Claude Code ; `chat_about_this` / `skip_interview` (réponses propres à
+  Grok) n'ont pas de carte ; pas de pièces jointes images sur ce transport (parité avec l'ancien).
 
 ## 3. User stories / flows
 
-À détailler au gel dans les vues existantes, souris et clavier inclus. L'action affichée doit produire un effet vérifié dans le bon moteur, compte et modèle.
+- Une session Grok en mode `default` veut modifier un fichier : la carte d'approbation s'affiche
+  (Allow once / Deny once, clavier et souris comme pour Claude Code). Allow → Grok applique la
+  modification ; Deny → Grok ne la fait pas et termine son tour proprement.
+- Grok pose une question (`ask_user_question`) : la carte de question s'affiche ; la réponse
+  (option, multi-sélection ou texte libre) est rendue à Grok, qui continue avec.
+- Stop pendant un tour : Grok reçoit `session/cancel`, toute carte ouverte est annulée, le tour finit.
+- Réouverture d'une session : la session Grok est reprise (`session/resume`) ; si Grok ne la connaît
+  pas, une nouvelle session démarre et l'utilisateur en est averti.
 
 ## 4. Functional requirements
 
-Les exigences FR numérotées seront dérivées des preuves et des critères §9. Aucun payload ou contrôle natif ne doit être inventé pour combler une preuve manquante.
+Spécifiées en détail dans l'amendement MP-5 en tête de [multi-provider-grok](multi-provider-grok.md) ;
+résumé :
+
+- **FR-1** Un processus `grok … agent --no-leader … stdio` par session, réutilisé entre les tours ;
+  relancé (puis session reprise) si le modèle, l'effort ou le mode de permission change.
+- **FR-2** Le client n'annonce ni `fs` ni `terminal` : Grok exécute ses outils lui-même, dans son
+  sandbox ; toute requête `fs/*` / `terminal/*` reçoit `-32601`.
+- **FR-3** `session/request_permission` → carte d'approbation (`allowOnce` / `denyOnce`), réponse
+  choisie par `kind` (`allow_once` / `reject_once`) ; `acceptEdits`/`auto` approuvent seuls les
+  éditions ; `bypassPermissions` ajoute `--always-approve`.
+- **FR-4** `_x.ai/ask_user_question` → carte de question ; réponse
+  `{"outcome":"accepted","answers":{…}}`, `{"outcome":"cancelled"}` sur arrêt/fermeture.
+- **FR-5** `session/cancel` sur Stop ; les demandes ouvertes sont d'abord répondues `cancelled`.
+- **FR-6** L'ancre de reprise est l'id minté par Grok ; reprise par `session/resume`, à défaut
+  nouvelle session + `ResumeDegraded`.
+- **FR-7** `permissions` est une capacité Grok *live-only* (elle exige la connexion).
 
 ## 5. API contract
 
-Contrats existants à étendre en place : `contract/multi-provider-grok.ts`, `contract/session-engine.ts`, `contract/session-questions.ts`, `contract/permission-guardrails.ts`. Types, canaux, validation et erreurs exacts restent à figer après les points ci-dessous. Pas de deuxième contrat propriétaire d'un domaine existant.
-
-- [ ] CLI absent de cet environnement : obtenir une capture authentifiée avant gel.
-- [ ] Établir les méthodes supportées, la reprise et la correspondance des modes.
+`contract/multi-provider-grok.ts` décrit le fil ACP réel (enveloppe, requêtes, notifications, réponses
+de permission et de question, usage) ; `contract/multi-provider-seam.ts` porte la capacité
+`permissions` live-only de Grok. `contract/session-engine.ts`, `session-questions.ts` et
+`permission-guardrails.ts` sont inchangés : Grok réutilise leurs événements et canaux
+(`francois:permissions:decide`, `francois:session:answerQuestion`) tels quels.
 
 ## 6. Data & state
 
-Définir sources d'autorité, fraîcheur, propriété, invalidation et persistance au gel. Garder compte/moteur/protocole distincts et les fils natifs séparés des transcripts rendus. Les implémenteurs ne doivent pas déduire ces décisions de ce draft.
+Persistance inchangée à l'octet (`agentRuntime: "grok"`, `protocol: "openai"`, `Account.kind:
+"grok-cli"`). Seule la valeur de l'ancre de reprise change de nature (id minté par Grok au lieu de l'id
+de session Francois) ; une ancre ancienne est gérée par FR-6. Le processus est la propriété de la
+session (`SessionRuntimeBinding`), libéré à la fermeture ou à la perte de connexion.
 
 ## 7. Edge cases & errors
 
-Documenter au gel les cas absents/partiels, erreurs natives, déconnexion, changement de compte et reprise. Une capacité non vérifiée reste à investiguer, jamais « impossible » par défaut.
+- Processus mort pendant un tour → `ConnectionClosed` (tour en échec, binding libéré) ; mort au repos →
+  relance au tour suivant.
+- Refus de permission → Grok termine en `cancelled` sans `session/cancel` : fin propre, pas d'échec.
+- Requête de permission sans option répondable → répondue `cancelled` immédiatement.
+- Réponses à des ids jamais envoyés (`"skills-reload"`) ignorées ; ids agent à partir de 0.
+- 429 du compte gratuit : Grok réessaie seul ; un échec final remonte en `UsageLimit`.
+- Windows : pas de sandbox Grok (notice FR-27 conservée).
 
 ## 8. Design brief
 
-Vues existantes, mêmes interactions pour les capacités communes ; limitations au point d'usage. Le brief complet sera écrit dans `specs/design/grok-interactive-session.md` au gel si le lot modifie l'UI.
+Aucune UI nouvelle : cartes d'approbation et de question existantes ; Grok n'offre que « une fois ».
 
 ## 9. Acceptance criteria
 
-- [ ] Les payloads implémentés correspondent à des captures réelles versionnées.
-- [ ] Les réponses et refus sont appliqués par Grok, pas seulement dans l'UI.
-- [ ] Chaque garantie dépendante de l'OS est correctement annoncée.
-- [ ] Les payloads/contrôles nécessaires sont étayés par code, documentation officielle et captures réelles lorsque requis.
-- [ ] Les régressions sur shell, git/diff, worktrees, layout, notifications et continuité liées aux événements modifiés sont couvertes.
-- [ ] §5 complet, brief applicable et tests d'acceptation définis avant passage à frozen/Ready to build.
+- [x] Les payloads implémentés correspondent à des captures réelles versionnées —
+      `specs/research/fixtures/acp/grok-{authenticated-turn,ask-user-question,client-io-off}.ndjson`,
+      rejouées par `src-tauri/src/session/adapter/acp/tests.rs`.
+- [x] Les réponses et refus sont appliqués par Grok, pas seulement dans l'UI — test live
+      `live_grok_turn_asks_and_the_approval_reaches_the_cli` (fichier réellement modifié après Allow) ;
+      refus : run `t2` (fichier inchangé, `toolNotRun:"rejected"`).
+- [x] Chaque garantie dépendante de l'OS est correctement annoncée — notice Windows conservée ; sandbox
+      par mode documenté dans le contrat.
+- [x] Les payloads/contrôles nécessaires sont étayés par code, documentation officielle et captures
+      réelles — schéma de `ask_user_question` lu dans le binaire puis confirmé par 2 prompts (FRAN-16).
+- [ ] Les régressions sur shell, git/diff, worktrees, layout, notifications et continuité — couvertes
+      par la suite existante (vitest + cargo test verts) et les tests de l'adaptateur ; **essai réel dans
+      l'application non fait** (voir §10).
+- [x] §5 complet.
+
+## 10. Open questions
+
+- **Essai manuel dans l'app** (carte d'approbation affichée dans la fenêtre, réponse au CLI) : non fait
+  dans FRAN-7 ; couvert par le test d'intégration via `application::decide_permission` et par le test
+  live sur le vrai CLI.
+- **Reprise d'une session créée par l'ancien transport headless** : `session/resume` sur l'id Francois
+  non vérifié en réel ; le repli (`ResumeDegraded` + nouvelle session) est testé sur fixture.
+- **`session/set_mode plan`** : accepté par Grok, effet sur ses permissions non caractérisé (spike C4) ;
+  le sandbox `read-only` reste la garantie.
+- **Coût** : `costUsdTicks` non lu (unité non documentée).
 
 ## Remediation
 

@@ -12,6 +12,48 @@ design_files: []
 
 # xAI / Grok integration — a fourth agent runtime
 
+> **Amended by MP-5 (FRAN-7, 2026-12-16) — Grok now runs on ACP, not on `streaming-json`.** The
+> transport, approval, question and thought sections below describe the retired headless transport
+> and are kept as history; where they disagree with this block, this block wins. Evidence:
+> `specs/research/acp-transport.md` (spike FRAN-2 §4, FRAN-16 §7) and `specs/research/fixtures/acp/`,
+> all captured live and authenticated against `grok` **1.0.106**.
+>
+> - **Transport (replaces FR-5, FR-6, FR-8, FR-10, FR-12–FR-18).** One long-lived
+>   `grok --sandbox <p> --no-auto-update agent --no-leader -m <model> [--reasoning-effort <e>]
+>   [--always-approve] stdio` child per session, driven by the generic ACP client in
+>   `src-tauri/src/session/adapter/acp/` (Grok's `ProviderDescriptor` declares `transport: Acp`).
+>   Handshake `initialize` → `authenticate {methodId:"grok.com"}` → `session/new`, or
+>   `session/resume` on the saved anchor. The **agent mints the session id**; it is the anchor
+>   (`ResumeAnchor`). A saved anchor Grok cannot reopen — e.g. a session last run by the headless
+>   transport, whose anchor was Francois' own id — starts a fresh Grok session and says so
+>   (`ResumeDegraded`). A change of model, effort or permission mode respawns the child and resumes.
+>   `--no-leader` keeps each child off the machine's shared leader, whose socket would mix homes.
+> - **No client fs, no client terminal.** The client advertises neither, so Grok reads, writes and runs
+>   commands itself inside its sandbox (live run `p3`, `fixtures/acp/grok-client-io-off.ndjson`). An
+>   `fs/*` / `terminal/*` request is answered `-32601`. Francois never executes a Grok tool call.
+> - **Approvals (replaces FR-6, FR-10 and the "Approval cards" non-goal).** `session/request_permission`
+>   becomes the existing approval card offering **Allow once / Deny once**; the reply picks the option
+>   **by kind** (`allow_once` / `reject_once`), never `allow_always` (a remembered rule is Claude Code's
+>   only). `acceptEdits`/`auto` answer edit requests themselves; `bypassPermissions` adds
+>   `--always-approve`. A denial ends Grok's turn `stopReason:"cancelled"` — a clean end, not a
+>   failure. `permissions` is now a **live-only** Grok capability (it needs the connection).
+> - **Questions (new).** xAI's `_x.ai/ask_user_question` request becomes the existing question card;
+>   the answer goes back `{"outcome":"accepted","answers":{<question>: <label | text | labels[]>}}`,
+>   a stop or close sends `{"outcome":"cancelled"}`. The question's own `ask_user_question` tool card is
+>   hidden.
+> - **Sandbox (amends FR-9).** `default` moves from `read-only` to **`workspace`**: edits are now
+>   approved on a card, and a `read-only` sandbox would make every approved edit fail. `acceptEdits`
+>   and `auto` → `workspace`, `bypassPermissions` → `off`, `plan` → `read-only` plus
+>   `session/set_mode plan`, anything else → `read-only` (fail closed). Windows still has no sandbox
+>   (FR-27's notice stands).
+> - **Thoughts (amends FR-18).** `agent_thought_chunk` renders as a thinking block (the block kind now
+>   exists).
+> - **Usage (amends FR-16).** Read from the `session/prompt` result's `_meta`: `totalTokens` (the last
+>   model call) feeds the meter, `usage.inputTokens` / `usage.outputTokens` are the turn's totals.
+> - **Stop (amends FR-10).** `session/cancel`; open asks are answered `cancelled` first, as ACP requires.
+> - **Contract.** `contract/multi-provider-grok.ts` now describes the ACP wire; the `GrokLine`
+>   streaming-json types are gone. The §5 block below is history.
+
 ## 1. Summary
 
 A fourth `AgentRuntime`: xAI's **Grok Build** CLI (`grok`, npm `@xai-official/grok`) driving its own
@@ -56,12 +98,11 @@ the **xAI API needs no code at all**: `providers.ts` already carries the `xai` p
   base URL `https://api.x.ai/v1` and a key, and the Francois loop drives `grok-4.6` / `grok-4.6-mini`
   today. `providers.ts`' `xai` entry already carries that `apiBaseUrl`, `hosts: ['api.x.ai']` and the
   `XA` tile. Hardening that path is `xai-endpoint-hardening`, not this feature.
-- **Approval cards.** `grok -p` is non-interactive: the prompt rides argv as a flag value and the child
+- ~~**Approval cards.**~~ *Superseded by MP-5 (see the amendment above).* `grok -p` is non-interactive: the prompt rides argv as a flag value and the child
   never reads stdin for follow-up input, so there is no channel to park an ask on. Enforcement is the
   **sandbox** `permissionMode` selects (FR-9); the same trade, and the same
   `permissions: { available: false }`, as `codex`.
-- **Full ACP over `grok agent stdio`.** Could carry real permission round-trips, but is a brand-new
-  protocol layer with no precedent here. The upgrade path — see §10.
+- ~~**Full ACP over `grok agent stdio`.**~~ *Done by MP-5 (FRAN-7) — see the amendment above.*
 - **`agent_thought_chunk` / reasoning blocks.** `BlockKind` has no thinking member, and rendering a
   thought as an `Assistant` block would misattribute it. Parsed and dropped, as `codex` drops
   `reasoning`.
@@ -573,11 +614,9 @@ modal chrome does not warrant fresh Claude Design mockups.
 
 ## 10. Open questions (deliberately deferred)
 
-- **Full ACP over `grok agent stdio`.** The transport that would make real approval cards possible —
-  `session/request_permission` is a request, so a client that answers it gets the gate this feature
-  declines (§2). Worth revisiting once a second ACP-speaking CLI exists; one vendor is not a pattern.
-- **`agent_thought_chunk` as a real block.** Blocked on `BlockKind` gaining a thinking member — a
-  `conversation-view` change three runtimes would use (Codex has the identical gap).
+- ~~**Full ACP over `grok agent stdio`.**~~ *Resolved by MP-5 (FRAN-7): Grok runs on the generic ACP
+  transport; see the amendment at the top.*
+- ~~**`agent_thought_chunk` as a real block.**~~ *Resolved by MP-5: thoughts render as thinking blocks.*
 - **Grok's MCP client and its commands.** Discoverable via `[mcp_servers]` in `config.toml`, but
   wiring them into Francois' panes is `capability-registry`.
 - **`--allow` / `--deny` pattern rules.** A per-invocation rule surface that might translate
