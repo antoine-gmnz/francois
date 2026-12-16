@@ -16,7 +16,7 @@ use crate::ids::uuid;
 use crate::ipc::{AppError, ErrorCode};
 use crate::session::application::{
     ControlAck, PendingCounts, PermissionDecision, RuntimeEvent, RuntimeEventSink, RuntimePort,
-    SequencedSink, SessionRuntime, TurnContext, TurnControl, TurnMode,
+    RuntimeScope, SequencedSink, SessionRuntime, TurnContext, TurnControl, TurnMode,
 };
 use crate::session::CommandCard;
 use serde_json::{json, Value};
@@ -25,6 +25,9 @@ use std::time::{Duration, Instant};
 
 const HANDSHAKE: Duration = Duration::from_secs(60);
 const CONTROL: Duration = Duration::from_secs(30);
+/// How long a stopped turn may take to end before its child is closed — an
+/// agent that ignores `session/cancel` must not leave the session busy forever.
+const STOP_GRACE: Duration = Duration::from_secs(10);
 
 pub(crate) type Launcher =
     Arc<dyn Fn(Launch<'_>, Receiver) -> Result<Arc<Transport>, AppError> + Send + Sync>;
@@ -36,6 +39,7 @@ pub(crate) struct AcpRuntime {
 struct Inner {
     profile: &'static AcpProfile,
     launcher: Launcher,
+    stop_grace: Duration,
     state: Mutex<State>,
 }
 
@@ -61,7 +65,7 @@ struct Connection {
 }
 
 struct Turn {
-    scope: crate::session::application::RuntimeScope,
+    scope: RuntimeScope,
     emitter: Arc<SequencedSink>,
     translator: Translator<fn() -> String>,
     ledger: Ledger,
@@ -85,9 +89,21 @@ impl AcpRuntime {
             inner: Arc::new(Inner {
                 profile,
                 launcher,
+                stop_grace: STOP_GRACE,
                 state: Mutex::new(State::default()),
             }),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_stop_grace(
+        profile: &'static AcpProfile,
+        launcher: Launcher,
+        grace: Duration,
+    ) -> Self {
+        let mut runtime = Self::with_launcher(profile, launcher);
+        Arc::get_mut(&mut runtime.inner).unwrap().stop_grace = grace;
+        runtime
     }
 
     /// Publish `text` as a notice at the start of the next turn.
@@ -198,10 +214,7 @@ impl Inner {
     }
 
     /// The emitter of the live turn `scope` names.
-    fn emitter(
-        &self,
-        scope: &crate::session::application::RuntimeScope,
-    ) -> Option<Arc<SequencedSink>> {
+    fn emitter(&self, scope: &RuntimeScope) -> Option<Arc<SequencedSink>> {
         let state = self.state.lock().unwrap();
         state
             .turn
@@ -210,11 +223,7 @@ impl Inner {
             .map(|turn| turn.emitter.clone())
     }
 
-    fn publish(
-        &self,
-        scope: &crate::session::application::RuntimeScope,
-        event: RuntimeEvent,
-    ) -> Result<(), Early> {
+    fn publish(&self, scope: &RuntimeScope, event: RuntimeEvent) -> Result<(), Early> {
         let emitter = self.emitter(scope).ok_or(Early::Abandoned)?;
         if emitter.send(event) {
             Ok(())
@@ -410,12 +419,24 @@ impl Inner {
         }
         let text =
             crate::session::prefixed_prompt(ctx.execution.response_prefix.as_deref(), &ctx.text);
-        let result = transport.call(
+        let sent = transport.send(
             "session/prompt",
             json!({"sessionId": session, "prompt": [{"type": "text", "text": text}]}),
-            None,
         )?;
-        Ok(Ok(result))
+        // A Stop that landed after the check above sent its `session/cancel`
+        // while no prompt was in flight, and the agent ignored it: send it
+        // again now that the prompt is the agent's.
+        let raced = self
+            .state
+            .lock()
+            .unwrap()
+            .turn
+            .as_ref()
+            .is_some_and(|t| &t.scope == scope && t.stopping);
+        if raced {
+            let _ = transport.notify("session/cancel", json!({"sessionId": session}));
+        }
+        Ok(Ok(transport.wait(sent, None)?))
     }
 
     /// The agent session this turn prompts: the live one when it is the
@@ -494,7 +515,7 @@ impl Inner {
         Ok(Ok(session))
     }
 
-    fn set_replaying(&self, scope: &crate::session::application::RuntimeScope, replaying: bool) {
+    fn set_replaying(&self, scope: &RuntimeScope, replaying: bool) {
         if let Some(turn) = self
             .state
             .lock()
@@ -508,7 +529,7 @@ impl Inner {
     }
 
     /// The turn's end, published once.
-    fn finish(&self, scope: &crate::session::application::RuntimeScope, result: Driven) {
+    fn finish(&self, scope: &RuntimeScope, result: Driven) {
         let (emitter, closing, replies, transport, stopping) = {
             let mut state = self.state.lock().unwrap();
             let transport = state.connection.as_ref().map(|c| c.transport.clone());
@@ -594,8 +615,8 @@ impl Inner {
         }
     }
 
-    fn update(&self, params: &Value) {
-        let (emitter, events) = {
+    fn update(self: &Arc<Self>, params: &Value) {
+        let (emitter, scope, events) = {
             let mut state = self.state.lock().unwrap();
             let Some(turn) = state.turn.as_mut().filter(|t| !t.finished && !t.replaying) else {
                 return;
@@ -607,16 +628,81 @@ impl Inner {
                 return;
             };
             let events = turn.translator.update(update, self.profile.extensions);
-            (turn.emitter.clone(), events)
+            (turn.emitter.clone(), turn.scope.clone(), events)
         };
+        self.publish_all(&emitter, &scope, events);
+    }
+
+    /// Publish in order; when the application no longer takes this turn's
+    /// events, stop the agent's turn too rather than let it run unseen with
+    /// asks nobody can answer.
+    fn publish_all(
+        self: &Arc<Self>,
+        emitter: &SequencedSink,
+        scope: &RuntimeScope,
+        events: Vec<RuntimeEvent>,
+    ) {
         for event in events {
             if !emitter.send(event) {
+                self.stop(scope, false);
                 return;
             }
         }
     }
 
-    fn permission(&self, transport: &Transport, id: RequestId, params: &Value) {
+    /// Stop `scope`'s turn: answer every open ask `cancelled` (ACP requires
+    /// it), send `session/cancel`, and close the child if the turn has not
+    /// ended `stop_grace` later — or at once when `hard`.
+    fn stop(self: &Arc<Self>, scope: &RuntimeScope, hard: bool) {
+        let (transport, session, replies) = {
+            let mut state = self.state.lock().unwrap();
+            let transport = state.connection.as_ref().map(|c| c.transport.clone());
+            let Some(turn) = state
+                .turn
+                .as_mut()
+                .filter(|t| &t.scope == scope && !t.finished)
+            else {
+                return;
+            };
+            turn.stopping = true;
+            let (_, _, replies) = turn.ledger.drain(self.profile.extensions);
+            (transport, turn.session.clone(), replies)
+        };
+        write_replies(transport.as_deref(), replies);
+        let Some(transport) = transport else {
+            return;
+        };
+        if let Some(session) = session {
+            let _ = transport.notify("session/cancel", json!({"sessionId": session}));
+        }
+        if hard {
+            transport.close();
+            return;
+        }
+        let weak = Arc::downgrade(self);
+        let scope = scope.clone();
+        let grace = self.stop_grace;
+        std::thread::spawn(move || {
+            std::thread::sleep(grace);
+            let Some(inner) = weak.upgrade() else {
+                return;
+            };
+            let running = inner
+                .state
+                .lock()
+                .unwrap()
+                .turn
+                .as_ref()
+                .is_some_and(|t| t.scope == scope && !t.finished);
+            if running {
+                // A deliberate close: the prompt's waiter is released, and the
+                // stopped turn finishes; the next turn respawns the child.
+                transport.close();
+            }
+        });
+    }
+
+    fn permission(self: &Arc<Self>, transport: &Transport, id: RequestId, params: &Value) {
         let cancelled = json!({"outcome": {"outcome": "cancelled"}});
         let parked = {
             let mut state = self.state.lock().unwrap();
@@ -636,29 +722,33 @@ impl Inner {
                 .ensure_tool(&tool_call, self.profile.extensions);
             let block_id = uuid();
             let cwd = turn.cwd.clone();
-            match turn
-                .ledger
-                .permission(block_id.clone(), id.clone(), params, tool_name, &cwd)
-            {
-                Some(ask) => {
-                    events.push(RuntimeEvent::PermissionAsked { block_id, ask });
-                    Some((turn.emitter.clone(), events))
-                }
-                None => None,
+            let asked =
+                turn.ledger
+                    .permission(block_id.clone(), id.clone(), params, tool_name, &cwd);
+            if let Some(ask) = &asked {
+                events.push(RuntimeEvent::PermissionAsked {
+                    block_id,
+                    ask: ask.clone(),
+                });
             }
+            (
+                turn.emitter.clone(),
+                turn.scope.clone(),
+                events,
+                asked.is_some(),
+            )
         };
-        let Some((emitter, events)) = parked else {
+        let (emitter, scope, events, asked) = parked;
+        // The card it is about opens either way, so its later completion
+        // settles a card that exists.
+        self.publish_all(&emitter, &scope, events);
+        if !asked {
+            // Nothing the card could answer: settle it at once.
             let _ = transport.reply(&id, cancelled);
-            return;
-        };
-        for event in events {
-            if !emitter.send(event) {
-                return;
-            }
         }
     }
 
-    fn question(&self, transport: &Transport, id: RequestId, params: &Value) {
+    fn question(self: &Arc<Self>, transport: &Transport, id: RequestId, params: &Value) {
         let extensions = self.profile.extensions;
         let parked = (|| {
             let questions = (extensions.parse_questions)(params)?;
@@ -675,17 +765,13 @@ impl Inner {
                 questions,
                 blocking: None,
             });
-            Some((turn.emitter.clone(), events))
+            Some((turn.emitter.clone(), turn.scope.clone(), events))
         })();
-        let Some((emitter, events)) = parked else {
+        let Some((emitter, scope, events)) = parked else {
             let _ = transport.reply(&id, (extensions.cancel_question)());
             return;
         };
-        for event in events {
-            if !emitter.send(event) {
-                return;
-            }
-        }
+        self.publish_all(&emitter, &scope, events);
     }
 
     /// The child died. A turn in flight ends `ConnectionClosed` (which also
@@ -745,7 +831,7 @@ fn failure(error: AppError) -> AppError {
 /// acknowledged, so `Applied` means the agent has the decision.
 pub(crate) struct Control {
     inner: Weak<Inner>,
-    scope: crate::session::application::RuntimeScope,
+    scope: RuntimeScope,
 }
 
 impl Control {
@@ -787,32 +873,18 @@ impl TurnControl for Control {
     /// requires the client to settle them). The prompt then ends
     /// `stopReason: "cancelled"`.
     fn interrupt(&self) {
-        let Some(inner) = self.inner.upgrade() else {
-            return;
-        };
-        let (transport, session, replies) = {
-            let mut state = inner.state.lock().unwrap();
-            let transport = state.connection.as_ref().map(|c| c.transport.clone());
-            let Some(turn) = state
-                .turn
-                .as_mut()
-                .filter(|t| t.scope == self.scope && !t.finished)
-            else {
-                return;
-            };
-            turn.stopping = true;
-            let (_, _, replies) = turn.ledger.drain(inner.profile.extensions);
-            (transport, turn.session.clone(), replies)
-        };
-        write_replies(transport.as_deref(), replies);
-        if let (Some(transport), Some(session)) = (transport, session) {
-            let _ = transport.notify("session/cancel", json!({"sessionId": session}));
+        if let Some(inner) = self.inner.upgrade() {
+            inner.stop(&self.scope, false);
         }
     }
 
-    /// The child stays: it is the session's, not the turn's.
+    /// A turn that must end now: stop it and close the child (the next turn
+    /// respawns it and resumes the session). An ended turn's child is the
+    /// session's and stays.
     fn kill(&self) {
-        self.interrupt();
+        if let Some(inner) = self.inner.upgrade() {
+            inner.stop(&self.scope, true);
+        }
     }
 
     fn answer_question(&self, id: &str, answers: &Value) -> ControlAck {

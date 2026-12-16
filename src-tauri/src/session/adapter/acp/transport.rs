@@ -35,6 +35,13 @@ pub(crate) enum Inbound {
 }
 
 pub(crate) type Receiver = Arc<dyn Fn(Inbound) + Send + Sync>;
+
+/// A request written and not yet answered.
+pub(crate) struct Sent {
+    id: RequestId,
+    method: String,
+    receiver: mpsc::Receiver<Response>,
+}
 /// The frame source: `Ok(None)` is a clean end of stream.
 pub(crate) type Frames = Box<dyn FnMut() -> Result<Option<String>, AppError> + Send>;
 
@@ -196,6 +203,14 @@ impl Transport {
     /// response or the connection's end — never a timeout for a model turn. A
     /// missed deadline closes the connection: its state is unknown after it.
     pub(crate) fn call(&self, method: &str, params: Value, deadline: Option<Instant>) -> Response {
+        let sent = self.send(method, params)?;
+        self.wait(sent, deadline)
+    }
+
+    /// Write our request and return without waiting — so the caller can act
+    /// between "the agent has it" and "the agent answered" (a Stop that raced
+    /// the prompt's write is re-sent once the prompt is in flight).
+    pub(crate) fn send(&self, method: &str, params: Value) -> Result<Sent, AppError> {
         let id = RequestId::Integer(self.next.fetch_add(1, Ordering::SeqCst) + 1);
         let (sender, receiver) = mpsc::sync_channel(1);
         {
@@ -210,21 +225,30 @@ impl Transport {
             self.fail(error.clone());
             return Err(error);
         }
+        Ok(Sent {
+            id,
+            method: method.to_string(),
+            receiver,
+        })
+    }
+
+    pub(crate) fn wait(&self, sent: Sent, deadline: Option<Instant>) -> Response {
         let response = match deadline {
-            Some(deadline) => {
-                receiver.recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            }
-            None => receiver
+            Some(deadline) => sent
+                .receiver
+                .recv_timeout(deadline.saturating_duration_since(Instant::now())),
+            None => sent
+                .receiver
                 .recv()
                 .map_err(|_| mpsc::RecvTimeoutError::Disconnected),
         };
-        self.pending.lock().unwrap().remove(&id);
+        self.pending.lock().unwrap().remove(&sent.id);
         match response {
             Ok(result) => result,
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 let error = AppError::new(
                     ErrorCode::RuntimeUnavailable,
-                    format!("{} did not answer `{method}` in time", self.agent),
+                    format!("{} did not answer `{}` in time", self.agent, sent.method),
                 );
                 self.fail(error.clone());
                 Err(error)
@@ -249,33 +273,42 @@ impl Transport {
         self.closed.load(Ordering::SeqCst)
     }
 
+    /// The connection died: `Closed` goes upward FIRST, then the waiters are
+    /// released — so the runtime always learns of the death from `Closed`
+    /// (one terminal event, `ConnectionClosed`), never by racing a waiter.
     fn fail(&self, error: AppError) {
-        if self.close_once(&error) {
-            (self.receive)(Inbound::Closed(error));
+        if self.shut() {
+            (self.receive)(Inbound::Closed(error.clone()));
+            self.release(&error);
         }
     }
 
-    /// Waiters are released with the real cause: a prompt in flight when the
-    /// agent dies is how the turn learns why it failed.
-    fn close_once(&self, cause: &AppError) -> bool {
+    /// Mark closed, terminate the owned tree (`grok.cmd` is a shell + node +
+    /// exe; termination also releases a blocked pipe write) and drop stdin.
+    fn shut(&self) -> bool {
         if self.closed.swap(true, Ordering::SeqCst) {
             return false;
         }
-        // Terminate the owned tree first (`grok.cmd` is a shell + node + exe):
-        // a blocked pipe write is released by termination.
         if let Some(owner) = &self.owner {
             let _ = owner.terminate();
         }
         self.writer.lock().unwrap().take();
+        true
+    }
+
+    /// Waiters are released with the real cause: a prompt in flight when the
+    /// agent dies is how the turn learns why it failed.
+    fn release(&self, cause: &AppError) {
         for (_, sender) in self.pending.lock().unwrap().drain() {
             let _ = sender.send(Err(cause.clone()));
         }
-        true
     }
 
     /// Deliberate shutdown: no `Closed` is reported upward.
     pub(crate) fn close(&self) {
-        self.close_once(&unavailable(self.agent));
+        if self.shut() {
+            self.release(&unavailable(self.agent));
+        }
     }
 
     fn exited(&self, error: AppError) -> AppError {

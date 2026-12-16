@@ -35,7 +35,11 @@ mod transport;
 pub(crate) mod xai;
 
 #[cfg(test)]
+mod lifecycle_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod testutil;
 
 use crate::session::AgentRuntime;
 use crate::session::SessionQuestion;
