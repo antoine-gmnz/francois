@@ -111,7 +111,6 @@ fn no_usage(_: &Value) -> Option<TurnUsage> {
 
 impl Extensions {
     /// A plain ACP agent: no extensions at all.
-    #[allow(dead_code)] // MP-6's first extension-free agent uses it.
     pub(crate) const NONE: Extensions = Extensions {
         question_method: None,
         parse_questions: no_questions,
