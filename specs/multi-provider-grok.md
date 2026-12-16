@@ -279,6 +279,8 @@ Skills, Workflows — render the disabled notice with their reason, and the usag
 - **FR-19** A `grok-cli` account's `configDir` is exported to every `grok` invocation as
   **`GROK_HOME`** — the same trade `CODEX_HOME` and `CLAUDE_CONFIG_DIR` already make. Grok copies its
   config into `$GROK_HOME/config.toml` and writes credentials to `$GROK_HOME/auth.json`.
+> **Amended by FRAN-8 (MP-6):** FR-20/FR-21's verbs are now the generic `francois:account:addCli` (`invoke('account_add_cli', {kind: 'grok-cli', label})`) and `francois:account:cliLogin` (`account_cli_login`), driven by the `vendor_cli::GROK` row; behaviour as below, except that a re-login waits for a new `auth.json` and holds the one-login reservation.
+
 - **FR-20** `francois:account:addGrok` creates the account and its config dir. Label only: a Grok
   account has no URL and no key, just a `GROK_HOME` that `grok login` fills in afterwards.
 - **FR-21** `francois:account:grokLogin` spawns `grok login` against that account's `GROK_HOME` and

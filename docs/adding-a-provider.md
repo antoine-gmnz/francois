@@ -193,6 +193,8 @@ now corrected above:
 - "Pick the runtime id as the binary name" was a suggestion; it is a rule.
 - A CLI with no `login` subcommand (Gemini) signs in over ACP on stdin, and a
   plan mode can be a CLI flag rather than an ACP mode id.
+- The checklist missed the feature-map row and the stale `dead_code` allow;
+  both were done outside the steps and are now listed.
 
 ### Checklist
 
@@ -201,6 +203,9 @@ now corrected above:
 - [ ] The six edits above (seven with a new mark); nothing else in `src/features/`.
 - [ ] `specs/research/fixtures/acp/<binary>-handshake.ndjson` captured and scrubbed.
 - [ ] `npm run quality`, `npm test` and `cd src-tauri && cargo test` green.
+- [ ] A row for the provider in the CONVENTIONS.md feature map.
+- [ ] Any `#[allow(dead_code)]` the provider makes stale removed (Gemini made
+      `Extensions::NONE`'s go).
 - [ ] Measured: `git diff --stat <base>` for the provider's commit, quoted in the PR.
 - [ ] In the PR, what was verified live and what was not (login, an
       authenticated turn, approvals, stop, resume).
