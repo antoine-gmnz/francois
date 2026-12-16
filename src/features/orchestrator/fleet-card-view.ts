@@ -99,8 +99,11 @@ export function fleetCardTime(card: FleetCard, now: number, since: number | unde
       return child ? formatElapsed(now - (since ?? child.startedAt)) : 'starting';
     case 'needsYou':
       return waitingWords(since, now);
-    case 'done':
-      return ended === undefined ? 'done' : `done ${formatRelativeTime(ended, now)}`;
+    case 'done': {
+      // jira-epic-cohorte FR-44: a ticket's done is its merge.
+      const word = card.step.step.ticket ? 'merged' : 'done';
+      return ended === undefined ? word : `${word} ${formatRelativeTime(ended, now)}`;
+    }
     default:
       return kind;
   }

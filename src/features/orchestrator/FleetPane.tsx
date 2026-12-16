@@ -22,6 +22,9 @@ import { FleetCardDone } from './FleetCardDone';
 import { FleetCardFailed } from './FleetCardFailed';
 import { FleetCardNeedsYou } from './FleetCardNeedsYou';
 import { FleetCardQueued } from './FleetCardQueued';
+import { FleetCardTicketActive, FleetCardTicketDone, FleetCardTicketFailed, FleetCardTicketQueued } from './FleetCardTicket';
+import { FleetCardTicketAsk } from './FleetCardTicketAsk';
+import { useCohorteRoots } from './useTicketFeature';
 import { FleetClock } from './FleetClock';
 import { FleetDoneFold } from './FleetDoneFold';
 import { FleetStrip } from './FleetStrip';
@@ -41,7 +44,8 @@ export function FleetPane({ orchestratorId, compact = false }: FleetPaneProps) {
   const fleet = useOrchestratorStore((s) => s.fleets[orchestratorId]);
   const sessions = useStore((s) => s.sessions);
   const doneOpen = useOrchestratorStore((s) => s.fleetViews[orchestratorId]?.doneOpen ?? false);
-  const cards = useMemo(() => fleetCards(fleet, sessions), [fleet, sessions]);
+  const roots = useCohorteRoots();
+  const cards = useMemo(() => fleetCards(fleet, sessions, roots), [fleet, sessions, roots]);
   const pane = useRef<HTMLElement>(null);
   const motionOf = useFleetMotion(cards);
   const folded = useMemo(() => {
@@ -107,7 +111,23 @@ export function FleetCards({ fleet, cards, sessions, doneOpen, onToggleDone, mot
   const folds = isLargeFleet(cards) && done.length > 0;
   const doneId = useId();
   // No default case: a kind without its card does not compile.
-  const draw = (card: FleetCard): JSX.Element => {
+  const draw = (card: FleetCard): JSX.Element => (card.step.step.ticket ? drawTicket(card) : drawSession(card));
+  // jira-epic-cohorte FR-41 – FR-43a: an epic's steps are cohorte tickets. No default case either.
+  const drawTicket = (card: FleetCard): JSX.Element => {
+    switch (card.kind) {
+      case 'needsYou':
+        return <FleetCardTicketAsk key={card.key} card={card} motion={motionOf(card.key)} fleet={fleet} />;
+      case 'active':
+        return <FleetCardTicketActive key={card.key} card={card} motion={motionOf(card.key)} fleet={fleet} />;
+      case 'failed':
+        return <FleetCardTicketFailed key={card.key} card={card} motion={motionOf(card.key)} fleet={fleet} />;
+      case 'queued':
+        return <FleetCardTicketQueued key={card.key} card={card} motion={motionOf(card.key)} fleet={fleet} deps={queuedWait(card.step, fleet, sessions).deps} />;
+      case 'done':
+        return <FleetCardTicketDone key={card.key} card={card} motion={motionOf(card.key)} fleet={fleet} />;
+    }
+  };
+  const drawSession = (card: FleetCard): JSX.Element => {
     switch (card.kind) {
       case 'needsYou':
         return <FleetCardNeedsYou key={card.key} card={card} motion={motionOf(card.key)} />;

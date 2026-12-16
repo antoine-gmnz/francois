@@ -574,6 +574,9 @@ export const orchestratorDecide = (input: DecideInput) =>
   ipc<Result<SpawnRequestState>>('orchestrator_decide', input);
 export const orchestratorStartNow = (input: StepInput) =>
   ipc<Result<FleetState>>('orchestrator_start_now', input);
+/** jira-epic-cohorte FR-43a: relaunch a failed ticket's drive (`cohorte autopilot <id> --detach`). */
+export const orchestratorRetryStep = (input: StepInput) =>
+  ipc<Result<FleetState>>('orchestrator_retry_step', input);
 export const orchestratorDropStep = (input: StepInput) =>
   ipc<Result<FleetState>>('orchestrator_drop_step', input);
 export const orchestratorSetPaused = (input: SetPausedInput) =>

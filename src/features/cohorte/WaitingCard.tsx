@@ -12,7 +12,8 @@ import { githubOpenUrl } from '../../lib/api';
 import { draftKey, useCohorteStore } from '../../lib/cohorteStore';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { Button } from '../../ui/Button';
-import { openFeature, runRelay, startConfirm } from './actions';
+import { focusStrip, openFeature, runRelay, startConfirm } from './actions';
+import { confirmLock, confirmLockLine } from '../../lib/confirm-lock';
 import ClampedText from './ClampedText';
 import ConfirmStrip from './ConfirmStrip';
 import Cp4FromJira from './Cp4FromJira';
@@ -67,17 +68,26 @@ export interface WaitingCardProps {
   sessionId?: SessionId;
   /** the session panel's narrower layout */
   compact?: boolean;
+  /** jira-epic-cohorte brief 74a: the fleet leaves these action ids out (they stay behind Open). */
+  omitActions?: readonly string[];
+  /**
+   * jira-epic-cohorte FR-40 (brief 74c): name another ticket's open confirmation on this root by
+   * its Jira key. Given, a button that asks for a `yes` is disabled while one is open, and the card
+   * says whose it is; the buttons that need no terminal stay available.
+   */
+  lockName?: (cohorteId: string) => string;
 }
 
-export default function WaitingCard({ root, state, sessionId, compact = false }: WaitingCardProps): JSX.Element {
+export default function WaitingCard({ root, state, sessionId, compact = false, omitActions, lockName }: WaitingCardProps): JSX.Element {
   const kind = cardKind(state);
   const ticket = state.feature.ticketId;
   const atTerminal = answeredAtTerminal(state);
-  const actions = cardActions(kind, ticket, { answeredAtTerminal: atTerminal });
+  const actions = cardActions(kind, ticket, { answeredAtTerminal: atTerminal }).filter((a) => !omitActions?.includes(a.id));
   const key = draftKey(root, ticket);
   const note = useCohorteStore((s) => s.drafts[key] ?? '');
   const busy = useCohorteStore((s) => s.busy[key] === true);
   const stripOpen = useCohorteStore((s) => s.confirms[root]?.ticket === ticket);
+  const lock = useCohorteStore((s) => (lockName ? confirmLock(s.confirms[root], ticket) : null));
   const [error, setError] = useState<string | null>(null);
   const ordered = orderActions(actions);
   // CL-2: the options a CP2 question carries; any other shape stays a text line.
@@ -114,7 +124,7 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
   const fromJira = jiraCp4Takes(kind, held) ? held : null;
 
   const run = (a: CardAction) => {
-    if (busy || !canRun(a, note)) return;
+    if (busy || !canRun(a, note) || (lock && a.run.mode === 'confirm')) return;
     setError(null);
     if (a.run.mode === 'relay') {
       void runRelay(root, ticket, a.run.build(noteFor(a, picks, choices, note)), sessionId).then(setError);
@@ -157,7 +167,7 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
         size="sm"
         variant={buttonKind(kind, a)}
         busy={busy && a.run.mode === 'relay' && a.tier === 'primary'}
-        disabled={busy || stripOpen || !canRun(a, note)}
+        disabled={busy || stripOpen || !canRun(a, note) || (lock !== null && a.run.mode === 'confirm')}
         onClick={() => run(a)}
       >
         {a.run.mode === 'confirm' && <ShieldCheck size={12} aria-hidden />}
@@ -231,6 +241,14 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
         </div>
       ) : (
         actions.length > 0 && <div className="cohorte-card__actions cohorte-card__actions--end">{buttons}</div>
+      )}
+      {lock && lockName && actions.some((a) => a.run.mode === 'confirm') && (
+        <p className="cohorte-card__lock">
+          {confirmLockLine(lockName(lock.ticket))}{' '}
+          <Button size="sm" variant="ghost" onClick={() => focusStrip(root)}>
+            Go to it
+          </Button>
+        </p>
       )}
       {error && (
         <p className="cohorte-card__error" role="alert">
