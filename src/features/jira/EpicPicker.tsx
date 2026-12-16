@@ -27,7 +27,7 @@ import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { isStartChord } from '../sessions/new-task';
 import { EpicDetail, type EpicSettings } from './EpicDetail';
-import { choose, conductedSummary, epicList, initialChoice, planFooter, startInputOf, type EpicSection } from './epic-picker';
+import { canPlanEpic, choose, conductedSummary, costLimitProblem, epicList, initialChoice, planFooter, startInputOf, type EpicSection } from './epic-picker';
 import { requestJiraSettings, type JiraSettingsTarget } from './settings-request';
 import { isSuperseded } from './superseded';
 import { TicketKey } from './TicketKey';
@@ -140,7 +140,7 @@ export function EpicPicker({ feed, tabs, onClose, onCreated, onSubmittingChange,
   const [modelTouched, setModelTouched] = useState(false);
   const modelId = modelTouched ? settings.modelId : catalog.modelId || (catalog.catalog?.defaultModelId ?? '');
   const cost = settings.costLimit.trim() === '' ? undefined : Number(settings.costLimit);
-  const costErr = cost !== undefined && (!Number.isFinite(cost) || cost <= 0 || cost > 10_000) ? 'A cost limit is more than $0 and at most $10,000.' : null;
+  const costErr = costLimitProblem(settings.costLimit);
 
   // ---- start
   const [submitting, setSubmitting] = useState(false);
@@ -148,7 +148,7 @@ export function EpicPicker({ feed, tabs, onClose, onCreated, onSubmittingChange,
   useEffect(() => onSubmittingChange(submitting), [submitting, onSubmittingChange]);
   const takeable = epic ? epic.children.filter((c) => c.excluded === undefined).length : 0;
   const nChosen = epic ? epic.children.filter((c) => chosen.has(c.ref.key)).length : 0;
-  const canPlan = !!epic && !epic.conductedBy && nChosen > 0 && !costErr && !submitting;
+  const canPlan = canPlanEpic(epic, chosen, costErr) && !submitting;
 
   const open = () => {
     if (!conductor) return;

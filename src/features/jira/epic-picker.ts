@@ -164,6 +164,18 @@ export function planFooter(chosen: number, total: number, takeableCount: number)
   return `Sends the text of ${what} to the orchestrator. Nothing starts before you approve the order.`;
 }
 
+/** FR-35: **Plan <KEY>** needs a ticket ticked, a valid cost limit, and an epic nobody conducts yet. */
+export function canPlanEpic(d: JiraEpicDetail | null, chosen: ReadonlySet<string>, costProblem: string | null): boolean {
+  return !!d && !d.conductedBy && costProblem === null && d.children.some((c) => c.excluded === undefined && chosen.has(c.ref.key));
+}
+
+/** The cost limit field: '' = off; else more than $0 and at most $10,000 (FR-13 / §5). */
+export function costLimitProblem(text: string): string | null {
+  if (text.trim() === '') return null;
+  const n = Number(text);
+  return Number.isFinite(n) && n > 0 && n <= 10_000 ? null : 'A cost limit is more than $0 and at most $10,000.';
+}
+
 /** The orchestrator's name: the epic's summary as a short slug, else its key. */
 export function conductorName(d: Pick<JiraEpicDetail, 'ref'>): string {
   const slug = cohorteSlug(d.ref.summary, 40);

@@ -4,6 +4,8 @@ import type { EpicChild, JiraEpicDetail, JiraEpicSummary, JiraEpicsData } from '
 import type { FleetStep } from '../../../contract/orchestrator';
 import {
   MAX_EPIC_TICKETS,
+  canPlanEpic,
+  costLimitProblem,
   choose,
   conductedSummary,
   epicCount,
@@ -142,6 +144,26 @@ describe('the detail: which tickets it takes (FR-35)', () => {
     expect(startInputOf(d, chosen, { maxParallel: 2 })).toEqual({ key: 'ORB-400', site: SITE, tickets: ['ORB-1', 'ORB-3'], name: 'oauth-retries-are-safe-end-to-end', maxParallel: 2 });
     expect(startInputOf(d, chosen, { maxParallel: 3, costBudgetUsd: 40, modelId: 'm' })).toMatchObject({ maxParallel: 3, costBudgetUsd: 40, modelId: 'm' });
     expect(conductorName(detail([], { ref: { ...ref('ORB-400', '!!!'), type: 'Epic' } }))).toBe('orb-400');
+  });
+});
+
+describe('Plan <KEY> (FR-35)', () => {
+  it('is disabled with no ticket, with only excluded ones, past a bad cost limit, or once conducted', () => {
+    const d = detail([child('ORB-1'), child('ORB-2', { excluded: 'done', status: done })]);
+    expect(canPlanEpic(d, new Set(['ORB-1']), null)).toBe(true);
+    expect(canPlanEpic(d, new Set(), null)).toBe(false);
+    expect(canPlanEpic(d, new Set(['ORB-2']), null)).toBe(false);
+    expect(canPlanEpic(null, new Set(['ORB-1']), null)).toBe(false);
+    expect(canPlanEpic({ ...d, conductedBy: 'o1' }, new Set(['ORB-1']), null)).toBe(false);
+    expect(canPlanEpic(d, new Set(['ORB-1']), costLimitProblem('0'))).toBe(false);
+  });
+
+  it('a cost limit is off when empty, and between $0 and $10,000 otherwise', () => {
+    expect(costLimitProblem('')).toBeNull();
+    expect(costLimitProblem('40')).toBeNull();
+    expect(costLimitProblem('0')).not.toBeNull();
+    expect(costLimitProblem('10001')).not.toBeNull();
+    expect(costLimitProblem('.')).not.toBeNull();
   });
 });
 
