@@ -41,8 +41,9 @@ design_files: []
 >   the answer goes back `{"outcome":"accepted","answers":{<question>: <label | text | labels[]>}}`,
 >   a stop or close sends `{"outcome":"cancelled"}`. The question's own `ask_user_question` tool card is
 >   hidden.
-> - **Sandbox (amends FR-9).** `default` moves from `read-only` to **`workspace`**: edits are now
->   approved on a card, and a `read-only` sandbox would make every approved edit fail. `acceptEdits`
+> - **Sandbox (amends FR-9).** `default` moves from `read-only` to **`workspace`**: edits AND
+>   commands that write are now approved on a card (live runs `p3`/`p4`; only commands Grok judges
+>   read-only skip the card), and a `read-only` sandbox would make every approved write fail. `acceptEdits`
 >   and `auto` → `workspace`, `bypassPermissions` → `off`, `plan` → `read-only` plus
 >   `session/set_mode plan`, anything else → `read-only` (fail closed). Windows still has no sandbox
 >   (FR-27's notice stands).

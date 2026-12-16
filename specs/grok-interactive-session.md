@@ -114,8 +114,11 @@ Aucune UI nouvelle : cartes d'approbation et de question existantes ; Grok n'off
 - **Essai manuel dans l'app** (carte d'approbation affichée dans la fenêtre, réponse au CLI) : non fait
   dans FRAN-7 ; couvert par le test d'intégration via `application::decide_permission` et par le test
   live sur le vrai CLI.
-- **Reprise d'une session créée par l'ancien transport headless** : `session/resume` sur l'id Francois
-  non vérifié en réel ; le repli (`ResumeDegraded` + nouvelle session) est testé sur fixture.
+- **Reprise d'une session créée par l'ancien transport headless** : que Grok retrouve une session
+  headless par `session/resume` n'est pas vérifié en réel. Le repli l'est : sur un id inconnu, Grok
+  répond `-32603 Path not found.` et reste utilisable (sondé en réel) ; le test
+  `a_session_saved_by_the_headless_transport_reanchors_on_a_fresh_grok_session` passe par la vraie
+  projection (notice `ResumeFailed`, ancre remplacée par la session Grok).
 - **`session/set_mode plan`** : accepté par Grok, effet sur ses permissions non caractérisé (spike C4) ;
   le sandbox `read-only` reste la garantie.
 - **Coût** : `costUsdTicks` non lu (unité non documentée).

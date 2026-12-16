@@ -260,3 +260,70 @@ fn when_the_application_stops_taking_events_the_agent_turn_is_stopped_too() {
     );
     assert_eq!(wire.await_calls("session/cancel").len(), 1);
 }
+
+// ---------- a session saved by the headless transport ----------
+
+/// The real projection, the way `AppEffects` runs it.
+struct Projected(Arc<crate::session::testenv::TestEnv>, Arc<Seen>);
+impl RuntimeEventSink for Projected {
+    fn publish(&self, envelope: RuntimeEventEnvelope) -> Result<ApplyOutcome, AppError> {
+        self.1.push(envelope.event.clone());
+        crate::session::runtime_bridge::project_runtime_event(
+            self.0.as_ref(),
+            "s1",
+            "/repo",
+            envelope.event,
+        )?;
+        Ok(ApplyOutcome::Applied)
+    }
+}
+
+#[test]
+fn a_session_saved_by_the_headless_transport_reanchors_on_a_fresh_grok_session() {
+    // Before MP-5 a Grok session's anchor was Francois' own session id. Grok
+    // answers `session/resume` on an id it does not know with this error
+    // (captured live from grok 1.0.106, no prompt spent) and stays usable.
+    let mut session = crate::session::testutil::test_session();
+    session.agent_runtime = AgentRuntime::Grok;
+    session.claude_session_id = Some("s1".into());
+    let env = Arc::new(crate::session::testenv::TestEnv {
+        engine: crate::session::testutil::test_engine_with(session),
+        ..Default::default()
+    });
+    let wire = Arc::new(Wire::default());
+    *wire.resume_error.lock().unwrap() = Some(json!({"code": -32603, "message": "Path not found.",
+        "data": {"detail": "The system cannot find the path specified. (os error 3)", "code": "FS_NOT_FOUND"}}));
+    let runtime = AcpRuntime::with_launcher(
+        &PROFILE,
+        launcher(script(CLIENT_IO_OFF, "p3"), wire.clone()),
+    );
+    let seen = Arc::new(Seen::default());
+    let control = runtime
+        .begin_turn(
+            context(Some("s1")),
+            Arc::new(Projected(env.clone(), seen.clone())),
+        )
+        .unwrap();
+    let events = seen.wait("the approval card", |e| has(e, "permission"));
+    assert_eq!(
+        labels(&events)[..3],
+        ["capabilities", "resume-degraded", "anchor <SESSION_ID_P1>"]
+    );
+    // The user is told, and the session's anchor is now Grok's own session —
+    // the next turn resumes it instead of degrading again.
+    assert!(env
+        .session_events
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|e| matches!(e, crate::session::SessionEvent::ResumeFailed { .. })));
+    assert_eq!(
+        env.engine
+            .with_session("s1", |s| s.claude_session_id.clone())
+            .flatten()
+            .as_deref(),
+        Some("<SESSION_ID_P1>")
+    );
+    control.decide_permission(&block_of(&events, "permission"), PermissionDecision::Allow);
+    seen.finished();
+}

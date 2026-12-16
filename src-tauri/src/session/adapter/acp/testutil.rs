@@ -90,6 +90,8 @@ pub(super) struct Wire {
     pub(super) written: Mutex<Vec<Value>>,
     pub(super) launches: AtomicUsize,
     pub(super) resume_fails: std::sync::atomic::AtomicBool,
+    /// The error `session/resume` answers with, when set.
+    pub(super) resume_error: Mutex<Option<Value>>,
 }
 
 impl Wire {
@@ -188,7 +190,10 @@ impl Agent {
                 "authenticate" => self.respond(&id, json!({})),
                 "session/new" => self.respond(&id, json!({"sessionId": script.session})),
                 "session/resume" | "session/load" => {
-                    if self.wire.resume_fails.load(Ordering::SeqCst) {
+                    let error = self.wire.resume_error.lock().unwrap().clone();
+                    if let Some(error) = error {
+                        self.send(&json!({"jsonrpc":"2.0","id":id,"error":error}));
+                    } else if self.wire.resume_fails.load(Ordering::SeqCst) {
                         self.send(&json!({"jsonrpc":"2.0","id":id,"error":{"code":-32002,"message":"Resource not found"}}));
                     } else {
                         self.respond(&id, json!({}));
