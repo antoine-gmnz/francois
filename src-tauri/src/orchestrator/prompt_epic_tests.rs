@@ -131,7 +131,7 @@ fn summaries_are_one_short_line_and_the_block_stays_small_with_32_tickets() {
     assert!(!text.contains('\u{7}') && !text.contains('\t'));
     // It rides every turn's command line (Windows caps one at 32 767 characters).
     assert!(text.chars().count() < 12_000, "{}", text.chars().count());
-    assert_eq!(text.matches("· ").count() >= 32, true);
+    assert!(text.matches("· ").count() >= 32);
 }
 
 #[test]
