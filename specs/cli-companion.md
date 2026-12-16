@@ -191,6 +191,10 @@ enforced **in the core**, at the socket, not in the CLI.
   FR-17 (without the cwd step: anonymous callers must pass an id). Returns
   `SessionStatusResult { session: SessionMeta, waitingOnUser: boolean, agentsRunning: number }`
   where `waitingOnUser` is `status === 'awaiting_approval' || status === 'awaiting_input'`.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-5.)* The result gains two optional fields:
+  `cohorte`, the stage of the ticket a session hosts, and `epic`, the steps of the fleet, queued ones
+  included, when the session is an epic orchestrator. Both are read only. `waitingOnUser` still
+  speaks of the session itself.
 - **FR-20 `session.wait`.** Params `SessionWaitParams { sessionIds?, requestId?, timeoutMs? }` —
   exactly one of `sessionIds` (1–16 ids) or `requestId`, else `INVALID_INPUT`.
   `timeoutMs` defaults to 110 000 and is clamped to [1 000, 540 000] (Claude Code's Bash tool
@@ -223,6 +227,11 @@ enforced **in the core**, at the socket, not in the CLI.
   construction). `permissionMode` is one of the four `PermissionMode` values; `model` and
   `project` are opaque strings resolved by the gate. Failures → `INVALID_INPUT` with
   `detail: { step, field }`.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-5.)* **1–32 steps** per request, was 16:
+  `after` cannot point into another request, and an epic can have more than 16 tickets. `SpawnStep`
+  gains `ticket`, a Jira key (`^[A-Z][A-Z0-9_]{0,49}-[1-9][0-9]{0,9}$`). With it, `model`,
+  `permissionMode`, `worktree`, `branch` and `baseRef` are refused (`INVALID_INPUT { step, field }`):
+  they are cohorte's. `session.wait` keeps its own limit of 16 ids.
 - **FR-23 The parent is never taken from argv.** The parent of every spawned session is the
   authenticated caller. The CLI's `--parent <name|id>` (it appears in the Figma argv) is an
   assertion: if given and it does not match the caller's session id or name, the CLI refuses

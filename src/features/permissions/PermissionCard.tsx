@@ -17,7 +17,7 @@ import { permissionsDecide, permissionsRemove, sessionOpenRequestUrl } from '../
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { useTimedError } from '../../lib/hooks/useTimedError';
 import { focusedSessionId } from '../../lib/layoutStore';
-import { askReasonLine, permissionActions, writesRule } from '../../lib/permission-actions';
+import { askReasonLine, cardDecisionActions, writesRule } from '../../lib/permission-actions';
 import { useStore } from '../../lib/store';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
@@ -85,7 +85,8 @@ function PendingPermission({ block, sessionId }: { block: PermissionConversation
 
   const meta = useStore((s) => s.sessions.find((session) => session.id === sessionId));
   const writable = requestReplyPending(meta, block.blockId);
-  const actions = useMemo(() => permissionActions(block.ask.allowedDecisions), [block.ask.allowedDecisions]);
+  const epic = meta?.orchestrator?.epic !== undefined;
+  const actions = useMemo(() => cardDecisionActions(block.ask.allowedDecisions, epic), [block.ask.allowedDecisions, epic]);
   const offersRules = actions.some((a) => writesRule(a.decision));
   const interactive = writable && !inFlight && actions.length > 0;
   const detail = hasDetail(block.ask, true);

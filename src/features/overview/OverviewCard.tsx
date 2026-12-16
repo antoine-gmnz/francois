@@ -15,6 +15,8 @@ import type { SessionMeta } from '../../../contract/common';
 import { formatElapsed } from '../../../contract/conversation-view';
 import { formatRelativeTime, type SessionDerived } from '../../../contract/fleet-board';
 import { askLine } from '../../lib/ask-line';
+import { cp0ReadyCount } from '../../lib/fleet-ticket';
+import { yesLine } from '../../lib/orchestrator-attention';
 import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { useInlineDecision } from '../../lib/hooks/useInlineDecision';
 import type { RosterAsk } from '../../lib/rosterStore';
@@ -51,9 +53,11 @@ export function OverviewCard({ session, kind, derived, projectName, now, onOpen 
   const parked = useStore((s) => (kind === 'approval' ? s.pendingAsk.get(session.id) : undefined));
   const provider = useStore((s) => sessionProvider(session, s.accounts));
   const planSize = useOrchestratorStore((s) => (kind === 'plan' ? s.fleets[session.id]?.pending?.steps.length : undefined));
+  // jira-epic-cohorte FR-45: an epic orchestrator with no plan pending needs you for its tickets' CP0.
+  const yes = useOrchestratorStore((s) => (kind === 'plan' && planSize === undefined ? cp0ReadyCount(s.fleets[session.id]) : 0));
 
   const age = kind === 'running' ? formatElapsed(now - (since ?? session.lastActivityAt)) : formatRelativeTime(session.lastActivityAt, now);
-  const output = parked ? parkedOutput(parked) : planSize !== undefined ? planCardOutput(planSize) : cardOutput(kind, session, activity);
+  const output = parked ? parkedOutput(parked) : planSize !== undefined ? planCardOutput(planSize) : yes > 0 ? yesLine(yes) : cardOutput(kind, session, activity);
   const stat = cardDiffStat(derived);
   const attention = kind === 'approval' || kind === 'plan' || kind === 'question';
 
@@ -70,7 +74,7 @@ export function OverviewCard({ session, kind, derived, projectName, now, onOpen 
     >
       <div className="ov-card__state">
         <StateIcon kind={CARD_GLYPH[kind]} size={14} />
-        <span className="ov-card__label truncate">{CARD_LABEL[kind]}</span>
+        <span className="ov-card__label truncate">{yes > 0 ? 'Waits for your yes' : CARD_LABEL[kind]}</span>
         <span className="ov-card__age">{age}</span>
       </div>
 

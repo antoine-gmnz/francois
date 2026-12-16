@@ -32,7 +32,8 @@ mod live_tests;
 mod open;
 pub use open::*;
 mod poller;
-pub(crate) use poller::window_hidden;
+pub(crate) use commands::act;
+pub(crate) use poller::{account_for, refresh_list, window_hidden};
 mod run_log;
 mod schema;
 mod spec_path;
@@ -43,7 +44,7 @@ pub use actions::{
 };
 pub use commands::*;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter};
@@ -118,6 +119,25 @@ pub struct Checkpoint {
     pub opened_at: String,
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum PullRequestState {
+    Open,
+    Closed,
+    Merged,
+}
+
+/// `CohortePullRequest` — what cohorte last read of the feature's PR. Also kept on an epic's fleet
+/// step (jira-epic-cohorte §5), hence `Deserialize`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct PullRequest {
+    pub number: u64,
+    pub url: String,
+    pub state: PullRequestState,
+    #[serde(default)]
+    pub checks: Option<String>,
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Feature {
@@ -128,7 +148,11 @@ pub struct Feature {
     pub checkpoint: Option<Checkpoint>,
     pub worktree: Option<String>,
     pub branch: Option<String>,
+    /// The PR's url.
     pub pr: Option<String>,
+    /// The whole object cohorte writes under `pr`; omitted when there is none, or none it can read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<PullRequest>,
     pub rounds: u64,
     pub cost_usd: f64,
     pub error: Option<String>,
@@ -542,6 +566,23 @@ pub(crate) fn detected_view(inner: &Inner, dir: &str) -> Option<RootView> {
 /// Two spellings of one root (a trailing separator aside).
 pub fn same_root(a: &str, b: &str) -> bool {
     trim_sep(a) == trim_sep(b)
+}
+
+/// The kept state of the feature of `ticket_id` in `root`'s documents, as the poller last read
+/// it: no command (jira-epic-cohorte FR-50 reads a drive's `waiting` and `controls` from it).
+pub(crate) fn feature_state(
+    state: &CohorteState,
+    root: &str,
+    ticket_id: &str,
+) -> Option<FeatureState> {
+    let inner = state.lock();
+    inner
+        .docs
+        .iter()
+        .filter(|(k, _)| same_root(k, root))
+        .flat_map(|(_, d)| d.features.values())
+        .find(|f| f.feature.ticket_id == ticket_id || f.feature.id == ticket_id)
+        .cloned()
 }
 
 /// [`detected_view`] over the app's state.

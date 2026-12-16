@@ -9,6 +9,8 @@ use serde_json::{json, Value};
 
 pub(crate) const MAX_GOAL_BYTES: usize = 32 * 1024;
 pub(crate) const MAX_SCOPE: usize = 16;
+/// jira-epic-cohorte FR-24.
+const MAX_COST_BUDGET_USD: f64 = 10_000.0;
 pub(crate) const WSL_MSG: &str = "an orchestrator cannot run under WSL yet";
 
 pub(crate) fn validate_limits(l: &OrchestratorLimits) -> Result<(), AppError> {
@@ -37,6 +39,14 @@ pub(crate) fn validate_limits_at(l: &OrchestratorLimits, prefix: &str) -> Result
             "tokenBudget must be 100000–50000000",
         ));
     }
+    if l.cost_budget_usd
+        .is_some_and(|c| !(c > 0.0 && c <= MAX_COST_BUDGET_USD))
+    {
+        return Err(field_err(
+            &f("costBudgetUsd"),
+            "costBudgetUsd must be over 0 and at most 10000",
+        ));
+    }
     Ok(())
 }
 
@@ -47,6 +57,25 @@ pub(crate) fn validate_create(
     input: &OrchestratorCreateInput,
     project_known: &dyn Fn(&str) -> bool,
     live_names: &[&str],
+) -> Result<String, AppError> {
+    validate(input, project_known, live_names, false)
+}
+
+/// [`validate_create`] for `jira_epic_start` (jira-epic-cohorte FR-24): the same checks on what it
+/// passes, with the epic's snapshot allowed.
+pub(crate) fn validate_epic_create(
+    input: &OrchestratorCreateInput,
+    project_known: &dyn Fn(&str) -> bool,
+    live_names: &[&str],
+) -> Result<String, AppError> {
+    validate(input, project_known, live_names, true)
+}
+
+fn validate(
+    input: &OrchestratorCreateInput,
+    project_known: &dyn Fn(&str) -> bool,
+    live_names: &[&str],
+    epic_allowed: bool,
 ) -> Result<String, AppError> {
     if input.session.runtime.as_deref() == Some("wsl") {
         return Err(field_err("session.runtime", WSL_MSG));
@@ -67,6 +96,10 @@ pub(crate) fn validate_create(
         return Err(field_err("name", "a live session already has that name"));
     }
     let c = &input.config;
+    if c.epic.is_some() && !epic_allowed {
+        // FR-2, amended by FRAN-104: an epic's orchestrator is `jira_epic_start`'s to create.
+        return Err(field_err("config.epic", "an epic is started from Jira"));
+    }
     if c.goal.trim().is_empty() || c.goal.len() > MAX_GOAL_BYTES {
         return Err(field_err("config.goal", "goal must be 1 byte–32 KiB"));
     }
@@ -205,6 +238,7 @@ mod tests {
                 max_parallel: p,
                 max_sessions: s,
                 token_budget: t,
+                cost_budget_usd: None,
             };
             assert_eq!(field(&i), want, "{p}/{s}/{t}");
         }
@@ -214,9 +248,36 @@ mod tests {
                 max_parallel: p,
                 max_sessions: s,
                 token_budget: t,
+                cost_budget_usd: None,
             };
             assert!(check(&i).is_ok(), "{p}/{s}/{t}");
         }
+    }
+
+    #[test]
+    fn a_cost_limit_is_over_zero_and_at_most_ten_thousand_dollars() {
+        for (cost, ok) in [
+            (0.01, true),
+            (10_000.0, true),
+            (0.0, false),
+            (-1.0, false),
+            (10_000.5, false),
+            (f64::NAN, false),
+        ] {
+            let mut i = input();
+            i.config.limits.cost_budget_usd = Some(cost);
+            assert_eq!(check(&i).is_ok(), ok, "{cost}");
+            if !ok {
+                assert_eq!(field(&i), "config.limits.costBudgetUsd");
+            }
+        }
+    }
+
+    #[test]
+    fn an_epic_is_not_created_through_here() {
+        let mut i = input();
+        i.config = crate::orchestrator::ticket::testutil::epic_config();
+        assert_eq!(field(&i), "config.epic");
     }
 
     #[test]

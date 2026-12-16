@@ -20,13 +20,15 @@ import { fleetCards, findFleetCard, type FleetCard } from '../../lib/fleet-cards
 import { cardStateKind } from './fleet-card-view';
 import { afterLabel, conductorSummary, needsYouNotices, stepWhere, watchingLine } from './fleet-view';
 import { openChild } from './open-child';
+import { useCohorteRoots } from './useTicketFeature';
 import './fleet.css';
 import './conducting-thread.css';
 
 function useFleetCards(orchestratorId: SessionId): FleetCard[] {
   const fleet = useOrchestratorStore((s) => s.fleets[orchestratorId]);
   const sessions = useStore((s) => s.sessions);
-  return useMemo(() => fleetCards(fleet, sessions), [fleet, sessions]);
+  const roots = useCohorteRoots();
+  return useMemo(() => fleetCards(fleet, sessions, roots), [fleet, sessions, roots]);
 }
 
 /** The per-step table under an open *Spawned* step. */

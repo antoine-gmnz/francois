@@ -140,6 +140,17 @@ describe('buildSteps', () => {
     ]);
   });
 
+  it('passes an epic plan of 32 ticket steps through whole (jira-epic-cohorte FR-26a)', () => {
+    const plan = Array.from({ length: 32 }, (_, i) => ({
+      name: `orb-${i + 1}`,
+      ticket: `ORB-${i + 1}`,
+      task: 'why it comes here',
+      ...(i > 0 ? { after: [i] } : {}),
+    }));
+    // The launcher checks no count and drops no field: the server owns the shape (FR-22).
+    expect(build(['--plan', '-'], { readStdin: () => JSON.stringify(plan) })).toEqual(plan);
+  });
+
   it('strips a leading BOM from plans and @file tasks', () => {
     fs.writeFileSync(path.join(dir, 'bom.json'), '\uFEFF[{"name":"a","task":"A"}]');
     fs.writeFileSync(path.join(dir, 'bom.md'), '\uFEFFhello');

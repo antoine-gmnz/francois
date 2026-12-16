@@ -88,6 +88,12 @@ pub fn parse_ticket(v: &Value) -> Result<Ticket, AppError> {
     })
 }
 
+/// `feature.pr` is an object `{number, url, state, checks}` on the real 4.2.0 and 4.3.0
+/// (cohorte-native-v4 §5, amended by FRAN-104). A bare string is still read as the url.
+fn pr_url(feature: &Value) -> Option<String> {
+    s(feature, "pr").or_else(|| feature.get("pr").and_then(|p| s(p, "url")))
+}
+
 pub fn parse_feature(v: &Value) -> Result<Feature, AppError> {
     let id = required(v, "id", "a feature id")?;
     let checkpoint = v
@@ -105,7 +111,10 @@ pub fn parse_feature(v: &Value) -> Result<Feature, AppError> {
         checkpoint,
         worktree: s(v, "worktree"),
         branch: s(v, "branch"),
-        pr: s(v, "pr"),
+        pr: pr_url(v),
+        pull_request: v
+            .get("pr")
+            .and_then(|p| serde_json::from_value(p.clone()).ok()),
         rounds: v.get("rounds").and_then(Value::as_u64).unwrap_or(0),
         cost_usd: v.get("costUsd").and_then(Value::as_f64).unwrap_or(0.0),
         error: s(v, "error"),
@@ -918,5 +927,62 @@ mod tests {
         assert_eq!(v["waiting"]["code"], "checkpoint");
         assert_eq!(v["polledAt"], 3);
         assert!(v["accountId"].is_null());
+    }
+
+    /// cohorte-native-v4 §5, amended by FRAN-104: `feature.pr` is an object on the real CLIs.
+    #[test]
+    fn a_features_pull_request_is_read_whole_and_pr_is_its_url() {
+        use super::super::PullRequestState;
+        let url = "https://github.com/acme/cohorte-probe/pull/1";
+        let doc = include_str!("fixtures/v4.2.0/status-pr-open.json");
+        let f = parse_status(doc, None, 1).unwrap().state.feature;
+        assert_eq!(f.pr.as_deref(), Some(url));
+        assert_eq!(
+            serde_json::to_value(&f).unwrap()["pullRequest"],
+            serde_json::json!({"number": 1, "url": url, "state": "OPEN", "checks": null})
+        );
+        let of = |pr: Value| {
+            parse_feature(&serde_json::json!({"id": "a", "phase": "pr", "pr": pr})).unwrap()
+        };
+        // Without `checks`, as `cohorte watch` writes it.
+        let f = of(serde_json::json!({"number": 1, "url": url, "state": "MERGED"}));
+        assert_eq!(f.pull_request.unwrap().state, PullRequestState::Merged);
+        // A state nobody has seen, or a bare link: the url stays, no state is made up.
+        for pr in [
+            serde_json::json!({"number": 1, "url": url, "state": "QUEUED"}),
+            Value::String(url.into()),
+        ] {
+            let f = of(pr);
+            assert_eq!((f.pr.as_deref(), &f.pull_request), (Some(url), &None));
+        }
+        let none = serde_json::to_value(of(Value::Null)).unwrap();
+        assert!(none["pr"].is_null() && none.get("pullRequest").is_none());
+    }
+
+    /// jira-epic-cohorte §4.3 row 2 rests on this: the real merged documents give a MERGED state.
+    #[test]
+    fn the_probes_merged_documents_read_as_merged() {
+        use super::super::PullRequestState;
+        for doc in [
+            include_str!("fixtures/v4.2.0/autopilot-pr-merged.json"),
+            include_str!("fixtures/v4.3.0/autopilot-pr-merged.json"),
+        ] {
+            let v: Value = serde_json::from_str(doc).unwrap();
+            let f = parse_feature(&v["feature"]).unwrap();
+            assert_eq!(f.pull_request.unwrap().state, PullRequestState::Merged);
+        }
+        // `cohorte watch` writes the object without `checks`: every pr it sent is read whole.
+        let mut states = Vec::new();
+        for line in include_str!("fixtures/v4.3.0/watch-pr-merged.ndjson").lines() {
+            let v: Value = serde_json::from_str(line).unwrap();
+            let features = v["features"].as_array().cloned().unwrap_or_default();
+            for f in features.iter().chain(std::iter::once(&v["feature"])) {
+                if f["pr"].is_object() {
+                    states.push(parse_feature(f).unwrap().pull_request.unwrap().state);
+                }
+            }
+        }
+        assert!(states.contains(&PullRequestState::Open));
+        assert!(states.contains(&PullRequestState::Merged));
     }
 }

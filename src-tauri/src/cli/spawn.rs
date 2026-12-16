@@ -11,7 +11,9 @@ use crate::ipc::{AppError, ErrorCode};
 use crate::session::valid_permission_mode;
 use serde_json::{json, Value};
 
-const MAX_STEPS: usize = 16;
+/// cli-companion FR-22, amended by jira-epic-cohorte (EP-5): an epic can have more than 16
+/// tickets, and `after` cannot point into another request.
+const MAX_STEPS: usize = 32;
 const MAX_TASK_BYTES: usize = 32 * 1024;
 
 fn invalid(step: usize, field: &str, message: &str) -> AppError {
@@ -56,6 +58,27 @@ fn validate_step(i: usize, step: &SpawnStep, seen: &[&str]) -> Result<(), AppErr
             return Err(invalid(i, "permissionMode", "unknown permission mode"));
         }
     }
+    if let Some(key) = &step.ticket {
+        if !crate::ticket_ref::is_jira_key(key) {
+            return Err(invalid(i, "ticket", "ticket must be a Jira key"));
+        }
+        // FR-28: cohorte's, not the agent's.
+        for (field, set) in [
+            ("model", step.model.is_some()),
+            ("permissionMode", step.permission_mode.is_some()),
+            ("worktree", step.worktree.is_some()),
+            ("branch", step.branch.is_some()),
+            ("baseRef", step.base_ref.is_some()),
+        ] {
+            if set {
+                return Err(invalid(
+                    i,
+                    field,
+                    "a ticket step leaves this field to cohorte",
+                ));
+            }
+        }
+    }
     for &a in step.after.iter().flatten() {
         if a < 1 || a as usize >= i {
             return Err(invalid(
@@ -71,7 +94,7 @@ fn validate_step(i: usize, step: &SpawnStep, seen: &[&str]) -> Result<(), AppErr
 /// FR-22.
 pub(crate) fn validate(req: &SessionSpawnParams) -> Result<(), AppError> {
     if req.steps.is_empty() || req.steps.len() > MAX_STEPS {
-        return Err(invalid(0, "steps", "a request has 1 to 16 steps"));
+        return Err(invalid(0, "steps", "a request has 1 to 32 steps"));
     }
     let mut seen: Vec<&str> = Vec::new();
     for (idx, step) in req.steps.iter().enumerate() {
@@ -98,6 +121,7 @@ fn bad_field(o: &serde_json::Map<String, Value>) -> Option<&'static str> {
         ("permissionMode", "permissionMode"),
         ("branch", "branch"),
         ("baseRef", "baseRef"),
+        ("ticket", "ticket"),
     ] {
         if !opt(k, str_ok) {
             return Some(f);
@@ -324,12 +348,49 @@ mod tests {
     }
 
     #[test]
-    fn step_count_must_be_1_to_16() {
+    fn step_count_must_be_1_to_32() {
         assert_invalid(json!({ "steps": [] }), 0, "steps");
-        let many: Vec<Value> = (0..17).map(|i| step(&format!("s{i}"))).collect();
+        let many: Vec<Value> = (0..33).map(|i| step(&format!("s{i}"))).collect();
         assert_invalid(json!({ "steps": many }), 0, "steps");
-        let ok: Vec<Value> = (0..16).map(|i| step(&format!("s{i}"))).collect();
-        assert!(run(&Recorder::default(), json!({ "steps": ok })).is_ok());
+        for n in [1, 16, 17, 32] {
+            let ok: Vec<Value> = (0..n).map(|i| step(&format!("s{i}"))).collect();
+            assert!(
+                run(&Recorder::default(), json!({ "steps": ok })).is_ok(),
+                "{n}"
+            );
+        }
+    }
+
+    /// jira-epic-cohorte FR-28: a ticket step carries `name`, `ticket`, `task` and `after`; the
+    /// five fields that are cohorte's are refused, naming the field.
+    #[test]
+    fn a_ticket_step_refuses_the_fields_cohorte_owns() {
+        let t = |extra: Value| {
+            let mut s = json!({ "name": "a", "task": "why", "ticket": "ORB-412" });
+            for (k, v) in extra.as_object().unwrap() {
+                s[k] = v.clone();
+            }
+            json!({ "steps": [s] })
+        };
+        assert!(run(&Recorder::default(), t(json!({}))).is_ok());
+        assert!(run(&Recorder::default(), t(json!({ "project": "orbit" }))).is_ok());
+        for (field, v) in [
+            ("model", json!("opus")),
+            ("permissionMode", json!("default")),
+            ("worktree", json!(false)),
+            ("branch", json!("feat/x")),
+            ("baseRef", json!("main")),
+        ] {
+            assert_invalid(t(json!({ field: v })), 1, field);
+        }
+        for bad in [
+            json!("orb-412"),
+            json!("ORB-0"),
+            json!("ORB-1; rm -rf /"),
+            json!(7),
+        ] {
+            assert_invalid(t(json!({ "ticket": bad })), 1, "ticket");
+        }
     }
 
     #[test]

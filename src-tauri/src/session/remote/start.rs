@@ -323,6 +323,20 @@ fn spawn_transcript_poller_thread(
     });
 }
 
+/// jira-epic-cohorte FR-30: an epic's orchestrator never runs with the user's own rules. The remote
+/// host is an interactive `claude --resume` that would load them, so it is refused rather than run
+/// without `--setting-sources=`.
+fn refuse_an_epic(engine: &Engine, session_id: &str) -> Result<(), crate::ipc::AppError> {
+    if engine.with_session(session_id, |s| s.is_epic_orchestrator()) == Some(true) {
+        return Err(crate::ipc::AppError::new(
+            crate::ipc::ErrorCode::InvalidInput,
+            "An epic's orchestrator runs without your own permission rules, which Remote Control \
+would load: it cannot be continued remotely.",
+        ));
+    }
+    Ok(())
+}
+
 // ---------- the command ----------
 
 /// francois:remote:start — spawn the Remote Control host for a session.
@@ -341,6 +355,9 @@ pub fn remote_start(
     // Both paths gate on the capability before anything else.
     if let Err((code, msg)) = engine.require_capability(&session_id, "remoteControl") {
         return err(code, msg);
+    }
+    if let Err(e) = refuse_an_epic(&engine, &session_id) {
+        return e.into();
     }
     if let Some(native) = adapter::session_adapter(&engine, &session_id).and_then(|a| {
         let host = engine
@@ -501,6 +518,24 @@ pub fn remote_start(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_epics_orchestrator_is_never_hosted_remotely() {
+        use crate::session::testutil::{test_engine_with, test_session};
+        let mut s = test_session();
+        s.orchestrator = Some(crate::orchestrator::OrchestratorMarker {
+            scope: vec!["p1".into()],
+            epic: None,
+        });
+        s.fleet = Some(crate::orchestrator::persist::PersistedFleet {
+            config: crate::orchestrator::ticket::testutil::epic_config(),
+            paused: false,
+            steps: Vec::new(),
+        });
+        let e = refuse_an_epic(&test_engine_with(s), "s1").unwrap_err();
+        assert_eq!(e.code, crate::ipc::ErrorCode::InvalidInput);
+        assert!(refuse_an_epic(&test_engine_with(test_session()), "s1").is_ok());
+    }
 
     // ---- remote_args ----
 

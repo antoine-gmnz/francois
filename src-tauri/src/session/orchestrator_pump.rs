@@ -72,6 +72,17 @@ impl Engine {
         Ok(f(fleet))
     }
 
+    /// `f` on every fleet under one lock: the orchestrators whose fleet it says changed.
+    pub(crate) fn update_fleets(&self, f: &dyn Fn(&mut PersistedFleet) -> bool) -> Vec<String> {
+        self.sessions_guard()
+            .values_mut()
+            .filter_map(|s| {
+                let fleet = s.fleet.as_mut()?;
+                f(fleet).then(|| s.id.clone())
+            })
+            .collect()
+    }
+
     /// FR-15: decide and RESERVE (mark `active`) under one lock. The token
     /// figure is read first: `orchestrator_tokens` takes the same lock.
     pub(crate) fn reserve_starts(&self, orchestrator_id: &str) -> Result<Vec<FleetStep>, AppError> {
@@ -84,9 +95,23 @@ impl Engine {
         &self,
         orchestrator_id: &str,
         step_key: &str,
+        acknowledge_unmerged: bool,
     ) -> Result<FleetStep, AppError> {
         let used = self.orchestrator_tokens(orchestrator_id).0;
-        self.fleet_op(orchestrator_id, |f| queue::reserve_now(f, step_key, used))?
+        self.fleet_op(orchestrator_id, |f| {
+            queue::reserve_now(f, step_key, used, acknowledge_unmerged)
+        })?
+    }
+
+    /// jira-epic-cohorte FR-43a.
+    pub(crate) fn reserve_retry(
+        &self,
+        orchestrator_id: &str,
+        step_key: &str,
+    ) -> Result<FleetStep, AppError> {
+        self.fleet_op(orchestrator_id, |f| {
+            crate::orchestrator::retry::reserve_retry(f, step_key)
+        })?
     }
 
     pub(crate) fn drop_fleet_step(
@@ -165,11 +190,26 @@ impl Engine {
 
     /// FR-18: the children of `orchestrator_id` with a turn in flight — found
     /// by `parentId`, not by step, so a user-continued child is braked too.
+    /// jira-epic-cohorte FR-50: plus the hosts of its ticket steps, since an
+    /// adopted host keeps no `parentId` (FR-21).
     pub(crate) fn busy_children(&self, orchestrator_id: &str) -> Vec<String> {
-        self.sessions_guard()
-            .values()
+        let map = self.sessions_guard();
+        let hosts: Vec<&str> = map
+            .get(orchestrator_id)
+            .and_then(|o| o.fleet.as_ref())
+            .map(|f| {
+                f.steps
+                    .iter()
+                    .filter(|s| s.is_ticket())
+                    .filter_map(|s| s.session_id.as_deref())
+                    .collect()
+            })
+            .unwrap_or_default();
+        map.values()
             .filter(|s| {
-                s.parent_id.as_deref() == Some(orchestrator_id) && status::is_busy(&s.status)
+                let mine = s.parent_id.as_deref() == Some(orchestrator_id)
+                    || hosts.contains(&s.id.as_str());
+                mine && s.id != orchestrator_id && status::is_busy(&s.status)
             })
             .map(|s| s.id.clone())
             .collect()
@@ -212,6 +252,8 @@ pub(crate) fn changed(app: &AppHandle, orchestrator_id: &str) {
 /// possibly `git worktree add`, and the triggers sit on reader threads and the
 /// CLI server's.
 pub(crate) fn kick(app: &AppHandle, orchestrator_id: &str) {
+    // jira-epic-cohorte FR-16: the same triggers file and start the ticket steps.
+    crate::jira::epic_drive_app::kick(app, orchestrator_id);
     let (app, id) = (app.clone(), orchestrator_id.to_string());
     std::thread::spawn(move || pump(&app, &id));
 }
@@ -246,6 +288,20 @@ pub(crate) fn on_child_removed(app: &AppHandle, orchestrator_id: &str, child_id:
     }
 }
 
+/// `session_remove` of any session: if it hosted a ticket step, that step goes on without it and
+/// gets no other on its own (jira-epic-cohorte FR-21).
+pub(crate) fn on_host_removed(app: &AppHandle, session_id: &str) {
+    let engine = app.state::<Engine>();
+    let changed = engine.update_fleets(&|f| queue::host_removed(f, session_id));
+    if changed.is_empty() {
+        return;
+    }
+    persist(app, &engine);
+    for id in &changed {
+        emit_now(app, id);
+    }
+}
+
 /// `session_remove` of an orchestrator: its record (and so its queued steps)
 /// goes with it; its children keep a dangling `parentId` (FR-25).
 pub(crate) fn on_orchestrator_removed(orchestrator_id: &str) {
@@ -276,6 +332,12 @@ pub(crate) fn start_reserved(app: &AppHandle, orchestrator_id: &str, steps: &[Fl
         .flatten()
         .unwrap_or(false);
     for step in steps {
+        // jira-epic-cohorte FR-19: cohorte drives a ticket step, and no session is created to work
+        // on it. The driver takes the reservation: fetch, take, host.
+        if step.is_ticket() {
+            crate::jira::epic_drive_app::start_reserved(app, orchestrator_id, &step.key);
+            continue;
+        }
         // Removed (or failed) while waiting its turn: create nothing.
         if !engine.step_is_active(orchestrator_id, &step.key) {
             continue;

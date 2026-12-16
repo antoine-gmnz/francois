@@ -26,13 +26,18 @@
 //!  * `route`      — a ticket → the account that reads and writes it, read again for each write
 //!    (jira-multi-account FR-24, FR-46).
 //!  * `tickets`    — one ticket's detail over any client, and the per-verb gates (FR-5, FR-17).
-//!  * `list`       — the ticket list in groups, one query per mapping, and its cache; `list_gate`
-//!    bounds it per connection (jira-multi-account FR-29–FR-34).
+//!  * `list`       — the ticket list in groups, one query per mapping; `list_gate` bounds it and
+//!    `list_cache` keeps its answers, per connection (jira-multi-account FR-29–FR-34).
+//!  * `epic`       — jira-epic-cohorte EP-2: the Jira epics and the tickets of one, two fixed
+//!    queries (FR-1–FR-5). Reads only.
 //!  * `start`      — `jira_start` (JI-4, FR-18): input validation and the create → brief → write
 //!    order, over injected steps. The session side (`session::commands::ticket`) supplies them,
 //!    so this module never reaches into `session` (no `jira <-> session` module cycle).
 //!  * `writes`     — the only caller of a `JiraClient` write method (FR-30); JI-4 adds the start
 //!    transition (FR-31, FR-33).
+//!  * `epic_fleet` — jira-epic-cohorte EP-3: cohorte's documents, handed to the epics' fleets.
+//!  * `epic_watch` — jira-epic-cohorte EP-9: a PR merged on GitHub closes its feature (`gh`).
+//!  * `epic_stop`  — jira-epic-cohorte EP-9: *Stop all* pauses the drives Francois owns.
 //!  * `identity`   — which ticket is which: site + issue id (jira-multi-account FR-12–FR-15).
 //!  * `work`       — the ticket work record, `jira-work.json` (JI-7, FR-20/FR-26/FR-27): criteria
 //!    checks aligned by text, set only by the user; session proposals in memory.
@@ -68,14 +73,27 @@ mod connections;
 pub mod cp4;
 mod credentials;
 mod criteria;
+pub mod epic;
+pub mod epic_brief;
+mod epic_drive;
+pub mod epic_drive_app;
+mod epic_drive_git;
+pub mod epic_fleet;
+pub(crate) mod epic_retry;
+mod epic_route;
+pub mod epic_start;
+mod epic_stop;
 #[cfg(test)]
 mod epic_tests;
+mod epic_watch;
+mod epic_watch_gh;
 mod identity;
 mod import;
 mod jql;
 mod json;
 pub mod link;
 mod list;
+mod list_cache;
 mod list_gate;
 pub mod mirror;
 mod named_client;

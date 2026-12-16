@@ -1,0 +1,32 @@
+/* jira-epic-cohorte §73b — the CP0 sitting, inside a .plan-card. The rows are words, never a tick:
+   nothing is merged yet, so no green. */
+.cp0-sitting__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: var(--space-10) var(--space-12);
+  list-style: none;
+  background: var(--bg-input);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-4);
+  font: var(--type-mono-small);
+}
+.cp0-sitting__row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  gap: var(--space-12);
+  color: var(--text-muted);
+}
+.cp0-sitting__row--now {
+  color: var(--text-primary);
+}
+.cp0-sitting__key,
+.cp0-sitting__state {
+  white-space: nowrap;
+}
+.cp0-sitting__line {
+  margin: 0;
+  color: var(--text-secondary);
+  font: 400 12px/18px var(--font-ui);
+}

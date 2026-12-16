@@ -41,6 +41,7 @@ import type {
   TicketWork,
 } from '../../contract/jira-tickets';
 import type { CohorteDraftData, CohorteDraftInput, CohorteHostInput, Cp4State, JiraCohorteSettings } from '../../contract/jira-cohorte-bridge';
+import type { EpicSnapshot, JiraEpicDetail, JiraEpicInput, JiraEpicRefreshInput, JiraEpicStartInput, JiraEpicsData, JiraEpicsInput } from '../../contract/jira-epic-cohorte';
 import type { OpenTargetRequest, OpenTargetResponse } from '../../contract/open-target';
 import type { SessionProjectHealthResponse, SessionTrustFolderResponse } from '../../contract/claude-project-health';
 import type { ContextBreakdownResponse } from '../../contract/token-viewer';
@@ -572,6 +573,9 @@ export const orchestratorDecide = (input: DecideInput) =>
   ipc<Result<SpawnRequestState>>('orchestrator_decide', input);
 export const orchestratorStartNow = (input: StepInput) =>
   ipc<Result<FleetState>>('orchestrator_start_now', input);
+/** jira-epic-cohorte FR-43a: relaunch a failed ticket's drive (`cohorte autopilot <id> --detach`). */
+export const orchestratorRetryStep = (input: StepInput) =>
+  ipc<Result<FleetState>>('orchestrator_retry_step', input);
 export const orchestratorDropStep = (input: StepInput) =>
   ipc<Result<FleetState>>('orchestrator_drop_step', input);
 export const orchestratorSetPaused = (input: SetPausedInput) =>
@@ -874,6 +878,16 @@ export const jiraRequestReport = (input: RequestReportInput) => ipc<Result<null>
  * back modal; each line present only if ticked. Per-line failures are results, not errors.
  */
 export const jiraHandBack = (input: JiraHandBackInput) => ipc<Result<JiraHandBackData>>('jira_hand_back', input);
+
+// ---------- jira-epic-cohorte (francois:jira:epic*) ----------
+/** FR-1, FR-1a: one group per connection in scope, each with its own error; kept 30 s unless `refresh`. */
+export const jiraEpics = (input: JiraEpicsInput = {}) => ipc<Result<JiraEpicsData>>('jira_epics', input);
+/** FR-1b – FR-4: the epic and its tickets, read with the account its project is mapped with. Never cached. */
+export const jiraEpic = (input: JiraEpicInput) => ipc<Result<JiraEpicDetail>>('jira_epic', input);
+/** FR-24: one orchestrator per epic; nothing is filed before its order is approved. */
+export const jiraEpicStart = (input: JiraEpicStartInput) => ipc<Result<SessionMeta>>('jira_epic_start', input);
+/** FR-32: read the epic again by hand; never on a timer. */
+export const jiraEpicRefresh = (input: JiraEpicRefreshInput) => ipc<Result<EpicSnapshot>>('jira_epic_refresh', input);
 
 // ---------- jira-cohorte-bridge (francois:jira:cohorte*) — JI-9 ----------
 /** FR-22/FR-23: `jira.json` › `cohorte`, defaults when absent (read only until JI-12). */

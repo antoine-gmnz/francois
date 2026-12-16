@@ -1,0 +1,126 @@
+/* jira-epic-cohorte brief §74 — an epic's fleet cards (FleetCardTicket.tsx, FleetCardTicketAsk.tsx).
+   Same frame, tints and grid as a session step's card (fleet-card.css). Colour is state only: violet
+   waits on you, red failed, green merged; a hold that is not a failure is neutral text. */
+
+/* `· 3 behind main`, muted after the cohorte line. */
+.fleet-card__extra {
+  color: var(--text-faint);
+}
+.fleet-ticket__cost {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+}
+.fleet-ticket__note {
+  color: var(--text-muted);
+  font: var(--type-small);
+  overflow-wrap: anywhere;
+}
+.fleet-ticket__note--danger {
+  color: var(--state-danger-text);
+}
+
+/* ── queued: the hold in words (74b) ── */
+.fleet-ticket__hold {
+  font: var(--type-small);
+  overflow-wrap: anywhere;
+}
+.fleet-ticket__hold--muted {
+  color: var(--text-muted);
+}
+.fleet-ticket__hold--danger {
+  color: var(--state-danger-text);
+}
+.fleet-ticket__hold--attention {
+  color: var(--state-attention-text);
+}
+
+/* FR-43's first click: the button gives way to what is not merged and the choice. */
+.fleet-ticket__ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6) var(--space-8);
+  padding: var(--space-8) var(--space-10);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-5);
+  background: var(--bg-input);
+}
+.fleet-ticket__ask-text {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font: var(--type-small);
+}
+.fleet-ticket__ask-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-6);
+  margin-left: auto;
+}
+
+/* ── needs you (74a) ── */
+.fleet-ticket-ask__checkpoint {
+  color: var(--state-attention-text);
+  font: var(--type-small);
+}
+.fleet-ticket-ask__body {
+  margin: 0;
+  color: var(--text-secondary);
+  font: var(--type-ui);
+}
+.fleet-ticket-ask__pr {
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-5);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: var(--type-mono);
+}
+/* The cohorte view's waiting card, compact: the fleet card is its frame, so it brings none. */
+.fleet-ticket-ask .cohorte-card {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.fleet-ticket-ask .cohorte-card__reply {
+  width: 100%;
+}
+
+/* Under 520px (74e): what it wants goes under the name; the answers wrap rather than shrink. */
+@container fleet-body (max-width: 520px) {
+  .fleet-ticket-ask__head {
+    flex-wrap: wrap;
+  }
+  .fleet-ticket-ask__head .fleet-ask__name {
+    flex: 1;
+  }
+  .fleet-ticket-ask__head .fleet__gap {
+    display: none;
+  }
+  .fleet-ticket-ask__head .fleet-ask__wants {
+    flex: 1 0 100%;
+    order: 1;
+  }
+  .fleet-ticket-ask .cohorte-card__answer-foot,
+  .fleet-ticket-ask .cohorte-card__actions,
+  .fleet-ticket-ask .fleet-card__foot {
+    flex-wrap: wrap;
+  }
+  .fleet-ticket-ask .lead-decisions__read {
+    flex: 1 0 100%;
+  }
+}
+/* Under 400px (74f): the clock drops *waiting*; Cancel goes under the strip's field. */
+@container fleet-body (max-width: 400px) {
+  .fleet-ticket-ask .fleet-card__time--needsYou {
+    font-size: 0;
+  }
+  .fleet-ticket-ask .fleet-card__time--needsYou::after {
+    content: attr(data-short);
+    font: var(--type-mono-small);
+  }
+  .fleet-card--queued .fleet-card__foot,
+  .fleet-card--failed .fleet-card__foot {
+    flex-wrap: wrap;
+  }
+}

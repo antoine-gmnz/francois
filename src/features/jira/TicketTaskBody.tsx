@@ -15,7 +15,7 @@
 // cohorte's own CP0 strip above the footer for the user to type `yes`, takes it, and opens the host
 // session (useThroughCohorte.ts). A ticket cohorte already drives has its Start write hidden (FR-10).
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AppError, SessionMeta } from '../../../contract/common';
 import type { JiraTicketDetail } from '../../../contract/jira-tickets';
 import { DEFAULT_ACCOUNT_ID } from '../../../contract/multi-account';
@@ -36,11 +36,13 @@ import { ModelCatalogStatus } from '../../ui/ModelCatalogStatus';
 import { Switch } from '../../ui/Switch';
 import ConfirmStrip from '../cohorte/ConfirmStrip';
 import { openFeature } from '../cohorte/actions';
+import { detectDir } from '../cohorte/cohorteFeed';
 import { useTicketLink } from '../cohorte/useTicketLink';
 import ModelPicker from '../sessions/ModelPicker';
 import { isStartChord } from '../sessions/new-task';
 import { isValidBranchName } from '../sessions/worktree';
 import { requestJiraSettings, type JiraSettingsTarget } from './settings-request';
+import { isSuperseded } from './superseded';
 import type { PickedTicket } from './ticket-task-request';
 import { TicketKey } from './TicketKey';
 import { TicketPickerSections } from './TicketPickerSections';
@@ -48,7 +50,11 @@ import { ThroughCohorte } from './ThroughCohorte';
 import { cohorteRowLine, filingFooter } from './through-cohorte';
 import { useThroughCohorte } from './useThroughCohorte';
 import { useTicketPickerSections } from './useTicketPickerSections';
-import { cursorIn, detailErrorLine, listOf, queryLine } from './ticket-picker-sections';
+import { arrivedCount, cursorIn, detailErrorLine, listOf, queryLine } from './ticket-picker-sections';
+import { epicCount, epicsTabShown, mappedRootsInScope } from './epic-picker';
+import { TicketTabs } from './TicketTabs';
+import { EpicPicker, type EpicFilter } from './EpicPicker';
+import { useEpicGroups } from './useEpicGroups';
 import {
   briefProblem,
   detailMetaLine,
@@ -69,12 +75,9 @@ import {
   type TicketDraft,
 } from './ticket-picker';
 import './ticket-picker.css';
+import './epic-picker.css';
 
 type DetailState = { phase: 'loading' } | { phase: 'ok'; data: JiraTicketDetail } | { phase: 'error'; error: AppError };
-
-function isSuperseded(e: AppError): boolean {
-  return (e.detail as { superseded?: unknown } | undefined)?.superseded === true;
-}
 
 const asError = (e: unknown): AppError => ({ code: 'INTERNAL', message: e instanceof Error ? e.message : String(e) });
 
@@ -94,7 +97,61 @@ export function TicketTaskBody({ state, onClose, onCreated, onSubmittingChange, 
     const only = connections?.length === 1 ? connections[0].site : undefined;
     return <SegmentState state={state} site={only} noAccount={connections?.length === 0} onClose={onClose} />;
   }
-  return <TicketPicker onClose={onClose} onCreated={onCreated} onSubmittingChange={onSubmittingChange} initial={initial} />;
+  return <TicketOrEpic onClose={onClose} onCreated={onCreated} onSubmittingChange={onSubmittingChange} initial={initial} />;
+}
+
+/**
+ * jira-epic-cohorte FR-34: `Tickets | Epics` above the list, only when a mapped project has cohorte
+ * detected (and the bridge is on). Without it the body is the Tickets picker, as it always was.
+ */
+function TicketOrEpic(props: Omit<TicketTaskBodyProps, 'state'>): JSX.Element {
+  const settings = useJiraStore((s) => s.settings)!;
+  const bridgeOn = useJiraStore((s) => s.cohorte?.enabled ?? false);
+  const projects = useStore((s) => s.projects);
+  const scopeId = useStore((s) => s.activeProjectId);
+  const detections = useCohorteStore((s) => s.detections);
+  const mappedRoots = useMemo(() => mappedRootsInScope(settings.mappings, projects, scopeId), [settings, projects, scopeId]);
+  const rootsKey = mappedRoots.join('\n');
+  useEffect(() => {
+    if (bridgeOn) for (const r of mappedRoots) void detectDir(r);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `rootsKey` is what it reads
+  }, [rootsKey, bridgeOn]);
+  const shown = epicsTabShown(mappedRoots, detections, bridgeOn);
+  const feed = useEpicGroups(scopeId, shown);
+  const [tab, setTab] = useState<'tickets' | 'epics'>('tickets');
+  const [epicFilter, setEpicFilter] = useState<EpicFilter | null>(null);
+  const [ticketCount, setTicketCount] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const onSubmittingChange = props.onSubmittingChange;
+  useEffect(() => onSubmittingChange(busy), [busy, onSubmittingChange]);
+
+  const epics = epicCount(feed.states);
+  const tabs = <TicketTabs shown={shown} tab={tab} tickets={ticketCount} epics={epics} disabled={busy} onTab={setTab} />;
+  if (shown && tab === 'epics') {
+    return (
+      <EpicPicker
+        feed={feed}
+        tabs={tabs}
+        onClose={props.onClose}
+        onCreated={props.onCreated}
+        onSubmittingChange={setBusy}
+        onTicketByTicket={(f) => {
+          setEpicFilter(f);
+          setTab('tickets');
+        }}
+      />
+    );
+  }
+  return (
+    <TicketPicker
+      {...props}
+      onSubmittingChange={setBusy}
+      tabs={tabs}
+      epicFilter={shown ? epicFilter : null}
+      onClearEpicFilter={() => setEpicFilter(null)}
+      onCount={setTicketCount}
+    />
+  );
 }
 
 /** FR-22: not connected / no mapping — the state and **Set up Jira**, nothing else. */
@@ -136,7 +193,16 @@ function SegmentState({ state, site, noAccount, onClose }: { state: JiraSegmentS
   );
 }
 
-function TicketPicker({ onClose, onCreated, onSubmittingChange, initial }: Omit<TicketTaskBodyProps, 'state'>): JSX.Element {
+interface TicketPickerProps extends Omit<TicketTaskBodyProps, 'state'> {
+  /** `Tickets | Epics`, under the filter (jira-epic-cohorte FR-34); absent without cohorte. */
+  tabs?: ReactNode;
+  /** *Ticket by ticket*: only the tickets of this epic. */
+  epicFilter?: EpicFilter | null;
+  onClearEpicFilter?: () => void;
+  onCount?: (n: number | null) => void;
+}
+
+function TicketPicker({ onClose, onCreated, onSubmittingChange, initial, tabs, epicFilter, onClearEpicFilter, onCount }: TicketPickerProps): JSX.Element {
   const settings = useJiraStore((s) => s.settings)!;
   const connections = useJiraStore((s) => s.connections);
   const several = severalAccounts(connections);
@@ -161,7 +227,10 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initial }: Omit<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const list = listOf(defs, states, query);
+  const inEpic = epicFilter ? (t: { site: string; key: string }) => t.site === epicFilter.site && epicFilter.keys.includes(t.key) : undefined;
+  const list = listOf(defs, states, query, inEpic);
+  const arrived = arrivedCount(defs, states);
+  useEffect(() => onCount?.(arrived), [arrived, onCount]);
   const visible = list.rows;
   const cursor = cursorIn(visible, cursorUid);
   const now = Date.now();
@@ -361,6 +430,15 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initial }: Omit<
               <Icon name="refresh" size={12} />
             </button>
           </label>
+          {tabs}
+          {epicFilter && (
+            <div className="ticket-task__epic-filter">
+              <span>Tickets of {epicFilter.key}</span>
+              <button type="button" className="ticket-task__link" onClick={onClearEpicFilter}>
+                Show all
+              </button>
+            </div>
+          )}
           <div
             ref={listRef}
             id="ticket-list"
@@ -380,7 +458,11 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initial }: Omit<
                 </div>
               </div>
             )}
-            {list.noMatch && <p className="ticket-task__notice ticket-task__notice-line">No ticket matches this filter.</p>}
+            {list.noMatch && (
+              <p className="ticket-task__notice ticket-task__notice-line">
+                {epicFilter && query.trim() === '' ? `No ticket of ${epicFilter.key} is in this list.` : 'No ticket matches this filter.'}
+              </p>
+            )}
             <TicketPickerSections
               sections={list.sections}
               single={defs.length === 1}

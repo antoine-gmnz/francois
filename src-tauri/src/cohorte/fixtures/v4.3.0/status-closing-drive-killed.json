@@ -1,0 +1,91 @@
+{
+  "schema": "cohorte.autopilot-status/1",
+  "ticket": {
+    "id": "interrupted-43",
+    "title": "Interrupted 43",
+    "type": "feature",
+    "status": "pr",
+    "requester": "",
+    "priority": "medium",
+    "size": "?",
+    "created": "2026-12-13",
+    "updated": "2026-12-13T19:19:24.333Z",
+    "parent": null,
+    "pr": null,
+    "conversation": null,
+    "need": "Started in a Claude Code session — see specs/interrupted-43.md.",
+    "value": "",
+    "criteria": [],
+    "outOfScope": [],
+    "notes": "",
+    "acceptance": null,
+    "feedback": []
+  },
+  "feature": {
+    "v": 1,
+    "id": "interrupted-43",
+    "projectId": "3129258693",
+    "ticketId": "interrupted-43",
+    "title": "Interrupted 43",
+    "worktree": "/tmp/cohorte-sandbox/app43-interrupted-43",
+    "branch": "feature/interrupted-43",
+    "phase": "closing",
+    "checkpoint": null,
+    "leadRunId": null,
+    "currentRunId": "5d528610",
+    "stages": [
+      {
+        "stage": "learn",
+        "runId": "5d528610",
+        "model": "sonnet",
+        "status": "running",
+        "costUsd": null,
+        "startedAt": "2026-12-13T19:19:24.340Z",
+        "endedAt": null,
+        "note": "merged"
+      }
+    ],
+    "rounds": 0,
+    "decisions": [],
+    "corrections": [],
+    "pr": null,
+    "plan": null,
+    "error": null,
+    "warning": null,
+    "createdAt": "2026-12-13T19:19:23.416Z",
+    "updatedAt": "2026-12-13T19:19:24.362Z",
+    "costUsd": 0,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {},
+    "driver": {
+      "pid": 4242,
+      "start": 1797189563,
+      "by": "cli",
+      "at": "2026-12-13T19:19:24.362Z"
+    }
+  },
+  "waiting": [],
+  "drive": {
+    "pid": 4242,
+    "start": 1797189563,
+    "log": "/tmp/cohorte-sandbox/cfg43/cohorte-ui/drives/3129258693/interrupted-43.log",
+    "args": [
+      "adopt",
+      "interrupted-43",
+      "--no-interactive"
+    ],
+    "startedAt": "2026-12-13T19:19:23.155Z",
+    "running": false,
+    "tail": [
+      "# cohorte adopt interrupted-43 --no-interactive — 2026-12-13T19:19:22.775Z",
+      "adopted interrupted-43 · closing",
+      "▶ learn · sonnet · merged"
+    ]
+  },
+  "rest": {
+    "code": 0,
+    "waiting": "closing"
+  },
+  "control": null
+}

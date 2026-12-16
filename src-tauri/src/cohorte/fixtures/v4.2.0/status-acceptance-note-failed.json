@@ -1,0 +1,95 @@
+{
+  "ticket": {
+    "id": "adopt-42",
+    "title": "Adopted feature 42",
+    "type": "feature",
+    "status": "pr",
+    "requester": "",
+    "priority": "medium",
+    "size": "?",
+    "created": "2026-12-13",
+    "updated": "2026-12-13T19:16:06.098Z",
+    "parent": null,
+    "pr": "#1",
+    "conversation": null,
+    "need": "Started in a Claude Code session — see specs/adopt-42.md.",
+    "value": "",
+    "criteria": [],
+    "outOfScope": [],
+    "notes": "",
+    "acceptance": null,
+    "feedback": []
+  },
+  "feature": {
+    "v": 1,
+    "id": "adopt-42",
+    "projectId": "5e6adec1bb",
+    "ticketId": "adopt-42",
+    "title": "Adopted feature 42",
+    "worktree": "/tmp/cohorte-sandbox/app42-adopt-42",
+    "branch": "feature/adopt-42",
+    "phase": "acceptance",
+    "checkpoint": null,
+    "leadRunId": null,
+    "currentRunId": null,
+    "stages": [
+      {
+        "stage": "learn",
+        "runId": "7974675f",
+        "model": "sonnet",
+        "status": "failed",
+        "costUsd": 0,
+        "startedAt": "2026-12-13T19:17:05.579Z",
+        "endedAt": "2026-12-13T19:17:08.611Z",
+        "note": "Not logged in · Please run /login"
+      },
+      {
+        "stage": "acceptance",
+        "runId": "14160f8e",
+        "model": "sonnet",
+        "status": "failed",
+        "costUsd": 0,
+        "startedAt": "2026-12-13T19:17:08.619Z",
+        "endedAt": "2026-12-13T19:17:11.571Z"
+      },
+      {
+        "stage": "reconcile",
+        "runId": "3b2a7e52",
+        "model": "sonnet",
+        "status": "failed",
+        "costUsd": 0,
+        "startedAt": "2026-12-13T19:17:11.578Z",
+        "endedAt": "2026-12-13T19:17:14.721Z",
+        "note": "Not logged in · Please run /login"
+      }
+    ],
+    "rounds": 0,
+    "decisions": [],
+    "corrections": [],
+    "pr": {
+      "number": 1,
+      "url": "https://github.com/acme/cohorte-probe/pull/1",
+      "state": "MERGED",
+      "checks": null
+    },
+    "plan": null,
+    "error": "the acceptance note could not be written — the ticket waits for acceptance without it",
+    "warning": null,
+    "createdAt": "2026-12-13T19:16:05.350Z",
+    "updatedAt": "2026-12-13T19:17:14.727Z",
+    "costUsd": 0,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {
+      "learn": 1,
+      "reconcile": 1
+    },
+    "driver": null
+  },
+  "waiting": [],
+  "drive": null,
+  "rest": {
+    "code": 0,
+    "waiting": "acceptance"
+  }
+}

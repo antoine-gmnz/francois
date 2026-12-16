@@ -31,7 +31,9 @@ import { usePlanAnchor } from '../features/orchestrator/usePlanAnchor';
 import { usePlanReview } from '../features/orchestrator/usePlanReview';
 import { useSessionMeta } from '../lib/hooks/useSessionMeta';
 import { useWindowWidth } from '../lib/hooks/useWindowWidth';
+import { useCp0SittingStore } from '../lib/cp0SittingStore';
 import { useOrchestratorStore } from '../lib/orchestratorStore';
+import { EpicCp0Sitting } from './EpicCp0Sitting';
 import './orchestrator-session.css';
 import { topbarTier } from './topbar';
 
@@ -61,6 +63,14 @@ export default function OrchestratorSessionView(props: ConversationViewProps) {
   const override = card && anchor.kind === 'row' ? { blockId: anchor.blockId, node: card } : null;
   const pinned = card && anchor.kind === 'pinned' ? <div className="orch-session__pinned">{card}</div> : null;
 
+  // jira-epic-cohorte §73b: once an epic's order is approved, its CP0 sitting takes the plan card's place.
+  const sitting = useCp0SittingStore((s) => s.sittings[sessionId] !== undefined);
+  const sittingCard = sitting && !review.pending ? (
+    <div className="orch-session__pinned">
+      <EpicCp0Sitting orchestratorId={sessionId} />
+    </div>
+  ) : null;
+
   const fleet = <FleetPane orchestratorId={sessionId} compact={compact} />;
 
   return (
@@ -74,6 +84,7 @@ export default function OrchestratorSessionView(props: ConversationViewProps) {
             aboveComposer={
               <>
                 {pinned}
+                {sittingCard}
                 <ConductingThread orchestratorId={sessionId} showSpawn={!review.pending} />
               </>
             }

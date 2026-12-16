@@ -1,0 +1,56 @@
+{
+  "detached": {
+    "pid": 4242,
+    "log": "/tmp/cohorte-sandbox/cfg42/cohorte-ui/drives/5e6adec1bb/adopt-42.log"
+  },
+  "feature": {
+    "v": 1,
+    "id": "adopt-42",
+    "projectId": "5e6adec1bb",
+    "ticketId": "adopt-42",
+    "title": "Adopted feature 42",
+    "worktree": "/tmp/cohorte-sandbox/app42-adopt-42",
+    "branch": "feature/adopt-42",
+    "phase": "closing",
+    "checkpoint": null,
+    "leadRunId": null,
+    "currentRunId": "7974675f",
+    "stages": [
+      {
+        "stage": "learn",
+        "runId": "7974675f",
+        "model": "sonnet",
+        "status": "running",
+        "costUsd": null,
+        "startedAt": "2026-12-13T19:17:05.579Z",
+        "endedAt": null,
+        "note": "merged"
+      }
+    ],
+    "rounds": 0,
+    "decisions": [],
+    "corrections": [],
+    "pr": {
+      "number": 1,
+      "url": "https://github.com/acme/cohorte-probe/pull/1",
+      "state": "MERGED",
+      "checks": null
+    },
+    "plan": null,
+    "error": null,
+    "warning": null,
+    "createdAt": "2026-12-13T19:16:05.350Z",
+    "updatedAt": "2026-12-13T19:17:05.600Z",
+    "costUsd": 0,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {},
+    "driver": {
+      "pid": 4242,
+      "start": 1797189424,
+      "by": "cli",
+      "at": "2026-12-13T19:17:05.600Z"
+    }
+  },
+  "next": "cohorte autopilot adopt-42 --follow"
+}

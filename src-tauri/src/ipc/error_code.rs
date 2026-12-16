@@ -55,6 +55,11 @@ pub enum ErrorCode {
     OrchStepNotQueued,
     /// orchestrator FR-16: detail `{ limit: 'parallel' | 'budget' }`
     OrchLimitReached,
+    /// jira-epic-cohorte FR-43: *Start now* on a ticket step that cannot start
+    /// (detail: `{ hold }`).
+    OrchStepHeld,
+    /// jira-epic-cohorte FR-43a: *Retry* on a step with nothing to retry.
+    OrchStepNotFailed,
     /// usage bar: the CLI ran but returned no parseable meters
     UsageUnavailable,
     /// session-questions: answer arrived for a question that is not pending
@@ -314,6 +319,10 @@ pub enum ErrorCode {
     JiraProjectNotMapped,
     /// jira-tickets
     JiraTicketNotFound,
+    /// jira-epic-cohorte FR-24
+    JiraEpicConducted,
+    /// jira-epic-cohorte FR-30
+    JiraEpicCliUnsupported,
     /// jira-tickets
     JiraWriteFailed,
     /// jira-tickets
@@ -357,6 +366,8 @@ impl ErrorCode {
         ErrorCode::OrchRequestNotPending,
         ErrorCode::OrchStepNotQueued,
         ErrorCode::OrchLimitReached,
+        ErrorCode::OrchStepHeld,
+        ErrorCode::OrchStepNotFailed,
         ErrorCode::UsageUnavailable,
         ErrorCode::QuestionNotPending,
         ErrorCode::PermissionNotPending,
@@ -485,6 +496,8 @@ impl ErrorCode {
         ErrorCode::JiraNoMapping,
         ErrorCode::JiraProjectNotMapped,
         ErrorCode::JiraTicketNotFound,
+        ErrorCode::JiraEpicConducted,
+        ErrorCode::JiraEpicCliUnsupported,
         ErrorCode::JiraWriteFailed,
         ErrorCode::JiraOutputInvalid,
         ErrorCode::JiraConnectionNotFound,
@@ -521,6 +534,8 @@ impl ErrorCode {
             ErrorCode::OrchRequestNotPending => "ORCH_REQUEST_NOT_PENDING",
             ErrorCode::OrchStepNotQueued => "ORCH_STEP_NOT_QUEUED",
             ErrorCode::OrchLimitReached => "ORCH_LIMIT_REACHED",
+            ErrorCode::OrchStepHeld => "ORCH_STEP_HELD",
+            ErrorCode::OrchStepNotFailed => "ORCH_STEP_NOT_FAILED",
             ErrorCode::UsageUnavailable => "USAGE_UNAVAILABLE",
             ErrorCode::QuestionNotPending => "QUESTION_NOT_PENDING",
             ErrorCode::PermissionNotPending => "PERMISSION_NOT_PENDING",
@@ -649,6 +664,8 @@ impl ErrorCode {
             ErrorCode::JiraNoMapping => "JIRA_NO_MAPPING",
             ErrorCode::JiraProjectNotMapped => "JIRA_PROJECT_NOT_MAPPED",
             ErrorCode::JiraTicketNotFound => "JIRA_TICKET_NOT_FOUND",
+            ErrorCode::JiraEpicConducted => "JIRA_EPIC_CONDUCTED",
+            ErrorCode::JiraEpicCliUnsupported => "JIRA_EPIC_CLI_UNSUPPORTED",
             ErrorCode::JiraWriteFailed => "JIRA_WRITE_FAILED",
             ErrorCode::JiraOutputInvalid => "JIRA_OUTPUT_INVALID",
             ErrorCode::JiraConnectionNotFound => "JIRA_CONNECTION_NOT_FOUND",

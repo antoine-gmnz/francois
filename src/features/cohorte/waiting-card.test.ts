@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { featureState } from './cohorte.testutil';
-import { actErrorMessage, answeredAtTerminal, askLine, buttonKind, canRun, cardActions, cardHeading, cardKind, cardReason, confirmHintBefore, decisionFor, drivenByLine, noteRule, orderActions, permissionCommand, phaseNote, questionText, splitReason, takesNote, terminalCommand, waitingAge } from './waiting-card';
+import { actErrorLine, actErrorMessage, answeredAtTerminal, askLine, buttonKind, canRun, cardActions, cardHeading, cardKind, cardReason, confirmHintBefore, decisionFor, drivenByLine, noteRule, orderActions, permissionCommand, phaseNote, questionText, splitReason, takesNote, terminalCommand, waitingAge } from './waiting-card';
 
 const cp = (kind: 'cp0' | 'cp1' | 'cp2' | 'cp3' | 'cp4', code: 'checkpoint' | 'person' = 'checkpoint') =>
   featureState({ code, word: 'checkpoint' }, { phase: 'checkpoint', checkpoint: { kind, reason: 'why', openedAt: 'x' } });
@@ -138,6 +138,13 @@ describe('actErrorMessage', () => {
     expect(actErrorMessage({ code: 'COHORTE_DRIVEN_ELSEWHERE', message: 'm', detail: { by: 'ui', pid: 3 } })).toMatch(/cohorte ui \(pid 3\)/);
     expect(actErrorMessage({ code: 'COHORTE_PERSON_ONLY', message: 'm' })).toMatch(/confirmed by you/);
     expect(actErrorMessage({ code: 'COHORTE_CLI_FAILED', message: 'raw' })).toBe('raw');
+  });
+});
+
+describe('actErrorLine (FR-40)', () => {
+  it('is no line for a busy confirmation, the message for the rest', () => {
+    expect(actErrorLine({ code: 'COHORTE_CONFIRM_BUSY', message: 'busy' })).toBeNull();
+    expect(actErrorLine({ code: 'COHORTE_CLI_FAILED', message: 'raw' })).toBe('raw');
   });
 });
 

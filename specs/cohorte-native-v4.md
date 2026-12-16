@@ -140,6 +140,10 @@ action, `Esc` = blur (gate-keys reuse); `n` in the Tickets list = New ticket.
   action comes from; for polling and Settings, the account of the most recently focused session in
   that project, else the project's default account; `configDir: null` → variable unset. The account
   used is reported in every document event (`accountId`).
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-4.)* A verb the **core** sends on its own,
+  for an epic, has no session: it uses the project's default account, the one the poller already
+  reads with. It must be the same one, because cohorte keeps its tickets per config dir: filed with
+  one account, a ticket is invisible to another.
 - **FR-10 [core]** Exit codes map to `CohorteWaiting.code`: 0 `none`, 2 `checkpoint` or `lead`,
   3 `question`, 4 `elsewhere`, 5 `person`, 1 `error`. Exit 1 with a parseable document → the
   document wins (`failed` features exit 1); without → `COHORTE_CLI_FAILED`.
@@ -153,6 +157,10 @@ action, `Esc` = blur (gate-keys reuse); `n` in the Tickets list = New ticket.
   **not** relayed: cohorte 4.2.0's `bin/flow.js` relays only `cp1 approve|reply` and `cp2
   continue|correct` from a pipe and refuses anything else with exit 5, so a reframe is a person-only
   decision (`cp2-reframe`, FR-14).
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-4.)* The core may send `ticket create`,
+  `take`, `autopilot --detach` and `autopilot --pause` itself for an epic the user approved, one at a
+  time per root, through the same function and the same allow-list. It never sends `lead`, a
+  `checkpoint` answer or a person-only decision.
 - **FR-12 [core]** `--note` text is the user's own words, passed as one argv element, ≤ 8 KiB,
   control characters stripped except `\n`. Every relayed checkpoint answer (CP1 approve/correct, CP2 continue/correct)
   requires a non-blank note; Francois never supplies a default text (decision 2026-12-07).
@@ -441,6 +449,11 @@ export type CohorteEvent =
   | { type: 'confirm.exited'; confirmId: string; exitCode: number };
 // listen('francois://cohorte/event', (e: { payload: CohorteEvent }) => …)
 ```
+
+*(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-3.)* Seen on the real 4.2.0 and 4.3.0: `feature.pr` is an
+**object** `{ number, url, state, checks }`, not a string, so `CohorteFeature.pr` has always been `null`.
+`CohorteFeature` gains `pullRequest?: CohortePullRequest | null`, and `pr` becomes its `url`. Fixture:
+`status-pr-open.json`.
 
 New `ErrorCode` members: `COHORTE_NOT_DETECTED`, `COHORTE_CLI_MISSING`, `COHORTE_CLI_INCOMPATIBLE`
 (`{version, supportedRange}`), `COHORTE_CLI_FAILED` (`{exitCode, stderr}`), `COHORTE_CLI_TIMEOUT`,

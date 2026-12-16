@@ -1,0 +1,38 @@
+{
+  "schema": "cohorte.detached/1",
+  "detached": null,
+  "exitCode": 0,
+  "log": "/tmp/cohorte-sandbox/cfg43/cohorte-ui/drives/3129258693/adopt-43.log",
+  "feature": {
+    "v": 1,
+    "id": "adopt-43",
+    "projectId": "3129258693",
+    "ticketId": "adopt-43",
+    "title": "Adopted feature 43",
+    "worktree": "/tmp/cohorte-sandbox/app43-adopt-43",
+    "branch": "feature/adopt-43",
+    "phase": "pr",
+    "checkpoint": null,
+    "leadRunId": null,
+    "currentRunId": null,
+    "stages": [],
+    "rounds": 0,
+    "decisions": [],
+    "corrections": [],
+    "pr": {
+      "number": 2,
+      "url": "https://github.com/acme/cohorte-probe/pull/2",
+      "state": "OPEN",
+      "checks": null
+    },
+    "plan": null,
+    "error": null,
+    "warning": null,
+    "createdAt": "2026-12-13T19:16:16.477Z",
+    "updatedAt": "2026-12-13T19:16:21.137Z",
+    "costUsd": 0,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {}
+  }
+}

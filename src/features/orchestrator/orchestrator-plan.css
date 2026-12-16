@@ -376,3 +376,73 @@
 .plan-field__input--mono {
   font: var(--type-mono-small);
 }
+
+/* jira-epic-cohorte §73 — an epic's order: the agent's reason after the ticket's summary, the
+   `after` picks of Edit order, and the list *+ Add a ticket from <EPIC>* opens. */
+.plan-step__why {
+  color: var(--text-muted);
+}
+.plan-step__after-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+.plan-step__after-pick {
+  min-width: 26px;
+  height: 24px;
+  padding: 0 var(--space-6);
+  background: var(--bg-input);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-4);
+  color: var(--text-secondary);
+  font: var(--type-mono-small);
+  cursor: pointer;
+}
+.plan-step__after-pick:hover:not(:disabled) {
+  background: var(--bg-card);
+  color: var(--text-primary);
+}
+.plan-step__after-pick--on {
+  background: var(--bg-selected);
+  border-color: var(--line-strong);
+  color: var(--text-primary);
+}
+.plan-step__after-pick:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.plan-pane__tickets {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0 0 0 46px;
+  list-style: none;
+}
+.plan-pane__ticket {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-10);
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-6) var(--space-10);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-4);
+  color: var(--text-secondary);
+  font: 400 12px/16px var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.plan-pane__ticket:hover:not(:disabled),
+.plan-pane__ticket:focus-visible {
+  background: var(--bg-card);
+  color: var(--text-primary);
+}
+.plan-pane__ticket-key {
+  flex-shrink: 0;
+  font: var(--type-mono-small);
+  color: var(--text-primary);
+}
+.plan-pane__ticket-summary {
+  min-width: 0;
+}

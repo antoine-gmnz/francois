@@ -130,6 +130,16 @@
   font: var(--type-small);
   color: var(--state-danger-text);
 }
+/* jira-epic-cohorte FR-40 (brief 74c): another ticket's confirmation holds the root. Not a failure. */
+.cohorte-card__lock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font: var(--type-small);
+  color: var(--text-muted);
+}
 
 /* ---------- FRAN-76 (CL-1): heading, title + context, the answer zone ---------- */
 

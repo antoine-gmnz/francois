@@ -27,6 +27,7 @@ import type { AgentBlock, AgentEvent } from '../../contract/agent-tab';
 import type { ConversationBlock } from '../../contract/conversation-view';
 import type { ShellEvent, ShellInfo, ShellOwner } from '../../contract/shell-terminal';
 import { COLLAPSED_STATES_KEY, DEFAULT_COLLAPSED_STATES } from '../features/sessions/state-groups';
+import { epicFeatures } from './orchestrator-epic-fixture';
 import {
   ACCOUNTS,
   AGENTS,
@@ -268,8 +269,11 @@ function route(cmd: string, a: Args): unknown {
     case 'cohorte_refresh':
     case 'cohorte_confirm_cancel':
       return ok(null);
-    case 'cohorte_tickets':
-      return ok(demoCohorteData());
+    case 'cohorte_tickets': {
+      // jira-epic-cohorte: the epic's tickets live in the same cohorte root.
+      const data = demoCohorteData();
+      return ok({ ...data, features: { ...data.features, ...epicFeatures() } });
+    }
     case 'cohorte_health':
       return ok(demoCohorteHealth());
     case 'cohorte_metrics':

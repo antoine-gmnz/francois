@@ -16,10 +16,14 @@ import type { SessionId, SessionMeta } from '../../contract/common';
 import { statusNeedsAttention } from '../../contract/fleet-board';
 import type { FleetState } from '../../contract/orchestrator';
 import { tokenMeter } from './fleet-cards';
+import { cp0ReadyCount } from './fleet-ticket';
 
 export type OrchestratorPhase =
   | { kind: 'pending'; planSize: number }
-  | { kind: 'conducting'; sessions: number; needsYou: number }
+  /** jira-epic-cohorte FR-45: tickets that would start but for their CP0 — the orchestrator needs you. */
+  | { kind: 'yes'; tickets: number }
+  /** `tickets`: an epic's fleet, whose steps are tickets (jira-epic-cohorte, brief 74). */
+  | { kind: 'conducting'; sessions: number; needsYou: number; tickets?: true }
   | { kind: 'quiet' };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -36,8 +40,11 @@ export function needsYouCount(orchestratorId: SessionId, sessions: readonly Sess
 export function orchestratorPhase(fleet: FleetState | undefined, sessions: readonly SessionMeta[]): OrchestratorPhase {
   if (!fleet) return { kind: 'quiet' };
   if (fleet.pending) return { kind: 'pending', planSize: fleet.pending.steps.length };
+  const yes = cp0ReadyCount(fleet);
+  if (yes > 0) return { kind: 'yes', tickets: yes };
   if (fleet.steps.some((s) => s.state === 'active')) {
-    return { kind: 'conducting', sessions: fleet.meters.sessions, needsYou: needsYouCount(fleet.orchestratorId, sessions) };
+    const phase: OrchestratorPhase = { kind: 'conducting', sessions: fleet.meters.sessions, needsYou: needsYouCount(fleet.orchestratorId, sessions) };
+    return fleet.meters.costUsd !== undefined ? { ...phase, tickets: true } : phase;
   }
   return { kind: 'quiet' };
 }
@@ -47,9 +54,11 @@ export function orchestratorRosterLine(phase: OrchestratorPhase): { text: string
   switch (phase.kind) {
     case 'pending':
       return { text: `Wants to spawn ${plural(phase.planSize, 'session')}`, needsYou: null };
+    case 'yes':
+      return { text: yesLine(phase.tickets), needsYou: null };
     case 'conducting':
       return {
-        text: `Conducting ${plural(phase.sessions, 'session')}`,
+        text: `Conducting ${plural(phase.sessions, phase.tickets ? 'ticket' : 'session')}`,
         needsYou: phase.needsYou > 0 ? `· ${phase.needsYou} needs you` : null,
       };
     default:
@@ -62,21 +71,32 @@ export function orchestratorPillText(phase: OrchestratorPhase): string | null {
   switch (phase.kind) {
     case 'pending':
       return `Waiting on you · plan of ${phase.planSize}`;
+    case 'yes':
+      return `Waiting on you · ${yesLine(phase.tickets)}`;
     case 'conducting':
-      return `Conducting · ${plural(phase.sessions, 'session')}`;
+      return `Conducting · ${plural(phase.sessions, phase.tickets ? 'ticket' : 'session')}`;
     default:
       return null;
   }
 }
 
-/** Orchestrator sessions whose fleet holds a pending plan — they join NEEDS YOU (FR-21). */
+/** *2 tickets wait for your yes* (jira-epic-cohorte FR-45). */
+export function yesLine(tickets: number): string {
+  return `${plural(tickets, 'ticket')} ${tickets === 1 ? 'waits' : 'wait'} for your yes`;
+}
+
+/**
+ * Orchestrator sessions whose fleet holds a pending plan — they join NEEDS YOU (FR-21) — and, for an
+ * epic, those with a ticket that would start but for its CP0 (jira-epic-cohorte FR-45). This is the
+ * one trigger source: the roster, the badge, the rail and the focus walk all read it.
+ */
 export function pendingOrchestratorIds(
   sessions: readonly SessionMeta[],
   fleets: Readonly<Record<SessionId, FleetState | undefined>>,
 ): Set<SessionId> {
   const out = new Set<SessionId>();
   for (const s of sessions) {
-    if (s.orchestrator && fleets[s.id]?.pending) out.add(s.id);
+    if (s.orchestrator && (fleets[s.id]?.pending || cp0ReadyCount(fleets[s.id]) > 0)) out.add(s.id);
   }
   return out;
 }
@@ -86,6 +106,8 @@ export function pendingOrchestratorIds(
  * until you raise it. A fleet whose steps are all settled holds nothing: it has no more to ask.
  */
 export function budgetHolds(fleet: FleetState | undefined): boolean {
+  // jira-epic-cohorte FR-13: the token budget does not hold an epic's queue; its cost limit does.
+  if (fleet?.meters.costUsd !== undefined) return false;
   return fleet !== undefined && tokenMeter(fleet.meters).reached && fleet.steps.some((s) => s.state === 'active' || s.state === 'queued');
 }
 

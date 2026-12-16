@@ -56,6 +56,21 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
 });
 
+describe('jira-epic-cohorte channel binding', () => {
+  it('maps the four epic channels onto their commands, with the flat wire the core takes', async () => {
+    const api = await import('./api');
+    await api.jiraEpics({ connectionId: 'a', refresh: true });
+    await api.jiraEpic({ key: 'ORB-400', site: SITE });
+    await api.jiraEpicStart({ key: 'ORB-400', site: SITE, tickets: ['ORB-1'], name: 'orb-400', maxParallel: 2 });
+    await api.jiraEpicRefresh({ orchestratorId: 'o1' });
+    expect(calls.map((c) => c.cmd)).toEqual(['jira_epics', 'jira_epic', 'jira_epic_start', 'jira_epic_refresh']);
+    expect(calls[0].args).toEqual({ connectionId: 'a', refresh: true });
+    expect(calls[1].args).toEqual({ key: 'ORB-400', site: SITE });
+    expect(calls[2].args).toEqual({ key: 'ORB-400', site: SITE, tickets: ['ORB-1'], name: 'orb-400', maxParallel: 2 });
+    expect(calls[3].args).toEqual({ orchestratorId: 'o1' });
+  });
+});
+
 describe('jira channel binding', () => {
   it('maps each logical channel onto its snake_case command', async () => {
     const api = await import('./api');

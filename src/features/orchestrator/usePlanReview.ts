@@ -14,8 +14,13 @@
 
 import { useCallback, useState } from 'react';
 import type { AppError, SessionId } from '../../../contract/common';
-import type { FleetMeters, OrchestratorConfig, PlanStep, SpawnPlan } from '../../../contract/orchestrator';
-import { orchestratorDecide, orchestratorEditPlan } from '../../lib/api';
+import type { EpicSnapshotChild } from '../../../contract/jira-epic-cohorte';
+import type { FleetMeters, FleetStep, OrchestratorConfig, PlanStep, SpawnPlan } from '../../../contract/orchestrator';
+import type { JiraCohorteSettings } from '../../../contract/jira-cohorte-bridge';
+import { jiraCohorteSettings, orchestratorDecide, orchestratorEditPlan } from '../../lib/api';
+import { sitsAfterApproval } from '../../lib/cp0-sitting';
+import { useCp0SittingStore } from '../../lib/cp0SittingStore';
+import { useJiraStore } from '../../lib/jiraStore';
 import { useMounted } from '../../lib/hooks/useMounted';
 import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { useStore } from '../../lib/store';
@@ -34,6 +39,7 @@ import {
   type PlanError,
   type StepPatch,
 } from './plan-draft';
+import { addTicketStep, setAfter } from './ticket-plan';
 
 
 export interface PlanReview {
@@ -41,6 +47,8 @@ export interface PlanReview {
   pending: SpawnPlan | null;
   config: OrchestratorConfig | undefined;
   meters: FleetMeters | undefined;
+  /** The fleet's accepted steps: an epic's *Add a ticket* leaves out the tickets they hold. */
+  fleetSteps: readonly FleetStep[];
   /** What the pane shows: the draft while editing, else the pending plan's steps. */
   steps: readonly (PlanStep & { key?: string })[];
   editing: boolean;
@@ -69,13 +77,20 @@ export interface PlanReview {
   drop: (index: number) => void;
   add: () => void;
   edit: (index: number, patch: StepPatch) => void;
+  /** jira-epic-cohorte FR-37: a step's `after`, earlier steps only. */
+  setAfter: (index: number, after: readonly number[]) => void;
+  /** jira-epic-cohorte FR-37: a takeable ticket of the epic joins the order, last. */
+  addTicket: (child: EpicSnapshotChild) => void;
 }
+
+const NO_STEPS: readonly FleetStep[] = [];
 
 const NO_ERRORS: Readonly<Record<number, PlanError>> = {};
 
 export function usePlanReview(orchestratorId: SessionId): PlanReview {
   const pending = useOrchestratorStore((s) => s.fleets[orchestratorId]?.pending ?? null);
   const meters = useOrchestratorStore((s) => s.fleets[orchestratorId]?.meters);
+  const fleetSteps = useOrchestratorStore((s) => s.fleets[orchestratorId]?.steps ?? NO_STEPS);
   const config = useOrchestratorStore((s) => s.configs[orchestratorId]);
   const projects = useStore((s) => s.projects);
   const mounted = useMounted();
@@ -130,8 +145,25 @@ export function usePlanReview(orchestratorId: SessionId): PlanReview {
     // On success the store drops the request (markDecided), which unmounts the card.
     void orchestratorDecide(input).then(
       (r) => {
-        if (r.ok) decided();
-        else fail(r.error);
+        if (!r.ok) return fail(r.error);
+        decided();
+        // jira-epic-cohorte FR-38/FR-39: an epic's order approved here starts its CP0 sitting — read
+        // the bridge's settings first when this window has not yet, never assume them.
+        if (decision === 'approve' && pending.steps.some((s) => s.ticket)) {
+          const sit = (settings: JiraCohorteSettings | null) => {
+            if (sitsAfterApproval(pending.steps, settings)) useCp0SittingStore.getState().begin(orchestratorId, input.requestId);
+          };
+          const known = useJiraStore.getState().cohorte;
+          if (known) sit(known);
+          else
+            void jiraCohorteSettings().then(
+              (res) => {
+                if (res.ok) useJiraStore.getState().setCohorte(res.data);
+                sit(res.ok ? res.data : null);
+              },
+              () => {},
+            );
+        }
       },
       () => fail(null),
     );
@@ -180,6 +212,7 @@ export function usePlanReview(orchestratorId: SessionId): PlanReview {
     pending,
     config,
     meters,
+    fleetSteps,
     steps: liveDraft?.steps ?? pending?.steps ?? [],
     editing: liveDraft !== null,
     dirty,
@@ -211,6 +244,8 @@ export function usePlanReview(orchestratorId: SessionId): PlanReview {
     edit: (index, patch) => {
       if (!saving) setDraft((d) => (d ? editStep(d, index, patch) : d));
     },
+    setAfter: (index, after) => structural((d) => setAfter(d, index, after)),
+    addTicket: (child) => structural((d) => addTicketStep(d, child, projects)),
   };
 }
 

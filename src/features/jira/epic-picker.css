@@ -1,0 +1,197 @@
+/* jira-epic-cohorte §72 — New task › From a ticket › Epics. The list reuses the Ticket rows and the
+   sections of ticket-picker.css; this is the detail: the tickets it takes, How to work it, the
+   conductor's settings, and the conducted epic of 72c. Colour is state only: cyan for the live
+   orchestrator, green for merged, violet for what waits on you, red for a failure. */
+
+.ticket-task__tabs {
+  align-self: flex-start;
+  margin: 0 0 var(--space-6);
+}
+
+.epic-detail__section-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+}
+.epic-detail__section-head > .ticket-task__eyebrow {
+  flex: 1;
+}
+.epic-detail__gap {
+  flex: 1;
+}
+.epic-detail__mono {
+  color: var(--text-muted);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+}
+
+.epic-detail__children {
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-6);
+}
+.epic-child {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-height: 28px;
+  padding: 0 var(--space-12);
+  color: var(--text-primary);
+  font: 400 12px/16px var(--font-ui);
+}
+.epic-child + .epic-child {
+  border-top: 1px solid var(--line-subtle);
+}
+.epic-child--out {
+  color: var(--text-faint);
+}
+.epic-child__pick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-10);
+  min-width: 0;
+  cursor: pointer;
+}
+.epic-child--out .epic-child__pick {
+  cursor: default;
+}
+.epic-child__key {
+  flex-shrink: 0;
+  width: 84px;
+  font: var(--type-mono-small);
+}
+.epic-child__summary {
+  flex: 1;
+  min-width: 0;
+}
+.epic-child__why {
+  color: var(--text-muted);
+}
+.epic-child--out .epic-child__why {
+  color: var(--text-faint);
+}
+.epic-child__state {
+  flex-shrink: 0;
+  font: var(--type-mono-small);
+  color: var(--text-muted);
+}
+.epic-child__state--merged {
+  color: var(--state-success-text);
+}
+.epic-child__state--running {
+  color: var(--state-running);
+}
+.epic-child__state--waiting {
+  color: var(--state-attention-text);
+}
+.epic-child__state--failed {
+  color: var(--state-danger-text);
+}
+
+.epic-detail__conducted {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  padding: var(--space-12) var(--space-14);
+  background: var(--bg-card);
+  border-radius: var(--radius-6);
+  color: var(--text-primary);
+  font: 500 13px/18px var(--font-ui);
+}
+
+.epic-detail__ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-10);
+}
+.epic-way {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-12) var(--space-14);
+  background: var(--bg-input);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-6);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+}
+button.epic-way {
+  cursor: pointer;
+}
+button.epic-way:hover {
+  background: var(--bg-card);
+}
+.epic-way--on {
+  background: var(--bg-card);
+  border-color: var(--line-strong);
+}
+.epic-way--off {
+  opacity: 0.45;
+}
+.epic-way__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font: 500 13px/18px var(--font-ui);
+}
+.epic-way__text {
+  color: var(--text-muted);
+  font: 400 12px/17px var(--font-ui);
+}
+
+.epic-detail__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+.epic-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: 2px var(--space-8);
+  background: var(--bg-input);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-4);
+  font: 400 11px/14px var(--font-ui);
+}
+.epic-chip__label {
+  color: var(--text-muted);
+}
+.epic-chip__unit {
+  color: var(--text-secondary);
+}
+.epic-chip__input {
+  width: 36px;
+  padding: 2px 0;
+  background: none;
+  border: 0;
+  color: var(--text-primary);
+  font: 500 11px/14px var(--font-ui);
+}
+.epic-chip__input--wide {
+  width: 56px;
+}
+.epic-chip__input:focus-visible {
+  outline: 1px solid var(--state-attention);
+  outline-offset: 2px;
+}
+.epic-chip__input::placeholder {
+  color: var(--text-secondary);
+}
+
+.ticket-task__epic-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin: 0 0 var(--space-6);
+  color: var(--text-secondary);
+  font: 400 12px/16px var(--font-ui);
+}

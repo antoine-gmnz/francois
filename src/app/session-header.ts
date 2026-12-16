@@ -67,7 +67,7 @@ export function orchestratorPill(
   const phase = orchestratorPhase(fleet, sessions);
   const text = orchestratorPillText(phase);
   if (text === null) return null;
-  if (phase.kind === 'pending') return { tone: 'attention', text, ticks: false };
+  if (phase.kind === 'pending' || phase.kind === 'yes') return { tone: 'attention', text, ticks: false };
   const own = session.status;
   if (own === 'awaiting_approval' || own === 'awaiting_input' || own === 'error') return null;
   return { tone: 'running', text, ticks: true };

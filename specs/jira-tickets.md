@@ -69,7 +69,8 @@ the picker opens and never stored.
   - Showing anything but the tickets one could pick up: no board, no backlog, no JQL browser,
     no second query, no saved views.
   - Jira's colours, lozenges and icons: type and status render as neutral text.
-  - An epic picked up as an orchestrator (its sub-tasks as the plan of Figma 61): later.
+  - ~~An epic picked up as an orchestrator: later.~~ Now a feature of its own, through cohorte only:
+    `jira-epic-cohorte` (FRAN-103). An epic worked as plain sessions stays out.
   - OAuth 3LO, scoped API tokens (they need the `api.atlassian.com/ex/jira/{cloudId}` gateway,
     research §Recommendation) and an OS-keychain store: later. v1 takes an **unscoped** API
     token and keeps it in a user-only file.
@@ -243,6 +244,12 @@ the filter, `⏎` selects, `⌘⏎` starts; `Esc` closes.
   <project>*. *All projects* lists every mapped project. The Settings dry run ignores the scope,
   and the roster footer's count (§10.4) is kept per scope. The result is returned and held
   in memory by the modal only; neither core nor frontend writes it to disk.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-2; 2026-12-14, FRAN-106.)* Two **fixed**
+  queries join the mappings' own, for the *Epics* tab only: the open epics, once per connection over the
+  projects mapped with it, and the tickets of one epic, read with the epic's account. ≤ 50 rows each,
+  fetched on demand, never on disk. The second has no project clause: a
+  ticket of an unmapped project is shown there, greyed, with its reason, and can never be picked up.
+  The list of this FR is unchanged, except that every search now also asks Jira for `issuelinks`.
 - **FR-17 Detail.** `jira_get { key }` returns `JiraTicketDetail` (FR-13, FR-14 applied, plus
   the issue's current status name and category). It is fetched when a ticket is selected in the
   modal and when the Ticket tab opens or refreshes; never cached on disk.
@@ -323,6 +330,9 @@ cohorte link to it remains). Nothing in it is Jira text except the
   The roster footer gains **Pick up a ticket** (opens New task on
   *From a ticket*) with, at its right, the row count of the **last list fetched in this app run**
   (memory only, absent until the picker has been opened once — §10.4).
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-8.)* A host that belongs to an epic is both
+  a session on a ticket and a child of an orchestrator: **the orchestrator's tree wins**, and it does
+  not join its ticket's group.
 - **FR-25b Header.** The session header shows the `Ticket key` chip before the session name; the
   second line keeps `branch / worktree`. Clicking the chip opens the Ticket tab. For a ticket
   session the status pill's clock reads the ticket's `activeMs` (`Done · 1 h 05 active`).
@@ -421,6 +431,10 @@ cohorte link to it remains). Nothing in it is Jira text except the
   ticket details are never written to disk by Francois; the brief lives only in the session's
   persisted transcript (durable-sessions). `jira-work.json` holds ids, keys, session ids, check
   state and criteria strings only.
+  *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-5.)* One more case: conducting an epic
+  sends the text of its **chosen** tickets to the orchestrator, in its first message only. The modal
+  says so before the start. The text lives in that session's transcript, like a brief; the persisted
+  epic snapshot holds refs and links only.
 
 ## 5. API contract
 

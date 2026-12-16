@@ -4,10 +4,11 @@
 use super::*;
 use crate::jira::connection::should_reprobe;
 use crate::jira::credentials::SavedConnection;
+use crate::jira::list_cache::ListCache;
 use crate::jira::rest::basic_auth;
 use crate::jira::testutil::{creds, mapped, saved, Sites};
 use crate::jira::DEFAULT_JQL;
-use std::sync::Condvar;
+use std::sync::{Condvar, Mutex};
 
 const A: &str = "acme.atlassian.net";
 const B: &str = "client-b.atlassian.net";

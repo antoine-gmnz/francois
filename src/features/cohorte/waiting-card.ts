@@ -381,6 +381,11 @@ export function takesNote(actions: readonly CardAction[]): boolean {
   return actions.some((a) => a.note !== 'none');
 }
 
+/** The line for an error from a confirmation start; FR-40: a busy confirmation is never a failure. */
+export function actErrorLine(error: AppError): string | null {
+  return error.code === 'COHORTE_CONFIRM_BUSY' ? null : actErrorMessage(error);
+}
+
 /** The inline error under the buttons for a failed `cohorte_act`. */
 export function actErrorMessage(error: AppError): string {
   const d = (error.detail ?? {}) as { by?: string; pid?: number };

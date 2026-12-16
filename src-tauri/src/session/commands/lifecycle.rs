@@ -874,6 +874,8 @@ pub fn session_remove(
                 // jira-tickets FR-20: the work record drops the session, and goes with its last one.
                 crate::session::ticket_report::drop_request(&session_id);
                 crate::jira::work_session_removed(&app, &ticket.identity(), &session_id);
+                // jira-epic-cohorte FR-21: removing a host never fails its ticket step.
+                crate::session::orchestrator_pump::on_host_removed(&app, &session_id);
             }
             if let Some(parent) = &session.parent_id {
                 // FR-14/FR-25: removing a child fails its step if still active.

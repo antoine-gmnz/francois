@@ -24,7 +24,8 @@ pub struct CliSessionRow {
     pub id: String,
     pub name: String,
     pub cwd: String,
-    /// The serialized `SessionMeta`, exactly what `session_list` would send.
+    /// The serialized `SessionMeta`, exactly what `session_list` would send — plus, on a ticket's
+    /// host, `cohorte` (jira-epic-cohorte FR-31), which only the CLI reads.
     pub meta: Value,
 }
 
@@ -38,6 +39,10 @@ pub struct CliSessionState {
     pub settled: bool,
     /// Agents whose status is `running`.
     pub agents_running: usize,
+    /// jira-epic-cohorte FR-31: the stage of the ticket it hosts.
+    pub cohorte: Option<Value>,
+    /// jira-epic-cohorte FR-31: an epic's orchestrator, one line per step.
+    pub epic: Option<Vec<Value>>,
 }
 
 /// A generation counter + condvar: "some session's state changed". Waiters
@@ -91,7 +96,16 @@ impl Engine {
         session_id: &str,
         accounts: &dyn crate::account::AccountKinds,
     ) -> Option<CliSessionState> {
-        self.with_session(session_id, |s| state_of(s, accounts))
+        let map = self.sessions_guard();
+        let s = map.get(session_id)?;
+        let mut state = state_of(s, accounts);
+        state.cohorte = hosted(map.values(), session_id);
+        state.epic = s
+            .fleet
+            .as_ref()
+            .filter(|f| f.config.epic.is_some())
+            .map(|f| crate::orchestrator::cli_status::epic_status(&f.steps));
+        Some(state)
     }
 
     /// Every tracked session in creation order. One pass under the sessions
@@ -99,7 +113,18 @@ impl Engine {
     pub fn cli_rows(&self, accounts: &dyn crate::account::AccountKinds) -> Vec<CliSessionRow> {
         let mut rows: Vec<(u64, CliSessionRow)> = {
             let map = self.sessions_guard();
-            map.values().map(|s| row(s, accounts)).collect()
+            map.values()
+                .map(|s| {
+                    let (at, mut r) = row(s, accounts);
+                    // FR-31: `francois sessions` shows a host's cohorte stage.
+                    if let (Some(c), Value::Object(meta)) =
+                        (hosted(map.values(), &s.id), &mut r.meta)
+                    {
+                        meta.insert("cohorte".into(), c);
+                    }
+                    (at, r)
+                })
+                .collect()
         };
         rows.sort_by(|(a, ra), (b, rb)| a.cmp(b).then_with(|| ra.id.cmp(&rb.id)));
         rows.into_iter().map(|(_, r)| r).collect()
@@ -118,6 +143,13 @@ impl Engine {
     }
 }
 
+/// jira-epic-cohorte FR-31: the ticket step some fleet hosts in `session_id`, if any.
+fn hosted<'a>(sessions: impl Iterator<Item = &'a Session>, session_id: &str) -> Option<Value> {
+    sessions
+        .filter_map(|o| o.fleet.as_ref())
+        .find_map(|f| crate::orchestrator::cli_status::host_status(&f.steps, session_id))
+}
+
 fn state_of(s: &Session, accounts: &dyn crate::account::AccountKinds) -> CliSessionState {
     let waiting_on_user = matches!(s.status.as_str(), AWAITING_APPROVAL | AWAITING_INPUT);
     CliSessionState {
@@ -125,6 +157,8 @@ fn state_of(s: &Session, accounts: &dyn crate::account::AccountKinds) -> CliSess
         waiting_on_user,
         settled: waiting_on_user || !is_busy(&s.status),
         agents_running: s.agents.values().filter(|a| a.status == "running").count(),
+        cohorte: None,
+        epic: None,
     }
 }
 
@@ -245,6 +279,53 @@ mod tests {
         assert_eq!(ids, ["b", "a"]);
         assert_eq!(rows[0].meta["id"], "b");
         assert_eq!(rows[0].meta["startedAt"], 10);
+    }
+
+    /// jira-epic-cohorte FR-31: a host says its ticket's stage, in `session status` and in
+    /// `sessions`; the epic's orchestrator lists its steps; a plain session carries neither.
+    #[test]
+    fn a_host_and_its_epic_say_where_cohorte_is() {
+        use crate::orchestrator::ticket::testutil::{epic_config, ticket_step};
+        use crate::orchestrator::FleetStepState;
+        let mut orch = test_session();
+        orch.id = "o".into();
+        orch.orchestrator = Some(crate::orchestrator::OrchestratorMarker {
+            scope: vec!["p1".into()],
+            epic: None,
+        });
+        let mut step = ticket_step(1, FleetStepState::Active, "orb-1-x");
+        step.session_id = Some("h".into());
+        orch.fleet = Some(crate::orchestrator::persist::PersistedFleet {
+            config: epic_config(),
+            paused: false,
+            steps: vec![step, ticket_step(2, FleetStepState::Queued, "orb-2-y")],
+        });
+        let mut host = test_session();
+        host.id = "h".into();
+        let mut plain = test_session();
+        plain.id = "p".into();
+        let engine = test_engine_with(orch);
+        engine.sessions_guard().insert("h".into(), host);
+        engine.sessions_guard().insert("p".into(), plain);
+        let accounts = fake_accounts();
+
+        let h = engine.cli_session_state("h", &accounts).unwrap();
+        let c = h.cohorte.unwrap();
+        assert_eq!(
+            (c["key"].as_str(), c["step"].as_str()),
+            (Some("ORB-1"), Some("active"))
+        );
+        assert!(h.epic.is_none());
+        let o = engine.cli_session_state("o", &accounts).unwrap();
+        assert_eq!(o.epic.unwrap().len(), 2, "queued steps included");
+        assert!(o.cohorte.is_none());
+        let p = engine.cli_session_state("p", &accounts).unwrap();
+        assert!(p.cohorte.is_none() && p.epic.is_none());
+
+        let rows = engine.cli_rows(&accounts);
+        let row = |id: &str| rows.iter().find(|r| r.id == id).unwrap();
+        assert_eq!(row("h").meta["cohorte"]["cohorteId"], "orb-1-x");
+        assert!(row("p").meta.get("cohorte").is_none());
     }
 
     #[test]

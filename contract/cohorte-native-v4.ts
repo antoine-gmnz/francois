@@ -43,6 +43,15 @@ export type CohortePhase =
 
 export type CohorteCheckpointKind = 'cp0' | 'cp1' | 'cp2' | 'cp3' | 'cp4';
 
+/** What cohorte last read of a feature's PR: the object it writes under `feature.pr`
+ *  (jira-epic-cohorte §5, study §11.4). */
+export interface CohortePullRequest {
+  number: number;
+  url: string;
+  state: 'OPEN' | 'CLOSED' | 'MERGED';
+  checks: string | null;
+}
+
 export interface CohorteFeature {
   id: string;                    // = ticket id
   ticketId: string;
@@ -51,7 +60,9 @@ export interface CohorteFeature {
   checkpoint: { kind: CohorteCheckpointKind; reason: string | null; openedAt: string } | null;
   worktree: string | null;
   branch: string | null;
-  pr: string | null;
+  pr: string | null;             // the PR's url (cohorte writes an object; this is its `url`)
+  /** jira-epic-cohorte §5: the whole object; absent when there is none, or one the core cannot read. */
+  pullRequest?: CohortePullRequest | null;
   rounds: number;
   costUsd: number;
   error: string | null;

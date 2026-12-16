@@ -161,6 +161,20 @@ export function editStep(draft: PlanDraft, index: number, patch: StepPatch): Pla
 type WireStep = EditPlanInput['steps'][number];
 
 function wireStep(s: PlanStep): WireStep {
+  // jira-epic-cohorte FR-28: a ticket step carries its ticket; model, mode, worktree, branch and
+  // base are cohorte's and stay inert. Only name, task and after are the user's.
+  if (s.ticket) {
+    return {
+      name: s.name,
+      task: s.task,
+      projectId: s.projectId,
+      modelId: '',
+      permissionMode: 'default',
+      worktree: true,
+      after: [...s.after],
+      ticket: { ref: s.ticket.ref, root: s.ticket.root },
+    };
+  }
   const out: WireStep = {
     name: s.name,
     task: s.task,

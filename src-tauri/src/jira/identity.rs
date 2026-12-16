@@ -6,6 +6,7 @@
 //! (the frontend's twin is `src/lib/ticket-uid.ts`, tested on the same vectors).
 
 use super::credentials::normalize_site;
+pub use crate::ticket_ref::TicketRef;
 use serde::{Deserialize, Serialize};
 
 /// FR-13: `<site>/<id>`, or the bare `<id>` when the site is unknown. A site holds no `/` and an
@@ -39,23 +40,14 @@ impl TicketIdentity {
     }
 }
 
-/// `TicketRef` (contract/ticket-ref.ts, re-exported by common.ts) — `SessionMeta.ticket` (FR-19).
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct TicketRef {
-    pub id: String,
-    pub key: String,
-    pub url: String,
-    pub summary: String,
-    #[serde(rename = "type")]
-    pub kind: String,
-    /// FR-14: absent only on a ref from before this field whose `url` cannot be read.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub site: Option<String>,
-}
-
 impl TicketRef {
     pub fn identity(&self) -> TicketIdentity {
         TicketIdentity::new(self.site.as_deref(), &self.id)
+    }
+
+    /// FR-13 as a map key, for a ref that may carry no site: the epic's `site` stands in.
+    pub fn uid_in(&self, site: &str) -> String {
+        ticket_uid(self.site.as_deref().or(Some(site)), &self.id)
     }
 
     /// FR-17: a ref saved before `site` existed takes the host of its `url`, when that is a host

@@ -20,17 +20,52 @@ pub(crate) struct PersistedFleet {
     pub steps: Vec<FleetStep>,
 }
 
+/// Every live fleet, for a domain that moves steps without knowing the engine: `jira` feeds it
+/// cohorte's documents (jira-epic-cohorte FR-15). `session` implements it and the crate root
+/// installs it, as it does the gate.
+pub(crate) trait FleetStore: Send + Sync {
+    /// Runs `f` on each fleet under the engine's lock; the fleets it says changed are saved and
+    /// shown.
+    fn update(&self, f: &dyn Fn(&mut PersistedFleet) -> bool);
+}
+
+/// Managed state.
+pub(crate) struct FleetSlot(pub(crate) std::sync::Arc<dyn FleetStore>);
+
+/// jira-epic-cohorte FR-15, FR-21: the way back from the driver (`jira::epic_drive`) to the engine —
+/// *this fleet changed* and *this step has its host*. `session` implements it and the crate root
+/// installs it, so that `jira` never names `session`.
+pub(crate) trait FleetHost: Send + Sync {
+    /// Every orchestrator that has a fleet.
+    fn orchestrators(&self) -> Vec<String>;
+    /// Runs `f` on one fleet under the engine's lock; when it says the fleet changed, it is saved and
+    /// shown. `false` when there is no such fleet. No command may run inside `f`.
+    fn with_fleet(
+        &self,
+        orchestrator_id: &str,
+        f: &mut dyn FnMut(&mut PersistedFleet) -> bool,
+    ) -> bool;
+    /// A live session that already works this ticket (FR-21: it is used as it is).
+    fn live_host(&self, ticket: &crate::ticket_ref::TicketRef) -> Option<String>;
+    /// Creates the host session (jira-cohorte-bridge FR-9b, with `parentId`): its id.
+    fn host(&self, request: &super::ticket::HostRequest) -> Result<String, AppError>;
+}
+
+/// Managed state.
+pub(crate) struct FleetHostSlot(pub(crate) std::sync::Arc<dyn FleetHost>);
+
 /// FR-24. A fleet with queued steps loads paused, and nothing auto-starts; an
 /// `active` step whose child is missing or whose turn did not survive becomes
 /// `failed`, dated `now` — when the failure was found, since nothing recorded
-/// when the turn died. Pure — `child_turn_alive` is the caller's view of the engine.
+/// when the turn died. A ticket step is left as it is (jira-epic-cohorte FR-14):
+/// cohorte went on without Francois. Pure — `child_turn_alive` is the caller's view of the engine.
 pub(crate) fn normalize_on_load(
     mut fleet: PersistedFleet,
     child_turn_alive: impl Fn(&str) -> bool,
     now: u64,
 ) -> PersistedFleet {
     for step in &mut fleet.steps {
-        if step.state != FleetStepState::Active {
+        if step.state != FleetStepState::Active || step.is_ticket() {
             continue;
         }
         if step.session_id.as_deref().is_some_and(&child_turn_alive) {
@@ -99,6 +134,11 @@ pub(crate) fn write_record(
         rec["orchestrator"] = serde_json::to_value(m).unwrap_or(Value::Null);
     }
     if let Some(f) = fleet {
+        let mut f = f.clone();
+        // jira-epic-cohorte §6: what *Stop all* got from a drive is memory only.
+        for c in f.steps.iter_mut().filter_map(|s| s.cohorte.as_mut()) {
+            c.pause = None;
+        }
         rec["fleet"] = serde_json::to_value(f).unwrap_or(Value::Null);
     }
 }
@@ -234,6 +274,7 @@ mod tests {
         assert_eq!(rec, json!({"id":"o1"}));
         let m = OrchestratorMarker {
             scope: vec!["p1".into()],
+            epic: None,
         };
         let f = fleet(vec![step(1, FleetStepState::Queued, None)]);
         write_record(&mut rec, Some(&"parent".to_string()), Some(&m), Some(&f));
@@ -249,6 +290,96 @@ mod tests {
         assert_eq!(parse_record(&rec), (None, None, None));
         let rec = json!({"parentId": "", "orchestrator": null, "fleet": null});
         assert_eq!(parse_record(&rec), (None, None, None));
+    }
+}
+
+/// jira-epic-cohorte FR-6, FR-14, §6.
+#[cfg(test)]
+mod ticket_tests {
+    use super::super::ticket::testutil::*;
+    use super::super::ticket::{StepCohorte, StepPause};
+    use super::*;
+    use serde_json::json;
+
+    fn fleet() -> PersistedFleet {
+        let mut steps = vec![
+            ticket_step(1, FleetStepState::Active, "orb-1"),
+            ticket_step(2, FleetStepState::Active, "orb-2"),
+        ];
+        steps[0].session_id = Some("host".into());
+        steps[0].cohorte = Some(StepCohorte {
+            phase: Some("autopilot".into()),
+            cost_usd: 1.5,
+            holds_slot: true,
+            ..StepCohorte::default()
+        });
+        PersistedFleet {
+            config: epic_config(),
+            paused: false,
+            steps,
+        }
+    }
+
+    #[test]
+    fn reloading_a_fleet_with_two_running_tickets_fails_nothing() {
+        let mut rec = json!({});
+        write_record(&mut rec, None, None, Some(&fleet()));
+        let loaded = parse_record(&rec).2.unwrap();
+        let f = normalize_on_load(loaded, |_| false, 9_000);
+        assert_eq!(f, fleet(), "with the last known stage, and not paused");
+    }
+
+    #[test]
+    fn a_fleet_with_a_queued_ticket_loads_paused() {
+        let mut f = fleet();
+        f.steps
+            .push(ticket_step(3, FleetStepState::Queued, "orb-3"));
+        let f = normalize_on_load(f, |_| false, 9_000);
+        assert!(f.paused);
+        assert_eq!(f.steps[0].state, FleetStepState::Active);
+    }
+
+    #[test]
+    fn a_start_in_progress_and_a_pause_are_never_written() {
+        let mut f = fleet();
+        f.steps[1].starting = true;
+        f.steps[0].cohorte.as_mut().unwrap().pause = Some(StepPause::Requested);
+        let mut rec = json!({});
+        write_record(&mut rec, None, None, Some(&f));
+        assert_eq!(parse_record(&rec).2.unwrap(), fleet());
+        // On the wire, the pause shows.
+        let wire = super::super::fleet::state_of("o", &f, None, (0, false));
+        let wire = serde_json::to_value(wire).unwrap();
+        assert_eq!(wire["steps"][0]["cohorte"]["pause"], "requested");
+    }
+
+    /// The JSON is what v0.105.0 wrote: it loads whole, and is written back as it was.
+    #[test]
+    fn a_fleet_saved_before_ticket_steps_loads_and_saves_unchanged() {
+        let rec = json!({"orchestrator": {"scope": ["p1"]}, "fleet": {
+            "config": {
+                "goal": "g", "scope": ["p1"],
+                "limits": {"maxParallel": 4, "maxSessions": 8, "tokenBudget": 3_000_000},
+                "childDefaults": {"permissionMode": "auto", "worktree": true, "allowGit": false},
+                "askBeforeSpawning": true
+            },
+            "paused": false,
+            "steps": [{
+                "key": "r1:1", "requestId": "r1", "index": 1,
+                "step": {
+                    "name": "a", "task": "t", "projectId": "p1", "projectName": "orbit",
+                    "modelId": "m", "modelLabel": "M", "permissionMode": "auto",
+                    "worktree": false, "after": []
+                },
+                "state": "done", "sessionId": "c1", "afterKeys": [], "endedAt": 5
+            }]
+        }});
+        let (_, marker, fleet) = parse_record(&rec);
+        let fleet = normalize_on_load(fleet.unwrap(), |_| false, 9_000);
+        assert!(!fleet.steps[0].is_ticket() && fleet.steps[0].cohorte.is_none());
+        let mut back = json!({});
+        write_record(&mut back, None, marker.as_ref(), Some(&fleet));
+        assert_eq!(back, rec);
     }
 }
 

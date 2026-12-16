@@ -6,6 +6,7 @@
 import type { SessionMeta } from '../../contract/common';
 import type { FleetMeters, FleetState, FleetStep } from '../../contract/orchestrator';
 import { fleetStepNumbers } from './fleet-steps';
+import { ticketCardKind, ticketFeature, type CohorteRoots } from './fleet-ticket';
 
 export type FleetCardKind = 'active' | 'needsYou' | 'done' | 'failed' | 'queued';
 export type FleetAsk = 'approval' | 'question';
@@ -35,7 +36,22 @@ export function findFleetCard(root: ParentNode | null, stepKey: string): HTMLEle
   return root?.querySelector<HTMLElement>(`#${CSS.escape(fleetCardDomId(stepKey))}`) ?? null;
 }
 
-export function fleetCardKind(step: FleetStep, child: SessionMeta | undefined): { kind: FleetCardKind; ask: FleetAsk | null } {
+/**
+ * A ticket step reads its feature (`./fleet-ticket`); `roots` and `fleet` are what it reads it from.
+ * A session step reads its child alone, as it always has.
+ */
+export function fleetCardKind(
+  step: FleetStep,
+  child: SessionMeta | undefined,
+  ticket?: { roots?: CohorteRoots; fleet?: FleetState },
+): { kind: FleetCardKind; ask: FleetAsk | null } {
+  if (step.step.ticket) {
+    const read = ticketCardKind(step, ticketFeature(step, ticket?.roots), ticket?.fleet);
+    // The host's own approval or question still waits on you, whatever cohorte says.
+    if (read.kind === 'active' && child?.status === 'awaiting_approval') return { kind: 'needsYou', ask: 'approval' };
+    if (read.kind === 'active' && child?.status === 'awaiting_input') return { kind: 'needsYou', ask: 'question' };
+    return read;
+  }
   if (step.state === 'queued') return { kind: 'queued', ask: null };
   if (step.state === 'failed' || step.state === 'dropped') return { kind: 'failed', ask: null };
   if (child?.status === 'awaiting_approval') return { kind: 'needsYou', ask: 'approval' };
@@ -43,7 +59,7 @@ export function fleetCardKind(step: FleetStep, child: SessionMeta | undefined): 
   return { kind: step.state === 'done' ? 'done' : 'active', ask: null };
 }
 
-export function fleetCards(fleet: FleetState | undefined, sessions: readonly SessionMeta[]): FleetCard[] {
+export function fleetCards(fleet: FleetState | undefined, sessions: readonly SessionMeta[], roots?: CohorteRoots): FleetCard[] {
   if (!fleet) return [];
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const numbers = fleetStepNumbers(fleet);
@@ -52,7 +68,7 @@ export function fleetCards(fleet: FleetState | undefined, sessions: readonly Ses
     const number = numbers.get(step.key);
     if (number === undefined) continue; // dropped
     const child = step.sessionId ? byId.get(step.sessionId) : undefined;
-    out.push({ key: step.key, number, step, ...fleetCardKind(step, child), child: child ?? null });
+    out.push({ key: step.key, number, step, ...fleetCardKind(step, child, { roots, fleet }), child: child ?? null });
   }
   return out;
 }

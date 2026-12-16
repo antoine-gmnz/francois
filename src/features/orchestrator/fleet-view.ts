@@ -46,8 +46,9 @@ const COUNT_WORD: Record<FleetCountKey, string> = {
 const COUNT_ORDER: readonly FleetCountKey[] = ['running', 'needsYou', 'done', 'queued', 'failed'];
 
 /** The strip's counts in Figma order; a zero says nothing and is left out. */
-export function fleetCountItems(counts: FleetCounts): { key: FleetCountKey; label: string }[] {
-  const word = (k: FleetCountKey) => (k === 'needsYou' && counts[k] > 1 ? 'need you' : COUNT_WORD[k]);
+export function fleetCountItems(counts: FleetCounts, opts: { merged?: boolean } = {}): { key: FleetCountKey; label: string }[] {
+  // jira-epic-cohorte FR-44: an epic's steps are merged, not done.
+  const word = (k: FleetCountKey) => (k === 'needsYou' && counts[k] > 1 ? 'need you' : k === 'done' && opts.merged ? 'merged' : COUNT_WORD[k]);
   return COUNT_ORDER.filter((k) => counts[k] > 0).map((key) => ({ key, label: `${counts[key]} ${word(key)}` }));
 }
 

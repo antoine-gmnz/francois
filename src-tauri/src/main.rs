@@ -149,6 +149,11 @@ fn main() {
             // orchestrator FR-6: the real spawn gate replaces DenyAllGate —
             // installed before the server can take its first request.
             session::install_orchestrator_gate(app.handle());
+            // jira-epic-cohorte FR-7: cohorte's documents move the ticket steps of the fleets.
+            francois::jira::epic_fleet::start(app.handle());
+            // jira-epic-cohorte FR-15/FR-16: the driver files, fetches, takes and hosts the ticket
+            // steps, with no window open. After the gate: it reaches the fleets through its slot.
+            francois::jira::epic_drive_app::start(app.handle());
             cli::start(app.handle());
             // usage-bar FR-11/FR-12: probe once now, then every 5 minutes.
             usage::start_timers(app.handle().clone());
@@ -187,11 +192,14 @@ fn main() {
             session::session_list,
             session::session_create,
             session::orchestrator_create,
+            session::jira_epic_start,
+            session::jira_epic_refresh,
             session::orchestrator_config,
             session::orchestrator_edit_plan,
             session::orchestrator_decide,
             session::orchestrator_fleet,
             session::orchestrator_start_now,
+            session::orchestrator_retry_step,
             session::orchestrator_drop_step,
             session::orchestrator_set_paused,
             session::orchestrator_stop_all,
@@ -369,6 +377,8 @@ fn main() {
             francois::jira::jira_rename_connection,
             francois::jira::jira_list,
             francois::jira::jira_get,
+            francois::jira::jira_epics,
+            francois::jira::jira_epic,
             francois::jira::jira_settings,
             francois::jira::jira_save_settings,
             francois::jira::jira_projects,

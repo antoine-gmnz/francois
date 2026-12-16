@@ -153,7 +153,7 @@ pub fn map_priority(jira: Option<&str>) -> Option<&'static str> {
     }
 }
 
-fn cut_bytes(s: &str, max: usize) -> String {
+pub(super) fn cut_bytes(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.to_string();
     }

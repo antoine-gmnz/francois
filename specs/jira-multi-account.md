@@ -19,8 +19,8 @@ design_files:
 
 > **Status: frozen (2026-12-13)**, from Jira FRAN-93 (MJ-0) for epic FRAN-92. Every FR names the one
 > MJ-n ticket that builds it (§11). It amends `jira-tickets` and `jira-cohorte-bridge` (§12); where
-> this spec and one of those two disagree, **this one wins**. §7.1 says how it joins
-> `jira-epic-cohorte` (FRAN-103), written in parallel.
+> this spec and one of those two disagree, **this one wins**. `jira-epic-cohorte` (FRAN-103), written in
+> parallel, is built on it (§7.1).
 >
 > Below, *JT FR-n* is `jira-tickets` FR-n, *JB FR-n* is `jira-cohorte-bridge` FR-n and *JE FR-n* is
 > `jira-epic-cohorte` FR-n.
@@ -624,34 +624,11 @@ can also answer `INTERNAL` when the registry cannot be read (FR-1).
 
 ### 7.1 With the Jira epic through cohorte (FRAN-103)
 
-`specs/jira-epic-cohorte.md` is frozen on `feat/FRAN-104-spec-jira-epic-cohorte`, not merged. Nothing here
-changes one of its FRs. The preferred order is its own: EP-3 after MJ-3, EP-2 after MJ-5. The rules:
-
-- **Refs saved before MJ-3.** If EP-3 is released first, MJ-3 also fills `site` in `marker.epic`, `config.epic` (its
-  epic and its children) and `step.ticket.ref`, with the same `TicketRef::fill_site` (FR-17), on load. The host of
-  `url` comes first, `EpicSnapshot.site` is used when the url cannot be read, and an unreadable ref is kept. If
-  MJ-3 is first, EP-3 writes `site` from day one and nothing is migrated.
-- **`TicketRef.site` and `EpicSnapshot.site` hold the same canonical string** (FR-12). EP-2 takes both from the
-  connection that read the epic.
-- **Epic queries run once per connection** that has a mapping in scope, over the keys mapped to it. `jira_epics`
-  returns **one group per connection**: `JiraEpicGroup` gains `connectionId` next to `site`. Two accounts of one
-  site thus give two groups, which never hold the same epic, since a Jira project is mapped once. FR-31's isolation
-  applies, and `error` is then used.
-- **The tickets of an epic** are read with the connection that listed the epic. `projectNotMapped` is decided by
-  FR-24 on the epic's site. A child mapped with the other account of the site is takeable; its own reads and writes
-  go through its own mapping.
-- **`JiraEpicInput.site` / `JiraEpicStartInput.site`**: required in practice once two sites have mappings. Absent
-  with several sites ⇒ `INVALID_INPUT { field: 'site' }`. The connection is then FR-24's for (site, project of the
-  epic).
-- **`conductedBy` and `JIRA_EPIC_CONDUCTED`** compare `ticketUid`, never the key.
-- **The prefix link across two sites**, which its §7.1 leaves to FRAN-92, is settled by FR-49: the cohorte root
-  says the site. An ambiguous key gets no link, so EP-4 must hold such a step `notFiled` with
-  `JIRA_COHORTE_AMBIGUOUS`, and file nothing.
-- `SpawnStep.ticket` stays a bare key: an epic is on one site. `TicketStep.accountId` there is the **Claude**
-  account and has nothing to do with `connectionId`.
-- The amendment notes of the two branches touch different lines of `jira-tickets.md` and
-  `jira-cohorte-bridge.md`. Both hold together: FRAN-104 adds two fixed epic queries, this spec changes how the
-  ticket query runs.
+*(Rewritten 2026-12-14, FRAN-106.)* This feature shipped first, in v0.104.0, so no epic was ever saved without
+a site and **MJ-3 owes no migration** for them. What this section asked for is now part of
+`specs/jira-epic-cohorte.md`, which rules: its §7.1 gives the whole, FR-1a one group per connection with
+`connectionId`, FR-1b the account that reads an epic, FR-4 and FR-17 a key two sites share in one root
+(FR-49 here). `TicketStep.accountId` there is the **Claude** account, never a `connectionId`.
 
 ## 8. Design brief
 
@@ -764,7 +741,7 @@ Some tickets also owe a part named in another ticket's section:
 
 | Ticket | Also owes |
 |---|---|
-| MJ-3 | the `site` fields of `jira-cohorte-bridge.ts` (§5.3); the epic refs of §7.1, if EP-3 is on `main` |
+| MJ-3 | the `site` fields of `jira-cohorte-bridge.ts` (§5.3) |
 | MJ-4 | in `jira_removeConnection`, the mappings and options (FR-8); on today's page, saving them again under the new connection (FR-11) |
 | MJ-5, MJ-8, MJ-9 | removing their own calls to FR-25's helper |
 | MJ-9 | in `jira_removeConnection`, the stage table (FR-8); the `cohorte` part of the old keys (FR-27) |
@@ -802,10 +779,8 @@ None blocks a ticket.
 4. **FR-17 takes for granted that a ticket's URL and its connection have the same host.** That is what Jira Cloud
    returned in the captured fixtures. If a site answers under another host, its old sessions read as *notMapped*
    (never as another site's); new ones are right, since their site comes from the connection.
-5. **`_decisions.md` holds a live line this spec changes**: *one query, ≤ 50 rows* (2026-12-10, scope). It is not
-   touched here, because FRAN-104 appends at the same place. To append once that branch is merged: `- 2026-12-13 ·
-   scope · One tracker query per mapped project, ≤ 50 rows each, still on open and never on disk — because each
-   account and project has its own idea of "my tickets" · amends 2026-12-10 scope · jira-multi-account`.
+5. *(Settled 2026-12-14, FRAN-106.)* The line *one query, ≤ 50 rows* of `_decisions.md` (2026-12-10, scope) is
+   amended there.
 6. **A Jira project key mapped to another site while cohorte has tickets of it in progress** links them to the new site's tickets
    of the same number (FR-49: the mapping gives the site). The first sight writes nothing; a later stage change would. Finish the
    cohorte tickets of a key before mapping that key elsewhere, until a link remembers its site.

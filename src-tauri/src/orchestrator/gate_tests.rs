@@ -109,6 +109,7 @@ fn edit_step(s: &super::super::PlanStep) -> EditPlanStep {
         branch: s.branch.clone(),
         base_ref: s.base_ref.clone(),
         after: s.after.clone(),
+        ticket: s.ticket.clone(),
     }
 }
 
@@ -655,4 +656,108 @@ fn the_conductor_cannot_ask_for_auto_but_the_user_can_pick_it() {
     steps[1].permission_mode = "auto".into();
     let plan = gate.edit_plan(EditPlanInput { request_id, steps }).unwrap();
     assert_eq!(plan.steps[1].permission_mode, "auto");
+}
+
+/// jira-epic-cohorte FR-27: a `ticket` refusal parks nothing and accepts nothing; an edit of an
+/// epic's pending plan keeps its ticket steps through the same check.
+#[test]
+fn a_ticket_refusal_creates_nothing_and_an_epic_plan_survives_its_edit() {
+    let mut snap = snapshot();
+    snap.config = crate::orchestrator::ticket::testutil::epic_config();
+    let (gate, host) = gate_with(snap);
+    let ticket = |name: &str, key: &str| {
+        let mut s = spawn_step(name, None);
+        s.ticket = Some(key.into());
+        s
+    };
+    let e = gate
+        .submit(
+            &caller("o1"),
+            req(vec![ticket("a", "ORB-1"), ticket("b", "OPS-1")]),
+        )
+        .unwrap_err();
+    assert_eq!(detail(e)["why"], "notInEpic");
+    assert!(gate.pending_of("o1").is_none());
+    assert!(host.accepted.lock().unwrap().is_empty());
+    assert!(host.changes.lock().unwrap().is_empty());
+
+    let request_id = match gate.submit(&caller("o1"), req(vec![ticket("a", "ORB-1")])) {
+        Ok(SpawnRequestState::AwaitingApproval { request_id }) => request_id,
+        other => panic!("{other:?}"),
+    };
+    let plan = gate.pending_of("o1").unwrap();
+    assert!(plan.argv.ends_with("--tickets ORB-1"), "{}", plan.argv);
+    let mut steps: Vec<EditPlanStep> = plan.steps.iter().map(edit_step).collect();
+    steps[0].name = "renamed".into();
+    let edited = gate
+        .edit_plan(EditPlanInput {
+            request_id: request_id.clone(),
+            steps: steps.clone(),
+        })
+        .unwrap();
+    assert_eq!(edited.steps[0].name, "renamed");
+    assert_eq!(edited.steps[0].ticket.as_ref().unwrap().ticket.key, "ORB-1");
+    // A session step slipped into the edit is refused whole; the plan stays as it was.
+    let mut session = steps[0].clone();
+    session.name = "x".into();
+    session.ticket = None;
+    steps.push(session);
+    let e = gate
+        .edit_plan(EditPlanInput { request_id, steps })
+        .unwrap_err();
+    assert_eq!(detail(e)["why"], "missing");
+    assert_eq!(gate.pending_of("o1").unwrap().steps.len(), 1);
+}
+
+// ---- jira-epic-cohorte FR-37 / FR-29 ----
+
+#[test]
+fn only_the_users_edit_adds_a_ticket_that_was_not_chosen() {
+    use crate::orchestrator::ticket::testutil::{epic_config, ticket_ref};
+    let mut snap = snapshot();
+    let mut epic = epic_config().epic.unwrap();
+    let mut unchosen = epic.children[0].clone();
+    unchosen.ticket = ticket_ref("ORB-4");
+    unchosen.chosen = false;
+    epic.children.push(unchosen);
+    snap.config.epic = Some(epic);
+    let (gate, _) = gate_with(snap);
+    let t = |name: &str, key: &str| {
+        let mut s = spawn_step(name, None);
+        s.ticket = Some(key.into());
+        s
+    };
+    // The orchestrator's own plan may not name it (FR-29)…
+    let d = detail(
+        gate.submit(&caller("o1"), req(vec![t("a", "ORB-1"), t("b", "ORB-4")]))
+            .unwrap_err(),
+    );
+    assert_eq!(
+        d,
+        json!({ "reason": "ticket", "step": 2, "why": "excluded" })
+    );
+    // …the user's Edit order may (FR-37).
+    let request_id = match gate
+        .submit(&caller("o1"), req(vec![t("a", "ORB-1")]))
+        .unwrap()
+    {
+        SpawnRequestState::AwaitingApproval { request_id } => request_id,
+        s => panic!("not parked: {s:?}"),
+    };
+    let first = gate.pending_of("o1").unwrap().steps[0].clone();
+    let mut added = edit_step(&first);
+    added.name = "b".into();
+    added.ticket.as_mut().unwrap().ticket = ticket_ref("ORB-4");
+    let plan = gate
+        .edit_plan(EditPlanInput {
+            request_id,
+            steps: vec![edit_step(&first), added],
+        })
+        .unwrap();
+    let keys: Vec<_> = plan
+        .steps
+        .iter()
+        .map(|s| s.ticket.as_ref().unwrap().ticket.key.clone())
+        .collect();
+    assert_eq!(keys, ["ORB-1", "ORB-4"]);
 }

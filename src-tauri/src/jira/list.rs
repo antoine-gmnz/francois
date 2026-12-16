@@ -21,9 +21,8 @@ use super::{
 };
 use crate::ipc::{AppError, ErrorCode};
 use serde_json::json;
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 pub const LIST_TTL: Duration = Duration::from_secs(30);
@@ -56,6 +55,39 @@ fn invalid(field: &str, message: &str) -> AppError {
     AppError::with_detail(ErrorCode::InvalidInput, message, json!({ "field": field }))
 }
 
+/// No mapping is in the scope that was asked.
+pub(super) fn no_mapping() -> AppError {
+    AppError::new(
+        ErrorCode::JiraNoMapping,
+        "Map a Jira project to a Francois project in Settings › Jira first.",
+    )
+}
+
+/// The mappings Jira can be asked about, each with its connection, in the order of the settings.
+/// An unattached one is left out: nobody can say whose it is.
+pub(super) fn attached<'a>(
+    settings: &'a JiraSettings,
+    connections: &'a [Arc<Connection>],
+) -> Vec<(&'a JiraProjectMapping, &'a Arc<Connection>)> {
+    let mut out: Vec<(&JiraProjectMapping, &Arc<Connection>)> = Vec::new();
+    let mut seen: Vec<(String, &str)> = Vec::new();
+    for m in &settings.mappings {
+        let key = m.jira_project_key.as_str();
+        let of = |c: &&Arc<Connection>| Some(c.id()) == m.connection_id;
+        let Some(conn) = connections.iter().find(of) else {
+            continue;
+        };
+        // Only in a file edited by hand: a key that would reach the JQL, or a Jira project mapped
+        // twice, of which `resolve` takes the first too.
+        let project = (conn.site(), key);
+        if is_project_key(key) && !seen.contains(&project) {
+            seen.push(project);
+            out.push((m, conn));
+        }
+    }
+    out
+}
+
 /// FR-30 / FR-34: what `input` asks, in the order of the settings.
 pub fn plan(
     settings: &JiraSettings,
@@ -78,19 +110,8 @@ pub fn plan(
     };
 
     let mut asks: Vec<Ask> = Vec::new();
-    let mut seen: Vec<(String, &str)> = Vec::new();
-    for m in &settings.mappings {
+    for (m, conn) in attached(settings, connections) {
         let key = m.jira_project_key.as_str();
-        let Some(conn) = m.connection_id.as_deref().and_then(find) else {
-            continue; // unattached: nobody can say whose it is
-        };
-        // Only in a file edited by hand: a key that would reach the JQL, or a Jira project mapped
-        // twice, of which `resolve` takes the first too.
-        let project = (conn.site(), key);
-        if !is_project_key(key) || seen.contains(&project) {
-            continue;
-        }
-        seen.push(project);
         if in_scope(m, input) {
             let query = input.jql.as_deref().unwrap_or(settings.query_of(m));
             asks.push(Ask {
@@ -116,10 +137,7 @@ pub fn plan(
         });
     }
     if asks.is_empty() {
-        return Err(AppError::new(
-            ErrorCode::JiraNoMapping,
-            "Map a Jira project to a Francois project in Settings › Jira first.",
-        ));
+        return Err(no_mapping());
     }
     Ok(asks)
 }
@@ -194,7 +212,7 @@ pub fn run(asks: &[Ask], input: &ListInput) -> Vec<JiraTicketGroup> {
 
 /// What one query found.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Listed {
+pub struct Listed {
     tickets: Vec<JiraTicketSummary>,
     total: u32,
     truncated: bool,
@@ -252,14 +270,10 @@ impl Ask {
             Some(t) => (t as usize).saturating_sub(dropped).max(tickets.len()) as u32,
             None => tickets.len() as u32,
         };
-        // Without a total or an `isLast`, a full page is the only hint that more rows exist.
-        let truncated = page.is_last == Some(false)
-            || (total as usize) > tickets.len()
-            || (page.total.is_none() && page.is_last.is_none() && fetched >= LIST_MAX as usize);
         Listed {
             tickets,
             total,
-            truncated,
+            truncated: page.truncated(),
         }
     }
 
@@ -282,77 +296,6 @@ impl Ask {
             truncated: listed.truncated,
             error,
         }
-    }
-}
-
-/// FR-33: one connection's last answers, one per mapping (Jira project key). Memory only; an error
-/// is never kept.
-#[derive(Default)]
-pub struct ListCache {
-    held: Mutex<Held>,
-}
-
-#[derive(Default)]
-struct Held {
-    /// Counts requests and clears, to tell which came first.
-    clock: u64,
-    /// What was asked before this is not kept after it.
-    cleared: u64,
-    entries: HashMap<String, Entry>,
-}
-
-struct Entry {
-    /// The request, or the [`ListCache::forget`], it comes from.
-    asked: u64,
-    answer: Option<(String, Instant, Listed)>,
-}
-
-impl ListCache {
-    fn held(&self) -> MutexGuard<'_, Held> {
-        self.held.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
-    /// Taken just before a request: its answer is kept only if nothing newer happened since.
-    fn asked(&self) -> u64 {
-        let mut h = self.held();
-        h.clock += 1;
-        h.clock
-    }
-
-    fn get(&self, key: &str, query: &str, now: Instant) -> Option<Listed> {
-        match &self.held().entries.get(key)?.answer {
-            Some((q, at, listed)) if q == query && now.duration_since(*at) < LIST_TTL => {
-                Some(listed.clone())
-            }
-            _ => None,
-        }
-    }
-
-    fn put(&self, key: &str, query: String, asked: u64, now: Instant, listed: &Listed) {
-        let mut h = self.held();
-        let newest = h.entries.get(key).map_or(0, |e| e.asked).max(h.cleared);
-        if asked > newest {
-            let answer = Some((query, now, listed.clone()));
-            h.entries.insert(key.to_string(), Entry { asked, answer });
-        }
-    }
-
-    /// Refresh, on one mapping. An answer still on its way was asked before: it is not kept.
-    fn forget(&self, key: &str) {
-        let asked = self.asked();
-        let entry = Entry {
-            asked,
-            answer: None,
-        };
-        self.held().entries.insert(key.to_string(), entry);
-    }
-
-    /// Settings saved, or the connection's token changed or went (FR-7): the next list asks Jira.
-    pub fn clear(&self) {
-        let mut h = self.held();
-        h.clock += 1;
-        h.cleared = h.clock;
-        h.entries.clear();
     }
 }
 

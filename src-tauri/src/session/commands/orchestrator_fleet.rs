@@ -43,7 +43,9 @@ pub(crate) fn set_limits_in_engine(
 }
 
 /// FR-18: pause FIRST (so a braked child settling cannot start a queued step),
-/// then brake the orchestrator's turn and every busy child's — session-brake's
+/// take back the reservations (a ticket start whose `take` was not sent
+/// included, jira-epic-cohorte FR-50), then brake the orchestrator's turn and
+/// every busy child's and host's — session-brake's
 /// own entry point. Best-effort per session: one that will not stop does not
 /// keep the others running. Returns the ids braked.
 pub(crate) fn stop_all_in_engine(engine: &Engine, id: &str) -> Result<Vec<String>, AppError> {
@@ -85,12 +87,53 @@ pub fn orchestrator_start_now(
     engine: State<'_, Engine>,
     orchestrator_id: String,
     step_key: String,
+    acknowledge_unmerged: Option<bool>,
 ) -> IpcResult<Value> {
     run(|| {
         check(&engine, &orchestrator_id)?;
-        let step = engine.reserve_start_now(&orchestrator_id, &step_key)?;
+        // jira-epic-cohorte FR-17, FR-19: a ticket held by a failed filing or fetch is tried at
+        // once. An unfiled one is still refused here (`notFiled`): the driver files it meanwhile.
+        crate::jira::epic_drive_app::retry_now(&app, &orchestrator_id, &step_key);
+        let step = engine
+            .reserve_start_now(
+                &orchestrator_id,
+                &step_key,
+                acknowledge_unmerged.unwrap_or(false),
+            )
+            .inspect_err(|e| {
+                let unfiled = e.detail.as_ref().is_some_and(|d| d["hold"] == "notFiled");
+                if e.code == crate::ipc::ErrorCode::OrchStepHeld && unfiled {
+                    crate::jira::epic_drive_app::kick(&app, &orchestrator_id);
+                }
+            })?;
         pump::start_reserved(&app, &orchestrator_id, &[step]);
         pump::kick(&app, &orchestrator_id);
+        fleet_value(&app, &engine, &orchestrator_id)
+    })
+}
+
+/// jira-epic-cohorte FR-43a: relaunches the drive of a failed ticket step. A start for the slots
+/// and the cost, not for the pause; the driver sends `autopilot` and the projection does the rest.
+#[tauri::command(async)]
+pub fn orchestrator_retry_step(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    orchestrator_id: String,
+    step_key: String,
+) -> IpcResult<Value> {
+    run(|| {
+        check(&engine, &orchestrator_id)?;
+        // A Retry already sent: the step reads `failed` until cohorte's next document (FR-43a).
+        if crate::jira::epic_retry::recently_sent(&orchestrator_id, &step_key, crate::ids::now_ms())
+        {
+            return Err(AppError::new(
+                crate::ipc::ErrorCode::OrchStepNotFailed,
+                "a Retry of this ticket was just sent",
+            ));
+        }
+        let step = engine.reserve_retry(&orchestrator_id, &step_key)?;
+        crate::jira::epic_drive_app::retry_reserved(&app, &orchestrator_id, &step.key);
+        pump::changed(&app, &orchestrator_id);
         fleet_value(&app, &engine, &orchestrator_id)
     })
 }
@@ -138,6 +181,9 @@ pub fn orchestrator_stop_all(
         // Paused is visible before the brakes land, which can take a moment.
         stop_all_in_engine(&engine, &orchestrator_id)?;
         pump::changed(&app, &orchestrator_id);
+        // jira-epic-cohorte FR-50, last: `autopilot --pause` to every drive Francois owns, on the
+        // driver's worker. Each answer reaches the card through `fleet.update`.
+        crate::jira::epic_drive_app::stop_all(&app, &orchestrator_id);
         fleet_value(&app, &engine, &orchestrator_id)
     })
 }
@@ -172,6 +218,7 @@ mod tests {
         let mut o = test_session().into_orchestrator(
             OrchestratorMarker {
                 scope: config().scope,
+                epic: None,
             },
             config(),
         );

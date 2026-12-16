@@ -281,6 +281,36 @@ describe('run against a fake app', () => {
     expect(await runVerb(['sessions'], { address: app.address })).toEqual({ code: 0, out: '', err: '' });
   });
 
+  it('shows a ticket host as cohorte · <phase> in the sessions table (jira-epic-cohorte FR-31)', async () => {
+    const sessions = [
+      { name: 'orb-412', status: 'idle', model: { label: 'Opus 5' }, cwd: '/w/orbit',
+        cohorte: { key: 'ORB-412', cohorteId: 'orb-412-x', phase: 'cp2', step: 'active' } },
+      { name: 'plain', status: 'running', model: { label: 'Sonnet 5' }, cwd: '/w/p' },
+    ];
+    const app = await fakeApp((_h, req) => ({ id: req.id, result: { sessions } }));
+    const r = await runVerb(['sessions'], { address: app.address });
+    expect(r.out).toBe(
+      'orb-412   cohorte · cp2   Opus 5     /w/orbit\nplain     running         Sonnet 5   /w/p\n',
+    );
+  });
+
+  it('adds the cohorte stage and the epic steps under session status (FR-31)', () => {
+    expect(companion.cohorteLines({})).toBe('');
+    expect(
+      companion.cohorteLines({
+        cohorte: { key: 'ORB-412', cohorteId: 'orb-412-x', phase: null, step: 'queued' },
+      }),
+    ).toBe('cohorte · ORB-412 · orb-412-x · — · step queued\n');
+    const epic = [
+      { key: 'ORB-412', name: 'oauth', step: 'active', phase: 'pr', after: [] },
+      { key: 'ORB-415', name: 'cap', step: 'queued', phase: null, after: ['ORB-412'], hold: 'cp0' },
+    ];
+    expect(companion.cohorteLines({ epic })).toBe(
+      'ORB-412   oauth   active   pr   —               —\n' +
+        'ORB-415   cap     queued   —    after ORB-412   held cp0\n',
+    );
+  });
+
   it('prints the agents table, sending cwd and the caller identity', async () => {
     const agents = [
       { name: 'test-writer', status: 'running', startedAt: 0, lastActivity: 'Editing a.ts', task: 'T1' },

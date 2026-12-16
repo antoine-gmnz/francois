@@ -8,6 +8,7 @@ import { StateIcon } from '../../ui/StateIcon';
 import type { StateKind } from '../../ui/state-kind';
 import { fleetCountItems, fleetCounts, parallelMeter, parallelSlots, type FleetCountKey } from './fleet-view';
 import { FleetLimits } from './FleetLimits';
+import { costMeter, isEpicFleet } from './ticket-card-view';
 import './fleet-strip.css';
 
 const COUNT_GLYPH: Record<FleetCountKey, StateKind> = {
@@ -19,7 +20,9 @@ const COUNT_GLYPH: Record<FleetCountKey, StateKind> = {
 };
 
 export function FleetStrip({ fleet, cards, compact }: { fleet: FleetState; cards: readonly FleetCard[]; compact: boolean }): JSX.Element {
-  const counts = fleetCountItems(fleetCounts(cards));
+  const epic = isEpicFleet(fleet);
+  const counts = fleetCountItems(fleetCounts(cards), { merged: epic });
+  const cost = costMeter(fleet.meters);
   const parallel = parallelMeter(fleet.meters);
   const slots = parallelSlots(fleet.meters);
   const tokens = tokenMeter(fleet.meters);
@@ -51,11 +54,20 @@ export function FleetStrip({ fleet, cards, compact }: { fleet: FleetState; cards
               )}
               <span className="fleet__meter-value">{parallel.text}</span>
             </span>
-            <span className="fleet__meter" title={tokens.title ?? undefined}>
-              <span className="fleet__meter-label">Tokens</span>
-              <Meter fraction={tokens.fraction} width={36} className="fleet__bar" />
-              <span className="fleet__meter-value">{tokens.text}</span>
-            </span>
+            {cost ? (
+              // jira-epic-cohorte FR-44: Cost replaces Tokens, with a bar only when a limit is set.
+              <span className="fleet__meter">
+                <span className="fleet__meter-label">Cost</span>
+                {cost.fraction !== null && <Meter fraction={cost.fraction} width={36} className="fleet__bar" />}
+                <span className="fleet__meter-value">{cost.text}</span>
+              </span>
+            ) : (
+              <span className="fleet__meter" title={tokens.title ?? undefined}>
+                <span className="fleet__meter-label">Tokens</span>
+                <Meter fraction={tokens.fraction} width={36} className="fleet__bar" />
+                <span className="fleet__meter-value">{tokens.text}</span>
+              </span>
+            )}
           </>
         )}
         <FleetLimits fleet={fleet} />
