@@ -93,7 +93,8 @@ mod tests {
         let matrix: serde_json::Value =
             serde_json::from_str(include_str!("capability-matrix.json")).unwrap();
         let cases = matrix["cases"].as_object().unwrap();
-        assert_eq!(cases.len(), 5, "claude-code, codex, francois, grok, pi");
+        // One row per runtime the core declares (MP-6: no count to keep).
+        assert_eq!(cases.len(), super::super::descriptor::ALL_RUNTIMES.len());
         for (runtime_name, scenarios) in cases {
             let runtime: AgentRuntime =
                 serde_json::from_value(serde_json::Value::String(runtime_name.clone())).unwrap();

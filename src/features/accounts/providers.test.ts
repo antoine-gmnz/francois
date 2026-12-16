@@ -375,12 +375,18 @@ describe('cliAccount routes', () => {
     }
     expect(providerSpec('anthropic').cliLogin).toBe('claude');
     expect(providerSpec('anthropic').cliAccount).toBeNull();
-    expect(PROVIDERS.filter((p) => p.cliAccount).map((p) => p.id)).toEqual(['openai', 'xai']);
+    // MP-6: every non-Claude CLI login has a route — checked over the catalog,
+    // so a provider added with its route needs no edit here.
+    for (const spec of PROVIDERS) {
+      if (spec.cliLogin && spec.cliLogin !== 'claude') expect(spec.cliAccount, spec.id).not.toBeNull();
+    }
+    expect(PROVIDERS.filter((p) => p.cliAccount).map((p) => p.id)).toEqual(expect.arrayContaining(['openai', 'xai']));
   });
 
   it('maps each route to its own account kind, once', () => {
     const kinds = PROVIDERS.flatMap((p) => (p.cliAccount ? [p.cliAccount.kind] : []));
-    expect(kinds).toEqual(['codex-cli', 'grok-cli']);
+    expect(new Set(kinds).size).toBe(kinds.length);
+    expect(kinds).toEqual(expect.arrayContaining(['codex-cli', 'grok-cli']));
     expect(cliAccountRoute(codex())).toBe(providerSpec('openai').cliAccount);
     expect(cliAccountRoute(grok())).toBe(providerSpec('xai').cliAccount);
     expect(cliAccountRoute(claude())).toBeNull();
@@ -436,8 +442,14 @@ describe('the catalog itself', () => {
 
   // The converse guard: a provider we can neither drive nor install must not
   // grow a card offering to install something that has no package behind it.
+  // MP-6: over the whole catalog rather than a list of ids — a provider with
+  // no sign-in route here ships no tool either (the shape xAI had before
+  // FR-28 is gone; bringing it back is a decision this test makes visible).
   it('claims no CLI for the providers whose tools it does not ship', () => {
-    for (const id of ['google', 'moonshot', 'qwen', 'openrouter', 'deepseek', 'custom'] as const) {
+    for (const spec of PROVIDERS) {
+      if (!spec.cliLogin) expect(spec.cliTool, spec.id).toBeNull();
+    }
+    for (const id of ['moonshot', 'qwen', 'openrouter', 'deepseek', 'custom'] as const) {
       expect(providerSpec(id).cliTool).toBeNull();
     }
   });
