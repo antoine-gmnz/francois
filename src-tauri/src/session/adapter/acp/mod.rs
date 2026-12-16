@@ -38,6 +38,8 @@ mod transport;
 pub(crate) mod xai;
 
 #[cfg(test)]
+mod fake_agent_tests;
+#[cfg(test)]
 mod lifecycle_tests;
 #[cfg(test)]
 mod tests;

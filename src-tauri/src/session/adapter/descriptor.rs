@@ -297,20 +297,22 @@ pub(crate) fn descriptor_for_kind(kind: AccountKind) -> &'static ProviderDescrip
     }
 }
 
+/// Every runtime, in contract order; the tests' `index_of` keeps it complete.
+/// Test-only: the ACP suite walks it to run every ACP profile (fake_agent_tests).
+#[cfg(test)]
+pub(crate) const ALL_RUNTIMES: [AgentRuntime; 5] = [
+    AgentRuntime::ClaudeCode,
+    AgentRuntime::Francois,
+    AgentRuntime::Codex,
+    AgentRuntime::Grok,
+    AgentRuntime::Pi,
+];
+
 #[cfg(test)]
 mod tests {
     use super::super::RUNTIME_CAPABILITIES;
     use super::*;
     use std::collections::BTreeMap;
-
-    /// Every runtime, in contract order; `index_of` keeps it complete.
-    const ALL_RUNTIMES: [AgentRuntime; 5] = [
-        AgentRuntime::ClaudeCode,
-        AgentRuntime::Francois,
-        AgentRuntime::Codex,
-        AgentRuntime::Grok,
-        AgentRuntime::Pi,
-    ];
 
     /// Fails to compile when a runtime is added without a row in ALL_RUNTIMES.
     fn index_of(runtime: AgentRuntime) -> usize {
