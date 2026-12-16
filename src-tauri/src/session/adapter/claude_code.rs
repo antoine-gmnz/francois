@@ -161,6 +161,7 @@ pub fn run_compact(
     extra_args: &[String],
     response_mode: crate::session::ResponseMode,
     session_env: &crate::session::child_env::SessionEnvVars,
+    hameau_declarations: &crate::session::child_env::SessionEnvVars,
     caller_env: &[(String, String)],
     limit: u64,
 ) -> Option<u64> {
@@ -182,6 +183,7 @@ pub fn run_compact(
             advisor,
             runtime,
             session_env,
+            hameau_declarations,
             caller_env,
             crate::session::child_env::hameau_detected(),
         ))
@@ -217,12 +219,14 @@ pub(super) fn compact_env(
     advisor: Option<&str>,
     runtime: &str,
     session_env: &crate::session::child_env::SessionEnvVars,
+    hameau_declarations: &crate::session::child_env::SessionEnvVars,
     caller_env: &[(String, String)],
     hameau_detected: bool,
 ) -> Vec<(String, String)> {
     let env = crate::session::child_env::with_session_env(
         account_env(account_config_dir, runtime, &[]),
         session_env,
+        hameau_declarations,
         hameau_detected,
         runtime,
     );

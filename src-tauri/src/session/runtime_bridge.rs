@@ -212,6 +212,7 @@ pub(crate) fn resolve_execution_with(
     ctx.execution.environment = crate::session::child_env::with_session_env(
         account_env_for_kind(home.as_deref(), kind, &ctx.runtime, &[]),
         &ctx.session_env,
+        &ctx.hameau_declarations,
         hameau_detected,
         &ctx.runtime,
     );

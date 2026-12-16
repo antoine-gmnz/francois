@@ -9,10 +9,17 @@
 //! variable the core sets itself (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
 //! `GROK_HOME`, `CLAUDE_CODE_DISABLE_ADVISOR_TOOL`, `WSLENV`, `TERM`).
 //!
-//! The one automatic entry: when a `hameau` executable resolves on the
-//! login-shell PATH, every session gets `HAMEAU_CONTROL=observed`, so Hameau
-//! lists Francois's sessions without ever offering to answer them — Francois
-//! answers. An explicit `HAMEAU_CONTROL` in the session's own env wins. With
+//! The automatic entries, only when a `hameau` executable resolves on the
+//! login-shell PATH:
+//! - every session gets `HAMEAU_CONTROL=observed`, so Hameau lists Francois's
+//!   sessions without ever offering to answer them — Francois answers;
+//! - the session's *declarations* (FRAN-117, [`hameau_declarations`]): an
+//!   orchestrator says `HAMEAU_ROLE=orchestrator` and names its team, a child
+//!   names its orchestrator's team, and every session names its mission. They
+//!   are derived from the session at each spawn, never persisted, so a rename
+//!   reaches the next turn.
+//!
+//! An explicit key in the session's own env wins over any automatic one. With
 //! no `hameau` and an empty map, nothing is added: the spawn is byte-identical
 //! to the pre-feature one.
 //!
@@ -40,6 +47,100 @@ pub const MAX_SESSION_ENV_VALUE_LENGTH: usize = 4096;
 pub const HAMEAU_BIN: &str = "hameau";
 pub const HAMEAU_CONTROL_VAR: &str = "HAMEAU_CONTROL";
 pub const HAMEAU_CONTROL_OBSERVED: &str = "observed";
+pub const HAMEAU_ROLE_VAR: &str = "HAMEAU_ROLE";
+pub const HAMEAU_ROLE_ORCHESTRATOR: &str = "orchestrator";
+pub const HAMEAU_TEAM_VAR: &str = "HAMEAU_TEAM";
+pub const HAMEAU_MISSION_VAR: &str = "HAMEAU_MISSION";
+/// Hameau's `team` limit (`docs/spec/declarations.md`), in characters.
+pub const HAMEAU_TEAM_MAX_CHARS: usize = 40;
+/// Hameau's `title` limit, in characters.
+pub const HAMEAU_MISSION_MAX_CHARS: usize = 120;
+/// Prefix of a Francois team name: `fr-<orchestrator session id>`, 39 chars
+/// for a uuid-v4 id.
+const TEAM_PREFIX: &str = "fr-";
+
+/// What a session is, as far as Hameau's declarations go — read off the
+/// session when its turn context is snapshotted (session-env FR-13).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HameauIdentity {
+    pub session_id: String,
+    pub name: String,
+    /// `SessionMeta.parentId` — the orchestrator that spawned it, even if that
+    /// orchestrator has since been removed (the id is all the team needs).
+    pub parent_id: Option<String>,
+    /// `SessionMeta.orchestrator.is_some()`.
+    pub orchestrator: bool,
+    /// `SessionMeta.ticket.key`.
+    pub ticket_key: Option<String>,
+}
+
+/// Hameau's own clean-up, applied before sending so the value is what Hameau
+/// will show: control characters (newlines included) become spaces, runs of
+/// whitespace become one space, both ends are trimmed, then the value is cut
+/// to `max_chars` characters — on a char boundary, never mid-UTF-8 — and
+/// trimmed again. Never fails; may return `""`.
+pub fn clean_declaration(raw: &str, max_chars: usize) -> String {
+    let spaced: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let collapsed = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cut: String = collapsed.chars().take(max_chars).collect();
+    cut.trim_end().to_string()
+}
+
+/// The team a session belongs to: an orchestrator's own, or its parent's.
+/// Keyed by the orchestrator's session id, never its name, so two
+/// orchestrators with the same name get two teams and a rename never splits
+/// one. `None` for a session outside any fleet.
+pub fn hameau_team(identity: &HameauIdentity) -> Option<String> {
+    let owner = if identity.orchestrator {
+        Some(identity.session_id.as_str())
+    } else {
+        identity.parent_id.as_deref()
+    }?;
+    let team = clean_declaration(&format!("{TEAM_PREFIX}{owner}"), HAMEAU_TEAM_MAX_CHARS);
+    (team.len() > TEAM_PREFIX.len()).then_some(team)
+}
+
+/// FRAN-117: the declarations a session makes to Hameau through its children's
+/// environment (Hameau `docs/spec/declarations.md`, "The environment, at
+/// launch"). Pure — whether they are applied at all is decided by
+/// [`effective_session_env`] (Hameau detected) and an explicit session key
+/// always wins there.
+///
+/// | session | variables |
+/// |---|---|
+/// | orchestrator | `HAMEAU_ROLE=orchestrator`, `HAMEAU_TEAM`, `HAMEAU_MISSION` |
+/// | child (`parentId`) | `HAMEAU_TEAM` (its orchestrator's), `HAMEAU_MISSION` |
+/// | plain | `HAMEAU_MISSION` |
+///
+/// `HAMEAU_CONTROL=observed` comes from the existing marker, for every
+/// session — never `piloted`, which would hide a child's asks from Hameau
+/// while the user is the one who answers them. `HAMEAU_MANAGER` is not used:
+/// it wants the orchestrator's Claude session id, and the team is enough.
+/// The mission is the Jira key when the session works a ticket, else the
+/// session name; a value that cleans to `""` is omitted (in Hameau an empty
+/// string would *clear* the key).
+pub fn hameau_declarations(identity: &HameauIdentity) -> SessionEnvVars {
+    let mut out = SessionEnvVars::new();
+    if identity.orchestrator {
+        out.insert(HAMEAU_ROLE_VAR.into(), HAMEAU_ROLE_ORCHESTRATOR.into());
+    }
+    if let Some(team) = hameau_team(identity) {
+        out.insert(HAMEAU_TEAM_VAR.into(), team);
+    }
+    let title = identity
+        .ticket_key
+        .as_deref()
+        .map(|k| clean_declaration(k, HAMEAU_MISSION_MAX_CHARS))
+        .filter(|k| !k.is_empty())
+        .unwrap_or_else(|| clean_declaration(&identity.name, HAMEAU_MISSION_MAX_CHARS));
+    if !title.is_empty() {
+        out.insert(HAMEAU_MISSION_VAR.into(), title);
+    }
+    out
+}
 
 /// Why one entry was refused — the `reason` of `SESSION_ENV_DENIED`'s detail
 /// (contract/session-env.ts `SessionEnvDenialReason`).
@@ -165,27 +266,37 @@ pub fn sanitize_persisted(raw: Option<&serde_json::Value>) -> SessionEnvVars {
         .collect()
 }
 
-/// The entries a session ADDS to its children: its own map, plus
-/// `HAMEAU_CONTROL=observed` when Hameau is installed and the session did not
-/// set `HAMEAU_CONTROL` itself (explicit wins). Re-checked against the
-/// allow-list here too, so no construction path can bypass it.
-pub fn effective_session_env(env: &SessionEnvVars, hameau_detected: bool) -> SessionEnvVars {
+/// The entries a session ADDS to its children: its own map, plus — only when
+/// Hameau is installed — `HAMEAU_CONTROL=observed` and the session's
+/// `declared` entries ([`hameau_declarations`]), each one only when the
+/// session did not set that key itself (explicit wins, whatever its value).
+/// Re-checked against the allow-list here too, so no construction path can
+/// bypass it.
+pub fn effective_session_env(
+    env: &SessionEnvVars,
+    declared: &SessionEnvVars,
+    hameau_detected: bool,
+) -> SessionEnvVars {
     let mut out: SessionEnvVars = env
         .iter()
         .filter(|(k, v)| check_entry(k, v).is_ok())
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
-    if hameau_detected && !out.contains_key(HAMEAU_CONTROL_VAR) {
-        out.insert(
-            HAMEAU_CONTROL_VAR.to_string(),
-            HAMEAU_CONTROL_OBSERVED.to_string(),
-        );
+    if hameau_detected {
+        let automatic = std::iter::once((HAMEAU_CONTROL_VAR, HAMEAU_CONTROL_OBSERVED))
+            .chain(declared.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+        for (k, v) in automatic {
+            if !out.contains_key(k) && check_entry(k, v).is_ok() {
+                out.insert(k.to_string(), v.to_string());
+            }
+        }
     }
     out
 }
 
 /// A child's environment with the session's entries appended to the one the
-/// core built (`base`: account home, WSLENV, …). The core's entries always
+/// core built (`base`: account home, WSLENV, …), plus the Hameau entries
+/// [`effective_session_env`] adds. The core's entries always
 /// win — a key already in `base` is never overridden, whatever the allow-list
 /// says. Under WSL each added key is forwarded through the existing `WSLENV`
 /// entry (`KEY/u`), merged rather than duplicated, exactly as `advisor_env`
@@ -193,10 +304,11 @@ pub fn effective_session_env(env: &SessionEnvVars, hameau_detected: bool) -> Ses
 pub fn with_session_env(
     mut base: Vec<(String, String)>,
     env: &SessionEnvVars,
+    declared: &SessionEnvVars,
     hameau_detected: bool,
     runtime: &str,
 ) -> Vec<(String, String)> {
-    let added: Vec<(String, String)> = effective_session_env(env, hameau_detected)
+    let added: Vec<(String, String)> = effective_session_env(env, declared, hameau_detected)
         .into_iter()
         .filter(|(k, _)| !base.iter().any(|(b, _)| b == k))
         .collect();
@@ -406,21 +518,46 @@ mod tests {
     fn without_hameau_and_without_env_the_base_is_untouched() {
         let base = vec![("CLAUDE_CONFIG_DIR".to_string(), "/a".to_string())];
         assert_eq!(
-            with_session_env(base.clone(), &SessionEnvVars::new(), false, "native"),
+            with_session_env(
+                base.clone(),
+                &SessionEnvVars::new(),
+                &SessionEnvVars::new(),
+                false,
+                "native"
+            ),
             base
         );
         assert_eq!(
-            with_session_env(base.clone(), &SessionEnvVars::new(), false, "wsl"),
+            with_session_env(
+                base.clone(),
+                &SessionEnvVars::new(),
+                &SessionEnvVars::new(),
+                false,
+                "wsl"
+            ),
             base,
             "no WSLENV entry is invented when nothing is added"
         );
-        assert!(with_session_env(Vec::new(), &SessionEnvVars::new(), false, "native").is_empty());
+        assert!(with_session_env(
+            Vec::new(),
+            &SessionEnvVars::new(),
+            &SessionEnvVars::new(),
+            false,
+            "native"
+        )
+        .is_empty());
     }
 
     #[test]
     fn hameau_detected_adds_observed_control() {
         assert_eq!(
-            with_session_env(Vec::new(), &SessionEnvVars::new(), true, "native"),
+            with_session_env(
+                Vec::new(),
+                &SessionEnvVars::new(),
+                &SessionEnvVars::new(),
+                true,
+                "native"
+            ),
             vec![("HAMEAU_CONTROL".to_string(), "observed".to_string())]
         );
     }
@@ -430,6 +567,7 @@ mod tests {
         let out = with_session_env(
             Vec::new(),
             &env(&[("HAMEAU_CONTROL", "answer")]),
+            &SessionEnvVars::new(),
             true,
             "native",
         );
@@ -445,6 +583,7 @@ mod tests {
         let out = with_session_env(
             base,
             &env(&[("HAMEAU_B", "2"), ("HAMEAU_A", "1")]),
+            &SessionEnvVars::new(),
             false,
             "native",
         );
@@ -469,7 +608,13 @@ mod tests {
         ]);
         let base = vec![("CLAUDE_CONFIG_DIR".to_string(), "/a".to_string())];
         assert_eq!(
-            with_session_env(base.clone(), &smuggled, false, "native"),
+            with_session_env(
+                base.clone(),
+                &smuggled,
+                &SessionEnvVars::new(),
+                false,
+                "native"
+            ),
             base
         );
         let base = vec![("HAMEAU_CONTROL".to_string(), "core".to_string())];
@@ -477,6 +622,7 @@ mod tests {
             with_session_env(
                 base.clone(),
                 &env(&[("HAMEAU_CONTROL", "x")]),
+                &SessionEnvVars::new(),
                 true,
                 "native"
             ),
@@ -490,7 +636,13 @@ mod tests {
             ("CLAUDE_CONFIG_DIR".to_string(), "D:\\a".to_string()),
             ("WSLENV".to_string(), "CLAUDE_CONFIG_DIR/up".to_string()),
         ];
-        let out = with_session_env(base, &env(&[("HAMEAU_X", "1")]), true, "wsl");
+        let out = with_session_env(
+            base,
+            &env(&[("HAMEAU_X", "1")]),
+            &SessionEnvVars::new(),
+            true,
+            "wsl",
+        );
         let wslenv: Vec<&(String, String)> = out.iter().filter(|(k, _)| k == "WSLENV").collect();
         assert_eq!(wslenv.len(), 1, "merged, never a second WSLENV: {out:?}");
         let entries: Vec<&str> = wslenv[0].1.split(':').collect();
@@ -498,13 +650,25 @@ mod tests {
         assert!(entries.contains(&"HAMEAU_CONTROL/u"), "{entries:?}");
         assert!(entries.contains(&"HAMEAU_X/u"), "{entries:?}");
         // Native never touches WSLENV.
-        let native = with_session_env(Vec::new(), &env(&[("HAMEAU_X", "1")]), false, "native");
+        let native = with_session_env(
+            Vec::new(),
+            &env(&[("HAMEAU_X", "1")]),
+            &SessionEnvVars::new(),
+            false,
+            "native",
+        );
         assert!(native.iter().all(|(k, _)| k != "WSLENV"));
     }
 
     #[test]
     fn under_wsl_without_a_base_wslenv_one_is_created() {
-        let out = with_session_env(Vec::new(), &SessionEnvVars::new(), true, "wsl");
+        let out = with_session_env(
+            Vec::new(),
+            &SessionEnvVars::new(),
+            &SessionEnvVars::new(),
+            true,
+            "wsl",
+        );
         let map: BTreeMap<&str, &str> = out.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
         assert_eq!(map["HAMEAU_CONTROL"], "observed");
         assert!(map["WSLENV"].split(':').any(|e| e == "HAMEAU_CONTROL/u"));
@@ -526,5 +690,148 @@ mod tests {
         // Whatever this machine has installed, the suite sees no Hameau — the
         // pre-existing exact-environment assertions depend on it.
         assert!(!hameau_detected());
+    }
+
+    // ---- FRAN-117: declarations ----
+
+    fn ident(id: &str, name: &str) -> HameauIdentity {
+        HameauIdentity {
+            session_id: id.into(),
+            name: name.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_plain_session_declares_only_its_mission() {
+        assert_eq!(
+            hameau_declarations(&ident("s1", "Fix login")),
+            env(&[("HAMEAU_MISSION", "Fix login")])
+        );
+    }
+
+    #[test]
+    fn an_orchestrator_and_its_child_share_one_team_keyed_by_id() {
+        let orch = HameauIdentity {
+            orchestrator: true,
+            ..ident("abc", "Release")
+        };
+        let child = HameauIdentity {
+            parent_id: Some("abc".into()),
+            ..ident("def", "step-1")
+        };
+        assert_eq!(
+            hameau_declarations(&orch),
+            env(&[
+                ("HAMEAU_MISSION", "Release"),
+                ("HAMEAU_ROLE", "orchestrator"),
+                ("HAMEAU_TEAM", "fr-abc"),
+            ])
+        );
+        assert_eq!(
+            hameau_declarations(&child),
+            env(&[("HAMEAU_MISSION", "step-1"), ("HAMEAU_TEAM", "fr-abc")])
+        );
+    }
+
+    #[test]
+    fn a_uuid_team_fits_hameaus_limit_and_a_longer_id_is_cut() {
+        let uuid = "0f8e2c3a-1b2c-4d5e-8f90-123456789abc";
+        let team = hameau_team(&HameauIdentity {
+            orchestrator: true,
+            ..ident(uuid, "x")
+        })
+        .unwrap();
+        assert_eq!(team, format!("fr-{uuid}"));
+        assert!(team.chars().count() <= HAMEAU_TEAM_MAX_CHARS);
+        let long = hameau_team(&HameauIdentity {
+            orchestrator: true,
+            ..ident(&"a".repeat(80), "x")
+        })
+        .unwrap();
+        assert_eq!(long.chars().count(), HAMEAU_TEAM_MAX_CHARS);
+        // No fleet ⇒ no team; an id that cleans to nothing ⇒ no team.
+        assert_eq!(hameau_team(&ident("s", "x")), None);
+        assert_eq!(
+            hameau_team(&HameauIdentity {
+                parent_id: Some(" \n".into()),
+                ..ident("s", "x")
+            }),
+            None
+        );
+    }
+
+    #[test]
+    fn the_ticket_key_wins_over_the_name() {
+        let with_ticket = HameauIdentity {
+            ticket_key: Some("FRAN-117".into()),
+            ..ident("s", "Some name")
+        };
+        assert_eq!(
+            hameau_declarations(&with_ticket)["HAMEAU_MISSION"],
+            "FRAN-117"
+        );
+        // A blank key falls back to the name.
+        let blank = HameauIdentity {
+            ticket_key: Some("  ".into()),
+            ..ident("s", "Some name")
+        };
+        assert_eq!(hameau_declarations(&blank)["HAMEAU_MISSION"], "Some name");
+    }
+
+    #[test]
+    fn an_empty_name_declares_no_mission_rather_than_clearing_it() {
+        assert!(hameau_declarations(&ident("s", " \r\n\t ")).is_empty());
+    }
+
+    #[test]
+    fn cleaning_mirrors_hameau_and_never_splits_a_character() {
+        assert_eq!(clean_declaration("  a\r\nb\t\tc  ", 120), "a b c");
+        assert_eq!(clean_declaration("a\u{0}b", 120), "a b");
+        // 4-byte characters straddling the cut: counted, never split.
+        let emoji = "😀".repeat(130);
+        let cut = clean_declaration(&emoji, HAMEAU_MISSION_MAX_CHARS);
+        assert_eq!(cut.chars().count(), 120);
+        assert_eq!(
+            clean_declaration("é".repeat(200).as_str(), 120)
+                .chars()
+                .count(),
+            120
+        );
+        // A cut that lands on a space is re-trimmed.
+        assert_eq!(clean_declaration("abc def", 4), "abc");
+        // Every cleaned value passes the session-env gate.
+        let v = clean_declaration(&format!("x\0{}", "é".repeat(5000)), 120);
+        assert!(check_entry(HAMEAU_MISSION_VAR, &v).is_ok());
+    }
+
+    #[test]
+    fn declarations_apply_only_with_hameau_and_under_explicit_keys() {
+        let declared = env(&[("HAMEAU_MISSION", "auto"), ("HAMEAU_TEAM", "fr-1")]);
+        assert!(effective_session_env(&SessionEnvVars::new(), &declared, false).is_empty());
+        assert_eq!(
+            effective_session_env(&env(&[("HAMEAU_MISSION", "")]), &declared, true),
+            env(&[
+                ("HAMEAU_CONTROL", "observed"),
+                ("HAMEAU_MISSION", ""),
+                ("HAMEAU_TEAM", "fr-1"),
+            ])
+        );
+        // A declared entry still has to pass the allow-list.
+        assert_eq!(
+            effective_session_env(&SessionEnvVars::new(), &env(&[("PATH", "/evil")]), true),
+            env(&[("HAMEAU_CONTROL", "observed")])
+        );
+    }
+
+    #[test]
+    fn under_wsl_declarations_ride_the_single_wslenv_entry() {
+        let declared = env(&[("HAMEAU_MISSION", "m"), ("HAMEAU_TEAM", "fr-1")]);
+        let out = with_session_env(Vec::new(), &SessionEnvVars::new(), &declared, true, "wsl");
+        let wslenv: Vec<_> = out.iter().filter(|(k, _)| k == "WSLENV").collect();
+        assert_eq!(wslenv.len(), 1);
+        for k in ["HAMEAU_CONTROL/u", "HAMEAU_MISSION/u", "HAMEAU_TEAM/u"] {
+            assert!(wslenv[0].1.split(':').any(|e| e == k), "{k}: {out:?}");
+        }
     }
 }

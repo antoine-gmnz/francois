@@ -32,6 +32,13 @@ answer their questions or approvals, because Francois already does. If `hameau`
 is not installed, nothing changes, and the spawned command's environment stays
 byte-identical to what it was before this feature.
 
+**Amended by FRAN-117 (2026-12-16).** When Hameau is detected, each session
+also *declares* what it is, following Hameau's declarations protocol
+(`docs/spec/declarations.md`, "The environment, at launch"): an orchestrator
+says `HAMEAU_ROLE=orchestrator` and names its team, a child names its
+orchestrator's team, and every session names its mission. These are derived
+from the session at each spawn and never persisted (FR-13 to FR-16).
+
 ## 2. Goals & non-goals
 
 - **Goals**
@@ -40,6 +47,7 @@ byte-identical to what it was before this feature.
   - The env persists with the session, so resumed turns (`--resume`, after a restart) run with the same variables. Older records load without it.
   - Applied to every turn child of every runtime that spawns one: Claude Code turns and their `/compact` side-run, the Codex app-server, and Grok turns.
   - Automatic `HAMEAU_CONTROL=observed` when Hameau is installed. Detection is cached and can be injected in tests. Hameau is never executed.
+  - *(FRAN-117)* Automatic `HAMEAU_ROLE` / `HAMEAU_TEAM` / `HAMEAU_MISSION` declarations when Hameau is installed, so Hameau shows an orchestrator with its team and each session's mission.
 - **Non-goals**
   - **No UI.** No form field, palette command or settings row. The only frontend change is the field on the `sessionCreate` wrapper type in `src/lib/api.ts`. A UI, if ever wanted, is its own spec.
   - Arbitrary environment variables. See §7.1. Widening the allow-list is a spec change, not a config option.
@@ -70,6 +78,19 @@ byte-identical to what it was before this feature.
 - **FR-10 The marker.** If Hameau is detected and the session's own env has no `HAMEAU_CONTROL`, the session's children get `HAMEAU_CONTROL=observed`. An explicit `HAMEAU_CONTROL` in the session's env wins (§7.3).
 - **FR-11 Byte-identical when inert.** If Hameau is not detected and the env is empty, the composed environment equals the pre-feature one exactly: same entries, same order, and no `WSLENV` entry added.
 - **FR-12 WSL.** Under `runtime: 'wsl'`, each added key is forwarded into the distro as `KEY/u`, merged into the existing `WSLENV` entry rather than added as a second one (the same merge `advisor_env` and `account_env` use).
+- **FR-13 Declarations (FRAN-117).** `child_env::hameau_declarations(HameauIdentity)` derives, from the session's id, current name, `parentId`, orchestrator marker and ticket key:
+
+  | Session | Declared |
+  |---|---|
+  | Orchestrator (`SessionMeta.orchestrator`) | `HAMEAU_ROLE=orchestrator`, `HAMEAU_TEAM=<team>`, `HAMEAU_MISSION=<mission>` |
+  | Child (`SessionMeta.parentId`) | `HAMEAU_TEAM=<its orchestrator's team>`, `HAMEAU_MISSION=<mission>` (the step name) |
+  | Any other session | `HAMEAU_MISSION=<mission>` |
+
+  `HAMEAU_CONTROL=observed` keeps coming from FR-10, for every session: a child is **never** `piloted`, because Hameau hides a piloted session's asks and here the user answers them. `HAMEAU_MANAGER` is not used: it wants the orchestrator's Claude session id, and the team already groups the fleet.
+  They are computed when the turn context is snapshotted (`Session::hameau_declarations`, carried as `TurnContext.hameau_declarations`) and by the `/compact` side-run, and are **never written to `session_env`** or `sessions.json`, so a rename reaches the next turn.
+- **FR-14 Team.** `fr-<orchestrator session id>`: the orchestrator's own id, or a child's `parentId`. Keyed by id, never by name, so two orchestrators with the same name lead two teams and renaming one never splits its team. A uuid-v4 id gives 39 characters, under Hameau's 40-character limit; a longer id is cut to 40. A child whose orchestrator was removed keeps its dangling `parentId` (orchestrator FR-20) and so keeps declaring the same team; no lookup is made, so it can never fail.
+- **FR-15 Mission.** The Jira ticket key (`SessionMeta.ticket.key`) when present and non-blank, otherwise the session name. Cleaned the way Hameau cleans values: control characters (newlines, tabs) become spaces, runs of whitespace become one, both ends are trimmed, then the value is cut to **120 characters** on a character boundary and trimmed again. A mission that cleans to `""` is omitted rather than sent empty, since in Hameau an empty value *clears* the key. No name, however long or odd, can refuse a turn: every cleaned value passes FR-3.
+- **FR-16 Gating and precedence.** Declarations are added by `effective_session_env` **only when Hameau is detected**, after the session's own entries and each only when the session's env does not already carry that key, whatever its value (an explicit `HAMEAU_MISSION: ''` wins and clears the mission in Hameau). FR-8 still applies on top: a base key always wins, and each declared entry is re-checked against the allow-list. Hameau absent ⇒ FR-11 holds unchanged.
 
 ## 5. API contract
 
@@ -99,6 +120,7 @@ env?: SessionEnvVars;
 - **Core:** `Session.session_env: BTreeMap<String,String>`. It is key-sorted, so spawn order is deterministic. It is empty for every session created without an env, including cloud-adopted ones.
 - **Persisted:** the `env` key of the session record in `sessions.json`, written only when non-empty.
 - **Per turn:** `TurnContext.session_env`, then folded into `ExecutionConfig.environment`.
+- **Per turn, derived (FRAN-117):** `TurnContext.hameau_declarations`, recomputed from the session at every snapshot. Never persisted.
 - **Process-wide:** one `OnceLock<bool>` holding the Hameau detection result for the app run.
 - **Frontend:** none.
 
@@ -143,6 +165,20 @@ Applying the env to every runtime is the simplest uniform rule, and it is the on
 | WSL session | Keys forwarded via the merged `WSLENV` (`KEY/u`) |
 | OpenAI-compatible session | Env accepted and persisted, but has no effect (no child process) |
 
+### 7.7 Declarations (FRAN-117)
+
+| Case | Behaviour |
+|---|---|
+| Orchestrator renamed | Same `HAMEAU_TEAM` (id-based); `HAMEAU_MISSION` follows the new name from the next turn |
+| Two orchestrators with the same name | Two teams (`fr-<id>` each) |
+| Child whose orchestrator was removed | Keeps `HAMEAU_TEAM=fr-<parentId>`; Hameau keeps its own record of that orchestrator |
+| Name with newlines, tabs, accents, emoji, or over 120 characters | Cleaned and cut on a character boundary; the turn always spawns |
+| Name that cleans to nothing | No `HAMEAU_MISSION` |
+| Session on a Jira ticket | `HAMEAU_MISSION=<KEY>` |
+| Explicit `HAMEAU_TEAM` / `HAMEAU_MISSION` / `HAMEAU_ROLE` in the session's env | The explicit value wins, per variable |
+| Hameau absent | Nothing declared; environment byte-identical to before |
+| Context-breakdown probe, remote-control PTY | Unchanged (§7.4); `HAMEAU_HOST` (FRAN-116) will route the probe through `with_session_env`, and the declarations must ride along |
+
 ## 8. Design brief
 
 No UI. Not applicable.
@@ -158,6 +194,10 @@ No UI. Not applicable.
 - [ ] A session env can never override a variable the core set (FR-8).
 - [ ] Under WSL, added keys ride a single merged `WSLENV` (FR-12).
 - [ ] `hameau` is looked up and never executed, and the test suite passes on machines with and without it (FR-9).
+- [ ] *(FRAN-117)* With Hameau detected: an orchestrator declares role, team and mission; a child its orchestrator's team and its mission, `observed`; a plain session its mission; a ticketed session its ticket key; a child whose orchestrator was removed still spawns with its team (FR-13 to FR-15).
+- [ ] *(FRAN-117)* Two orchestrators in parallel lead two distinct teams; renaming an orchestrator keeps its team (FR-14).
+- [ ] *(FRAN-117)* Long, accented and multi-line names are cut cleanly to 120 characters, and no turn is ever refused (FR-15).
+- [ ] *(FRAN-117)* Hameau absent: the environment is identical to today's, for orchestrators, children and ticketed sessions alike; an explicit session value wins per variable (FR-16).
 
 ## 10. Proposed decision line (for `specs/_decisions.md`, not added here)
 

@@ -41,6 +41,12 @@ pub struct TurnContext {
     /// `execution.environment`; the Grok runner reads it from there and the
     /// `/compact` side-run applies the same `child_env::with_session_env`.
     pub(crate) session_env: crate::session::child_env::SessionEnvVars,
+    /// session-env FR-13 (FRAN-117): the session's Hameau declarations
+    /// (`child_env::hameau_declarations`), derived from its name, ticket,
+    /// `parentId` and orchestrator marker at snapshot time — never persisted,
+    /// so a rename reaches the next turn. Applied only when Hameau is
+    /// detected, under the session's own keys.
+    pub(crate) hameau_declarations: crate::session::child_env::SessionEnvVars,
     /// response-mode FR-5: the mode this turn was SPAWNED with, snapshotted with
     /// the rest. No adapter re-reads the session mid-turn, which is what makes
     /// FR-4's next-turn semantics uniform across runtimes.
