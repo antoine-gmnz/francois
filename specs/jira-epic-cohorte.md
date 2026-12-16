@@ -778,6 +778,11 @@ Order: (EP-2 ∥ EP-3) → EP-4 → EP-5 → (EP-7 ∥ EP-8 ∥ EP-9) → EP-6 �
 - FR-48: a PR closed on GitHub still showed a merge to answer; FR-50: *Stop all*'s report showed on running
   cards only; FR-43: *started without* left the card at the next stage; a failed *Move to backlog…* said
   nothing; `COHORTE_CONFIRM_BUSY` showed as a failure (FR-40) (`25dcf312`).
+- Two accounts, two projects: a ticket moved in Jira could be planned and filed twice, since planned tickets
+  were compared by key; they are compared by site + Jira id now (`8bf7df59`). A step not filed yet whose route
+  is gone (account removed, project unmapped or remapped to another repository) adopted or filed in its old
+  root; it is held `notFiled` with the reason (`e3d42edd`, `epic_route_tests.rs`). `jira_epic_start` and
+  `jira_epic_refresh` could fail as *superseded* by the picker's read; only the picker goes through that gate.
 
 Left open: FR-32 has no screen (the brief draws none; the command and its wrapper exist). A refused close
 (cohorte exit 1 at `pr`) is not sent again, as `a_failed_spawn_is_sent_again_at_the_next_reading_and_exit_4_never`
