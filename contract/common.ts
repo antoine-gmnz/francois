@@ -110,7 +110,7 @@ export type AgentRuntime = 'claude-code' | 'francois' | VendorCliRuntime | 'pi';
 
 /** MP-6: a vendor's own agent CLI. Its id is also its `CliToolId`, and `<id>-cli`
  *  its `AccountKind` (both derived in multi-account.ts) — add a vendor CLI here. */
-export type VendorCliRuntime = 'codex' | 'grok';
+export type VendorCliRuntime = 'codex' | 'grok' | 'gemini';
 
 /**
  * Which wire dialect the session's endpoint speaks (multi-provider-seam FR-11a).
@@ -119,7 +119,7 @@ export type VendorCliRuntime = 'codex' | 'grok';
  * a single collapsed enum could not name. Vendor IDENTITY is neither of these
  * two; it is the session's account and its endpoint baseUrl.
  */
-export type ProviderProtocol = 'anthropic' | 'openai' | null;
+export type ProviderProtocol = 'anthropic' | 'openai' | 'google' | null; // 'google': Gemini's own API (MP-6)
 
 /** Opaque provider/model identity. Both identifiers are nonempty UTF-8 strings up to 256 bytes. */
 export interface RuntimeModelRef {

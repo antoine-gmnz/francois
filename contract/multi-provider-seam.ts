@@ -147,6 +147,34 @@ const CAPABILITIES: Record<AgentRuntime, RuntimeCapabilities> = {
     contextMetrics: { available: false, reason: "Context metrics aren't available on this provider yet." },
     costMetrics: { available: false, reason: "Cost metrics aren't available on this provider yet." },
   },
+  // MP-6 (FRAN-8): Google's `gemini` CLI over the same generic ACP transport
+  // as grok — the same live-only `permissions`, and no MCP/skills/agents
+  // surface Francois reads yet.
+  gemini: {
+    mcp: { available: false, reason: "MCP servers aren't available on this provider yet." },
+    subagents: { available: false, reason: "Subagents aren't available on this provider yet." },
+    skills: { available: false, reason: "Skills aren't available on this provider yet." },
+    skillsInstall: {
+      available: false,
+      reason: "Installing skills isn't available on this provider yet.",
+    },
+    workflows: { available: false, reason: "Workflows aren't available on this provider yet." },
+    interactiveCommands: {
+      available: false,
+      reason: "Slash commands aren't available on this provider yet.",
+    },
+    permissions: { available: false, reason: 'Gemini approvals require a live Gemini connection.' },
+    remoteControl: { available: false, reason: 'Remote Control is an Anthropic service.' },
+    usageBar: { available: false, reason: 'A Gemini CLI session uses the quota of your Google sign-in.' },
+    compaction: { available: false, reason: "Compaction isn't available on this provider yet." },
+    steering: { available: false, reason: "Steering isn't available on this provider yet." },
+    followUps: { available: false, reason: "Follow-ups aren't available on this provider yet." },
+    resumableSessions: { available: false, reason: "Resumable sessions aren't available on this provider yet." },
+    modelSwitching: { available: true },
+    images: { available: true },
+    contextMetrics: { available: false, reason: "Context metrics aren't available on this provider yet." },
+    costMetrics: { available: false, reason: "Cost metrics aren't available on this provider yet." },
+  },
   pi: {
     mcp: { available: false, reason: 'Runtime is not connected.' },
     subagents: { available: false, reason: 'Runtime is not connected.' },
@@ -220,6 +248,13 @@ const DESCRIPTORS: Record<AgentRuntime, RuntimeDescriptor> = {
     accountKind: 'grok-cli',
     liveOnlyKeys: ['permissions'],
     name: 'Grok',
+    nativeMcpAuth: false,
+    nativeProfileConfig: false,
+  },
+  gemini: {
+    accountKind: 'gemini-cli',
+    liveOnlyKeys: ['permissions'],
+    name: 'Gemini',
     nativeMcpAuth: false,
     nativeProfileConfig: false,
   },

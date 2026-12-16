@@ -187,12 +187,13 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     name: 'Google',
     monogram: 'GO',
     hue: 'var(--hue-blue)',
-    cliLogin: null,
+    // MP-6 (FRAN-8): the `gemini` CLI over ACP, signed in by its own Google login.
+    cliLogin: 'gemini',
     apiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     hosts: ['generativelanguage.googleapis.com'],
     cliName: 'gemini',
-    cliTool: null,
-    cliAccount: null,
+    cliTool: 'gemini',
+    cliAccount: cliRoute('gemini-cli', 'Personal Google'),
   },
   {
     id: 'moonshot',

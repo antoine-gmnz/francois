@@ -46,6 +46,9 @@ pub enum AccountKind {
     /// `GROK_HOME` — the same trade again, a third time (FR-19).
     #[serde(rename = "grok-cli")]
     GrokCli,
+    /// MP-6 (FRAN-8): Google's `gemini` CLI with its own `GEMINI_CLI_HOME`.
+    #[serde(rename = "gemini-cli")]
+    GeminiCli,
     /// pi-provider-auth FR-1: a REFERENCE to an existing, user-owned
     /// `PI_CODING_AGENT_DIR` — NOT an interactive-CLI trade. Francois never
     /// runs a login of its own for this kind; see `PiAccountConfig`.
@@ -62,6 +65,7 @@ impl AccountKind {
         match self {
             AccountKind::CodexCli => Some(&CODEX),
             AccountKind::GrokCli => Some(&GROK),
+            AccountKind::GeminiCli => Some(&GEMINI),
             AccountKind::ClaudeCodeOauth | AccountKind::OpenAiCompatible | AccountKind::Pi => None,
         }
     }
@@ -137,18 +141,55 @@ pub(crate) const GROK: VendorCli = VendorCli {
     env: &[],
 };
 
+/// Google's `gemini` CLI (MP-6, FRAN-8; `specs/research/acp-transport.md` §2).
+///
+/// - `GEMINI_CLI_HOME` replaces the CLI's notion of the home directory: its
+///   data lands in `<home>/.gemini/` (spike, 0.73.0) — hence the marker path.
+///   `oauth_creds.json` is where a Google login is cached unless
+///   `GEMINI_FORCE_ENCRYPTED_FILE_STORAGE=true` moves it to encrypted storage
+///   (read from the 0.73.0 bundle) — pinned off below, or the marker never
+///   appears.
+/// - There is no `login` subcommand: the CLI signs in from its own UI or over
+///   ACP. The login is therefore `gemini --acp` driven over stdin —
+///   `initialize`, then `authenticate` with `oauth-personal`, which in ACP mode
+///   opens the browser with no consent prompt, caches the credential, records
+///   `oauth-personal` as the selected auth type and only then answers; the
+///   login ends on that answer (read from the bundle; NOT run here — no
+///   Gemini account was signed in).
+/// - `GEMINI_CLI_NO_RELAUNCH`: the CLI otherwise re-launches itself under a
+///   second node with a bigger heap; the spike's handshake ran without that.
+pub(crate) const GEMINI: VendorCli = VendorCli {
+    binary: "gemini",
+    name: "Gemini",
+    npm_package: "@google/gemini-cli",
+    docs_url: "https://geminicli.com/docs",
+    install_hint: "could not start gemini — install it with `npm i -g @google/gemini-cli`, then sign in from the Accounts modal",
+    login_argv: &["--acp"],
+    login_input: &[
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}}}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"authenticate","params":{"methodId":"oauth-personal"}}"#,
+    ],
+    home_env: "GEMINI_CLI_HOME",
+    signed_in_marker: ".gemini/oauth_creds.json",
+    env: &[
+        ("GEMINI_CLI_NO_RELAUNCH", "true"),
+        ("GEMINI_FORCE_ENCRYPTED_FILE_STORAGE", "false"),
+    ],
+};
+
 /// Every vendor CLI, in the Accounts modal's catalog order (after `claude`).
-pub(crate) const ALL: &[&VendorCli] = &[&CODEX, &GROK];
+pub(crate) const ALL: &[&VendorCli] = &[&CODEX, &GROK, &GEMINI];
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const KINDS: [AccountKind; 5] = [
+    const KINDS: [AccountKind; 6] = [
         AccountKind::ClaudeCodeOauth,
         AccountKind::OpenAiCompatible,
         AccountKind::CodexCli,
         AccountKind::GrokCli,
+        AccountKind::GeminiCli,
         AccountKind::Pi,
     ];
 
