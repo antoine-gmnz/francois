@@ -58,6 +58,25 @@ pub(crate) fn validate_create(
     project_known: &dyn Fn(&str) -> bool,
     live_names: &[&str],
 ) -> Result<String, AppError> {
+    validate(input, project_known, live_names, false)
+}
+
+/// [`validate_create`] for `jira_epic_start` (jira-epic-cohorte FR-24): the same checks on what it
+/// passes, with the epic's snapshot allowed.
+pub(crate) fn validate_epic_create(
+    input: &OrchestratorCreateInput,
+    project_known: &dyn Fn(&str) -> bool,
+    live_names: &[&str],
+) -> Result<String, AppError> {
+    validate(input, project_known, live_names, true)
+}
+
+fn validate(
+    input: &OrchestratorCreateInput,
+    project_known: &dyn Fn(&str) -> bool,
+    live_names: &[&str],
+    epic_allowed: bool,
+) -> Result<String, AppError> {
     if input.session.runtime.as_deref() == Some("wsl") {
         return Err(field_err("session.runtime", WSL_MSG));
     }
@@ -77,7 +96,7 @@ pub(crate) fn validate_create(
         return Err(field_err("name", "a live session already has that name"));
     }
     let c = &input.config;
-    if c.epic.is_some() {
+    if c.epic.is_some() && !epic_allowed {
         // FR-2, amended by FRAN-104: an epic's orchestrator is `jira_epic_start`'s to create.
         return Err(field_err("config.epic", "an epic is started from Jira"));
     }

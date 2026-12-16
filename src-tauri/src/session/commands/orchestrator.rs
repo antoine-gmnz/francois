@@ -86,10 +86,31 @@ pub fn orchestrator_create(
         Ok(i) => i,
         Err(e) => return e.into(),
     };
+    let goal = input.config.goal.clone();
+    create_orchestrator(&app, &engine, input, None, goal)
+}
+
+/// FR-2 – FR-4 once the input is parsed: validation, the account, the scratch directory, the
+/// session, then `first_message` as its first turn. `epic`: the marker of an epic's orchestrator
+/// (`jira_epic_start`), whose config carries the snapshot.
+pub(crate) fn create_orchestrator(
+    app: &AppHandle,
+    engine: &Engine,
+    input: OrchestratorCreateInput,
+    epic: Option<crate::ticket_ref::TicketRef>,
+    first_message: String,
+) -> IpcResult<Value> {
+    let app = app.clone();
     let known = crate::project::known_ids(&app);
     let live = engine.live_session_names();
     let live: Vec<&str> = live.iter().map(String::as_str).collect();
-    let name = match validate_create(&input, &|id| known.contains(id), &live) {
+    // Amended FR-2: `config.epic` only through `jira_epic_start`, which read the epic.
+    let validate = if epic.is_some() {
+        super::orchestrator_validate::validate_epic_create
+    } else {
+        validate_create
+    };
+    let name = match validate(&input, &|id| known.contains(id), &live) {
         Ok(n) => n,
         Err(e) => return e.into(),
     };
@@ -120,13 +141,12 @@ pub fn orchestrator_create(
             format!("could not create the orchestrator's directory: {e}"),
         );
     }
-    let goal = input.config.goal.clone();
     let preset = CreatePreset {
         id: Some(id.clone()),
         kind: Some((
             OrchestratorMarker {
                 scope: input.config.scope.clone(),
-                epic: None,
+                epic,
             },
             input.config,
         )),
@@ -135,7 +155,7 @@ pub fn orchestrator_create(
     };
     let created = crate::session::create_session_impl(
         app.clone(),
-        &engine,
+        engine,
         dir.to_string_lossy().into_owned(),
         Some(name),
         input.session.model_id,
@@ -160,9 +180,9 @@ pub fn orchestrator_create(
         let _ = std::fs::remove_dir_all(&dir); // nothing created
         return created;
     }
-    // FR-4: the goal is the first user turn. `Skill` sends it raw — a goal
-    // starting with `/` must not be taken for a slash command.
-    let _ = do_send(&app, &id, goal, uuid(), SendSource::Skill);
+    // FR-4: the goal is the first user turn (an epic's: its composed message, jira-epic-cohorte
+    // FR-26). `Skill` sends it raw — a goal starting with `/` must not be taken for a slash command.
+    let _ = do_send(&app, &id, first_message, uuid(), SendSource::Skill);
     created
 }
 

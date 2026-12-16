@@ -319,6 +319,10 @@ pub enum ErrorCode {
     JiraProjectNotMapped,
     /// jira-tickets
     JiraTicketNotFound,
+    /// jira-epic-cohorte FR-24
+    JiraEpicConducted,
+    /// jira-epic-cohorte FR-30
+    JiraEpicCliUnsupported,
     /// jira-tickets
     JiraWriteFailed,
     /// jira-tickets
@@ -492,6 +496,8 @@ impl ErrorCode {
         ErrorCode::JiraNoMapping,
         ErrorCode::JiraProjectNotMapped,
         ErrorCode::JiraTicketNotFound,
+        ErrorCode::JiraEpicConducted,
+        ErrorCode::JiraEpicCliUnsupported,
         ErrorCode::JiraWriteFailed,
         ErrorCode::JiraOutputInvalid,
         ErrorCode::JiraConnectionNotFound,
@@ -658,6 +664,8 @@ impl ErrorCode {
             ErrorCode::JiraNoMapping => "JIRA_NO_MAPPING",
             ErrorCode::JiraProjectNotMapped => "JIRA_PROJECT_NOT_MAPPED",
             ErrorCode::JiraTicketNotFound => "JIRA_TICKET_NOT_FOUND",
+            ErrorCode::JiraEpicConducted => "JIRA_EPIC_CONDUCTED",
+            ErrorCode::JiraEpicCliUnsupported => "JIRA_EPIC_CLI_UNSUPPORTED",
             ErrorCode::JiraWriteFailed => "JIRA_WRITE_FAILED",
             ErrorCode::JiraOutputInvalid => "JIRA_OUTPUT_INVALID",
             ErrorCode::JiraConnectionNotFound => "JIRA_CONNECTION_NOT_FOUND",

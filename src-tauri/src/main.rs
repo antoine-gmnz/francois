@@ -192,6 +192,8 @@ fn main() {
             session::session_list,
             session::session_create,
             session::orchestrator_create,
+            session::jira_epic_start,
+            session::jira_epic_refresh,
             session::orchestrator_config,
             session::orchestrator_edit_plan,
             session::orchestrator_decide,

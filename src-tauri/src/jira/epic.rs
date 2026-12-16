@@ -48,6 +48,9 @@ pub struct JiraEpicSummary {
     pub ticket: TicketRef,
     pub status: JiraStatus,
     pub project_id: String,
+    /// EP-5: the live orchestrator that already conducts it (site + Jira id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conducted_by: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -106,6 +109,9 @@ pub struct JiraEpicDetail {
     pub goal: String,
     pub children: Vec<EpicChild>,
     pub truncated: bool,
+    /// EP-5: the live orchestrator that already conducts it (site + Jira id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conducted_by: Option<String>,
 }
 
 /// contract `JiraEpicsInput`.
@@ -247,6 +253,7 @@ impl Ask {
                         ticket: ticket_ref(i, &site),
                         status: status_of(i),
                         project_id: project_id.clone(),
+                        conducted_by: None,
                     })
                 };
                 let epics = page.issues.iter().filter_map(summary).collect();
@@ -361,6 +368,7 @@ pub fn read(
             .map(|i| child(routes, roots, &at.site, i))
             .collect(),
         truncated: page.truncated(),
+        conducted_by: None,
     })
 }
 

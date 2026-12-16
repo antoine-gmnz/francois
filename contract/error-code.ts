@@ -157,6 +157,8 @@ export type ErrorCode =
   | 'JIRA_NO_MAPPING' // jira-tickets: list with zero mappings
   | 'JIRA_PROJECT_NOT_MAPPED' // jira-tickets: detail: { projectKey, site? }
   | 'JIRA_TICKET_NOT_FOUND' // jira-tickets: deleted, or no permission
+  | 'JIRA_EPIC_CONDUCTED' // jira-epic-cohorte FR-24: detail: { orchestratorId }
+  | 'JIRA_EPIC_CLI_UNSUPPORTED' // jira-epic-cohorte FR-30: detail: { version }
   | 'JIRA_WRITE_FAILED' // jira-tickets: detail: { kind, message }
   | 'JIRA_OUTPUT_INVALID' // jira-tickets: a response over 4 MiB, or missing a required field
   | 'JIRA_CONNECTION_NOT_FOUND' // jira-multi-account: no such Jira connection (detail: { connectionId, jiraProjectKey? })

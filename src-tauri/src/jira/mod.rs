@@ -77,6 +77,7 @@ mod epic_drive;
 pub mod epic_drive_app;
 mod epic_drive_git;
 pub mod epic_fleet;
+pub mod epic_start;
 #[cfg(test)]
 mod epic_tests;
 mod identity;

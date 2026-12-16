@@ -8,6 +8,7 @@
 //! `session::<name>` paths main.rs's `generate_handler!` list depends on.
 
 mod decisions;
+mod epic_start;
 mod request_url;
 pub use request_url::*;
 mod lifecycle;
@@ -37,6 +38,7 @@ mod ticket_host;
 mod turn;
 
 pub use decisions::*;
+pub use epic_start::*;
 pub use lifecycle::*;
 pub use orchestrator::*;
 pub use orchestrator_fleet::*;

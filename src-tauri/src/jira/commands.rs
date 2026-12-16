@@ -214,9 +214,16 @@ pub fn jira_epics(
     };
     let run = || {
         let asks = epic::plan(&settings(&app)?, &all(&app)?, &input)?;
-        let groups = epic::run(&asks, input.refresh);
+        let mut groups = epic::run(&asks, input.refresh);
         for e in groups.iter().filter_map(|g| g.error.as_ref()) {
             after_error(&app, e);
+        }
+        let conducting = conducting(&app);
+        for e in groups.iter_mut().flat_map(|g| g.epics.iter_mut()) {
+            e.conducted_by = super::epic_start::conducted_by(
+                conducting.iter().map(|(id, r)| (id.as_str(), r)),
+                &e.ticket,
+            );
         }
         Ok::<_, AppError>(JiraEpicsData { groups })
     };
@@ -227,23 +234,103 @@ pub fn jira_epics(
 /// account its project is mapped with (jira-epic-cohorte FR-1b–FR-4). Writes nothing anywhere.
 #[tauri::command(async)]
 pub fn jira_epic(app: AppHandle, key: String, site: Option<String>) -> IpcResult<JiraEpicDetail> {
-    let run = || {
-        let routes = routes(&app)?;
-        let at = epic::locate(&routes, site.as_deref(), &key)?;
-        let conn = find(&app, &at.route.connection.id)?;
-        let result = conn.service.epic_gate.run(|| {
-            // No root while the bridge is off: no ticket can be taken then.
-            let found = if cohorte_settings(&app).bridge_enabled() {
-                roots(&app, &routes)
-            } else {
-                Vec::new()
-            };
-            epic::read(&routes, &at, &found)
-        });
-        after(&app, &conn, &result);
-        result
+    read_epic(&app, &key, site.as_deref()).into()
+}
+
+/// `jira_epic`'s read, also the one `jira_epic_start` and `jira_epic_refresh` make again
+/// (jira-epic-cohorte FR-24, FR-32), with `conductedBy` filled.
+pub(crate) fn read_epic(
+    app: &AppHandle,
+    key: &str,
+    site: Option<&str>,
+) -> Result<JiraEpicDetail, AppError> {
+    let routes = routes(app)?;
+    let at = epic::locate(&routes, site, key)?;
+    let conn = find(app, &at.route.connection.id)?;
+    let result = conn.service.epic_gate.run(|| {
+        // No root while the bridge is off: no ticket can be taken then.
+        let found = if cohorte_settings(app).bridge_enabled() {
+            roots(app, &routes)
+        } else {
+            Vec::new()
+        };
+        epic::read(&routes, &at, &found)
+    });
+    after(app, &conn, &result);
+    let mut detail = result?;
+    detail.conducted_by = conducted_by(app, &detail.ticket);
+    Ok(detail)
+}
+
+/// Every live orchestrator that conducts an epic, with that epic (read through the fleets, since
+/// `jira` never names `session`).
+fn conducting(app: &AppHandle) -> Vec<(String, TicketRef)> {
+    let Some(host) = app.try_state::<crate::orchestrator::persist::FleetHostSlot>() else {
+        return Vec::new();
     };
-    run().into()
+    let host = host.0.clone();
+    let mut out = Vec::new();
+    for id in host.orchestrators() {
+        host.with_fleet(&id, &mut |f| {
+            if let Some(e) = &f.config.epic {
+                out.push((id.clone(), e.epic.clone()));
+            }
+            false
+        });
+    }
+    out
+}
+
+/// jira-epic-cohorte FR-24: the live orchestrator that conducts `epic`, by site + Jira id.
+pub(crate) fn conducted_by(app: &AppHandle, epic: &TicketRef) -> Option<String> {
+    let all = conducting(app);
+    super::epic_start::conducted_by(all.iter().map(|(id, r)| (id.as_str(), r)), epic)
+}
+
+/// jira-epic-cohorte FR-26: each chosen ticket read with **its own** account, for the first
+/// message. A ticket that cannot be read is still listed, saying why.
+pub(crate) fn epic_brief(app: &AppHandle, detail: &JiraEpicDetail, tickets: &[String]) -> String {
+    use super::epic_brief::{compose, BriefEpic, BriefTicket};
+    let routes = routes(app).ok();
+    let site = detail.ticket.site.as_deref();
+    let brief: Vec<BriefTicket> = tickets
+        .iter()
+        .filter_map(|key| detail.children.iter().find(|c| &c.ticket.key == key))
+        .map(|c| {
+            let mut t = BriefTicket {
+                key: c.ticket.key.clone(),
+                kind: c.ticket.kind.clone(),
+                project: project_name(app, c.project_id.as_deref()),
+                summary: c.ticket.summary.clone(),
+                blocked_by: c.blocked_by.clone(),
+                ..BriefTicket::default()
+            };
+            let route = routes
+                .as_ref()
+                .and_then(|r| r.of_ticket(site, &c.ticket.key));
+            match route.map(|r| (r.client.issue(&c.ticket.key), r.settings)) {
+                Some((Ok(issue), settings)) => {
+                    let source = &settings.criteria_source;
+                    t.criteria = super::criteria::extract_criteria(&issue, source);
+                    t.description = super::criteria::description_without_criteria(&issue, source);
+                }
+                Some((Err(e), _)) => t.unread = Some(e.message),
+                None => t.unread = Some("no Jira account is mapped to its project".into()),
+            }
+            t
+        })
+        .collect();
+    let epic = BriefEpic {
+        key: &detail.ticket.key,
+        summary: &detail.ticket.summary,
+        goal: &detail.goal,
+    };
+    compose(&epic, &brief, &crate::ids::uuid())
+}
+
+fn project_name(app: &AppHandle, id: Option<&str>) -> String {
+    id.and_then(|id| crate::project::name_and_root(app, id).ok())
+        .map_or_else(|| "(not mapped)".into(), |(name, _)| name)
 }
 
 /// francois:jira:setCriterion — `SetCriterionInput { site?, ticketId, index, checked }`. The only
