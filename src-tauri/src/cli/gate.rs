@@ -31,6 +31,10 @@ pub(crate) struct SpawnStep {
     pub base_ref: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<Vec<i64>>,
+    /// jira-epic-cohorte FR-28: a Jira key makes it a ticket step; `model`, `permissionMode`,
+    /// `worktree`, `branch` and `baseRef` are then cohorte's and refused (`spawn.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<String>,
 }
 
 /// `SessionSpawnParams`.

@@ -38,6 +38,16 @@ pub(crate) fn stamp_accepted(steps: &mut [FleetStep], now: u64) {
     }
 }
 
+/// jira-epic-cohorte FR-27 `planned`: the keys held by ticket steps that are not dropped. A failed
+/// one still holds its key: it can be retried (FR-43a), and a second step would file it twice.
+pub(crate) fn planned_tickets(steps: &[FleetStep]) -> Vec<String> {
+    steps
+        .iter()
+        .filter(|s| s.state != FleetStepState::Dropped)
+        .filter_map(|s| s.step.ticket.as_ref().map(|t| t.ticket.key.clone()))
+        .collect()
+}
+
 /// FR-7 `limit`: started, done or queued steps count; dropped and failed don't.
 pub(crate) fn live_steps(steps: &[FleetStep]) -> u32 {
     let n = steps
@@ -99,6 +109,19 @@ pub(crate) fn state_of(
 mod tests {
     use super::*;
     use crate::orchestrator::testutil::{config, plan_step, step};
+
+    #[test]
+    fn planned_tickets_are_every_ticket_step_but_the_dropped() {
+        use crate::orchestrator::ticket::testutil::ticket_step;
+        let steps = vec![
+            ticket_step(1, FleetStepState::Queued, "c1"),
+            ticket_step(2, FleetStepState::Failed, "c2"),
+            ticket_step(3, FleetStepState::Done, "c3"),
+            ticket_step(4, FleetStepState::Dropped, "c4"),
+            step(5, FleetStepState::Active, Some("s5")),
+        ];
+        assert_eq!(planned_tickets(&steps), ["ORB-1", "ORB-2", "ORB-3"]);
+    }
 
     fn plan() -> SpawnPlan {
         let mut b = plan_step("b");

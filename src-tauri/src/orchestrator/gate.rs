@@ -93,8 +93,24 @@ fn not_yours(id: &str) -> AppError {
     )
 }
 
-/// `EditPlanInput`'s step as the `SpawnStep` the shape and policy checks read.
+/// `EditPlanInput`'s step as the `SpawnStep` the shape and policy checks read. A ticket step
+/// carries its key and none of the five fields cohorte owns (jira-epic-cohorte FR-28): the edit
+/// re-runs the `ticket` check on the whole plan (orchestrator FR-10 amended).
 fn as_spawn_step(s: &EditPlanStep) -> SpawnStep {
+    if let Some(t) = &s.ticket {
+        return SpawnStep {
+            name: s.name.clone(),
+            task: s.task.clone(),
+            project: Some(s.project_id.clone()),
+            model: None,
+            permission_mode: None,
+            worktree: None,
+            branch: None,
+            base_ref: None,
+            after: Some(s.after.iter().map(|&a| i64::from(a)).collect()),
+            ticket: Some(t.ticket.key.clone()),
+        };
+    }
     SpawnStep {
         name: s.name.clone(),
         task: s.task.clone(),
@@ -105,6 +121,7 @@ fn as_spawn_step(s: &EditPlanStep) -> SpawnStep {
         branch: s.branch.clone(),
         base_ref: s.base_ref.clone(),
         after: Some(s.after.iter().map(|&a| i64::from(a)).collect()),
+        ticket: None,
     }
 }
 

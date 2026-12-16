@@ -3,8 +3,9 @@
 //! parked or created; the first failure refuses it entire with
 //! `CLI_CAPABILITY_DENIED`, `detail: { reason, step? }`.
 //!
-//! Check order follows FR-7's list: `scope`, `escalation`, `model` (each over
-//! every step, in plan order), then `limit`, `budget`, `pending`, `paused`.
+//! Check order follows FR-7's list: `ticket` (jira-epic-cohorte FR-27, `plan_ticket.rs`), `scope`,
+//! `escalation`, `model` (each over every step, in plan order), then `limit`, `budget`, `pending`,
+//! `paused`.
 
 use super::{GateDeniedReason, OrchestratorConfig, PlanStep, ProjectId};
 use crate::cli::gate::SpawnStep;
@@ -46,6 +47,9 @@ pub(crate) struct PolicySnapshot {
     pub paused: bool,
     /// Another request of this orchestrator is `awaitingApproval`.
     pub has_pending: bool,
+    /// jira-epic-cohorte FR-27 `planned`: the keys the fleet's ticket steps hold, dropped ones
+    /// excepted.
+    pub planned_tickets: Vec<String>,
 }
 
 pub(crate) fn denied(reason: GateDeniedReason, step: Option<usize>) -> AppError {
@@ -66,6 +70,7 @@ pub(crate) fn denied(reason: GateDeniedReason, step: Option<usize>) -> AppError 
         GateDeniedReason::Budget => "the orchestrator's token budget is exhausted",
         GateDeniedReason::Pending => "another plan of this orchestrator is awaiting approval",
         GateDeniedReason::Paused => "the orchestrator's fleet is paused",
+        GateDeniedReason::Ticket => "a step names a ticket the epic does not let it take",
     };
     AppError::with_detail(ErrorCode::CliCapabilityDenied, message, detail)
 }
@@ -177,10 +182,23 @@ pub(crate) fn check_and_resolve(
     snap: &PolicySnapshot,
     steps: &[SpawnStep],
 ) -> Result<Vec<PlanStep>, AppError> {
-    let mut projects = Vec::with_capacity(steps.len());
+    super::plan_ticket::check(snap.config.epic.as_ref(), &snap.planned_tickets, steps)?;
+    // A ticket step's project is its ticket's (`None` here); a sent one must be that one.
+    let mut projects: Vec<Option<&ScopeProjectInfo>> = Vec::with_capacity(steps.len());
     for (i, step) in steps.iter().enumerate() {
+        if let Some(resolved) = super::plan_ticket::resolve(snap, step) {
+            if !super::plan_ticket::project_matches(
+                snap,
+                step.project.as_deref(),
+                &resolved.project_id,
+            ) {
+                return Err(denied(GateDeniedReason::Scope, Some(i + 1)));
+            }
+            projects.push(None);
+            continue;
+        }
         let p = project_of(snap, step).ok_or(denied(GateDeniedReason::Scope, Some(i + 1)))?;
-        projects.push(p);
+        projects.push(Some(p));
     }
     // A step may not climb above what the user chose at creation: bypass is only an
     // escalation when the children's default is something else.
@@ -192,6 +210,9 @@ pub(crate) fn check_and_resolve(
         return Err(denied(GateDeniedReason::Escalation, Some(i + 1)));
     }
     for (i, (step, project)) in steps.iter().zip(&projects).enumerate() {
+        let Some(project) = project else {
+            continue; // `model` skips ticket steps
+        };
         if let Some(m) = step.model.as_deref() {
             if !model_known(project, m) {
                 return Err(denied(GateDeniedReason::Model, Some(i + 1)));
@@ -214,7 +235,10 @@ pub(crate) fn check_and_resolve(
     Ok(steps
         .iter()
         .zip(projects)
-        .map(|(s, p)| resolve_step(snap, p, s))
+        .filter_map(|(s, p)| match p {
+            Some(p) => Some(resolve_step(snap, p, s)),
+            None => super::plan_ticket::resolve(snap, s),
+        })
         .collect())
 }
 
@@ -246,6 +270,7 @@ pub(crate) mod testutil {
             tokens_used: 0,
             paused: false,
             has_pending: false,
+            planned_tickets: vec![],
         }
     }
 
@@ -260,6 +285,7 @@ pub(crate) mod testutil {
             branch: None,
             base_ref: None,
             after: None,
+            ticket: None,
         }
     }
 }

@@ -29,6 +29,7 @@ pub(crate) mod branch;
 pub(crate) mod fleet;
 pub(crate) mod gate;
 pub(crate) mod persist;
+pub(crate) mod plan_ticket;
 pub(crate) mod policy;
 pub(crate) mod projection;
 pub(crate) mod prompt;
@@ -265,6 +266,9 @@ pub(crate) struct EditPlanStep {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_ref: Option<String>,
     pub after: Vec<u32>,
+    /// A ticket step (jira-epic-cohorte FR-6): the user edits its name, order and `after`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<ticket::TicketStep>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -340,6 +344,8 @@ pub(crate) enum GateDeniedReason {
     Budget,
     Pending,
     Paused,
+    /// jira-epic-cohorte FR-27; `detail.why` says which (`plan_ticket::TicketWhy`).
+    Ticket,
 }
 
 #[cfg(test)]
@@ -607,6 +613,7 @@ mod tests {
             branch: None,
             base_ref: None,
             after: vec![1],
+            ticket: None,
         };
         let j = round_trip(&EditPlanInput {
             request_id: "r".into(),

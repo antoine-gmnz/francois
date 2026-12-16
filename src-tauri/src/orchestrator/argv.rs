@@ -28,6 +28,16 @@ pub(crate) fn render(orchestrator_name: &str, steps: &[PlanStep]) -> String {
         "francois session spawn --parent {}",
         shell_word(orchestrator_name)
     );
+    // jira-epic-cohorte (orchestrator FR-11 amended): an epic's plan reads as its tickets, in plan
+    // order. A rendering, like `×N`: the CLI has no such flag.
+    let keys: Vec<&str> = steps
+        .iter()
+        .filter_map(|s| s.ticket.as_ref().map(|t| t.ticket.key.as_str()))
+        .collect();
+    if !keys.is_empty() && keys.len() == steps.len() {
+        out.push_str(&format!(" --tickets {}", shell_word(&keys.join(","))));
+        return out;
+    }
     if shared(steps, |s| s.worktree) == Some(true) {
         out.push_str(" --worktree");
     }
@@ -52,6 +62,20 @@ pub(crate) fn render(orchestrator_name: &str, steps: &[PlanStep]) -> String {
 mod tests {
     use super::*;
     use crate::orchestrator::testutil::plan_step;
+
+    #[test]
+    fn an_epics_plan_reads_as_its_tickets_in_plan_order() {
+        use crate::orchestrator::ticket::testutil::ticket_step;
+        use crate::orchestrator::FleetStepState;
+        let steps: Vec<PlanStep> = [2, 1]
+            .iter()
+            .map(|&i| ticket_step(i, FleetStepState::Queued, "c").step)
+            .collect();
+        assert_eq!(
+            render("orbit-epic", &steps),
+            "francois session spawn --parent orbit-epic --tickets ORB-2,ORB-1"
+        );
+    }
 
     #[test]
     fn shared_flags_then_times_n() {
