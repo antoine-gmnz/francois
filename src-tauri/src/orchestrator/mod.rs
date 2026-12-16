@@ -26,6 +26,7 @@
 pub(crate) mod allow;
 pub(crate) mod argv;
 pub(crate) mod branch;
+pub(crate) mod cli_status;
 pub(crate) mod fleet;
 pub(crate) mod gate;
 pub(crate) mod persist;

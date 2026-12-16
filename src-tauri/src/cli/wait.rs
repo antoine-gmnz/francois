@@ -58,11 +58,19 @@ fn parse<T: for<'de> Deserialize<'de> + Default>(params: Value) -> Result<T, App
 
 /// `SessionStatusResult`.
 fn status_json(s: SessionState) -> Value {
-    json!({
+    let mut out = json!({
         "session": s.meta,
         "waitingOnUser": s.waiting_on_user,
         "agentsRunning": s.agents_running,
-    })
+    });
+    // jira-epic-cohorte FR-31: read only, and `waitingOnUser` still speaks of the session itself.
+    if let Some(c) = s.cohorte {
+        out["cohorte"] = c;
+    }
+    if let Some(e) = s.epic {
+        out["epic"] = Value::Array(e);
+    }
+    out
 }
 
 /// FR-19: `sessionId` (exact) -> the caller's own session -> `INVALID_INPUT`
@@ -234,6 +242,28 @@ mod tests {
         assert_eq!(r["session"]["status"], "awaiting_approval");
         assert_eq!(r["waitingOnUser"], true);
         assert_eq!(r["agentsRunning"], 0);
+    }
+
+    #[test]
+    fn status_carries_cohorte_and_epic_only_when_there_are_some() {
+        let state = |cohorte: Option<Value>, epic: Option<Vec<Value>>| SessionState {
+            meta: json!({ "id": "h" }),
+            waiting_on_user: false,
+            settled: true,
+            agents_running: 0,
+            cohorte,
+            epic,
+        };
+        let plain = status_json(state(None, None));
+        assert!(plain.get("cohorte").is_none() && plain.get("epic").is_none());
+        let c = json!({ "key": "ORB-1", "cohorteId": "orb-1", "phase": "pr", "step": "active" });
+        let host = status_json(state(
+            Some(c.clone()),
+            Some(vec![json!({ "key": "ORB-1" })]),
+        ));
+        assert_eq!(host["cohorte"], c);
+        assert_eq!(host["epic"][0]["key"], "ORB-1");
+        assert_eq!(host["waitingOnUser"], false);
     }
 
     #[test]

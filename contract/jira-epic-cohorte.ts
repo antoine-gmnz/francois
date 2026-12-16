@@ -6,7 +6,7 @@
 // Layering (FRAN-103 stack): EP-2 (FRAN-106) ships the two reads below, `jira_epics` and `jira_epic`.
 // EP-3 adds the snapshot a fleet keeps; EP-5 adds `jira_epic_start`, `jira_epic_refresh`, their two
 // error codes and `conductedBy` (which live orchestrator conducts an epic) on the two reads.
-import type { AppError, JiraKey, JiraSite, ProjectId, TicketRef } from './common';
+import type { AppError, JiraKey, JiraSite, ProjectId, SessionId, TicketRef } from './common';
 import type { JiraConnectionId, JiraStatus } from './jira-tickets';
 
 /** Why a ticket of an epic cannot be taken (FR-4): the first that applies, in this order. */
@@ -22,6 +22,7 @@ export interface JiraEpicSummary {
   ref: TicketRef; // `site` is always set
   status: JiraStatus;
   projectId: ProjectId;
+  conductedBy?: SessionId; // EP-5: a live orchestrator already conducts it (compared on ticketUid)
 }
 
 /** What one connection found (FR-1a). Two accounts of one site give two groups. */
@@ -53,6 +54,7 @@ export interface JiraEpicDetail {
   goal: string; // the epic's description, ≤ 4 KiB
   children: EpicChild[]; // in Jira's rank order, ≤ 50
   truncated: boolean;
+  conductedBy?: SessionId; // EP-5
 }
 
 /** `jira_epics` — the epics of the mapped projects, one group per connection in scope. */
@@ -88,3 +90,26 @@ export interface EpicSnapshotChild {
   chosen: boolean;
   leftEpic?: true; // planned, then no longer a child (FR-32)
 }
+
+// ---------- EP-5 ----------
+/** `jira_epic_start` → `SessionMeta` (FR-24). Reads the epic again; nothing is filed before approval. */
+export interface JiraEpicStartInput {
+  key: JiraKey;
+  site?: JiraSite; // as JiraEpicInput
+  tickets: JiraKey[]; // 1..32, unique, children of the epic that are not excluded
+  name: string; // orchestrator FR-2's rules
+  modelId?: string;
+  accountId?: string;
+  maxParallel?: number; // 1..8, default 2 (D4)
+  costBudgetUsd?: number; // > 0, ≤ 10_000; absent = no limit
+}
+/** `jira_epic_refresh` → `EpicSnapshot` (FR-32). Never on a timer. */
+export interface JiraEpicRefreshInput {
+  orchestratorId: SessionId;
+}
+
+/** Mirrored in the ErrorCode union of contract/error-code.ts. */
+export type JiraEpicErrorCode =
+  | 'JIRA_EPIC_CONDUCTED' // detail: { orchestratorId }
+  | 'JIRA_EPIC_CLI_UNSUPPORTED'; // FR-30: the installed claude cannot leave the user's rules out; detail: { version }
+// TicketStep.accountId is the Claude account; no persisted type names a Jira connection.

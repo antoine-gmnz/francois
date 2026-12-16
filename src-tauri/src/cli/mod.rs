@@ -341,6 +341,8 @@ pub(crate) mod testutil {
                 waiting_on_user: waiting,
                 settled: waiting || !matches!(status.as_str(), "starting" | "running"),
                 agents_running: 0,
+                cohorte: None,
+                epic: None,
             })
         }
         fn change_generation(&self) -> u64 {

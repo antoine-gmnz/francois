@@ -149,7 +149,7 @@ export interface OrchestratorIdInput {
 }
 export interface EditPlanInput {
   requestId: SpawnRequestId;
-  steps: Omit<PlanStep, 'projectName' | 'modelLabel'>[]; // 1..16
+  steps: Omit<PlanStep, 'projectName' | 'modelLabel'>[]; // 1..32
 }
 export interface DecideInput {
   requestId: SpawnRequestId;
@@ -183,7 +183,11 @@ export type GateDeniedReason =
   | 'limit'
   | 'budget'
   | 'pending'
-  | 'paused';
+  | 'paused'
+  | 'ticket'; // jira-epic-cohorte FR-27, first check; detail.why: TicketDeniedWhy
+
+/** `detail.why` of a `ticket` refusal (jira-epic-cohorte FR-27). The whole plan is refused. */
+export type TicketDeniedWhy = 'noEpic' | 'missing' | 'notInEpic' | 'excluded' | 'planned';
 
 /** Mirrored, one per line, in the ErrorCode union of contract/error-code.ts. */
 export type OrchestratorErrorCode =

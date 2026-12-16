@@ -7,7 +7,7 @@
  * is no require cycle between the two modules.
  *
  * The client validates only what it must to build a request (argv shape, file
- * size, JSON-ness). The shape of a step (names, `after`, 32 KiB, 1..16) is the
+ * size, JSON-ness). The shape of a step (names, `after`, 32 KiB, 1..32, `ticket`) is the
  * server's to validate (FR-22), and escalation is never refused here (FR-24).
  */
 

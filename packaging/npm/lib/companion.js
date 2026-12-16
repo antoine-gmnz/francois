@@ -249,11 +249,47 @@ function agentDetail(agent) {
   return agent.task || '';
 }
 
+/** jira-epic-cohorte FR-31: a ticket's host reads its cohorte stage instead of its own status. */
+function statusCell(s) {
+  if (!s.cohorte) return s.status;
+  return `cohorte · ${s.cohorte.phase || s.cohorte.step || '—'}`;
+}
+
 function sessionsTable(result) {
   const sessions = (result && result.sessions) || [];
   return renderTable(
-    sessions.map((s) => [s.name, s.status, (s.model && s.model.label) || '', s.cwd]),
+    sessions.map((s) => [s.name, statusCell(s), (s.model && s.model.label) || '', s.cwd]),
   );
+}
+
+/**
+ * jira-epic-cohorte FR-31: under `session status`, the ticket a host carries, then an epic's steps:
+ * `cohorte · KEY · <id> · <phase> · step <state>` and `KEY · name · state · phase · after … · held …`.
+ */
+function cohorteLines(result) {
+  const out = [];
+  const c = result && result.cohorte;
+  if (c) {
+    out.push(
+      `cohorte · ${clean(c.key)} · ${clean(c.cohorteId) || '—'} · ${clean(c.phase) || '—'} · step ${clean(c.step)}\n`,
+    );
+  }
+  const steps = (result && result.epic) || [];
+  if (steps.length > 0) {
+    out.push(
+      renderTable(
+        steps.map((s) => [
+          s.key,
+          s.name,
+          s.step,
+          s.phase || '—',
+          (s.after || []).length ? `after ${(s.after || []).join(',')}` : '—',
+          s.hold ? `held ${s.hold}` : '—',
+        ]),
+      ),
+    );
+  }
+  return out.join('');
 }
 
 function agentsTable(result, now) {
@@ -311,7 +347,9 @@ function render(parsed, result, now) {
   if (parsed.json) return `${JSON.stringify(result, null, 2)}\n`;
   if (parsed.verb === 'version') return `francois ${clean(result.app)} (protocol ${clean(result.protocol)})\n`;
   if (parsed.verb === 'sessions') return sessionsTable(result);
-  if (parsed.verb === 'session' && parsed.sub === 'status') return renderTable([sessionStatusRow(result)]);
+  if (parsed.verb === 'session' && parsed.sub === 'status') {
+    return renderTable([sessionStatusRow(result)]) + cohorteLines(result);
+  }
   if (parsed.verb === 'session') return waitOutput(result || {});
   return agentsTable(result, now);
 }
@@ -504,6 +542,7 @@ module.exports = {
   formatElapsed,
   agentDetail,
   formatTokens,
+  cohorteLines,
   responseTimeoutFor,
   connect,
   run,
