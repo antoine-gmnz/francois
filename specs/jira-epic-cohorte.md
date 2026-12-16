@@ -784,6 +784,19 @@ Order: (EP-2 ∥ EP-3) → EP-4 → EP-5 → (EP-7 ∥ EP-8 ∥ EP-9) → EP-6 �
   root; it is held `notFiled` with the reason (`e3d42edd`, `epic_route_tests.rs`). `jira_epic_start` and
   `jira_epic_refresh` could fail as *superseded* by the picker's read; only the picker goes through that gate.
 
-Left open: FR-32 has no screen (the brief draws none; the command and its wrapper exist). A refused close
-(cohorte exit 1 at `pr`) is not sent again, as `a_failed_spawn_is_sent_again_at_the_next_reading_and_exit_4_never`
-holds; only a spawn that fails is.
+Also fixed: an epic orchestrator's approval card no longer offers *Always allow* / *Always deny* (FR-30;
+the core already refused them) — `permission-actions.test.ts` *cardDecisionActions*.
+
+Left open, each for a later ticket or FRAN-115:
+
+- FR-32 has no screen: the brief draws none; the command and its wrapper exist.
+- Two confirmation strips of one root (the sitting's and the card's): if the card's unmounts first it closes
+  the confirmation the sitting still shows, which stops the sitting. Nothing is written (fails safe).
+- A filed ticket whose root was never read shows *Starting…* on its queued card while the core holds it
+  (`queue::held` computes `cohorteUnavailable` but does not store it), until the first snapshot.
+- *Edit order* may add a ticket of a project outside `config.scope`; its orchestrator then gets no `--add-dir`
+  for that repository (cohorte, not the orchestrator, works on it).
+- A second `take` is possible if cohorte's documents lag behind a `take` that succeeded; whether cohorte
+  refuses a second take of a taken ticket was not checked (FRAN-115).
+- The Epics tab says *Jira refused the saved token* for a connection with no token, as the ticket list does
+  (MA FR-41): one wording for both, changed together or not at all.
