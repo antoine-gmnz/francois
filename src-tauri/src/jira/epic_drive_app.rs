@@ -85,8 +85,8 @@ impl EpicIo for AppIo {
     fn account(&self, root: &str) -> Option<String> {
         crate::cohorte::account_for(&self.0, root, None).0
     }
-    fn ambiguous(&self, ticket: &TicketRef) -> Option<AppError> {
-        super::commands::epic_ambiguous(&self.0, ticket)
+    fn route_error(&self, ticket: &TicketRef, root: &str) -> Option<AppError> {
+        super::commands::epic_route_error(&self.0, ticket, root)
     }
     fn draft(
         &self,

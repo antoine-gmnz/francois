@@ -80,6 +80,7 @@ pub mod epic_drive_app;
 mod epic_drive_git;
 pub mod epic_fleet;
 pub(crate) mod epic_retry;
+mod epic_route;
 pub mod epic_start;
 mod epic_stop;
 #[cfg(test)]

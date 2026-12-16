@@ -51,8 +51,12 @@ pub(crate) trait EpicIo: Send + Sync {
     fn take(&self, root: &str, cohorte_id: &str) -> Result<(), AppError>;
     /// The Claude account cohorte is driven with: the project's default (FR-22).
     fn account(&self, root: &str) -> Option<String>;
-    /// `JIRA_COHORTE_AMBIGUOUS` when two sites share the ticket's key in its root (MA FR-49).
-    fn ambiguous(&self, ticket: &TicketRef) -> Option<AppError>;
+    /// Why a step not filed yet must not be adopted or filed now, `None` when it may: the ticket's
+    /// account and cohorte root as they resolve today (§7). The account's error when it cannot
+    /// answer (`JIRA_PROJECT_NOT_MAPPED`, `JIRA_NOT_CONNECTED`), the root not detected, the project
+    /// remapped to another repository than `root`, or `JIRA_COHORTE_AMBIGUOUS` when two sites share
+    /// the key in the root (MA FR-49).
+    fn route_error(&self, ticket: &TicketRef, root: &str) -> Option<AppError>;
     /// bridge FR-8's draft, the ticket read from Jira with **its** account (MA FR-24).
     fn draft(
         &self,
@@ -330,8 +334,9 @@ impl Driver {
     /// Steps 1 to 3 of FR-17, for one ticket: its cohorte id.
     fn file_one(&self, io: &dyn EpicIo, t: &TicketStep, name: &str) -> Result<String, NotFiled> {
         let key = t.ticket.key.as_str();
-        // The root says the site: two sites, one key, and nothing is looked up or created.
-        if let Some(e) = io.ambiguous(&t.ticket) {
+        // Nothing is looked up, adopted or created through a route that is gone or has moved: not
+        // an account removed, a project remapped, nor two sites with one key.
+        if let Some(e) = io.route_error(&t.ticket, &t.root) {
             return Err(e.into());
         }
         let view = io.documents(&t.root)?;

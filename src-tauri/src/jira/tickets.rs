@@ -47,6 +47,27 @@ impl Gate {
     }
 }
 
+/// jira-epic-cohorte FR-24, FR-32: who reads an epic. Only the picker's detail read is
+/// latest-wins ([`Gate`]): opening another epic makes the one before it stale. A start or a
+/// refresh is a decision the user already took, and is never dropped for a read it did not cause
+/// ("Superseded by a newer request."), so it goes around the gate and leaves it untouched.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EpicRead {
+    Picker,
+    Decision,
+}
+
+pub fn epic_read<T>(
+    gate: &Gate,
+    kind: EpicRead,
+    f: impl FnOnce() -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    match kind {
+        EpicRead::Picker => gate.run(f),
+        EpicRead::Decision => f(),
+    }
+}
+
 /// FR-11b: Jira turned off. `detail.disabled` tells it apart from a real sign-out, so it never
 /// triggers a re-probe (which would call Jira).
 pub fn not_enabled() -> AppError {
@@ -558,5 +579,34 @@ mod tests {
         let second = second.join().unwrap();
         assert_eq!(second.unwrap_err().detail.unwrap()["superseded"], true);
         assert_eq!(third.join().unwrap().unwrap(), 3);
+    }
+
+    #[test]
+    fn only_the_pickers_epic_read_goes_through_the_latest_wins_gate() {
+        let gate = Arc::new(Gate::default());
+        let (tx_started, rx_started) = std::sync::mpsc::channel();
+        let (tx_release, rx_release) = std::sync::mpsc::channel::<()>();
+        let g = gate.clone();
+        let picker = std::thread::spawn(move || {
+            epic_read(&g, EpicRead::Picker, || {
+                tx_started.send(()).unwrap();
+                rx_release.recv().unwrap();
+                Ok::<_, AppError>(1)
+            })
+        });
+        rx_started.recv().unwrap();
+        // A start or a refresh while the picker reads: it answers at once, not "superseded" and
+        // not queued behind it.
+        let (tx_done, rx_done) = std::sync::mpsc::channel();
+        let g = gate.clone();
+        std::thread::spawn(move || {
+            let _ = tx_done.send(epic_read(&g, EpicRead::Decision, || Ok::<_, AppError>(2)));
+        });
+        let decided = rx_done.recv_timeout(std::time::Duration::from_secs(5));
+        let latest = gate.latest.load(Ordering::SeqCst);
+        tx_release.send(()).unwrap();
+        assert_eq!(picker.join().unwrap().unwrap(), 1);
+        assert_eq!(decided.expect("not queued behind the picker").unwrap(), 2);
+        assert_eq!(latest, 1, "it did not overtake the picker's read");
     }
 }

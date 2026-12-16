@@ -234,7 +234,13 @@ pub fn jira_epics(
 /// account its project is mapped with (jira-epic-cohorte FR-1b–FR-4). Writes nothing anywhere.
 #[tauri::command(async)]
 pub fn jira_epic(app: AppHandle, key: String, site: Option<String>) -> IpcResult<JiraEpicDetail> {
-    read_epic(&app, &key, site.as_deref()).into()
+    read_epic_as(
+        &app,
+        &key,
+        site.as_deref(),
+        super::tickets::EpicRead::Picker,
+    )
+    .into()
 }
 
 /// `jira_epic`'s read, also the one `jira_epic_start` and `jira_epic_refresh` make again
@@ -244,10 +250,19 @@ pub(crate) fn read_epic(
     key: &str,
     site: Option<&str>,
 ) -> Result<JiraEpicDetail, AppError> {
+    read_epic_as(app, key, site, super::tickets::EpicRead::Decision)
+}
+
+fn read_epic_as(
+    app: &AppHandle,
+    key: &str,
+    site: Option<&str>,
+    kind: super::tickets::EpicRead,
+) -> Result<JiraEpicDetail, AppError> {
     let routes = routes(app)?;
     let at = epic::locate(&routes, site, key)?;
     let conn = find(app, &at.route.connection.id)?;
-    let result = conn.service.epic_gate.run(|| {
+    let result = super::tickets::epic_read(&conn.service.epic_gate, kind, || {
         // No root while the bridge is off: no ticket can be taken then.
         let found = if cohorte_settings(app).bridge_enabled() {
             roots(app, &routes)
@@ -527,15 +542,31 @@ pub(super) fn cohorte_draft(
     run()
 }
 
-/// jira-epic-cohorte FR-17 step 2 (jira-multi-account FR-49): two sites share this ticket's key in
-/// its cohorte root. Reads the kept documents only.
-pub(super) fn epic_ambiguous(app: &AppHandle, ticket: &TicketRef) -> Option<AppError> {
-    let routes = routes(app).ok()?;
-    let site = ticket.site.as_deref().unwrap_or_default();
+/// jira-epic-cohorte FR-17 step 2, §7 (jira-multi-account FR-24, FR-49): why a step not filed yet
+/// must not be adopted or filed — its account is gone, or its project's root is another one now,
+/// or two sites share its key. Reads the kept documents only; see `epic_route::route_error`.
+pub(super) fn epic_route_error(
+    app: &AppHandle,
+    ticket: &TicketRef,
+    step_root: &str,
+) -> Option<AppError> {
+    let routes = match routes(app) {
+        Ok(r) => r,
+        Err(e) => return Some(e),
+    };
     let found = roots(app, &routes);
-    let project = super::project_of(&ticket.key);
-    let sites = roots::root_of(&found, site, &ticket.key)?.ambiguous(project)?;
-    Some(roots::ambiguous_key(project, &sites))
+    let unusable = |id: &str| find(app, id).ok().and_then(|c| c.unusable());
+    super::epic_route::route_error(
+        &super::epic_route::Now {
+            settings: routes.settings(),
+            connections: routes.connections(),
+            roots: &found,
+            bridge_enabled: cohorte_settings(app).bridge_enabled(),
+            unusable: &unusable,
+        },
+        ticket,
+        step_root,
+    )
 }
 
 /// jira-cohorte-bridge FR-9b: `CohorteHostInput`, checked against the ticket's account and its

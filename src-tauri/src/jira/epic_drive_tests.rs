@@ -71,6 +71,9 @@ struct Fake {
     budget: Mutex<Option<usize>>,
     now: Mutex<u64>,
     ambiguous: Mutex<bool>,
+    /// Why the ticket's route is not clear (§7); the root each ask was made with.
+    route: Mutex<Option<AppError>>,
+    asked: Mutex<Vec<String>>,
     /// The id `create` answers instead of cohorte's own; `Some(None)`: no document.
     create_id: Mutex<Option<Option<String>>>,
     behind: Mutex<Option<u32>>,
@@ -91,6 +94,8 @@ impl Fake {
             budget: Mutex::new(None),
             now: Mutex::new(10_000),
             ambiguous: Mutex::new(false),
+            route: Mutex::new(None),
+            asked: Mutex::default(),
             create_id: Mutex::new(None),
             behind: Mutex::new(Some(2)),
             unread: Mutex::new(false),
@@ -226,7 +231,11 @@ impl EpicIo for Fake {
     fn account(&self, _root: &str) -> Option<String> {
         Some("acc-default".into())
     }
-    fn ambiguous(&self, ticket: &TicketRef) -> Option<AppError> {
+    fn route_error(&self, ticket: &TicketRef, root: &str) -> Option<AppError> {
+        self.asked.lock().unwrap().push(root.to_string());
+        if let Some(e) = self.route.lock().unwrap().clone() {
+            return Some(e);
+        }
         (*self.ambiguous.lock().unwrap()).then(|| {
             super::super::roots::ambiguous_key(
                 super::super::project_of(&ticket.key),
@@ -373,6 +382,62 @@ fn an_ambiguous_key_is_never_looked_up_nor_created() {
     let e = f.step(0).cohorte.unwrap().hold_error.unwrap();
     assert_eq!(e.code, ErrorCode::JiraCohorteAmbiguous);
     assert_eq!(f.step(0).state, Queued, "held, not failed");
+}
+
+fn route_gone(code: ErrorCode, message: &str) -> AppError {
+    AppError::new(code, message)
+}
+
+#[test]
+fn a_route_that_is_gone_holds_the_step_and_nothing_is_adopted_or_created() {
+    for (code, message) in [
+        (
+            ErrorCode::JiraProjectNotMapped,
+            "This Jira project is not mapped.",
+        ),
+        (ErrorCode::JiraNotConnected, "work: Disconnected."),
+        (
+            ErrorCode::InvalidInput,
+            "ORB now maps to another repository: plan it again.",
+        ),
+    ] {
+        // A cohorte ticket carrying the key is there, and must not be taken for the ticket's.
+        let mut w = World::default();
+        w.tickets.push(
+            json!({"id": "orb-1-elsewhere", "title": "ORB-1 elsewhere", "status": "backlog", "updated": RECENT}),
+        );
+        let f = Fake::new(w, fleet(2, vec![planned(1)]));
+        *f.route.lock().unwrap() = Some(route_gone(code, message));
+        Driver::default().pass(&f, O);
+        assert!(f.log().is_empty(), "{code:?}: {:?}", f.log());
+        assert_eq!(f.hold(0), Some(TicketHold::NotFiled));
+        let e = f.step(0).cohorte.unwrap().hold_error.unwrap();
+        assert_eq!((e.code, e.message.as_str()), (code, message));
+        assert_eq!(cohorte_id(&f, 0), None);
+        assert_eq!(f.step(0).state, Queued, "held, not failed");
+        assert_eq!(
+            *f.asked.lock().unwrap(),
+            [ROOT],
+            "asked with the step's root"
+        );
+    }
+}
+
+#[test]
+fn a_filed_step_goes_on_whatever_its_route_says() {
+    let (f, d) = filed(vec![planned(1)]);
+    *f.route.lock().unwrap() = Some(route_gone(ErrorCode::JiraNotConnected, "gone"));
+    f.asked.lock().unwrap().clear();
+    d.pass(&f, O);
+    assert!(
+        f.asked.lock().unwrap().is_empty(),
+        "never asked for a filed step"
+    );
+    assert_eq!(
+        f.world.lock().unwrap().count("take"),
+        1,
+        "§7: a filed one goes on"
+    );
 }
 
 #[test]
