@@ -418,6 +418,34 @@ fn renaming_an_orchestrator_keeps_its_team_and_moves_its_mission() {
 }
 
 #[test]
+fn a_rename_on_the_live_engine_reaches_the_next_snapshot() {
+    // One engine, two snapshots: nothing is cached between turns.
+    let mut session = test_session();
+    orchestrator(&mut session, ORCH, "Before");
+    let engine = test_engine_with(session);
+    let snap = |engine: &crate::session::Engine| {
+        crate::session::turn::build_turn_context(
+            engine,
+            ORCH,
+            "b".into(),
+            "hi".into(),
+            TurnMode::Normal,
+        )
+        .unwrap()
+        .hameau_declarations
+    };
+    let before = snap(&engine);
+    engine.with_session_mut(ORCH, |s| s.name = "After".into());
+    let after = snap(&engine);
+    assert_eq!(before["HAMEAU_TEAM"], after["HAMEAU_TEAM"]);
+    assert_eq!(after["HAMEAU_MISSION"], "After");
+    // And the stored env is untouched: declarations are never persisted.
+    assert!(engine
+        .with_session_mut(ORCH, |s| s.session_env.is_empty())
+        .unwrap());
+}
+
+#[test]
 fn two_orchestrators_with_the_same_name_lead_two_teams() {
     let a = hameau_vars(&declared(|s| orchestrator(s, ORCH, "Fleet"), true));
     let b = hameau_vars(&declared(

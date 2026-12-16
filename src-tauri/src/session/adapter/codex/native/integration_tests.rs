@@ -161,6 +161,14 @@ fn two_adapter_turns_reuse_process_anchor_and_text_block_then_close_explicitly()
         runtime.preflight(&changed).unwrap_err().code,
         ErrorCode::RuntimeUnavailable
     );
+    // session-env FR-17: a renamed session (new HAMEAU_MISSION) is still the
+    // same process — the live app-server keeps serving it.
+    let mut renamed = context(3, Some(&anchor));
+    renamed
+        .execution
+        .environment
+        .push(("HAMEAU_MISSION".into(), "renamed".into()));
+    assert!(runtime.preflight(&renamed).is_ok());
     runtime.close();
     assert!(runtime.preflight(&context(3, Some(&anchor))).is_err());
 }

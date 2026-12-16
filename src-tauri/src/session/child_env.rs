@@ -103,6 +103,22 @@ pub fn hameau_team(identity: &HameauIdentity) -> Option<String> {
     (team.len() > TEAM_PREFIX.len()).then_some(team)
 }
 
+/// The keys [`hameau_declarations`] may emit.
+pub const HAMEAU_DECLARED_KEYS: &[&str] = &[HAMEAU_ROLE_VAR, HAMEAU_TEAM_VAR, HAMEAU_MISSION_VAR];
+
+/// A composed child environment minus the declaration entries, for comparing
+/// two turns' environments as a *process identity* (the Codex app-server's
+/// reconnect check). A declaration is a label that changes on rename; it must
+/// not make a live, long-lived child look like a different process. An
+/// explicit session value under the same key is immutable anyway, so dropping
+/// it from the comparison loses nothing.
+pub fn process_identity_env(env: &[(String, String)]) -> Vec<(String, String)> {
+    env.iter()
+        .filter(|(k, _)| !HAMEAU_DECLARED_KEYS.contains(&k.as_str()))
+        .cloned()
+        .collect()
+}
+
 /// FRAN-117: the declarations a session makes to Hameau through its children's
 /// environment (Hameau `docs/spec/declarations.md`, "The environment, at
 /// launch"). Pure — whether they are applied at all is decided by
@@ -822,6 +838,20 @@ mod tests {
             effective_session_env(&SessionEnvVars::new(), &env(&[("PATH", "/evil")]), true),
             env(&[("HAMEAU_CONTROL", "observed")])
         );
+    }
+
+    #[test]
+    fn the_process_identity_ignores_declarations_only() {
+        let a = vec![
+            ("CODEX_HOME".to_string(), "/h".to_string()),
+            ("HAMEAU_CONTROL".to_string(), "observed".to_string()),
+            ("HAMEAU_MISSION".to_string(), "old".to_string()),
+            ("HAMEAU_TEAM".to_string(), "fr-1".to_string()),
+        ];
+        let mut b = a.clone();
+        b[2].1 = "new".into();
+        assert_eq!(process_identity_env(&a), process_identity_env(&b));
+        assert_eq!(process_identity_env(&a), a[..2].to_vec());
     }
 
     #[test]

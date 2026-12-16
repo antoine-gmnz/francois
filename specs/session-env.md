@@ -91,6 +91,7 @@ from the session at each spawn and never persisted (FR-13 to FR-16).
 - **FR-14 Team.** `fr-<orchestrator session id>`: the orchestrator's own id, or a child's `parentId`. Keyed by id, never by name, so two orchestrators with the same name lead two teams and renaming one never splits its team. A uuid-v4 id gives 39 characters, under Hameau's 40-character limit; a longer id is cut to 40. A child whose orchestrator was removed keeps its dangling `parentId` (orchestrator FR-20) and so keeps declaring the same team; no lookup is made, so it can never fail.
 - **FR-15 Mission.** The Jira ticket key (`SessionMeta.ticket.key`) when present and non-blank, otherwise the session name. Cleaned the way Hameau cleans values: control characters (newlines, tabs) become spaces, runs of whitespace become one, both ends are trimmed, then the value is cut to **120 characters** on a character boundary and trimmed again. A mission that cleans to `""` is omitted rather than sent empty, since in Hameau an empty value *clears* the key. No name, however long or odd, can refuse a turn: every cleaned value passes FR-3.
 - **FR-16 Gating and precedence.** Declarations are added by `effective_session_env` **only when Hameau is detected**, after the session's own entries and each only when the session's env does not already carry that key, whatever its value (an explicit `HAMEAU_MISSION: ''` wins and clears the mission in Hameau). FR-8 still applies on top: a base key always wins, and each declared entry is re-checked against the allow-list. Hameau absent ⇒ FR-11 holds unchanged.
+- **FR-17 Declarations are labels, not process identity.** The Codex app-server is long-lived and refuses a turn whose `execution.environment` differs from the one it was started with ("reconnect explicitly", §7.5). Its reconnect comparison uses `child_env::process_identity_env`, which drops the `HAMEAU_ROLE` / `HAMEAU_TEAM` / `HAMEAU_MISSION` entries, so renaming a Codex session never breaks its next turn. The caveat: a running app-server keeps the environment it was spawned with, so for Codex a rename reaches Hameau when the app-server is next started (reconnect or relaunch), not on the next turn. Claude Code and Grok spawn a process per turn and pick it up immediately.
 
 ## 5. API contract
 
@@ -146,7 +147,7 @@ Turn children (Claude turn and `/compact`, Codex app-server, Grok turn) are the 
 
 ### 7.5 Applying it to every runtime
 
-Applying the env to every runtime is the simplest uniform rule, and it is the one the execution snapshot already gives. Codex reconnect identity includes `execution.environment`. That stays stable because the session's env is immutable and detection is fixed for the app run. Limiting the env to Claude Code would need a runtime check at the one place that today has none.
+Applying the env to every runtime is the simplest uniform rule, and it is the one the execution snapshot already gives. Codex reconnect identity includes `execution.environment`. That stays stable because the session's env is immutable and detection is fixed for the app run; the FRAN-117 declarations, which do change on rename, are excluded from that comparison (FR-17). Limiting the env to Claude Code would need a runtime check at the one place that today has none.
 
 ### 7.6 Other edge cases
 
@@ -169,7 +170,7 @@ Applying the env to every runtime is the simplest uniform rule, and it is the on
 
 | Case | Behaviour |
 |---|---|
-| Orchestrator renamed | Same `HAMEAU_TEAM` (id-based); `HAMEAU_MISSION` follows the new name from the next turn |
+| Orchestrator renamed | Same `HAMEAU_TEAM` (id-based); `HAMEAU_MISSION` follows the new name from the next turn (Codex: from the next app-server start, FR-17) |
 | Two orchestrators with the same name | Two teams (`fr-<id>` each) |
 | Child whose orchestrator was removed | Keeps `HAMEAU_TEAM=fr-<parentId>`; Hameau keeps its own record of that orchestrator |
 | Name with newlines, tabs, accents, emoji, or over 120 characters | Cleaned and cut on a character boundary; the turn always spawns |
