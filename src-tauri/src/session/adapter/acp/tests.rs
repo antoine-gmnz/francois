@@ -980,3 +980,55 @@ fn session_answer_question_reaches_grok_and_the_card_resolves_answered() {
     // Close the session: every still-open ask is answered `cancelled`.
     close(&state, effects.as_ref(), "s1").unwrap();
 }
+
+// ---------- live (manual) ----------
+
+/// The real `grok agent stdio`, through the production launcher and Grok's
+/// real profile: an edit asks, the approval goes back, the file changes.
+/// Costs one prompt, so it is ignored by default:
+/// `FRANCOIS_LIVE_GROK_HOME=<signed-in GROK_HOME> cargo test live_grok -- --ignored`
+/// (`grok` must resolve on PATH).
+#[test]
+#[ignore]
+fn live_grok_turn_asks_and_the_approval_reaches_the_cli() {
+    let Ok(home) = std::env::var("FRANCOIS_LIVE_GROK_HOME") else {
+        return;
+    };
+    let profile =
+        match crate::session::adapter::descriptor::descriptor(AgentRuntime::Grok).transport {
+            crate::session::adapter::descriptor::Transport::Acp(profile) => profile,
+            _ => panic!("grok runs on ACP"),
+        };
+    let dir = std::env::temp_dir().join(format!("francois-acp-live-{}", crate::ids::uuid()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("notes.txt"), "alpha\nbeta\n").unwrap();
+    let mut ctx = context(None);
+    ctx.cwd = dir.to_string_lossy().into_owned();
+    ctx.model_id = std::env::var("FRANCOIS_LIVE_GROK_MODEL").unwrap_or_else(|_| "grok-4.6".into());
+    ctx.text = "In this folder, change the line \"beta\" in notes.txt to \"BETA\". Use no other tool than the edit. Then reply with one word: done.".into();
+    ctx.execution.environment = vec![("GROK_HOME".into(), home)];
+    let runtime = AcpRuntime::new(profile);
+    let seen = Arc::new(Seen::default());
+    let control = runtime
+        .begin_turn(ctx, Arc::new(Sink(seen.clone())))
+        .unwrap();
+    let events = seen.wait("the approval card", |e| {
+        has(e, "permission") || e.iter().any(is_end)
+    });
+    eprintln!("{:?}", labels(&events));
+    let block = block_of(&events, "permission");
+    assert_eq!(
+        control.decide_permission(&block, PermissionDecision::Allow),
+        ControlAck::Applied
+    );
+    let events = seen.finished();
+    eprintln!("{:?}", labels(&events));
+    assert_eq!(label(events.last().unwrap()), "finished");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("notes.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "alpha\nBETA\n"
+    );
+    runtime.close();
+}
