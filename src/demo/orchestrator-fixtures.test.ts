@@ -37,3 +37,14 @@ describe('the demo fleets', () => {
     expect(asked).toHaveLength(3);
   });
 });
+
+describe('the demo epic (jira-epic-cohorte, Figma 74)', () => {
+  it('shows merged, ready to merge, running, framing, queued on a merge, failed, a CP0 and a failed fetch', async () => {
+    const { ORCH_EPIC, epicFeatures } = await import('./orchestrator-epic-fixture');
+    const { DEMO_COHORTE_ROOT } = await import('./cohorte-fixtures');
+    const roots = { [DEMO_COHORTE_ROOT]: { features: epicFeatures() } };
+    const all = fleetCards(state.fleets.get(ORCH_EPIC), orchestratorSessions(), roots);
+    expect(all.map((c) => c.ask ?? c.kind)).toEqual(['done', 'approval', 'active', 'active', 'queued', 'failed', 'approval', 'queued']);
+    expect(all[1].child?.parentId).toBeUndefined(); // an adopted host
+  });
+});

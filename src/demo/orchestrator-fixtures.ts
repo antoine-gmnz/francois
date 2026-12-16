@@ -23,6 +23,7 @@ import type {
   PlanStep,
   SpawnPlan,
 } from '../../contract/orchestrator';
+import { epicFleet, epicSessions, ORCH_EPIC } from './orchestrator-epic-fixture';
 import { fleetAgents, largeClocks, largeDiff, largeFleet, largeSaid, largeSessions, largeSignals, LARGE_ASKER, LARGE_ASK_BLOCK, ORCH_LARGE } from './orchestrator-large-fixture';
 import { HAIKU, MODELS, OPUS, PROJECTS, PROJECT_INFRA, PROJECT_LEDGER, PROJECT_ORBIT, SONNET, T0 } from './fixtures';
 
@@ -159,6 +160,7 @@ export function orchestratorSessions(): SessionMeta[] {
     worktree: worktree('infra', 'release/infra-queue'),
   },
   ...largeSessions(ORCH_BASE),
+  ...epicSessions(ORCH_BASE),
 ];
 }
 
@@ -361,10 +363,12 @@ export function orchestratorDemoState(): OrchestratorDemoState {
       [ORCH_RELEASE, releaseFleet],
       [ORCH_DOCS, docsFleet],
       [ORCH_LARGE, largeFleet()],
+      [ORCH_EPIC, epicFleet()],
     ]),
     configs: new Map([
       [ORCH_RELEASE, { ...CONFIG_BASE, goal: 'Cut release 0.47 across orbit, ledger and infra.', scope: [PROJECT_ORBIT, PROJECT_LEDGER, PROJECT_INFRA] }],
       [ORCH_LARGE, { ...CONFIG_BASE, limits: { maxParallel: 4, maxSessions: 16, tokenBudget: 3_000_000 }, goal: 'Cut release 0.48.', scope: [PROJECT_ORBIT, PROJECT_LEDGER, PROJECT_INFRA] }],
+      [ORCH_EPIC, { ...CONFIG_BASE, limits: { maxParallel: 2, maxSessions: 8, tokenBudget: 3_000_000, costBudgetUsd: 40 }, goal: 'OAuth retries are safe end to end.', scope: [PROJECT_ORBIT] }],
       [ORCH_DOCS, { ...CONFIG_BASE, goal: 'Sweep the docs: API reference, SDK guides, ledger README, index.', scope: [PROJECT_ORBIT, PROJECT_LEDGER] }],
     ]),
     askOpen: true,
@@ -483,11 +487,32 @@ export function routeOrchestrator(st: OrchestratorDemoState, host: OrchestratorD
       publish(f);
       return { ok: true, data: { requestId, state: 'accepted', steps: plan.steps.map((s) => ({ name: s.name, queued: true })) } };
     }
+    // jira-epic-cohorte FR-43a: Retry relaunches a failed ticket's drive; the projection makes it active.
+    case 'orchestrator_retry_step': {
+      const f = fleetOf(id);
+      if (!f) return err('ORCH_NOT_ORCHESTRATOR', 'Not an orchestrator session.');
+      const s = f.steps.find((x) => x.key === a?.stepKey);
+      if (!s?.step.ticket || s.state !== 'failed' || s.cohorte?.phase !== 'failed') return { ok: false, error: { code: 'ORCH_STEP_NOT_FAILED', message: 'nothing to retry' } };
+      s.state = 'active';
+      delete s.error;
+      delete s.endedAt;
+      s.cohorte = { ...s.cohorte, phase: 'autopilot' };
+      recount(f);
+      return publish(f);
+    }
     case 'orchestrator_start_now':
     case 'orchestrator_drop_step': {
       const f = fleetOf(id);
       if (!f) return err('ORCH_NOT_ORCHESTRATOR', 'Not an orchestrator session.');
       const s = f.steps.find((x) => x.key === a?.stepKey);
+      // jira-epic-cohorte FR-43: the core refuses an unmerged start without the acknowledgement.
+      const unmerged = s?.step.ticket && s.afterKeys.some((k) => f.steps.find((x) => x.key === k)?.state !== 'done');
+      if (cmd === 'orchestrator_start_now' && unmerged && a?.acknowledgeUnmerged !== true) {
+        return { ok: false, error: { code: 'ORCH_STEP_HELD', message: 'a ticket it depends on is not merged', detail: { hold: 'unmergedDependency' } } };
+      }
+      if (cmd === 'orchestrator_start_now' && s?.step.ticket && unmerged) {
+        s.step = { ...s.step, ticket: { ...s.step.ticket, startedWithout: s.afterKeys.filter((k) => f.steps.find((x) => x.key === k)?.state !== 'done') } };
+      }
       const droppable = cmd === 'orchestrator_drop_step' && s?.state === 'failed';
       if (!s || (s.state !== 'queued' && !droppable)) return err('ORCH_STEP_NOT_QUEUED', 'That step is no longer queued.');
       s.state = cmd === 'orchestrator_start_now' ? 'active' : 'dropped';
