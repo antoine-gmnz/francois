@@ -353,3 +353,35 @@ D1 to D7 follow the recommendations of §8, with D1 corrected by §11.3: **done 
 D8, from FRAN-109: an **epic orchestrator ignores the user's own permission rules** and auto-allows the
 `francois` commands only. They are written as rules in `specs/jira-epic-cohorte.md`, whose §10 also holds the
 answers of 2026-12-14: D8 in `auto` mode, and what *Retry* does.
+
+## 13. FR-30 probe (FRAN-109, 2026-12-15)
+
+Claude Code **2.1.345**, the installed native CLI (`~/.local/bin/claude`). A temporary directory with
+its own `.claude/settings.json` and `.claude/settings.local.json`, and `CLAUDE_CONFIG_DIR` pointed at a
+temporary user directory with its own `settings.json` and `.claude.json`: `~/.claude` was never read
+or written. Every settings file carried a `SessionStart` hook writing a marker file, `defaultMode:
+"plan"` and an `allow` rule. The input was `/cost` over `--input-format stream-json`, answered
+locally: **no model call**, `total_cost_usd: 0` on every run. Five runs in all.
+
+| Run | Flags | Hooks that ran | `permissionMode` in `init` | MCP servers in `init` |
+|---|---|---|---|---|
+| baseline | none | user, project, local | `plan` (the files') | user, project, local |
+| epic | `--setting-sources ""` `--settings '{hooks: flag}'` `--permission-mode auto` | flag only | `auto` | none |
+| joined form | `--setting-sources=` | none | `default` (no `--permission-mode` given) | — |
+
+**Observed**: the three sources' hooks and `defaultMode` stop applying; a hook given by `--settings`
+still runs, so the `--settings` of #280 still travels; the user, project and local MCP servers are
+gone (and `enableAllProjectMcpServers` with them, being a local setting).
+**Inferred, not observed**: that an `allow` rule of those files is ignored (it lives in the same
+files, whose hooks and `defaultMode` were ignored), and that the `ask` / `autoMode.hard_deny` of
+`--settings` keep their effect under this flag (the `--settings` source loads; what it does in `auto`
+was probed by #280). Observing either needs a model call.
+**Also dropped**: `env`, `apiKeyHelper`, `model` and the plugins enabled in those files. An account
+whose access rests on an `apiKeyHelper` or an `env` (a proxy, Bedrock) in the user's settings cannot
+run an epic's orchestrator.
+
+Chosen: `--setting-sources=` (joined, so no empty argument has to cross a Windows command line).
+Not `--settings`: `claude_auto::effective_mode` would read it as a profile's and fall back to
+`acceptEdits`. Not `--restricted` (it removes Bash unless `--tools` names it and confines the file
+tools), `--bare` or `--safe-mode` (they change much more). `jira_epic_start` refuses with
+`JIRA_EPIC_CLI_UNSUPPORTED` when `claude --help` does not name the flag.
