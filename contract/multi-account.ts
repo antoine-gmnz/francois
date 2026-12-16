@@ -271,7 +271,7 @@ export interface CliToolStatus {
   // Accounts modal renders a CLI from data rather than from its name.
   /** The product name a sentence uses — `Claude Code`, `Codex`, `Grok`. */
   name: string;
-  /** What to tell a user whose CLI is missing (the core's spawn error says the same). */
+  /** What to tell a user whose CLI is missing — for `codex`/`grok`, the exact text of the core's spawn error. */
   installHint: string;
   /**
    * An account on this CLI is created signed-out and needs a first sign-in
