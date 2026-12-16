@@ -506,7 +506,6 @@ export default function Sidebar({ home }: { home: string }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- clearPicks only touches setters and a ref
   }, [picked, menu, bulk, sidebarFilter, focused]);
 
   const openRowMenu = (sessionId: string, x: number, y: number) => {
