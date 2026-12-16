@@ -20,6 +20,7 @@ use tauri::State;
 // duplicating them — see the module doc on `pub(crate) mod worktree` in
 // `session/mod.rs`.
 pub(crate) mod git;
+pub(crate) mod removal;
 pub use git::path_exists;
 use git::{
     branch_checked_out_at, branch_exists, check_ref_format, compute_status, current_branch,
@@ -810,8 +811,9 @@ fn removal_block_reason(status: &WorktreeStatusData) -> String {
 /// so unpushed commits survive on it. Without `force`, a dirty/unpushed
 /// worktree is refused with WORKTREE_DIRTY; with it, the check is skipped and
 /// git runs `worktree remove --force --force` (discarding uncommitted files and
-/// overriding a lock). Does not touch the session registry — that is
-/// `session_remove`'s job; the frontend orchestrates both per its confirm step.
+/// overriding a lock). Does not touch the session registry, nor the session's
+/// processes: to remove both, use `session_remove` with `remove_worktree`
+/// (`removal.rs`), which tears the session down first.
 /// Split from the `#[tauri::command]` wrapper for the same testability reason
 /// as `worktree_status_impl`.
 pub fn worktree_remove_impl(
@@ -859,26 +861,38 @@ pub fn worktree_remove_impl(
             Err(e) => return e.into(),
         }
     }
-    // Twice: once for uncommitted/untracked files, once more for a locked worktree.
-    let args: &[&str] = if force {
-        &["worktree", "remove", "--force", "--force", &path]
+    let removed = if force {
+        force_remove(&host, &source_repo_root, &path)
     } else {
-        &["worktree", "remove", &path]
+        git_remove(&host, &source_repo_root, &["worktree", "remove", &path])
     };
-    match git_routed(&host, &source_repo_root, args) {
+    match removed {
+        Ok(()) => ok(None),
+        Err(e) => e.into(),
+    }
+}
+
+/// `--force` twice: once for uncommitted/untracked files, once more for a locked worktree.
+fn force_remove(host: &GitHost, source_repo_root: &str, path: &str) -> Result<(), AppError> {
+    git_remove(
+        host,
+        source_repo_root,
+        &["worktree", "remove", "--force", "--force", path],
+    )
+}
+
+fn git_remove(host: &GitHost, source_repo_root: &str, args: &[&str]) -> Result<(), AppError> {
+    match git_routed(host, source_repo_root, args) {
         Ok(o) if o.code == 0 => {
-            let _ = git_routed(&host, &source_repo_root, &["worktree", "prune"]);
-            ok(None)
+            let _ = git_routed(host, source_repo_root, &["worktree", "prune"]);
+            Ok(())
         }
-        Ok(o) => err(
+        Ok(o) if o.stderr.is_empty() => Err(AppError::new(
             ErrorCode::GitError,
-            if o.stderr.is_empty() {
-                "git worktree remove failed".into()
-            } else {
-                o.stderr
-            },
-        ),
-        Err(e) => err(ErrorCode::GitError, e.to_string()),
+            "git worktree remove failed",
+        )),
+        Ok(o) => Err(AppError::new(ErrorCode::GitError, o.stderr)),
+        Err(e) => Err(AppError::new(ErrorCode::GitError, e.to_string())),
     }
 }
 

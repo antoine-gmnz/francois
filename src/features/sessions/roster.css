@@ -373,3 +373,15 @@
     padding-left: var(--space-8);
   }
 }
+/* Picked for a bulk action (Ctrl/Cmd-click, Shift-click): a rule on the leading edge, so it reads on any fill. */
+.roster-row--picked {
+  box-shadow: inset 2px 0 0 var(--text-primary);
+}
+.roster-row--picked.roster-row--cursor {
+  box-shadow: inset 2px 0 0 var(--text-primary), inset 0 0 0 1px var(--line-strong);
+}
+/* Shift-click picks a range of rows — it must not drag a text selection across them. */
+.roster-row,
+.conductor__child {
+  user-select: none;
+}

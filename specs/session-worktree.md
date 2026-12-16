@@ -160,6 +160,14 @@ session is removed from Francois, the directory is kept.
 - **FR-20** With removal confirmed, `session:worktreeRemove` runs `git worktree remove <path>` then
   `git worktree prune` against `sourceRepoRoot`. The branch is **never** deleted. If removal fails,
   the session is still removed and the error is surfaced as a toast.
+  *(Amended 2026-12-14.)* The confirm goes through `session:remove` with `removeWorktree: true`,
+  which removes the tree **after** the session's turn and shells are stopped: on Windows git cannot
+  delete a directory a live process runs in, and it loses track of the tree while failing. A dirty or
+  unpushed tree goes with force once the user has seen the reason and ticked the box (this replaces
+  FR-19's hard block in the confirm). A tree another session works in is kept.
+  *(2026-12-16)* In a multi-row removal (sessions-sidebar FR-27a) and for an orchestrator's fleet
+  (orchestrator FR-25) the worktree box starts **ticked**; Remove stays disabled until the probe has
+  named what would be lost.
 
 **Correctness**
 
