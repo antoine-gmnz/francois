@@ -1,4 +1,5 @@
 mod child_env;
+mod hameau_declarations;
 // session.rs — the Francois session engine (specs/session-engine.md).
 //
 // Owns the registry of Claude Code sessions, spawns `claude -p --output-format
