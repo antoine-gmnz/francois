@@ -4,12 +4,13 @@
 //!  * **What is watched**: the ticket steps of a live fleet whose cohorte phase is `pr` and whose
 //!    PR cohorte named. No such step, no `gh` call (FR-46).
 //!  * **Cadence**: one `gh` call per root at most every [`WATCH_MS`], ×[`HIDDEN_FACTOR`] with every
-//!    window hidden, ×2 on each failure up to [`BACKOFF_MAX_MS`]. A root that comes back to `pr`
-//!    after nothing was watched there is read at once.
+//!    window hidden, ×2 on each failure up to [`BACKOFF_MAX_MS`]. A root whose last wait is over
+//!    is read as soon as one of its steps reaches `pr`.
 //!  * **Merged** (FR-47): `cohorte autopilot <id> --detach`, **once** per process. cohorte closes
 //!    the feature and the projection makes the step `done`; nothing here moves a step's state. A
-//!    spawn that fails is sent again at the next reading; exit 4 (`cohorte ui` drives it, and
-//!    watches PRs itself) needs nothing. Paused fleet or cost limit reached: it is sent all the
+//!    command that never reached cohorte (not started, no answer in time) is sent again at the
+//!    next reading; one cohorte answered is not: exit 4 (`cohorte ui` drives it, and watches PRs
+//!    itself) needs nothing, and another refusal would only be refused again. Paused fleet or cost limit reached: it is sent all the
 //!    same, closing is not a start.
 //!  * **Closed without a merge** (FR-48): the step's `pr.state` says `CLOSED`, and nothing else
 //!    happens. The projection keeps that reading over the documents' `OPEN` (`projection.rs`).
@@ -82,7 +83,9 @@ impl Watch {
         let now = io.now();
         let due: Vec<String> = {
             let mut roots = self.roots.lock().unwrap_or_else(|p| p.into_inner());
-            roots.retain(|k, _| groups.contains_key(k));
+            // A root with nothing at `pr` keeps its schedule until its wait is over: a step that
+            // reaches `pr` just after another left it waits like any reading.
+            roots.retain(|k, r| groups.contains_key(k) || r.due > now);
             groups
                 .keys()
                 .filter(|k| roots.get(*k).is_none_or(|r| r.due <= now))
@@ -146,7 +149,7 @@ impl Watch {
         }
         match io.autopilot(&w.root, &w.cohorte_id) {
             Ok(()) => {}
-            Err(e) if e.code == ErrorCode::CohorteDrivenElsewhere => {}
+            Err(e) if answered(&e) => {}
             Err(_) => {
                 self.sent
                     .lock()
@@ -155,6 +158,18 @@ impl Watch {
             }
         }
     }
+}
+
+/// cohorte ran and said no: exit 4 (`CohorteDrivenElsewhere`), 5 (`CohortePersonOnly`), or any
+/// other exit (`cli::failed_with` puts it in `detail.exitCode`).
+fn answered(e: &crate::ipc::AppError) -> bool {
+    matches!(
+        e.code,
+        ErrorCode::CohorteDrivenElsewhere | ErrorCode::CohortePersonOnly
+    ) || e
+        .detail
+        .as_ref()
+        .is_some_and(|d| d.get("exitCode").is_some())
 }
 
 /// Every ticket step of a live fleet at phase `pr` with a PR cohorte named. A `done` one too: the

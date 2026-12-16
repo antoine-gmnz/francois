@@ -208,6 +208,52 @@ fn a_failed_spawn_is_sent_again_at_the_next_reading_and_exit_4_never() {
         f.later(WATCH_MS);
     }
     assert_eq!(f.world.lock().unwrap().count("autopilot"), 1);
+
+    // Any other answer from cohorte (an exit code): sent once, not every minute.
+    let (f, _) = at_pr();
+    merged(&f);
+    f.fails(
+        "autopilot",
+        // what `cohorte::cli::failed_with` makes of an exit 1
+        AppError::with_detail(
+            ErrorCode::CohorteCliFailed,
+            "nothing to drive",
+            json!({"exitCode": 1, "stderr": "error: nothing to drive"}),
+        ),
+    );
+    let watch = Watch::default();
+    for _ in 0..3 {
+        watch.tick(&f, false);
+        f.later(WATCH_MS);
+    }
+    assert_eq!(f.world.lock().unwrap().count("autopilot"), 1);
+}
+
+/// "At most every 60 s" per root, even when the step read is not the one that comes next.
+#[test]
+fn a_step_reaching_pr_just_after_another_left_it_waits_its_minute() {
+    let (f, _) = at_pr();
+    let watch = Watch::default();
+    watch.tick(&f, false); // ORB-1 read at t
+    let set_phase = |f: &Fake, i: usize, phase: &str| {
+        let mut fl = f.fleet();
+        let pr = fl.steps[0].cohorte.as_ref().and_then(|c| c.pr.clone());
+        let c = fl.steps[i].cohorte.get_or_insert_with(StepCohorte::default);
+        c.phase = Some(phase.into());
+        if c.pr.is_none() {
+            c.pr = pr;
+        }
+        *f.fleet.lock().unwrap() = Some(fl);
+    };
+    set_phase(&f, 0, "closing");
+    f.later(20_000);
+    watch.tick(&f, false); // nothing at pr
+    set_phase(&f, 1, "pr");
+    watch.tick(&f, false);
+    assert_eq!(f.world.lock().unwrap().count("gh"), 1, "t + 20 s: not yet");
+    f.later(40_000);
+    watch.tick(&f, false);
+    assert_eq!(f.world.lock().unwrap().count("gh"), 2, "t + 60 s");
 }
 
 /// FR-47: closing is not a start — neither *Pause fleet* nor the cost limit holds it, and the
