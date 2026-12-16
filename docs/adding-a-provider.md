@@ -47,10 +47,10 @@ The descriptor is only as right as these answers.
 | The ACP entry: the argv that starts an ACP agent on stdio | the profile's `args` function | `grok … agent --no-leader -m <model> stdio` |
 | The variable that relocates the CLI's config/credential home | `VendorCli.home_env` | `GROK_HOME` |
 | The file that exists, relative to that home, once the account is signed in | `VendorCli.signed_in_marker` | `auth.json` |
-| How the CLI signs in **without a terminal** | `VendorCli.login_argv` (+ `login_input`) | `["login"]` — opens a browser, writes the marker, exits |
+| How the CLI signs in **without a terminal** | `VendorCli.login_argv` (+ `login_input`) | `["login"]` — opens a browser, writes the marker, exits. Gemini has no `login` subcommand: its login is `["--acp"]` with `initialize` + `authenticate` written to stdin (`login_input`); such a login is over when the CLI answers the last line, and is then stopped. A re-login waits for the marker to be *new* |
 | The ACP `authenticate` method a turn sends before `session/new`, if any | `AcpProfile.auth_method` | `grok.com` |
 | How Francois' permission modes map onto the CLI's own approval/sandbox flags | the `args` function | `--sandbox workspace` … |
-| The ACP `session/set_mode` id for plan mode, if the agent has one | `AcpProfile.plan_mode` | `plan` |
+| The ACP `session/set_mode` id for plan mode, if the agent has one — or a flag in the `args` function when only the CLI's own flag is known | `AcpProfile.plan_mode` | `plan` (Gemini: `None`, `--approval-mode plan`) |
 | The models, the first being the default | `AcpProfile.models` | `grok-4.6`, `grok-4.5` |
 | Variables every spawn needs | `VendorCli.env` | — |
 | The npm package, docs URL and display name | `VendorCli` | `@xai-official/grok` |
@@ -59,9 +59,12 @@ The descriptor is only as right as these answers.
 
 Two of these are **one-way doors**. The runtime id, the account kind
 (`<id>-cli`) and the protocol are persisted on every session and account; once
-shipped they can never change. Pick the runtime id as the CLI's binary name.
-Only add a `ProviderProtocol` value when the vendor's wire is genuinely neither
-of the existing ones.
+shipped they can never change. The runtime id **must** be the CLI's binary
+name: the contract derives the CLI tool id and the account kind from it, the
+install catalog keys on the binary, and `vendor_cli.rs`'s tests check that the
+kind serializes as `<binary>-cli`. Only add a `ProviderProtocol` value when
+the vendor's wire is genuinely neither of the existing ones (Gemini added
+`google`).
 
 ### The edits
 
@@ -69,6 +72,8 @@ of the existing ones.
    the account kind `'<id>-cli'` and the `CliToolId` (both derived in
    `contract/multi-account.ts`), and teaches the `provider-literal` rule the
    new names. A new `ProviderProtocol` value, if any, goes in the same file.
+   The file sits just under the 1000-line cap — keep the additions to the
+   union members themselves.
 2. **`src-tauri/src/vendor_cli.rs`** — the account side, all in this file:
    - an `AccountKind` variant with `#[serde(rename = "<id>-cli")]`;
    - its arm in `AccountKind::vendor_cli()`;
@@ -81,18 +86,24 @@ of the existing ones.
 3. **`src-tauri/src/session/adapter/descriptor.rs`** — the session side, all in
    this file:
    - an `AgentRuntime` variant with `#[serde(rename = "<id>")]` (and the
-     `ProviderProtocol` variant plus its two serde arms, if you added one);
-   - the profile's `args` function and the `AcpProfile` static;
-   - `static <ID>_ADAPTER: AcpAdapter = AcpAdapter(&<ID>_ACP);`
+     `ProviderProtocol` variant, its `serialize` and `deserialize` arms and
+     its name in the `unknown_variant` list, if you added one);
+   - the profile's `args` function and the `AcpProfile` static
+     (`super::acp::{AcpProfile, AcpModel, LaunchSettings}`; `extensions:
+     &super::acp::Extensions::NONE` for an agent that speaks plain ACP);
+   - `static <ID>_ADAPTER: super::acp_session::AcpAdapter =
+     super::acp_session::AcpAdapter(&<ID>_ACP);`
    - the `ProviderDescriptor` row: `transport: Transport::Acp(&<ID>_ACP)`,
      `adapter: &<ID>_ADAPTER`, `account_kind`, `protocol`, `home_env:
-     Some(vendor_cli::<ID>.home_env)`, the capability baseline and live-only
+     Some(vendor_cli::<ID>.home_env)`, `signed_in: |home|
+     vendor_cli::<ID>.signed_in(home)`, the capability baseline and live-only
      keys (see step 4), `native_continuity: false`, `cancel_via_permission:
      false`, `retired: false`;
    - its arms in `descriptor()` and `descriptor_for_kind()` (the compiler
      points at both);
-   - the runtime and kind in the tests' `ALL_RUNTIMES`, `index_of` and
-     `ALL_KINDS`.
+   - the runtime in `ALL_RUNTIMES` (a test-only constant at the bottom of
+     the file, which the ACP suite and the capability tests also walk), and in
+     the tests' `index_of` and `ALL_KINDS`.
 4. **`src-tauri/src/session/adapter/capability-matrix.json`** — the runtime's
    row. `none` and `stale-all` list the baseline, `live-all` the baseline plus
    the live-only keys, `live-none` and `invalid` are empty. Start from Grok's
@@ -116,8 +127,9 @@ monogram) — `provider-mark.test.ts` fails until you do.
 ### When the plain adapter is not enough
 
 `AcpAdapter` (`src-tauri/src/session/adapter/acp_session.rs`) refuses a turn
-when the home lacks the sign-in marker, lists the profile's models, and runs
-the generic ACP runtime. A provider that needs more — a model catalog read
+when the account has no home of its own or the home lacks the sign-in marker
+(so `authenticate` never runs against the user's own CLI home, nor starts a
+login mid-turn), lists the profile's models, and runs the generic ACP runtime. A provider that needs more — a model catalog read
 from the CLI's own config, a notice on the first turn — gets its own adapter
 module beside `grok/`, registered in `scripts/quality/native-boundary.mjs`'s
 list of files allowed to implement `SessionAdapter`. An agent that speaks
@@ -154,7 +166,8 @@ have none.
 
 - `descriptor.rs`'s tests hold every runtime to its matrix row, every account
   kind to exactly one runtime, and every ACP profile to the home its descriptor
-  names. `vendor_cli.rs`'s hold every kind to its row and its persisted name.
+  names; `capabilities.rs`'s hold the core's capability guard to the same
+  matrix. `vendor_cli.rs`'s hold every kind to its row and its persisted name.
 - `acp/fake_agent_tests.rs` runs **every** ACP profile, through the production
   spawn path, against `fake-acp.cjs` (`acp/fixtures/`), a scripted ACP agent
   that replays the profile's committed handshake: it checks the argv and env
@@ -164,6 +177,22 @@ have none.
 - `contract/multi-provider-seam.test.ts` reads the Rust enums and holds the
   contract tables to them; `src/lib/runtimeCapability.matrix.test.ts` holds the
   front's capability reading to the shared matrix.
+
+### Where this guide was wrong (FRAN-8)
+
+Gemini was added by following this page as first written. What it got wrong,
+now corrected above:
+
+- Three tests still pinned the provider set — a count of matrix rows in
+  `capabilities.rs`, and lists in `providers.test.ts` / `cliTools.test.ts` that
+  used Google as *the* provider without a CLI. They were made generic in a
+  `refactor:` commit before Gemini; nothing on this page needs them any more.
+- The descriptor row has a `signed_in` field the first version did not name.
+- `ALL_RUNTIMES` is a module-level test constant, not a list inside the tests.
+- A new `ProviderProtocol` value touches three places, not two.
+- "Pick the runtime id as the binary name" was a suggestion; it is a rule.
+- A CLI with no `login` subcommand (Gemini) signs in over ACP on stdin, and a
+  plan mode can be a CLI flag rather than an ACP mode id.
 
 ### Checklist
 
