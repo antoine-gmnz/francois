@@ -83,13 +83,14 @@ export interface ShownList {
   noMatch: boolean;
 }
 
-export function listOf(defs: readonly SectionDef[], states: SectionStates, query: string): ShownList {
-  const filtering = query.trim() !== '';
+/** `only`: jira-epic-cohorte FR-35 *Ticket by ticket* — the epic's tickets alone, like a filter. */
+export function listOf(defs: readonly SectionDef[], states: SectionStates, query: string, only?: (t: JiraTicketSummary) => boolean): ShownList {
+  const filtering = query.trim() !== '' || only !== undefined;
   const sections: ShownSection[] = [];
   const rows: JiraTicketSummary[] = [];
   for (const def of defs) {
     const data = states[def.id]?.data ?? LOADING;
-    const tickets = data.phase === 'ok' ? filterTickets(data.tickets, query) : [];
+    const tickets = data.phase === 'ok' ? filterTickets(data.tickets, query).filter((t) => !only || only(t)) : [];
     if (filtering && data.phase === 'ok' && tickets.length === 0) continue;
     sections.push({ def, data, tickets, start: rows.length });
     rows.push(...tickets);

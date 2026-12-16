@@ -16,6 +16,16 @@ import { filterTickets } from './ticket-picker';
 /** FR-24: an orchestrator takes 1 to 32 tickets. */
 export const MAX_EPIC_TICKETS = 32;
 
+/** The roots of the Francois projects mapped in Settings › Jira (in the switcher's scope), that exist. */
+export function mappedRootsInScope(
+  mappings: readonly { projectId: string }[],
+  projects: readonly { id: string; root: string; rootExists: boolean }[],
+  scopeId: string | null,
+): string[] {
+  const ids = new Set(mappings.filter((m) => scopeId === null || m.projectId === scopeId).map((m) => m.projectId));
+  return projects.filter((p) => ids.has(p.id) && p.rootExists).map((p) => p.root);
+}
+
 /** FR-34: at least one mapped project whose root cohorte detected, with the bridge on. Else no tab. */
 export function epicsTabShown(mappedRoots: readonly string[], detections: Readonly<Record<string, CohorteDetection>>, bridgeOn: boolean): boolean {
   return bridgeOn && mappedRoots.some((r) => detections[r]?.state === 'detected');
