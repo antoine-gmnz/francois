@@ -41,6 +41,7 @@ import ModelPicker from '../sessions/ModelPicker';
 import { isStartChord } from '../sessions/new-task';
 import { isValidBranchName } from '../sessions/worktree';
 import { requestJiraSettings, type JiraSettingsTarget } from './settings-request';
+import { isSuperseded } from './superseded';
 import type { PickedTicket } from './ticket-task-request';
 import { TicketKey } from './TicketKey';
 import { TicketPickerSections } from './TicketPickerSections';
@@ -71,10 +72,6 @@ import {
 import './ticket-picker.css';
 
 type DetailState = { phase: 'loading' } | { phase: 'ok'; data: JiraTicketDetail } | { phase: 'error'; error: AppError };
-
-function isSuperseded(e: AppError): boolean {
-  return (e.detail as { superseded?: unknown } | undefined)?.superseded === true;
-}
 
 const asError = (e: unknown): AppError => ({ code: 'INTERNAL', message: e instanceof Error ? e.message : String(e) });
 
