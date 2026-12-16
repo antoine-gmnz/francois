@@ -13,6 +13,7 @@ import type { RunningStep } from '../../lib/session-steps';
 import type { FleetMotion } from './fleet-motion';
 import type { StateKind } from '../../ui/state-kind';
 import { stepWhere } from './fleet-view';
+import { ticketHoldLine } from './ticket-card-view';
 
 // ---------- order ----------
 
@@ -228,6 +229,8 @@ export function queuedWait(step: FleetStep, fleet: FleetState, sessions: readonl
     return { key, name: dep.step.name, state: cardStateKind(fleetCardKind(dep, child)), gone };
   });
   const dead = stepDeadDeps(step, fleet);
+  // jira-epic-cohorte §7: a ticket's holds are cohorte's and the cost's, never the token budget's.
+  if (step.step.ticket) return { deps, note: ticketHoldLine(step, fleet).text, blocked: dead.length > 0 };
   if (dead.length > 0) {
     const names = joinNames(dead.map((d) => d?.step.name ?? 'an unknown step'));
     return { deps, note: `Won't start on its own: ${names} did not finish`, blocked: true };

@@ -84,6 +84,9 @@ export function fleetTimeline(input: FleetTimelineInput): FleetTimeline {
   const drawn = cards.map((card) => drawStep(card, input, root?.startedAt, now));
 
   const live = !settled(cards);
+  // jira-epic-cohorte (brief 74): an epic runs for days, and its steps are merged rather than done.
+  const epic = fleet.steps.some((s) => s.step.ticket !== undefined);
+  const clock = epic ? axisDays : axisTime;
   const dates = drawn.flatMap(({ bars, mark }) => [...bars.flatMap((b) => [b.from, b.to]), ...(mark && mark.at !== null ? [mark.at] : [])]);
   if (live) dates.push(now);
   // The orchestrator's start is the 0:00 of the session header's clock, unless a step is older.
@@ -93,7 +96,7 @@ export function fleetTimeline(input: FleetTimelineInput): FleetTimeline {
 
   const rows = cards.map((card, i): TimelineRow => {
     const { bars, mark } = drawn[i];
-    const times = bars.map((b) => BAR_WORDS[b.tone](axisTime(b.from - origin), axisTime(b.to - origin)));
+    const times = bars.map((b) => BAR_WORDS[b.tone](clock(b.from - origin), clock(b.to - origin)));
     return {
       key: card.key,
       number: card.number,
@@ -108,11 +111,11 @@ export function fleetTimeline(input: FleetTimelineInput): FleetTimeline {
 
   return {
     rows,
-    ticks: axisTicks(span, live),
-    now: live ? axisTime(span) : null,
+    ticks: axisTicks(span, live, clock),
+    now: live ? clock(span) : null,
     links: timelineLinks(cards),
-    done: `${fleetCounts(cards).done} of ${cards.length} done`,
-    next: nextStep(fleet, cards, sessions),
+    done: `${fleetCounts(cards).done} of ${cards.length} ${epic ? 'merged' : 'done'}`,
+    next: nextStep(fleet, cards, sessions, epic),
   };
 }
 
@@ -192,13 +195,13 @@ const MAX_INTERVALS = 4;
 const NOW_LABEL_SHARE = 0.2;
 
 /** One graduation per round duration, five at most, from 0:00. `live` ⇒ "now" is labelled at the end. */
-export function axisTicks(span: number, live: boolean): TimelineTick[] {
+export function axisTicks(span: number, live: boolean, clock: (ms: number) => string = axisTime): TimelineTick[] {
   if (span <= 0) return [];
   const step = STEPS.find((s) => span / s <= MAX_INTERVALS) ?? Math.ceil(span / DAY / MAX_INTERVALS) * DAY;
   const ticks: TimelineTick[] = [];
   for (let t = 0; t <= span; t += step) {
     const at = t / span;
-    ticks.push({ at, label: live && at > 1 - NOW_LABEL_SHARE ? null : axisTime(t) });
+    ticks.push({ at, label: live && at > 1 - NOW_LABEL_SHARE ? null : clock(t) });
   }
   return ticks;
 }
@@ -210,6 +213,14 @@ export function axisTime(ms: number): string {
   const h = Math.floor(total / 3600);
   const m = Math.floor(total / 60) % 60;
   return h > 0 ? `${h}:${pad(m)}:${pad(total % 60)}` : `${m}:${pad(total % 60)}`;
+}
+
+/** An epic's axis: `axisTime` under a day, then days and hours — `2d 4h` (brief 74). */
+export function axisDays(ms: number): string {
+  if (ms < DAY) return axisTime(ms);
+  const d = Math.floor(ms / DAY);
+  const h = Math.floor((ms % DAY) / HOUR);
+  return h > 0 ? `${d}d ${h}h` : `${d}d`;
 }
 
 // ---------- the links ----------
@@ -275,11 +286,12 @@ function stateWords({ kind, ask, step }: FleetCard, fleet: FleetState, cards: re
 }
 
 /** What the next step waits on: the first queued one that can still start by itself, else the first. */
-function nextStep(fleet: FleetState, cards: readonly FleetCard[], sessions: readonly SessionMeta[]): string | null {
+function nextStep(fleet: FleetState, cards: readonly FleetCard[], sessions: readonly SessionMeta[], epic: boolean): string | null {
   const queued = cards.filter((c) => c.kind === 'queued');
   const card = queued.find((c) => stepDeadDeps(c.step, fleet).length === 0) ?? queued[0];
   if (!card) return null;
-  const { name } = card.step.step;
+  // An epic's ticket is named by its key (brief 74: *ORB-417 starts when 2 is merged*).
+  const name = card.step.step.ticket?.ref.key ?? card.step.step.name;
   const { deps, note, blocked } = queuedWait(card.step, fleet, sessions);
   if (blocked) {
     const dead = deps.filter((d) => d.gone !== null).map((d) => numbersOf([d.key], cards)[0] ?? d.name);
@@ -288,5 +300,6 @@ function nextStep(fleet: FleetState, cards: readonly FleetCard[], sessions: read
   if (note !== null) return `${name} · ${note.charAt(0).toLowerCase()}${note.slice(1)}`;
   const unfinished = card.step.afterKeys.filter((k) => fleet.steps.find((s) => s.key === k)?.state !== 'done');
   const left = numbersOf(unfinished, cards);
+  if (epic) return `${name} starts when ${left.join(' · ')} ${left.length === 1 ? 'is' : 'are'} merged`;
   return `${name} starts when ${left.join(' · ')} ${left.length === 1 ? 'finishes' : 'finish'}`;
 }

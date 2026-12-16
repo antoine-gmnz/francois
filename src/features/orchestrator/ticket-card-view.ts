@@ -324,3 +324,20 @@ export function costMeter(m: FleetMeters): { text: string; fraction: number | nu
 export function isEpicFleet(fleet: Pick<FleetState, 'meters'> | undefined): boolean {
   return fleet?.meters.costUsd !== undefined;
 }
+
+// ---------- Limits: the cost limit (brief "Not drawn": the stepper of 60, with dollars) ----------
+
+/** The rungs the cost stepper walks, in dollars; below the first is *off* (FR-13, D6). */
+export const COST_LADDER: readonly number[] = [5, 10, 20, 40, 60, 100, 200, 500, 1000, 2000, 5000, 10_000];
+
+/** One click of the cost stepper: `undefined` is off. A value between two rungs goes to the next one. */
+export function stepCostLimit(current: number | undefined, dir: 1 | -1): number | undefined {
+  if (current === undefined) return dir > 0 ? COST_LADDER[0] : undefined;
+  if (dir > 0) return COST_LADDER.find((r) => r > current) ?? current;
+  const below = [...COST_LADDER].reverse().find((r) => r < current);
+  return below;
+}
+
+export function costLimitWords(limit: number | undefined): string {
+  return limit === undefined ? 'off' : usdLimit(limit);
+}

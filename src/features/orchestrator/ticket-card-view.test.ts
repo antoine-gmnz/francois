@@ -7,12 +7,14 @@ import { epicFleet, ticketStep } from '../../lib/fleet-ticket.testutil';
 import { featureState } from '../cohorte/cohorte.testutil';
 import {
   cohorteLine,
+  costLimitWords,
   costMeter,
   cp0Body,
   mergedLine,
   mergedWords,
   pauseLine,
   startedWithoutLine,
+  stepCostLimit,
   ticketFailure,
   ticketHoldLine,
   ticketRefusal,
@@ -171,5 +173,18 @@ describe('strip (FR-44) and pause (74d)', () => {
     expect(pauseLine({ status: null, phase: 'autopilot', pr: null, costUsd: 0, holdsSlot: true, pause: 'unsupported' })).toBe("Can't be paused: cohorte 4.2 has no pause. It goes on until it needs you.");
     expect(pauseLine({ status: null, phase: 'framing', pr: null, costUsd: 0, holdsSlot: true, pause: 'notPausable' })).toBe("Can't be paused: the lead is framing. It stops at its plan, for your approval.");
     expect(pauseLine(undefined)).toBeNull();
+  });
+});
+
+describe('the cost stepper of Limits', () => {
+  it('walks its ladder, from off and back to off', () => {
+    expect(stepCostLimit(undefined, 1)).toBe(5);
+    expect(stepCostLimit(undefined, -1)).toBeUndefined();
+    expect(stepCostLimit(5, -1)).toBeUndefined();
+    expect(stepCostLimit(40, 1)).toBe(60);
+    expect(stepCostLimit(45, -1)).toBe(40);
+    expect(stepCostLimit(10_000, 1)).toBe(10_000);
+    expect(costLimitWords(undefined)).toBe('off');
+    expect(costLimitWords(40)).toBe('$40');
   });
 });
