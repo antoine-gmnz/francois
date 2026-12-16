@@ -286,13 +286,13 @@ export default function AccountsPage(): JSX.Element {
 
   // A route that `awaitsLoginEvents` (the browser round-trip): subscribe before
   // launching, and hold the pending note until the matching done/failed lands.
-  const doEventLogin = (account: Account, login: CliAccountRoute) => {
+  const doEventLogin = (account: Account, route: CliAccountRoute) => {
     if (cliLoginStop.current) return;
     setError(null);
     const spec = providerSpec(providerIdForAccount(account));
     const name = findCliTool(cliTools, spec.cliLogin)?.name ?? runtimeDescriptor(accountRuntime(account)).name;
     setCliLoginPending({ accountId: account.id, name });
-    cliLoginStop.current = startEventLogin(login.login, account.id, {
+    cliLoginStop.current = startEventLogin(route.login, account.id, {
       onError: (error) => { if (alive.current) setError(error); },
       onSettled: () => {
         cliLoginStop.current = null;
@@ -305,10 +305,10 @@ export default function AccountsPage(): JSX.Element {
 
   // Any other CLI route (grok FR-21): the command resolving is the whole answer
   // — no PTY, only a spawn failure to surface.
-  const doSpawnLogin = async (account: Account, login: CliAccountRoute) => {
+  const doSpawnLogin = async (account: Account, route: CliAccountRoute) => {
     setError(null);
     try {
-      const res = await login.login({ accountId: account.id });
+      const res = await route.login({ accountId: account.id });
       if (alive.current && !res.ok) setError(res.error);
     } catch {
       if (alive.current) setError({ code: 'INTERNAL', message: 'Could not reach the core' });

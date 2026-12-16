@@ -3,6 +3,7 @@
 // apart from asset availability (`providerMarkAsset`): a provider whose brand
 // kit we cannot use still has its own monogram, never the shared generic one.
 import { describe, expect, it } from 'vitest';
+import type { AgentRuntime } from '../../contract/common';
 import type { Account } from '../../contract/multi-account';
 import {
   initialMarkPhase,
@@ -33,6 +34,25 @@ function account(partial: Partial<Account> & Pick<Account, 'kind'>): Account {
 function endpoint(baseUrl: string): Account {
   return account({ kind: 'openai-compatible', endpoint: { baseUrl, hasKey: true } });
 }
+
+// MP-4: providerOf no longer names a runtime, so its switch is not exhaustive.
+// This Record is: a new AgentRuntime fails to typecheck HERE until someone
+// decides its mark, instead of silently landing on `generic`.
+const MARK_WITHOUT_ACCOUNT: Record<AgentRuntime, ReturnType<typeof providerOf>> = {
+  'claude-code': 'claude',
+  francois: 'generic',
+  codex: 'codex',
+  grok: 'grok',
+  pi: 'generic',
+};
+
+describe('providerOf, every runtime', () => {
+  it('marks each runtime deliberately', () => {
+    for (const [runtime, mark] of Object.entries(MARK_WITHOUT_ACCOUNT)) {
+      expect(providerOf(runtime as AgentRuntime, undefined), runtime).toBe(mark);
+    }
+  });
+});
 
 describe('providerOf', () => {
   it('claude-code is Claude, with or without an account', () => {
