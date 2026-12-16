@@ -78,6 +78,8 @@ struct Fake {
     unread: Mutex<bool>,
     /// What happens to the fleet while `git fetch` runs (a *Stop all*, a limit change).
     during_fetch: Mutex<Option<fn(&mut PersistedFleet)>>,
+    /// The same while `cohorte create` runs (a *Drop* on a step).
+    during_create: Mutex<Option<fn(&mut PersistedFleet)>>,
 }
 
 impl Fake {
@@ -93,6 +95,7 @@ impl Fake {
             behind: Mutex::new(Some(2)),
             unread: Mutex::new(false),
             during_fetch: Mutex::new(None),
+            during_create: Mutex::new(None),
         }
     }
     fn alive(&self) -> bool {
@@ -169,6 +172,9 @@ impl EpicIo for Fake {
     }
     fn create(&self, _root: &str, draft: &TicketCreateDraft) -> Result<Option<String>, AppError> {
         self.command("create", format!("create {}", draft.title))?;
+        if let Some(meanwhile) = *self.during_create.lock().unwrap() {
+            meanwhile(self.fleet.lock().unwrap().as_mut().unwrap());
+        }
         let own = link::expected_id(&draft.title);
         let answered = self.create_id.lock().unwrap().clone();
         let id = answered.clone().flatten().unwrap_or(own);
@@ -893,3 +899,7 @@ fn a_retry_nobody_holds_any_more_sends_nothing() {
 // FRAN-113 (EP-9): the PR watch and *Stop all*, over the same fake world.
 #[path = "epic_watch_tests.rs"]
 mod watch;
+
+// FRAN-103 review: the fixes of the driver's races.
+#[path = "epic_drive_fixes_tests.rs"]
+mod fixes;

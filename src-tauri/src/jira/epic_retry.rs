@@ -50,6 +50,7 @@ fn reserved(io: &dyn EpicIo, orchestrator_id: &str, key: &str) -> Option<(String
             .steps
             .iter()
             .find(|s| s.key == key && s.starting && s.state == FleetStepState::Failed)
+            .filter(|_| queue::ticket_start_allowed(f).is_ok())
             .and_then(|s| s.step.ticket.as_ref())
             .and_then(|t| Some((t.root.clone(), t.cohorte_id.clone()?)));
         false

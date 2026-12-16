@@ -312,6 +312,8 @@ pub(crate) fn drop_step(fleet: &mut PersistedFleet, key: &str) -> Result<(), App
         })
         .ok_or_else(|| not_queued(key))?;
     fleet.steps[i].state = FleetStepState::Dropped;
+    // A start in flight (its fetch) finds the step gone and sends no `take` (FR-19).
+    fleet.steps[i].starting = false;
     Ok(())
 }
 
@@ -327,7 +329,11 @@ pub(crate) fn revert_reserved(fleet: &mut PersistedFleet) -> usize {
         if s.state == FleetStepState::Active && s.session_id.is_none() && !s.is_ticket() {
             s.state = FleetStepState::Queued;
             n += 1;
-        } else if s.is_ticket() && s.state == FleetStepState::Queued && s.starting {
+        } else if s.is_ticket()
+            && s.starting
+            && matches!(s.state, FleetStepState::Queued | FleetStepState::Failed)
+        {
+            // Queued: a start before `take`. Failed: a Retry before `autopilot` (FR-43a).
             s.starting = false;
             n += 1;
         }

@@ -305,6 +305,15 @@ impl Driver {
                 continue;
             }
             let Some(t) = ticket_of(step) else { continue };
+            // An earlier filing took a while: look again, the step may have been dropped since.
+            let mut still = false;
+            io.with_fleet(orchestrator_id, &mut |f| {
+                still = find(f, &step.key).is_some_and(|s| unfiled(s));
+                false
+            });
+            if !still {
+                continue;
+            }
             match self.file_one(io, t, &step.step.name) {
                 Ok(id) => {
                     self.succeeded(orchestrator_id, &step.key);
@@ -363,7 +372,9 @@ impl Driver {
         let view = root.and_then(|r| io.view(&r));
         let now = io.now();
         io.with_fleet(orchestrator_id, &mut |f| {
-            let Some(s) = find(f, key) else { return false };
+            let Some(s) = find(f, key).filter(|s| s.state == FleetStepState::Queued) else {
+                return false;
+            };
             let Some(t) = s.step.ticket.as_mut() else {
                 return false;
             };
@@ -444,8 +455,11 @@ impl Driver {
 
     /// fetch, take, host — stopping at the first failure. The step is reserved (`starting`).
     fn run_start(&self, io: &dyn EpicIo, orchestrator_id: &str, key: &str) {
-        let step = snapshot(io, orchestrator_id)
-            .and_then(|f| f.steps.into_iter().find(|s| s.key == key && s.starting));
+        let step = snapshot(io, orchestrator_id).and_then(|f| {
+            f.steps
+                .into_iter()
+                .find(|s| s.key == key && s.starting && s.state == FleetStepState::Queued)
+        });
         let Some((t, id)) = step
             .as_ref()
             .and_then(ticket_of)
@@ -488,7 +502,9 @@ impl Driver {
         let mut go = false;
         io.with_fleet(orchestrator_id, &mut |f| {
             go = queue::ticket_start_allowed(f).is_ok()
-                && f.steps.iter().any(|s| s.key == key && s.starting);
+                && f.steps
+                    .iter()
+                    .any(|s| s.key == key && s.starting && s.state == FleetStepState::Queued);
             false
         });
         if !go {
