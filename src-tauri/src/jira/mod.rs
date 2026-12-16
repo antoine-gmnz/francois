@@ -72,6 +72,7 @@ pub mod cp4;
 mod credentials;
 mod criteria;
 pub mod epic;
+pub mod epic_brief;
 mod epic_drive;
 pub mod epic_drive_app;
 mod epic_drive_git;
