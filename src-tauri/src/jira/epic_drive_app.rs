@@ -6,15 +6,21 @@
 //! Triggers (FR-16): cohorte's events (in-process, as the mirror listens), plan acceptance,
 //! *Resume*, *Start now*, a limit change — all of which `session` reaches through [`kick`] and
 //! [`start_reserved`] — app start, and a retry falling due.
+//!
+//! FRAN-113: *Stop all*'s pauses ride the same worker ([`stop_all`]), after any command in flight;
+//! the PR watch has a thread of its own (`epic-watch`), because a `gh` call must not hold a start.
 
 use super::bridge::TicketCreateDraft;
 use super::epic_drive::{Driver, EpicIo};
 use super::epic_drive_git;
-use crate::cohorte::{CohorteState, RootView};
+use super::epic_stop::DriveFacts;
+use super::epic_watch::Watch;
+use crate::cohorte::{CohorteState, PullRequest, PullRequestState, RootView};
 use crate::ipc::{AppError, ErrorCode};
 use crate::orchestrator::persist::{FleetHostSlot, PersistedFleet};
 use crate::orchestrator::ticket::HostRequest;
 use crate::ticket_ref::TicketRef;
+use std::collections::HashMap;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -91,6 +97,37 @@ impl EpicIo for AppIo {
     fn host(&self, request: &HostRequest) -> Result<String, AppError> {
         self.fleets().ok_or_else(no_engine)?.0.host(request)
     }
+    fn pr_states(
+        &self,
+        root: &str,
+        prs: &[PullRequest],
+    ) -> Result<HashMap<u64, PullRequestState>, AppError> {
+        super::epic_watch_gh::read(root, prs)
+    }
+    fn autopilot(&self, root: &str, cohorte_id: &str) -> Result<(), AppError> {
+        let action = crate::cohorte::Action::Autopilot {
+            ticket: cohorte_id.to_string(),
+        };
+        let state = self.0.state::<CohorteState>();
+        crate::cohorte::act(&self.0, &state, root.to_string(), None, action).map(|_| ())
+    }
+    fn drive(&self, root: &str, cohorte_id: &str) -> Option<DriveFacts> {
+        let state = self.0.try_state::<CohorteState>()?;
+        let f = crate::cohorte::feature_state(&state, root, cohorte_id)?;
+        Some(DriveFacts {
+            phase: f.feature.phase,
+            waiting: f.waiting.code,
+            controls: f.controls,
+        })
+    }
+    fn pause(&self, root: &str, cohorte_id: &str) -> Result<(), AppError> {
+        let action = crate::cohorte::Action::Control {
+            ticket: cohorte_id.to_string(),
+            op: "pause".into(),
+        };
+        let state = self.0.state::<CohorteState>();
+        crate::cohorte::act(&self.0, &state, root.to_string(), None, action).map(|_| ())
+    }
     fn now(&self) -> u64 {
         crate::ids::now_ms()
     }
@@ -102,6 +139,8 @@ enum Job {
     One(String),
     /// A step *Start now* reserved: (orchestrator, step key).
     Start(String, String),
+    /// *Stop all*'s pauses (FR-50).
+    StopAll(String),
 }
 
 /// Managed state: the worker's queue and the driver's memory.
@@ -136,6 +175,15 @@ pub fn start_reserved(app: &AppHandle, orchestrator_id: &str, step_key: &str) {
     );
 }
 
+/// *Stop all* (FR-50), once the engine held the queue, took back the reservations and braked the
+/// turns: `autopilot --pause` to every drive Francois owns, one at a time.
+pub fn stop_all(app: &AppHandle, orchestrator_id: &str) {
+    send(app, Job::StopAll(orchestrator_id.to_string()));
+}
+
+/// How often the watch looks at the fleets (no `gh` call unless a root is due).
+const WATCH_TICK: Duration = Duration::from_secs(5);
+
 /// Called once from `.setup()`, after the gate's `FleetHostSlot` is installed.
 pub fn start(app: &AppHandle) {
     use tauri::Listener;
@@ -151,6 +199,14 @@ pub fn start(app: &AppHandle) {
         driver: driver.clone(),
     });
     let io = AppIo(app.clone());
+    let watch_io = AppIo(app.clone());
+    let watch = Watch::default();
+    let _ = std::thread::Builder::new()
+        .name("epic-watch".into())
+        .spawn(move || loop {
+            std::thread::sleep(WATCH_TICK);
+            watch.tick(&watch_io, crate::cohorte::window_hidden(&watch_io.0));
+        });
     let _ = std::thread::Builder::new()
         .name("epic-drive".into())
         .spawn(move || loop {
@@ -172,6 +228,7 @@ pub fn start(app: &AppHandle) {
                     Job::All => all = true,
                     Job::One(id) => ones.push(id),
                     Job::Start(id, key) => driver.start_reserved(&io, &id, &key),
+                    Job::StopAll(id) => driver.stop_drives(&io, &id),
                 }
             }
             if all {

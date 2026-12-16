@@ -568,6 +568,23 @@ pub fn same_root(a: &str, b: &str) -> bool {
     trim_sep(a) == trim_sep(b)
 }
 
+/// The kept state of the feature of `ticket_id` in `root`'s documents, as the poller last read
+/// it: no command (jira-epic-cohorte FR-50 reads a drive's `waiting` and `controls` from it).
+pub(crate) fn feature_state(
+    state: &CohorteState,
+    root: &str,
+    ticket_id: &str,
+) -> Option<FeatureState> {
+    let inner = state.lock();
+    inner
+        .docs
+        .iter()
+        .filter(|(k, _)| same_root(k, root))
+        .flat_map(|(_, d)| d.features.values())
+        .find(|f| f.feature.ticket_id == ticket_id || f.feature.id == ticket_id)
+        .cloned()
+}
+
 /// [`detected_view`] over the app's state.
 pub fn view_for_dir(state: &CohorteState, dir: &str) -> Option<RootView> {
     detected_view(&state.lock(), dir)

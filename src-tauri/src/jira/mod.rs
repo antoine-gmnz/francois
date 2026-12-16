@@ -36,6 +36,8 @@
 //!  * `writes`     — the only caller of a `JiraClient` write method (FR-30); JI-4 adds the start
 //!    transition (FR-31, FR-33).
 //!  * `epic_fleet` — jira-epic-cohorte EP-3: cohorte's documents, handed to the epics' fleets.
+//!  * `epic_watch` — jira-epic-cohorte EP-9: a PR merged on GitHub closes its feature (`gh`).
+//!  * `epic_stop`  — jira-epic-cohorte EP-9: *Stop all* pauses the drives Francois owns.
 //!  * `identity`   — which ticket is which: site + issue id (jira-multi-account FR-12–FR-15).
 //!  * `work`       — the ticket work record, `jira-work.json` (JI-7, FR-20/FR-26/FR-27): criteria
 //!    checks aligned by text, set only by the user; session proposals in memory.
@@ -78,8 +80,11 @@ pub mod epic_drive_app;
 mod epic_drive_git;
 pub mod epic_fleet;
 pub mod epic_start;
+mod epic_stop;
 #[cfg(test)]
 mod epic_tests;
+mod epic_watch;
+mod epic_watch_gh;
 mod identity;
 mod import;
 mod jql;

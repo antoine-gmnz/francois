@@ -4,13 +4,14 @@
 //!
 //! What it writes: the step's `state`, `endedAt` and `error`, and in `FleetStep.cohorte` what the
 //! documents say plus the holds they prove (`cp0`, `cohorteMissing`). The rest of that record is the
-//! driver's (`fetchFailed`, `takeFailed`, `behind`, `pause`) and is kept.
+//! driver's (`fetchFailed`, `takeFailed`, `behind`, `pause`) and is kept — `pause` until the phase
+//! moves, and a PR state the watch read on GitHub over the documents' `OPEN` (FR-48).
 
 use super::persist::PersistedFleet;
 use super::queue::{set_done, set_failed};
 use super::ticket::{StepCohorte, TicketHold};
 use super::{FleetStep, FleetStepState};
-use crate::cohorte::{same_root, Feature, PullRequestState, RootView};
+use crate::cohorte::{same_root, Feature, PullRequest, PullRequestState, RootView};
 use crate::ipc::{AppError, ErrorCode};
 
 /// What the documents make of a step (§4.3).
@@ -103,9 +104,13 @@ fn project_step(
 
     let mut doc = step.cohorte.take().unwrap_or_default();
     if ticket.is_some() || seen.is_some() {
+        let phase = feature.map(|f| f.phase.clone());
+        if phase != doc.phase {
+            doc.pause = None; // FR-50: the drive is no longer where *Stop all* found it
+        }
         doc.status = status.map(str::to_string);
-        doc.phase = feature.map(|f| f.phase.clone());
-        doc.pr = feature.and_then(|f| f.pull_request.clone());
+        doc.phase = phase;
+        doc.pr = github_kept(doc.pr.take(), feature.and_then(|f| f.pull_request.clone()));
     }
     // FR-12: spent before the plan counts, and it is not unspent when the feature goes away.
     doc.cost_usd = seen.map_or(doc.cost_usd, |f| f.cost_usd);
@@ -127,6 +132,23 @@ fn project_step(
         step.starting = false;
     }
     step.cohorte = Some(doc);
+}
+
+/// FR-48: with `cohorte ui` closed, cohorte's documents keep a PR `OPEN` that GitHub closed. What
+/// the PR watch (`jira::epic_watch`) read for the **same** PR stays until it reads `OPEN` again.
+/// It never makes a step done: only the documents do (rows 2 and 3).
+fn github_kept(known: Option<PullRequest>, said: Option<PullRequest>) -> Option<PullRequest> {
+    match (known, said) {
+        (Some(k), Some(mut s))
+            if s.number == k.number
+                && s.state == PullRequestState::Open
+                && k.state != PullRequestState::Open =>
+        {
+            s.state = k.state;
+            Some(s)
+        }
+        (_, said) => said,
+    }
 }
 
 /// FR-8 is the caller's (a `done` step never comes here). FR-9: leaving `failed` clears what ended it.

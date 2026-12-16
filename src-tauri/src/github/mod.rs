@@ -24,7 +24,7 @@ pub(crate) mod actions_log;
 mod branches;
 mod commands;
 mod commits;
-mod gh;
+pub(crate) mod gh;
 mod gitlab;
 mod gitlab_ci;
 mod pulls;
