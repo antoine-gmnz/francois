@@ -205,7 +205,14 @@ impl GateHost for AppGateHost {
             tokens_used: engine.orchestrator_tokens(orchestrator_id).0,
             paused: persisted.paused,
             has_pending: false,
-            planned_tickets: fleet::planned_tickets(&persisted.steps),
+            planned_tickets: fleet::planned_tickets(
+                &persisted.steps,
+                persisted
+                    .config
+                    .epic
+                    .as_ref()
+                    .map_or("", |e| e.site.as_str()),
+            ),
             user_edit: false,
             scope,
             config: persisted.config,

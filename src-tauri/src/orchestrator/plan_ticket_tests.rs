@@ -98,7 +98,7 @@ fn each_why_refuses_the_whole_plan_naming_its_step() {
     // planned: twice in the plan, or held by a step of the fleet.
     refused(&snap, &[ok.clone(), t("b", "ORB-1")], 2, "planned");
     let mut held = epic_snapshot();
-    held.planned_tickets = vec!["ORB-2".into()];
+    held.planned_tickets = vec![format!("{SITE}/2")];
     refused(&held, &[ok, t("b", "ORB-2")], 2, "planned");
 }
 

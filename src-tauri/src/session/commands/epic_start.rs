@@ -191,7 +191,7 @@ fn refresh(app: &AppHandle, engine: &Engine, id: &str) -> Result<EpicSnapshot, A
         let Some(f) = s.fleet.as_mut() else {
             return;
         };
-        let planned = fleet::planned_tickets(&f.steps);
+        let planned = fleet::planned_tickets(&f.steps, &old.site);
         if let Some(epic) = f.config.epic.as_mut() {
             *epic = epic_start::refreshed(epic, &detail, &planned, crate::ids::now_ms());
             written = Some(epic.clone());

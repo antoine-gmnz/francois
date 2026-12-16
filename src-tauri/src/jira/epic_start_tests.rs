@@ -135,7 +135,7 @@ fn a_refresh_adds_new_takeable_tickets_chosen_and_keeps_what_was_planned() {
         child("ORB-7", "7", None),
         child("ORB-8", "8", Some(EpicExclusion::Done)),
     ]);
-    let s = refreshed(&old, &now, &keys(&["ORB-5"]), 9);
+    let s = refreshed(&old, &now, &keys(&[&format!("{SITE}/5")]), 9);
     let seen: Vec<(&str, bool, bool)> = s
         .children
         .iter()
@@ -188,4 +188,34 @@ fn a_long_summary_is_cut_in_the_goal() {
     let summary = g.strip_prefix("Conduct the epic ORB-400 · ").unwrap();
     assert_eq!(summary.chars().count(), 120);
     assert!(summary.ends_with('…'));
+}
+
+#[test]
+fn a_ticket_that_moved_is_still_planned_under_its_new_key() {
+    use crate::orchestrator::fleet::planned_tickets;
+    use crate::orchestrator::ticket::testutil::ticket_step;
+    use crate::orchestrator::FleetStepState;
+    // ORB-1 is planned and filed; in Jira it moves to WEB-1 and stays in the epic.
+    let first = detail(vec![child("ORB-1", "1", None)]);
+    let old = snapshot(&first, &keys(&["ORB-1"]), 1);
+    let steps = vec![ticket_step(1, FleetStepState::Queued, "c1")];
+    let planned = planned_tickets(&steps, &old.site);
+    let now = detail(vec![child("WEB-1", "1", None)]);
+    let s = refreshed(&old, &now, &planned, 9);
+    assert_eq!(s.children[0].ticket.key, "WEB-1");
+    // The agent plans it again under its new key: refused as planned, not filed twice.
+    let mut again = crate::orchestrator::policy::testutil::spawn_step("a", None);
+    again.ticket = Some("WEB-1".into());
+    let e =
+        crate::orchestrator::plan_ticket::check(Some(&s), &planned, &[again], false).unwrap_err();
+    assert_eq!(e.detail.unwrap()["why"], "planned");
+}
+
+#[test]
+fn a_planned_ticket_that_left_the_epic_is_kept_by_its_uid() {
+    let first = detail(vec![child("ORB-5", "5", None)]);
+    let old = snapshot(&first, &[], 1);
+    let planned = keys(&[&format!("{SITE}/5")]);
+    let s = refreshed(&old, &detail(vec![]), &planned, 9);
+    assert!(s.children[0].left_epic);
 }

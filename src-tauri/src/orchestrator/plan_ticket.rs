@@ -54,14 +54,14 @@ fn child_of<'a>(epic: &'a EpicSnapshot, key: &str) -> Option<&'a EpicSnapshotChi
 }
 
 /// FR-27, over every step in plan order; the first failure refuses the whole plan. `planned`: the
-/// keys of the fleet's ticket steps that are not dropped. `user_edit`: the plan is the user's edit.
+/// identities (site + Jira id) of the fleet's ticket steps that are not dropped: a key can move. `user_edit`: the plan is the user's edit.
 pub(crate) fn check(
     epic: Option<&EpicSnapshot>,
     planned: &[String],
     steps: &[SpawnStep],
     user_edit: bool,
 ) -> Result<(), AppError> {
-    let mut seen: Vec<&str> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
     for (i, step) in steps.iter().enumerate() {
         let at = i + 1;
         let (epic, key) = match (epic, step.ticket.as_deref()) {
@@ -82,10 +82,11 @@ pub(crate) fn check(
         if !takeable {
             return Err(denied(at, TicketWhy::Excluded));
         }
-        if seen.contains(&key) || planned.iter().any(|p| p == key) {
+        let uid = child.ticket.uid_in(&epic.site);
+        if seen.contains(&uid) || planned.contains(&uid) {
             return Err(denied(at, TicketWhy::Planned));
         }
-        seen.push(key);
+        seen.push(uid);
     }
     Ok(())
 }

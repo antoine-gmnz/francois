@@ -38,24 +38,28 @@ pub(crate) fn stamp_accepted(steps: &mut [FleetStep], now: u64) {
     }
 }
 
-/// jira-epic-cohorte FR-27 `planned`: the keys held by ticket steps that are not dropped. A failed
-/// one still holds its key: it can be retried (FR-43a), and a second step would file it twice.
-pub(crate) fn planned_tickets(steps: &[FleetStep]) -> Vec<String> {
+/// jira-epic-cohorte FR-27 `planned`: the identities (site + Jira id, MA FR-13) held by ticket
+/// steps that are not dropped — never the key, which Jira can change under a planned ticket. A
+/// failed one still holds its ticket: it can be retried (FR-43a), and a second step would file it
+/// twice. `site` is the epic's, for a ref that carries none.
+pub(crate) fn planned_tickets(steps: &[FleetStep], site: &str) -> Vec<String> {
     steps
         .iter()
         .filter(|s| s.state != FleetStepState::Dropped)
-        .filter_map(|s| s.step.ticket.as_ref().map(|t| t.ticket.key.clone()))
+        .filter_map(|s| s.step.ticket.as_ref().map(|t| t.ticket.uid_in(site)))
         .collect()
 }
 
 /// jira-epic-cohorte FR-37: a ticket the user added in *Edit order* becomes chosen once its plan is
-/// accepted, so the snapshot says what the fleet holds. Children are matched by key: one site per epic.
+/// accepted, so the snapshot says what the fleet holds. Children are matched by identity, not key.
 pub(crate) fn mark_chosen(epic: &mut super::ticket::EpicSnapshot, steps: &[FleetStep]) {
+    let site = epic.site.clone();
     for t in steps.iter().filter_map(|s| s.step.ticket.as_ref()) {
+        let want = t.ticket.uid_in(&site);
         if let Some(c) = epic
             .children
             .iter_mut()
-            .find(|c| c.ticket.key == t.ticket.key)
+            .find(|c| c.ticket.uid_in(&site) == want)
         {
             c.chosen = true;
         }
@@ -134,7 +138,26 @@ mod tests {
             ticket_step(4, FleetStepState::Dropped, "c4"),
             step(5, FleetStepState::Active, Some("s5")),
         ];
-        assert_eq!(planned_tickets(&steps), ["ORB-1", "ORB-2", "ORB-3"]);
+        let site = crate::orchestrator::ticket::testutil::SITE;
+        assert_eq!(
+            planned_tickets(&steps, site),
+            [
+                format!("{site}/1"),
+                format!("{site}/2"),
+                format!("{site}/3")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_ref_without_a_site_takes_the_snapshots() {
+        use crate::orchestrator::ticket::testutil::ticket_step;
+        let mut s = ticket_step(1, FleetStepState::Queued, "c1");
+        s.step.ticket.as_mut().unwrap().ticket.site = None;
+        assert_eq!(
+            planned_tickets(&[s], "acme.atlassian.net"),
+            ["acme.atlassian.net/1"]
+        );
     }
 
     #[test]
@@ -154,6 +177,17 @@ mod tests {
             !epic.children[1].chosen,
             "a ticket outside the plan is left as it was"
         );
+    }
+
+    #[test]
+    fn a_moved_ticket_is_marked_chosen_by_its_uid() {
+        use crate::orchestrator::ticket::testutil::{epic_config, ticket_step};
+        let mut epic = epic_config().epic.unwrap();
+        epic.children[0].chosen = false;
+        // The step still says ORB-1; the snapshot's child (same Jira id) now says WEB-1.
+        epic.children[0].ticket.key = "WEB-1".into();
+        mark_chosen(&mut epic, &[ticket_step(1, FleetStepState::Queued, "c1")]);
+        assert!(epic.children[0].chosen);
     }
 
     fn plan() -> SpawnPlan {

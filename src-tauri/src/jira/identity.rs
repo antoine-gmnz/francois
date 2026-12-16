@@ -45,6 +45,11 @@ impl TicketRef {
         TicketIdentity::new(self.site.as_deref(), &self.id)
     }
 
+    /// FR-13 as a map key, for a ref that may carry no site: the epic's `site` stands in.
+    pub fn uid_in(&self, site: &str) -> String {
+        ticket_uid(self.site.as_deref().or(Some(site)), &self.id)
+    }
+
     /// FR-17: a ref saved before `site` existed takes the host of its `url`, when that is a host
     /// Francois could be connected to. Otherwise it stays without one — never dropped for it.
     pub fn fill_site(mut self) -> Self {

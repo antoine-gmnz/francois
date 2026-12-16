@@ -114,7 +114,7 @@ pub(crate) fn refreshed(
             .children
             .iter()
             .any(|c| uid(&c.ticket) == uid(&o.ticket));
-        if !still && planned.contains(&o.ticket.key) {
+        if !still && planned.contains(&o.ticket.uid_in(&old.site)) {
             children.push(EpicSnapshotChild {
                 left_epic: true,
                 ..o.clone()
