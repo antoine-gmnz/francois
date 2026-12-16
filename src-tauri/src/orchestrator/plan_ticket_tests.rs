@@ -186,3 +186,19 @@ fn the_ticket_refusal_round_trips_its_wire_shape() {
         json!({ "reason": "ticket", "step": 3, "why": "notInEpic" })
     );
 }
+
+#[test]
+fn the_users_edit_may_add_a_takeable_ticket_that_was_not_chosen() {
+    // FR-37: *Edit order* adds any takeable ticket of the snapshot, which becomes chosen. The
+    // orchestrator's own plan (the CLI) still may not (FR-29).
+    let mut snap = epic_snapshot();
+    refused(&snap, &[t("a", "ORB-1"), t("b", "ORB-4")], 2, "excluded");
+    snap.user_edit = true;
+    let plan = check_and_resolve(&snap, &[t("a", "ORB-1"), t("b", "ORB-4")]).unwrap();
+    assert_eq!(plan[1].ticket.as_ref().unwrap().ticket.key, "ORB-4");
+    // Not a door to anything else: done, no cohorte and a foreign key stay refused.
+    for key in ["ORB-3", "ORB-6"] {
+        refused(&snap, &[t("b", key)], 1, "excluded");
+    }
+    refused(&snap, &[t("b", "OPS-1")], 1, "notInEpic");
+}

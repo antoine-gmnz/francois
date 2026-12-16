@@ -206,6 +206,7 @@ impl GateHost for AppGateHost {
             paused: persisted.paused,
             has_pending: false,
             planned_tickets: fleet::planned_tickets(&persisted.steps),
+            user_edit: false,
             scope,
             config: persisted.config,
         })
@@ -216,9 +217,12 @@ impl GateHost for AppGateHost {
         let mut added = fleet::queued_steps(plan);
         fleet::stamp_accepted(&mut added, super::now_ms());
         let recorded = engine.with_session_mut(&plan.orchestrator_id, |s| {
-            s.fleet
-                .as_mut()
-                .map(|f| f.steps.extend(added.iter().cloned()))
+            s.fleet.as_mut().map(|f| {
+                if let Some(epic) = f.config.epic.as_mut() {
+                    fleet::mark_chosen(epic, &added);
+                }
+                f.steps.extend(added.iter().cloned());
+            })
         });
         if recorded.flatten().is_none() {
             return Err(AppError::new(

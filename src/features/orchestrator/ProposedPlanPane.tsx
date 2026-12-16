@@ -17,6 +17,7 @@ import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { dropInsertion, isApproveChord, planHeadline } from './plan-draft';
 import { PlanStepCard } from './PlanStepCard';
+import { addableTickets, isTicketPlan, MAX_PLAN_STEPS, ticketHeadline } from './ticket-plan';
 import type { PlanReview } from './usePlanReview';
 import './orchestrator-plan.css';
 
@@ -31,8 +32,6 @@ interface Drag {
 
 /** Past this many px of travel a press becomes a drag (a click stays a click). */
 const DRAG_SLOP = 4;
-/** EditPlanInput.steps is 1..16. */
-const MAX_STEPS = 16;
 
 export function ProposedPlanPane({ review, accountId }: { review: PlanReview; accountId: string }) {
   const { steps, editing, dirty, saving, stepErrors, config } = review;
@@ -40,6 +39,12 @@ export function ProposedPlanPane({ review, accountId }: { review: PlanReview; ac
   const catalog = useModelCatalog(accountId);
   const cards = useRef(new Map<number, HTMLDivElement>());
   const [drag, setDrag] = useState<Drag | null>(null);
+  // jira-epic-cohorte FR-37: an epic's order, and the list *+ Add a ticket* opens (its tickets only).
+  const tickets = isTicketPlan(review.pending?.steps ?? steps);
+  const epic = config?.epic;
+  const addable = tickets ? addableTickets(epic, steps, review.fleetSteps) : [];
+  const [adding, setAdding] = useState(false);
+  if (adding && (!editing || addable.length === 0)) setAdding(false);
   // Refocus the card a keyboard move/drop landed on, once the new order has rendered.
   const [focusIndex, setFocusIndex] = useState<number | null>(null);
   useEffect(() => {
@@ -123,12 +128,12 @@ export function ProposedPlanPane({ review, accountId }: { review: PlanReview; ac
   };
 
   return (
-    <section className="plan-pane" aria-label="Proposed plan" tabIndex={-1} onKeyDown={onPaneKey}>
+    <section className="plan-pane" aria-label={tickets ? 'Proposed order' : 'Proposed plan'} tabIndex={-1} onKeyDown={onPaneKey}>
       <header className="plan-pane__head">
-        <span className="plan-pane__label">Proposed plan</span>
-        <span className="plan-pane__count">{planHeadline(steps)}</span>
+        <span className="plan-pane__label">{tickets ? 'Proposed order' : 'Proposed plan'}</span>
+        <span className="plan-pane__count">{tickets ? ticketHeadline(steps) : planHeadline(steps)}</span>
         <span className="plan-pane__gap" />
-        {editing && <span className="plan-pane__hint">Drag to reorder · ⌫ drops a step</span>}
+        {editing && <span className="plan-pane__hint">Drag to reorder · Alt+↑/↓ moves · ⌫ drops a step</span>}
       </header>
 
       <div className="plan-pane__body scz">
@@ -152,6 +157,7 @@ export function ProposedPlanPane({ review, accountId }: { review: PlanReview; ac
               dropBefore={marker === 'before'}
               dropAfter={marker === 'after'}
               onEdit={(patch) => review.edit(i, patch)}
+              onSetAfter={(after) => review.setAfter(i, after)}
               onDrop={() => review.drop(i)}
               onKeyDown={onCardKey(i)}
               onPointerDown={pointerDown(i)}
@@ -161,11 +167,47 @@ export function ProposedPlanPane({ review, accountId }: { review: PlanReview; ac
           );
         })}
 
-        {editing && (
-          <button type="button" className="plan-pane__add" disabled={saving || steps.length >= MAX_STEPS} onClick={review.add}>
+        {editing && !tickets && (
+          <button type="button" className="plan-pane__add" disabled={saving || steps.length >= MAX_PLAN_STEPS} onClick={review.add}>
             <Icon name="plus" size={13} />
             <span>Add a session to the plan</span>
           </button>
+        )}
+        {editing && tickets && (
+          <>
+            <button
+              type="button"
+              className="plan-pane__add"
+              aria-expanded={adding}
+              disabled={saving || steps.length >= MAX_PLAN_STEPS || addable.length === 0}
+              title={addable.length === 0 ? `Every ticket of ${epic?.epic.key ?? 'the epic'} that can be taken is in the order` : undefined}
+              onClick={() => setAdding((v) => !v)}
+            >
+              <Icon name="plus" size={13} />
+              <span>Add a ticket from {epic?.epic.key ?? 'the epic'}</span>
+            </button>
+            {adding && (
+              <ul className="plan-pane__tickets" aria-label={`Tickets of ${epic?.epic.key ?? 'the epic'} to add`}>
+                {addable.map((c) => (
+                  <li key={c.ref.key}>
+                    <button
+                      type="button"
+                      className="plan-pane__ticket"
+                      disabled={saving}
+                      onClick={() => {
+                        review.addTicket(c);
+                        setAdding(false);
+                        setFocusIndex(steps.length);
+                      }}
+                    >
+                      <span className="plan-pane__ticket-key">{c.ref.key}</span>
+                      <span className="plan-pane__ticket-summary truncate">{c.ref.summary}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
       </div>
 

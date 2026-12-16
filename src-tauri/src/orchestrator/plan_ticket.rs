@@ -54,11 +54,12 @@ fn child_of<'a>(epic: &'a EpicSnapshot, key: &str) -> Option<&'a EpicSnapshotChi
 }
 
 /// FR-27, over every step in plan order; the first failure refuses the whole plan. `planned`: the
-/// keys of the fleet's ticket steps that are not dropped.
+/// keys of the fleet's ticket steps that are not dropped. `user_edit`: the plan is the user's edit.
 pub(crate) fn check(
     epic: Option<&EpicSnapshot>,
     planned: &[String],
     steps: &[SpawnStep],
+    user_edit: bool,
 ) -> Result<(), AppError> {
     let mut seen: Vec<&str> = Vec::new();
     for (i, step) in steps.iter().enumerate() {
@@ -72,7 +73,9 @@ pub(crate) fn check(
         let Some(child) = child_of(epic, key) else {
             return Err(denied(at, TicketWhy::NotInEpic));
         };
-        let takeable = child.chosen
+        // FR-37: the user's own edit may add a ticket that was not chosen; it becomes chosen at
+        // acceptance (`fleet::mark_chosen`).
+        let takeable = (child.chosen || user_edit)
             && child.excluded.is_none()
             && child.project_id.is_some()
             && child.root.is_some();

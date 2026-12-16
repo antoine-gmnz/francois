@@ -158,6 +158,7 @@ impl OrchestratorGate {
         snap.has_pending = inner.pending.iter().any(|p| {
             p.orchestrator_id == orchestrator_id && Some(p.request_id.as_str()) != ignore_request
         });
+        snap.user_edit = ignore_request.is_some();
         let resolved = check_and_resolve(&snap, steps)?;
         // A request with nothing to ignore is the conductor's own; the other
         // caller is the user's edit (FR-10).

@@ -48,6 +48,20 @@ pub(crate) fn planned_tickets(steps: &[FleetStep]) -> Vec<String> {
         .collect()
 }
 
+/// jira-epic-cohorte FR-37: a ticket the user added in *Edit order* becomes chosen once its plan is
+/// accepted, so the snapshot says what the fleet holds. Children are matched by key: one site per epic.
+pub(crate) fn mark_chosen(epic: &mut super::ticket::EpicSnapshot, steps: &[FleetStep]) {
+    for t in steps.iter().filter_map(|s| s.step.ticket.as_ref()) {
+        if let Some(c) = epic
+            .children
+            .iter_mut()
+            .find(|c| c.ticket.key == t.ticket.key)
+        {
+            c.chosen = true;
+        }
+    }
+}
+
 /// FR-7 `limit`: started, done or queued steps count; dropped and failed don't.
 pub(crate) fn live_steps(steps: &[FleetStep]) -> u32 {
     let n = steps
@@ -121,6 +135,25 @@ mod tests {
             step(5, FleetStepState::Active, Some("s5")),
         ];
         assert_eq!(planned_tickets(&steps), ["ORB-1", "ORB-2", "ORB-3"]);
+    }
+
+    #[test]
+    fn an_accepted_ticket_becomes_chosen_in_the_snapshot() {
+        use crate::orchestrator::ticket::testutil::{epic_config, ticket_step};
+        let mut epic = epic_config().epic.unwrap();
+        epic.children[0].chosen = false;
+        let other = epic.children[0].clone();
+        epic.children
+            .push(crate::orchestrator::ticket::EpicSnapshotChild {
+                ticket: crate::orchestrator::ticket::testutil::ticket_ref("ORB-7"),
+                ..other
+            });
+        mark_chosen(&mut epic, &[ticket_step(1, FleetStepState::Queued, "c1")]);
+        assert!(epic.children[0].chosen);
+        assert!(
+            !epic.children[1].chosen,
+            "a ticket outside the plan is left as it was"
+        );
     }
 
     fn plan() -> SpawnPlan {

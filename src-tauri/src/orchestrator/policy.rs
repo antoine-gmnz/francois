@@ -50,6 +50,9 @@ pub(crate) struct PolicySnapshot {
     /// jira-epic-cohorte FR-27 `planned`: the keys the fleet's ticket steps hold, dropped ones
     /// excepted.
     pub planned_tickets: Vec<String>,
+    /// The plan is the user's edit (FR-10), not the conductor's own: jira-epic-cohorte FR-37 lets it
+    /// add a takeable ticket that was not chosen. Never true on the CLI's path (FR-29).
+    pub user_edit: bool,
 }
 
 pub(crate) fn denied(reason: GateDeniedReason, step: Option<usize>) -> AppError {
@@ -182,7 +185,12 @@ pub(crate) fn check_and_resolve(
     snap: &PolicySnapshot,
     steps: &[SpawnStep],
 ) -> Result<Vec<PlanStep>, AppError> {
-    super::plan_ticket::check(snap.config.epic.as_ref(), &snap.planned_tickets, steps)?;
+    super::plan_ticket::check(
+        snap.config.epic.as_ref(),
+        &snap.planned_tickets,
+        steps,
+        snap.user_edit,
+    )?;
     // A ticket step's project is its ticket's (`None` here); a sent one must be that one.
     let mut projects: Vec<Option<&ScopeProjectInfo>> = Vec::with_capacity(steps.len());
     for (i, step) in steps.iter().enumerate() {
@@ -271,6 +279,7 @@ pub(crate) mod testutil {
             paused: false,
             has_pending: false,
             planned_tickets: vec![],
+            user_edit: false,
         }
     }
 
