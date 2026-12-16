@@ -178,3 +178,14 @@ fn the_goal_is_a_fixed_sentence_naming_the_epic() {
         "Conduct the epic ORB-400 · ORB-400 summary second line"
     );
 }
+
+/// FR-26: the goal rides every turn's command line, so the summary is cut at 120 characters.
+#[test]
+fn a_long_summary_is_cut_in_the_goal() {
+    let mut e = r("ORB-400", "400");
+    e.summary = "word ".repeat(60);
+    let g = goal(&e);
+    let summary = g.strip_prefix("Conduct the epic ORB-400 · ").unwrap();
+    assert_eq!(summary.chars().count(), 120);
+    assert!(summary.ends_with('…'));
+}

@@ -156,11 +156,8 @@ pub fn conducted(orchestrator_id: &str) -> AppError {
 
 /// FR-25: `config.goal`.
 pub fn goal(epic: &TicketRef) -> String {
-    let summary: String = epic
-        .summary
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    // The goal rides every turn's command line: a summary of at most 120 characters.
+    let summary = crate::orchestrator::prompt_epic::one_line(&epic.summary, 120);
     format!("Conduct the epic {} · {summary}", epic.key)
 }
 
