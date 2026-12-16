@@ -89,16 +89,16 @@ import type {
     AccountAddCodexResponse,
     AccountAddEndpointPayload,
     AccountAddEndpointResponse,
-    AccountAddGrokPayload,
-    AccountAddGrokResponse,
+    AccountAddCliPayload,
+    AccountAddCliResponse,
     AccountAddPayload,
     AccountAddResponse,
     AccountCliToolsResponse,
     AccountCodexLoginPayload,
     AccountCodexLoginResponse,
     AccountEvent,
-    AccountGrokLoginPayload,
-    AccountGrokLoginResponse,
+    AccountCliLoginPayload,
+    AccountCliLoginResponse,
     AccountInstallCliPayload,
     AccountInstallCliResponse,
     AccountListResponse,
@@ -698,13 +698,14 @@ export const accountAddCodex = (payload: AccountAddCodexPayload) =>
   ipc<AccountAddCodexResponse>('account_add_codex', payload);
 export const accountCodexLogin = (payload: AccountCodexLoginPayload) =>
   ipc<AccountCodexLoginResponse>('account_codex_login', payload);
-// multi-provider-grok FR-20/FR-21. Same shape as the Codex pair above:
-// `addGrok` resolves the fresh list, `grokLogin` resolves as soon as the
-// browser round-trip starts and `signedIn` arrives later on account.list.
-export const accountAddGrok = (payload: AccountAddGrokPayload) =>
-  ipc<AccountAddGrokResponse>('account_add_grok', payload);
-export const accountGrokLogin = (payload: AccountGrokLoginPayload) =>
-  ipc<AccountGrokLoginResponse>('account_grok_login', payload);
+// multi-provider-grok FR-20/FR-21, generalized by MP-6 to every vendor CLI the
+// catalog routes through them. Same shape as the Codex pair above: `addCli`
+// resolves the fresh list, `cliLogin` resolves as soon as the browser
+// round-trip starts and `signedIn` arrives later on account.list.
+export const accountAddCli = (payload: AccountAddCliPayload) =>
+  ipc<AccountAddCliResponse>('account_add_cli', payload);
+export const accountCliLogin = (payload: AccountCliLoginPayload) =>
+  ipc<AccountCliLoginResponse>('account_cli_login', payload);
 // The vendor CLIs the login routes are driven by. `cliTools` re-probes PATH on
 // every call (never cached — installing one in a terminal is the normal case);
 // `installCli` resolves as soon as `npm i -g` is spawned, and its output plus

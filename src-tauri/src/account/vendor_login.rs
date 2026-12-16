@@ -1,20 +1,21 @@
-//! `grok-cli` accounts (multi-provider-grok FR-19..FR-22): a per-account
-//! `GROK_HOME` that `grok login` fills in.
+//! Vendor-CLI accounts whose login is a plain spawn (multi-provider-grok
+//! FR-19..FR-22, generalized by MP-6 / FRAN-8): a per-account home the
+//! vendor's own CLI fills in, and a poll for the row's sign-in marker.
 //!
-//! Structurally identical to codex.rs (see that file's doc comment for the
-//! "why not login.rs" reasoning — `grok login` is the same shape: no
-//! interactive TUI, no identity to scrape, just a browser round-trip that
-//! writes `auth.json`). This file exists as codex.rs's sibling rather than
-//! folded into it because a third vendor CLI inside one file would stop
-//! reading as "the Codex account half" and start reading as "the generic
-//! vendor-CLI account half with two copies pasted in" — the module boundary
-//! is the CLI, matching `session/adapter/{codex,grok}/`.
+//! Every fact about a CLI here is read off its `vendor_cli::VendorCli` row —
+//! the binary, the login argv and stdin, the home variable, the marker, the
+//! extra environment — so a new CLI adds a row, never a command. Codex keeps
+//! codex.rs: its login reports through `account.login.*` events the modal
+//! waits on, which this fire-and-forget path does not emit.
 
 use super::registry::build_list;
 use super::{emit, AccountEvent, AccountInner, AccountKind, AccountRecord, AccountState};
 use crate::account::Account;
 use crate::ipc::{AppError, ErrorCode};
+use crate::vendor_cli::VendorCli;
 
+use std::io::Write;
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
@@ -24,15 +25,20 @@ use tauri::{AppHandle, Manager};
 /// whichever vendor's OAuth page it opens.
 const LOGIN_TIMEOUT_SECS: u64 = 300;
 const POLL: Duration = Duration::from_millis(500);
+/// Once the marker lands, how long a login that keeps running (one driven
+/// over stdin, which does not exit by itself) gets to finish writing before
+/// it is stopped.
+const SETTLE: Duration = Duration::from_secs(3);
 
-/// FR-20: append a freshly-minted Grok row. The caller has already validated
-/// the label, minted `id` and created `config_dir` on disk — this only touches
-/// the in-memory registry, mirroring `apply_add_codex`.
+/// FR-20: append a freshly-minted vendor-CLI row of `kind`. The caller has
+/// already validated the label and the kind, minted `id` and created
+/// `config_dir` on disk — this only touches the in-memory registry.
 ///
 /// FR-19: **no mirror of `~/.claude`**, and no seeding of any kind. The dir
-/// starts empty and `grok login` is what fills it.
-pub fn apply_add_grok(
+/// starts empty and the CLI's own login is what fills it.
+pub fn apply_add_cli(
     inner: &mut AccountInner,
+    kind: AccountKind,
     id: String,
     config_dir: String,
     label: String,
@@ -44,7 +50,7 @@ pub fn apply_add_grok(
         organization: None,
         config_dir,
         created_at: crate::ids::now_ms(),
-        kind: AccountKind::GrokCli,
+        kind,
         endpoint: None,
         pi: None,
     });
@@ -54,63 +60,87 @@ pub fn apply_add_grok(
         .expect("just inserted")
 }
 
-/// FR-21: run `grok login` against one account's `GROK_HOME`.
+/// A running login: the process, and its stdin when the row writes to it
+/// (kept open for the whole login — closing it would end an agent that reads
+/// requests from it).
+pub struct CliLogin {
+    child: Child,
+    stdin: Option<ChildStdin>,
+}
+
+/// FR-21: run `cli`'s own login against one account's home.
 ///
 /// Returns as soon as the process is spawned — the browser round-trip happens
-/// out of band, and the poller below publishes the refreshed list once
-/// `auth.json` lands (which is what flips the row's `signedIn`, FR-22).
-pub fn spawn_grok_login(config_dir: &str) -> Result<std::process::Child, AppError> {
+/// out of band, and the poller below publishes the refreshed list once the
+/// marker lands (which is what flips the row's `signedIn`, FR-22).
+pub fn spawn_cli_login(cli: &'static VendorCli, config_dir: &str) -> Result<CliLogin, AppError> {
     // Same reasoning as `spawn_codex_login` for the login-shell PATH, and the
     // facade's null stdout/stderr are the same trap that function documents:
-    // nothing here reads grok's output, and a piped stream with no reader can
-    // turn an early status line into a broken pipe that kills the login before
-    // the browser round-trip finishes.
-    let cli = &crate::vendor_cli::GROK;
+    // nothing here reads the CLI's output, and a piped stream with no reader
+    // can turn an early status line into a broken pipe that kills the login
+    // before the browser round-trip finishes.
     let mut cmd = crate::process_util::spawn(cli.program())
         .args(cli.login_argv.iter().copied())
+        .envs(cli.env.iter().copied())
         .env(cli.home_env, config_dir);
+    if !cli.login_input.is_empty() {
+        cmd = cmd.stdin(Stdio::piped());
+    }
     if let Some(home) = dirs::home_dir() {
         cmd = cmd.current_dir(home);
     }
-    cmd.start().map_err(|e| {
+    let mut child = cmd.start().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
-            AppError::new(
-                ErrorCode::SpawnFailed,
-                "could not start grok — install it with `npm i -g @xai-official/grok`".to_string(),
-            )
+            AppError::new(ErrorCode::SpawnFailed, cli.install_hint.to_string())
         } else {
             AppError::new(
                 ErrorCode::SpawnFailed,
-                format!("could not start grok login: {e}"),
+                format!("could not start {} login: {e}", cli.binary),
             )
         }
-    })
+    })?;
+    let mut stdin = child.stdin.take();
+    if let Some(pipe) = stdin.as_mut() {
+        for line in cli.login_input {
+            if let Err(e) = writeln!(pipe, "{line}").and_then(|_| pipe.flush()) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(AppError::new(
+                    ErrorCode::SpawnFailed,
+                    format!("could not start {} login: {e}", cli.binary),
+                ));
+            }
+        }
+    }
+    Ok(CliLogin { child, stdin })
 }
 
-/// Watch for `auth.json` and republish the account list when it appears —
-/// identical shape and reasoning to `start_codex_login_poller`.
-pub fn start_grok_login_poller(
+/// Watch for the row's sign-in marker and republish the account list when it
+/// appears — identical shape and reasoning to `start_codex_login_poller`.
+pub fn start_cli_login_poller(
     app: &AppHandle,
+    cli: &'static VendorCli,
     config_dir: String,
-    mut child: std::process::Child,
+    login: CliLogin,
 ) {
     let app = app.clone();
     std::thread::spawn(move || {
+        let CliLogin { mut child, stdin } = login;
         let deadline = crate::ids::now_ms() + LOGIN_TIMEOUT_SECS * 1_000;
         loop {
             std::thread::sleep(POLL);
-            let signed_in = super::grok_auth_file_exists(&config_dir);
+            let signed_in = cli.signed_in(&config_dir);
             let exited = matches!(child.try_wait(), Ok(Some(_)) | Err(_));
             let expired = crate::ids::now_ms() >= deadline;
             match poll_step(signed_in, exited, expired) {
                 PollStep::Continue => continue,
                 PollStep::Publish => {
                     publish(&app);
-                    let _ = child.wait();
+                    finish(&mut child, stdin, SETTLE);
                     return;
                 }
                 PollStep::Stop => {
-                    let _ = child.wait();
+                    finish(&mut child, stdin, Duration::ZERO);
                     return;
                 }
             }
@@ -118,10 +148,28 @@ pub fn start_grok_login_poller(
     });
 }
 
+/// End a login: close its stdin, give it `grace` to exit on its own, then
+/// stop it. A CLI whose login exits by itself (`grok login`) is reaped the
+/// same way it always was.
+fn finish(child: &mut Child, stdin: Option<ChildStdin>, grace: Duration) {
+    drop(stdin);
+    let deadline = std::time::Instant::now() + grace;
+    while std::time::Instant::now() < deadline {
+        if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if matches!(child.try_wait(), Ok(None)) {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PollStep {
     Continue,
-    /// `auth.json` landed — republish so the row flips.
+    /// The marker landed — republish so the row flips.
     Publish,
     /// Give up: the process is gone without a credential, or time ran out.
     Stop,
@@ -158,7 +206,7 @@ fn publish(app: &AppHandle) {
 /// two different vendor logins is exactly as confusing a UI as two for the
 /// same one, and one reservation flag covers every interactive login this
 /// module drives.
-pub fn grok_login_in_flight(state: &AccountState) -> bool {
+pub fn cli_login_in_flight(state: &AccountState) -> bool {
     state.1.load(Ordering::SeqCst)
 }
 
@@ -170,8 +218,9 @@ mod tests {
     #[test]
     fn a_grok_row_is_added_with_its_kind_and_no_endpoint() {
         let mut inner = inner_fixture(&[], "default");
-        let account = apply_add_grok(
+        let account = apply_add_cli(
             &mut inner,
+            AccountKind::GrokCli,
             "acct-1".into(),
             "/tmp/grok-home".into(),
             "Personal xAI".into(),
@@ -192,8 +241,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut inner = inner_fixture(&[], "default");
-        let account = apply_add_grok(
+        let account = apply_add_cli(
             &mut inner,
+            AccountKind::GrokCli,
             "acct-1".into(),
             dir.to_string_lossy().into_owned(),
             "Personal".into(),
@@ -210,8 +260,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut inner = inner_fixture(&[], "default");
-        apply_add_grok(
+        apply_add_cli(
             &mut inner,
+            AccountKind::GrokCli,
             "acct-1".into(),
             dir.to_string_lossy().into_owned(),
             "Personal".into(),
@@ -238,14 +289,16 @@ mod tests {
         std::fs::create_dir_all(&grok_dir).unwrap();
 
         let mut inner = inner_fixture(&[], "default");
-        super::super::apply_add_codex(
+        apply_add_cli(
             &mut inner,
+            AccountKind::CodexCli,
             "codex-1".into(),
             codex_dir.to_string_lossy().into_owned(),
             "Work".into(),
         );
-        apply_add_grok(
+        apply_add_cli(
             &mut inner,
+            AccountKind::GrokCli,
             "grok-1".into(),
             grok_dir.to_string_lossy().into_owned(),
             "Personal".into(),

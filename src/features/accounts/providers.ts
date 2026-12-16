@@ -25,8 +25,14 @@
 // `runtimeCapabilities()` makes on the session side.
 
 import type { AccountId, Result, SessionMeta } from '../../../contract/common';
-import type { Account, AccountKind, CliToolId, CliToolStatus } from '../../../contract/multi-account';
-import { accountAddCodex, accountAddGrok, accountCodexLogin, accountGrokLogin } from '../../lib/api';
+import type {
+  Account,
+  AccountKind,
+  CliToolId,
+  CliToolStatus,
+  VendorCliAccountKind,
+} from '../../../contract/multi-account';
+import { accountAddCli, accountAddCodex, accountCliLogin, accountCodexLogin } from '../../lib/api';
 import {
   accountIsEndpoint,
   accountLoginActionLabel,
@@ -108,7 +114,7 @@ export interface ProviderSpec {
    * Deliberately NOT the same question as `cliLogin` in general: a provider can
    * carry a `cliTool` (installable, detectable) with no `cliLogin` (no sign-in
    * route yet) — that used to be xAI's own shape before multi-provider-grok
-   * wired `addGrok`/`grokLogin` up, and it is why the two fields stayed apart
+   * wired its sign-in up, and it is why the two fields stayed apart
    * rather than being collapsed into one. Collapsing them would mean either
    * hiding the install affordance behind a sign-in that does not exist, or
    * claiming a sign-in that does not.
@@ -119,6 +125,21 @@ export interface ProviderSpec {
   cliTool: CliToolId | null;
   /** See `CliAccountRoute`. Non-null only where `cliLogin` is. */
   cliAccount: CliAccountRoute | null;
+}
+
+/**
+ * MP-6 (FRAN-8): the route of a vendor CLI whose login is a plain spawn polled
+ * for its sign-in marker — every one but Codex. The kind is the whole answer:
+ * the core reads the CLI, its login and its home off that kind's row.
+ */
+function cliRoute(kind: VendorCliAccountKind, placeholder: string): CliAccountRoute {
+  return {
+    kind,
+    placeholder,
+    add: ({ label }) => accountAddCli({ kind, label }),
+    login: accountCliLogin,
+    awaitsLoginEvents: false,
+  };
 }
 
 /**
@@ -214,7 +235,7 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     name: 'xAI',
     monogram: 'XA',
     hue: 'var(--hue-slate)',
-    // multi-provider-grok FR-28: flipped from null once addGrok/grokLogin gave
+    // multi-provider-grok FR-28: flipped from null once addCli/cliLogin gave
     // this provider a real sign-in route (§Verification before parsing FR-11 —
     // provisional against xAI's docs until a live turn reconciles §5).
     cliLogin: 'grok',
@@ -222,13 +243,7 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     hosts: ['api.x.ai'],
     cliName: 'grok',
     cliTool: 'grok',
-    cliAccount: {
-      kind: 'grok-cli',
-      placeholder: 'SuperGrok',
-      add: accountAddGrok,
-      login: accountGrokLogin,
-      awaitsLoginEvents: false,
-    },
+    cliAccount: cliRoute('grok-cli', 'SuperGrok'),
   },
   {
     id: 'qwen',
@@ -282,17 +297,14 @@ export function baseUrlHost(baseUrl: string): string {
 }
 
 /**
- * Which provider an account belongs to. Total over `AccountKind`, so a fifth
- * kind fails to typecheck here rather than landing silently in `custom`.
+ * Which provider an account belongs to. A vendor-CLI kind belongs to the
+ * catalog row whose `cliAccount` names it (MP-6: no kind is spelled here), so
+ * adding a CLI provider is its catalog row alone.
  */
 export function providerIdForAccount(account: Account): ProviderId {
   switch (account.kind) {
     case 'claude-code-oauth':
       return 'anthropic';
-    case 'codex-cli':
-      return 'openai';
-    case 'grok-cli':
-      return 'xai';
     case 'openai-compatible': {
       const host = baseUrlHost(account.endpoint?.baseUrl ?? '');
       if (host === '') return 'custom';
@@ -308,6 +320,8 @@ export function providerIdForAccount(account: Account): ProviderId {
       // Pi accounts out before this function ever sees one — this arm exists
       // only so the switch stays exhaustive over `AccountKind`.
       return 'custom';
+    default:
+      return PROVIDERS.find((p) => p.cliAccount?.kind === account.kind)?.id ?? 'custom';
   }
 }
 

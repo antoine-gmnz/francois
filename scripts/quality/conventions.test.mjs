@@ -2,7 +2,9 @@
 // scripts/release/version.test.mjs covers version.mjs. The I/O half (check.mjs)
 // is proven by `npm run lint:conventions` in CI and by the pre-push hook.
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
+  vendorCliIds,
   MAX_FILE_LINES,
   SPAWN_FACADE,
   oversizedFindings,
@@ -333,7 +335,19 @@ describe('allFindings', () => {
 });
 
 describe('providerLiteralFindings (FRAN-6 / MP-4)', () => {
-  const at = (path, source) => providerLiteralFindings([{ path, source }]);
+  const CLIS = ['codex', 'grok'];
+  const at = (path, source) => providerLiteralFindings([{ path, source }], CLIS);
+
+  it('reads the vendor CLIs off the contract union (MP-6)', () => {
+    expect(vendorCliIds("export type VendorCliRuntime = 'codex' | 'grok' | 'x-y';")).toEqual(['codex', 'grok', 'x-y']);
+    expect(vendorCliIds('export type Other = 1;')).toEqual([]);
+    const common = readFileSync(new URL('../../contract/common.ts', import.meta.url), 'utf8');
+    expect(vendorCliIds(common)).toEqual(expect.arrayContaining(CLIS));
+  });
+
+  it('finds nothing without a vendor list', () => {
+    expect(providerLiteralFindings([{ path: 'src/lib/x.ts', source: "'grok'" }])).toEqual([]);
+  });
 
   it('errors on a vendor-CLI name as a string literal anywhere in src/', () => {
     for (const lit of ["'codex'", '"grok"', "`codex-cli`", "'grok-cli'"]) {
@@ -367,11 +381,11 @@ describe('providerLiteralFindings (FRAN-6 / MP-4)', () => {
   });
 
   it('skips a file without source text', () => {
-    expect(providerLiteralFindings([{ path: 'src/lib/x.ts' }])).toEqual([]);
+    expect(providerLiteralFindings([{ path: 'src/lib/x.ts' }], CLIS)).toEqual([]);
   });
 
   it('is part of allFindings', () => {
-    const found = allFindings([{ path: 'src/lib/x.ts', lines: 1, imports: [], source: "'grok'" }]);
+    const found = allFindings([{ path: 'src/lib/x.ts', lines: 1, imports: [], source: "'grok'" }], { vendorClis: CLIS });
     expect(found.map((f) => f.rule)).toContain('provider-literal');
   });
 });

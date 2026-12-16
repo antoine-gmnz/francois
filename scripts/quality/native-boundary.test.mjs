@@ -81,6 +81,10 @@ test('a vendor runtime is named only under session/adapter/, persistence and tes
   assert.equal(at(any, 'fn f(r: AgentRuntime) -> bool { r != AgentRuntime :: Grok }').length, 1);
   assert.equal(at(any, 'fn f() { let r = crate::session::AgentRuntime::Francois; }').length, 1);
   assert.equal(at('src-tauri/src/project/commands.rs', 'fn f() { g(AgentRuntime::Codex); }').length, 1);
+  // MP-6: any vendor variant, not a fixed list — a provider added later is covered.
+  assert.equal(at(any, 'fn f(r: AgentRuntime) -> bool { r == AgentRuntime::SomeNewVendor }').length, 1);
+  assert.equal(at(any, 'use crate::session::AgentRuntime::{ClaudeCode, SomeNewVendor};').length, 1);
+  assert.deepEqual(at(any, 'fn f() { let _ = AgentRuntime::from_account_kind(k); }'), []);
   // Importing the variants by name would let a bare `Codex` through.
   assert.equal(at(any, 'use crate::session::AgentRuntime::{ClaudeCode, Codex};').length, 1);
   assert.equal(at(any, 'use crate::session::AgentRuntime::*;').length, 1);

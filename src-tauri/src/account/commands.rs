@@ -774,53 +774,9 @@ pub fn account_install_cli(app: AppHandle, tool: String) -> IpcResult<()> {
 // 'static, and a borrowed `State<'_, _>` param breaks that.
 #[tauri::command(async)]
 pub fn account_add_codex(app: AppHandle, label: String) -> IpcResult<Vec<Account>> {
-    let state = app.state::<AccountState>();
-    let label = match validate_label(&label) {
-        Ok(l) => l,
-        Err(msg) => return err(ErrorCode::InvalidInput, msg),
-    };
-
-    let id = crate::ids::uuid();
-    let Some(config_dir) = accounts_dir(&app).map(|d| d.join(&id)) else {
-        return err(
-            ErrorCode::Internal,
-            "could not resolve the app data directory",
-        );
-    };
-    if let Err(e) = std::fs::create_dir_all(&config_dir) {
-        return err(
-            ErrorCode::Internal,
-            format!("could not create {}: {e}", config_dir.display()),
-        );
-    }
-
-    let accounts = {
-        let Ok(mut inner) = state.0.lock() else {
-            // Same cleanup discipline as add-endpoint: a row that never reached
-            // the registry must not leave a directory behind.
-            let _ = std::fs::remove_dir_all(&config_dir);
-            return err(ErrorCode::Internal, "account state is unavailable");
-        };
-        apply_add_codex(
-            &mut inner,
-            id,
-            config_dir.to_string_lossy().into_owned(),
-            label,
-        );
-        // A write failure is never fatal — the row lives for this run and the
-        // next successful write records it.
-        if let Err(msg) = persist(&app, &inner) {
-            eprintln!("accounts: could not persist accounts.json: {msg}");
-        }
-        build_list(&inner)
-    };
-    emit(
-        &app,
-        AccountEvent::List {
-            accounts: accounts.clone(),
-        },
-    );
-    ok(accounts)
+    // MP-6: minting a vendor-CLI row is the same for every CLI — label, an
+    // empty home, no seeding — so Codex's add is the generic one for its kind.
+    account_add_cli(app, AccountKind::CodexCli, label)
 }
 
 /// francois:account:codexLogin (FR-25): run `codex login` against one account's
@@ -896,14 +852,23 @@ pub fn account_codex_login(app: AppHandle, account_id: String) -> IpcResult<()> 
     ok(())
 }
 
-// ---------------------------------------------------------------- grok-cli
+// ------------------------------------------------------------- vendor CLIs
 
-/// francois:account:addGrok (multi-provider-grok FR-20): create a `grok-cli`
-/// account. Mirrors `account_add_codex` exactly — label only, empty dir,
-/// `account_grok_login` fills it in afterwards.
-// FR-6: same rationale as account_add_codex above.
+/// francois:account:addCli (grok FR-20, generalized by MP-6): a vendor-CLI
+/// account — label only, an empty home `account_cli_login` fills in. Any kind
+/// with a `vendor_cli()` row (FR-6: same rationale as account_add_codex).
 #[tauri::command(async)]
-pub fn account_add_grok(app: AppHandle, label: String) -> IpcResult<Vec<Account>> {
+pub fn account_add_cli(
+    app: AppHandle,
+    kind: AccountKind,
+    label: String,
+) -> IpcResult<Vec<Account>> {
+    if kind.vendor_cli().is_none() {
+        return err(
+            ErrorCode::InvalidInput,
+            "this account kind does not sign in with a vendor CLI",
+        );
+    }
     let state = app.state::<AccountState>();
     let label = match validate_label(&label) {
         Ok(l) => l,
@@ -926,15 +891,20 @@ pub fn account_add_grok(app: AppHandle, label: String) -> IpcResult<Vec<Account>
 
     let accounts = {
         let Ok(mut inner) = state.0.lock() else {
+            // Same cleanup discipline as add-endpoint: a row that never reached
+            // the registry must not leave a directory behind.
             let _ = std::fs::remove_dir_all(&config_dir);
             return err(ErrorCode::Internal, "account state is unavailable");
         };
-        apply_add_grok(
+        apply_add_cli(
             &mut inner,
+            kind,
             id,
             config_dir.to_string_lossy().into_owned(),
             label,
         );
+        // A write failure is never fatal — the row lives for this run and the
+        // next successful write records it.
         if let Err(msg) = persist(&app, &inner) {
             eprintln!("accounts: could not persist accounts.json: {msg}");
         }
@@ -949,33 +919,34 @@ pub fn account_add_grok(app: AppHandle, label: String) -> IpcResult<Vec<Account>
     ok(accounts)
 }
 
-/// francois:account:grokLogin (FR-21): run `grok login` against one account's
-/// `GROK_HOME`. Mirrors `account_codex_login` exactly, sharing its in-flight
-/// reservation flag (see `grok_login_in_flight`'s doc comment).
-// FR-6: same rationale as account_codex_login above.
+/// francois:account:cliLogin (FR-21, generalized by MP-6): the account's own
+/// CLI login, as its `vendor_cli` row describes it; shares Codex's in-flight
+/// flag (`cli_login_in_flight`). FR-6: same rationale as account_codex_login.
 #[tauri::command(async)]
-pub fn account_grok_login(app: AppHandle, account_id: String) -> IpcResult<()> {
+pub fn account_cli_login(app: AppHandle, account_id: String) -> IpcResult<()> {
     if let Err(e) = crate::account::resolve_new_session_account(&app, Some(&account_id)) {
         return e.into();
     }
 
     let state = app.state::<AccountState>();
-    if grok_login_in_flight(&state) {
+    if cli_login_in_flight(&state) {
         return err(ErrorCode::InvalidInput, MSG_IN_FLIGHT);
     }
 
-    let config_dir = {
+    let (cli, config_dir) = {
         let Ok(inner) = state.0.lock() else {
             return err(ErrorCode::Internal, "account state is unavailable");
         };
         match inner.records.iter().find(|r| r.id == account_id) {
-            Some(r) if r.kind == AccountKind::GrokCli => r.config_dir.clone(),
-            Some(_) => {
-                return err(
-                    ErrorCode::InvalidInput,
-                    "this account is not a Grok account",
-                )
-            }
+            Some(r) => match r.kind.vendor_cli() {
+                Some(cli) => (cli, r.config_dir.clone()),
+                None => {
+                    return err(
+                        ErrorCode::InvalidInput,
+                        "this account does not sign in with a vendor CLI",
+                    )
+                }
+            },
             None => return err(ErrorCode::InvalidInput, NOT_FOUND_MSG),
         }
     };
@@ -987,10 +958,10 @@ pub fn account_grok_login(app: AppHandle, account_id: String) -> IpcResult<()> {
         );
     }
 
-    let child = match spawn_grok_login(&config_dir) {
-        Ok(child) => child,
+    let login = match spawn_cli_login(cli, &config_dir) {
+        Ok(login) => login,
         Err(e) => return e.into(),
     };
-    start_grok_login_poller(&app, config_dir, child);
+    start_cli_login_poller(&app, cli, config_dir, login);
     ok(())
 }

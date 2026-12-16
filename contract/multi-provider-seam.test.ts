@@ -1,7 +1,27 @@
 import { describe, it, expect } from 'vitest';
-import { runtimeCapabilities } from './multi-provider-seam';
+import { readFileSync } from 'node:fs';
+import { runtimeCapabilities, runtimeDescriptor, runtimeForAccountKind } from './multi-provider-seam';
 import type { RuntimeCapability } from './multi-provider-seam';
 import type { AgentRuntime } from './common';
+import type { AccountKind } from './multi-account';
+
+/**
+ * MP-6 (FRAN-8): a Rust enum's variants → their serde names, read from the
+ * core's own source — the other side of the contract, not the table under
+ * test — so a runtime or kind added there is checked here with no edit.
+ */
+function rustEnum(path: string, name: string): Record<string, string> {
+  const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+  const body = new RegExp(`pub enum ${name} \\{([\\s\\S]*?)\\n\\}`).exec(source)?.[1] ?? '';
+  return Object.fromEntries(
+    [...body.matchAll(/#\[serde\(rename = "([^"]+)"\)\]\s*(\w+),/g)].map((m) => [m[2], m[1]]),
+  );
+}
+const RUST_RUNTIME = rustEnum('../src-tauri/src/session/adapter/descriptor.rs', 'AgentRuntime') as Record<
+  string,
+  AgentRuntime
+>;
+const RUST_KIND = rustEnum('../src-tauri/src/vendor_cli.rs', 'AccountKind') as Record<string, AccountKind>;
 
 // The two lists the table must stay exhaustive over. Written out rather than
 // derived from the table itself — a test that reads its keys back off the thing
@@ -31,7 +51,17 @@ const ADDED_CAPABILITIES: RuntimeCapability[] = [
 
 const CAPABILITIES: RuntimeCapability[] = [...LEGACY_CAPABILITIES, ...ADDED_CAPABILITIES];
 
-const RUNTIMES: AgentRuntime[] = ['claude-code', 'francois', 'codex', 'grok', 'pi'];
+// Every runtime the core declares (read off its enum, above).
+const RUNTIMES: AgentRuntime[] = Object.values(RUST_RUNTIME);
+
+describe('the core enums this file reads', () => {
+  it('include the runtimes and kinds every release has shipped', () => {
+    expect(RUNTIMES).toEqual(expect.arrayContaining(['claude-code', 'francois', 'codex', 'grok', 'pi']));
+    expect(Object.values(RUST_KIND)).toEqual(
+      expect.arrayContaining(['claude-code-oauth', 'openai-compatible', 'codex-cli', 'grok-cli', 'pi']),
+    );
+  });
+});
 
 describe('runtimeCapabilities', () => {
   it('answers for every runtime', () => {
@@ -175,25 +205,7 @@ describe('runtimeCapabilities', () => {
 
 // MP-4 (FRAN-6): the frontend mirror of the core's ProviderDescriptor. Checked
 // against descriptor.rs itself, so the two tables cannot drift apart silently.
-import { readFileSync } from 'node:fs';
-import { runtimeDescriptor, runtimeForAccountKind } from './multi-provider-seam';
-import type { AccountKind } from './multi-account';
-
 describe('runtimeDescriptor mirrors session/adapter/descriptor.rs', () => {
-  const RUST_RUNTIME: Record<string, AgentRuntime> = {
-    ClaudeCode: 'claude-code',
-    Francois: 'francois',
-    Codex: 'codex',
-    Grok: 'grok',
-    Pi: 'pi',
-  };
-  const RUST_KIND: Record<string, AccountKind> = {
-    ClaudeCodeOauth: 'claude-code-oauth',
-    OpenAiCompatible: 'openai-compatible',
-    CodexCli: 'codex-cli',
-    GrokCli: 'grok-cli',
-    Pi: 'pi',
-  };
   const source = readFileSync(new URL('../src-tauri/src/session/adapter/descriptor.rs', import.meta.url), 'utf8');
   const rows = [
     ...source.matchAll(

@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import {
   allFindings,
   summarize,
+  vendorCliIds,
   importsOf,
   spawnSitesOf,
   crateRefsOf,
@@ -83,11 +84,21 @@ function readJson(file, fallback) {
   }
 }
 
+function readText(file) {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return ''; // a tree without the contract (a test fixture) names no vendor CLI
+  }
+}
+
 function loadBaselines() {
   return {
     oversized: readJson(BASELINE, {}).oversized ?? [],
     bareSpawn: readJson(SPAWN_BASELINE, {}).allowed ?? {},
     domainCycle: readJson(CYCLE_BASELINE, {}).cycles ?? [],
+    // MP-6: the provider-literal rule's names, off the contract's own union.
+    vendorClis: vendorCliIds(readText(join(ROOT, 'contract', 'common.ts'))),
   };
 }
 

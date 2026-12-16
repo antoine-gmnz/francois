@@ -13,10 +13,95 @@
 //! native-boundary.mjs` (rule `runtime-dispatch`) keeps it that way. Adding a
 //! provider is adding a variant and a row: the compiler points at this file,
 //! and the tests below point at `capability-matrix.json`.
+//!
+//! MP-6 (FRAN-8): the variant is declared HERE too (`AgentRuntime`, and the
+//! wire axis `ProviderProtocol`), and the row names the runtime's
+//! `SessionAdapter` — `adapter_for` reads it. A plain ACP agent's adapter is
+//! the generic `acp::AcpAdapter` over its profile, so such a provider is this
+//! file plus its `vendor_cli` row (`docs/adding-a-provider.md`).
 
-use super::{AgentRuntime, ProviderProtocol};
 use crate::account::AccountKind;
 use crate::vendor_cli;
+use serde::{Deserialize, Serialize};
+
+/// Mirrors contract/common.ts `AgentRuntime` (multi-provider-seam FR-11a;
+/// renames `SessionProvider` — same two members, honest name). Answers "who
+/// owns the agent loop", NOT "which vendor's API": `ClaudeCode` is the Claude
+/// Code CLI harness driving its own loop, `Francois` is our own loop in this
+/// Rust core (added by `multi-provider-openai`). Which wire dialect the
+/// endpoint speaks is the orthogonal `ProviderProtocol` below — see the
+/// contract doc comment for the full reasoning (a future
+/// Anthropic-API-through-our-own-loop cell is what a single collapsed enum
+/// could not express).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum AgentRuntime {
+    #[default]
+    #[serde(rename = "claude-code")]
+    ClaudeCode,
+    #[serde(rename = "francois")]
+    Francois,
+    /// multi-provider-codex FR-1: OpenAI's `codex` CLI driving its own loop.
+    /// Pairs with `ProviderProtocol::Openai` exactly as `Francois` does — the
+    /// two differ ONLY in who owns the loop, which is the cell a single
+    /// collapsed enum could not name and the whole reason FR-11a split the axes.
+    #[serde(rename = "codex")]
+    Codex,
+    /// multi-provider-grok FR-1: xAI's `grok` CLI driving its own loop —
+    /// structurally the same cell as `Codex` (a vendor CLI, `ProviderProtocol::
+    /// Openai` because the wire dialect underneath is an OpenAI-compatible one).
+    #[serde(rename = "grok")]
+    Grok,
+    /// A session-scoped Pi child. Pi owns its RPC transport, so it has no
+    /// provider API protocol value.
+    #[serde(rename = "pi")]
+    Pi,
+}
+
+/// Mirrors contract/common.ts `ProviderProtocol` (multi-provider-seam
+/// FR-11a). Which wire dialect a session's endpoint speaks — orthogonal to
+/// `AgentRuntime`: the Claude Code CLI honours `ANTHROPIC_BASE_URL`, so
+/// `(ClaudeCode, Anthropic)` against a third-party endpoint is a real cell a
+/// single collapsed enum could not name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ProviderProtocol {
+    #[default]
+    Anthropic,
+    Openai,
+    /// Explicit JSON null for Pi. This must remain distinct from a missing
+    /// legacy field, which is migrated to `Anthropic` by persistence.
+    Pi,
+}
+
+impl Serialize for ProviderProtocol {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Anthropic => serializer.serialize_str("anthropic"),
+            Self::Openai => serializer.serialize_str("openai"),
+            Self::Pi => serializer.serialize_none(),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ProviderProtocol {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = Option::<String>::deserialize(deserializer)?;
+        match value.as_deref() {
+            Some("anthropic") => Ok(Self::Anthropic),
+            Some("openai") => Ok(Self::Openai),
+            None => Ok(Self::Pi),
+            Some(other) => Err(serde::de::Error::unknown_variant(
+                other,
+                &["anthropic", "openai"],
+            )),
+        }
+    }
+}
 
 /// How Francois talks to the runtime's agent loop (MP-5).
 #[derive(Debug)]
@@ -33,10 +118,11 @@ pub(crate) enum Transport {
     Retired,
 }
 
-#[derive(Debug)]
 pub(crate) struct ProviderDescriptor {
     pub runtime: AgentRuntime,
     pub transport: Transport,
+    /// The runtime's outer face — what `adapter_for` dispatches to.
+    pub adapter: &'static dyn super::SessionAdapter,
     /// The one account kind whose sessions this runtime drives (the pair is a
     /// bijection — `from_account_kind` reads it backwards).
     pub account_kind: AccountKind,
@@ -63,6 +149,16 @@ pub(crate) struct ProviderDescriptor {
     pub retired: bool,
 }
 
+impl std::fmt::Debug for ProviderDescriptor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProviderDescriptor")
+            .field("runtime", &self.runtime)
+            .field("transport", &self.transport)
+            .field("account_kind", &self.account_kind)
+            .finish_non_exhaustive()
+    }
+}
+
 fn no_marker(_home: &str) -> bool {
     true
 }
@@ -70,6 +166,7 @@ fn no_marker(_home: &str) -> bool {
 static CLAUDE_CODE: ProviderDescriptor = ProviderDescriptor {
     runtime: AgentRuntime::ClaudeCode,
     transport: Transport::ClaudeStreamJson,
+    adapter: &super::CLAUDE_CODE_ADAPTER,
     account_kind: AccountKind::ClaudeCodeOauth,
     protocol: ProviderProtocol::Anthropic,
     home_env: Some("CLAUDE_CONFIG_DIR"),
@@ -98,6 +195,7 @@ static CLAUDE_CODE: ProviderDescriptor = ProviderDescriptor {
 static FRANCOIS: ProviderDescriptor = ProviderDescriptor {
     runtime: AgentRuntime::Francois,
     transport: Transport::FrancoisLoop,
+    adapter: &super::OPENAI_ADAPTER,
     account_kind: AccountKind::OpenAiCompatible,
     protocol: ProviderProtocol::Openai,
     // The credential is a sidecar key file, not a config dir.
@@ -113,6 +211,7 @@ static FRANCOIS: ProviderDescriptor = ProviderDescriptor {
 static CODEX: ProviderDescriptor = ProviderDescriptor {
     runtime: AgentRuntime::Codex,
     transport: Transport::CodexAppServer,
+    adapter: &super::CODEX_ADAPTER,
     account_kind: AccountKind::CodexCli,
     // Same protocol as Francois, a different runtime — the pair that makes
     // the axis split load-bearing.
@@ -141,6 +240,7 @@ static CODEX: ProviderDescriptor = ProviderDescriptor {
 static GROK: ProviderDescriptor = ProviderDescriptor {
     runtime: AgentRuntime::Grok,
     transport: Transport::Acp(&super::grok::GROK_ACP),
+    adapter: &super::GROK_ADAPTER,
     account_kind: AccountKind::GrokCli,
     // xAI's API is an OpenAI `/chat/completions` dialect.
     protocol: ProviderProtocol::Openai,
@@ -160,6 +260,7 @@ static GROK: ProviderDescriptor = ProviderDescriptor {
 static PI: ProviderDescriptor = ProviderDescriptor {
     runtime: AgentRuntime::Pi,
     transport: Transport::Retired,
+    adapter: &super::PI_ADAPTER,
     account_kind: AccountKind::Pi,
     // Pi owns its RPC transport: an explicit null protocol.
     protocol: ProviderProtocol::Pi,

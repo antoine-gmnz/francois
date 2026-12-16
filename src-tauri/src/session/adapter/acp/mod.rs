@@ -24,9 +24,12 @@
 //!
 //! Everything vendor-specific is data on an `AcpProfile` the runtime's
 //! `ProviderDescriptor` points at (`Transport::Acp`): the argv, the auth
-//! method, the plan-mode id, and an `Extensions` table for what ACP does not
-//! standardize (questions, usage, tools to hide). Adding an ACP agent is a
-//! descriptor row, a profile and — only if it speaks extensions — a table.
+//! method, the plan-mode id, the model list, and an `Extensions` table for
+//! what ACP does not standardize (questions, usage, tools to hide). Adding an
+//! ACP agent is a descriptor row whose adapter is `AcpAdapter(&PROFILE)`
+//! (`adapter/acp_session.rs`, the outer face), the
+//! profile, its CLI's `vendor_cli` row and — only if it speaks extensions — a
+//! table (`docs/adding-a-provider.md`).
 mod protocol;
 mod requests;
 mod runtime;
@@ -118,6 +121,14 @@ impl Extensions {
     };
 }
 
+/// One model a profile offers, as static data.
+#[derive(Debug)]
+pub(crate) struct AcpModel {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub context_tokens: Option<u64>,
+}
+
 /// One ACP agent, as data.
 pub(crate) struct AcpProfile {
     pub runtime: AgentRuntime,
@@ -132,6 +143,9 @@ pub(crate) struct AcpProfile {
     /// The `session/set_mode` id that means "plan" for this agent.
     pub plan_mode: Option<&'static str>,
     pub extensions: &'static Extensions,
+    /// The models `AcpAdapter` offers, the first being the default. An agent
+    /// with an adapter of its own (Grok) may leave it empty.
+    pub models: &'static [AcpModel],
 }
 
 /// A fresh session-owned runtime for `profile`.

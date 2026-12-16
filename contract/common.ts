@@ -96,11 +96,9 @@ export type ClaudeRuntime = 'native' | 'wsl';
  * protocol 'openai' exactly as 'francois' does, and the two differ ONLY in who
  * owns the loop. A single collapsed enum could not tell them apart.
  *
- * 'grok' (multi-provider-grok FR-1) is xAI's `grok` CLI driving its own loop over
- * `grok -p --output-format streaming-json`, a third non-interactive transport
- * alongside 'codex'. It also pairs with protocol 'openai' — xAI's API is an
- * OpenAI `/chat/completions` dialect — even though the vendor is neither
- * Anthropic nor OpenAI; ProviderProtocol names the wire, not the vendor.
+ * 'grok' (multi-provider-grok FR-1) is xAI's `grok` CLI driving its own loop (over
+ * ACP since MP-5). It pairs with 'openai' — xAI's API is an OpenAI dialect;
+ * ProviderProtocol names the wire, not the vendor.
  *
  * NOT called `runtime`: SessionMeta.runtime is taken by wsl-filesystem and means
  * native-vs-WSL. NOT called 'native' for the second member, for the same reason.
@@ -108,7 +106,11 @@ export type ClaudeRuntime = 'native' | 'wsl';
  * Every `match` on this type in the core is exhaustive with NO wildcard arm
  * (multi-provider-grok FR-1) — a fifth member must fail the build, not default.
  */
-export type AgentRuntime = 'claude-code' | 'francois' | 'codex' | 'grok' | 'pi';
+export type AgentRuntime = 'claude-code' | 'francois' | VendorCliRuntime | 'pi';
+
+/** MP-6: a vendor's own agent CLI. Its id is also its `CliToolId`, and `<id>-cli`
+ *  its `AccountKind` (both derived in multi-account.ts) — add a vendor CLI here. */
+export type VendorCliRuntime = 'codex' | 'grok';
 
 /**
  * Which wire dialect the session's endpoint speaks (multi-provider-seam FR-11a).

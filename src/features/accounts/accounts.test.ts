@@ -20,10 +20,10 @@ import { accountIdForSessionCreate, modelPickerProviderHeading } from '../../lib
 import {
     accountAdd,
     accountAddCodex,
+    accountAddCli,
     accountAddEndpoint,
-    accountAddGrok,
+    accountCliLogin,
     accountCodexLogin,
-    accountGrokLogin,
     accountList,
     accountLoginCancel,
     accountLoginResize,
@@ -1100,14 +1100,14 @@ describe('grok accounts', () => {
     expect(cliAccountAddPayload('  SuperGrok  ')).toEqual({ label: 'SuperGrok' });
   });
 
-  it('sends account_add_grok and account_grok_login on the right channels', async () => {
+  it('sends account_add_cli and account_cli_login on the right channels', async () => {
     invokeMock.mockResolvedValueOnce({ ok: true, data: [] });
-    await accountAddGrok({ label: 'SuperGrok' });
-    expect(invokeMock).toHaveBeenCalledWith('account_add_grok', { label: 'SuperGrok' });
+    await accountAddCli({ kind: 'grok-cli', label: 'SuperGrok' });
+    expect(invokeMock).toHaveBeenCalledWith('account_add_cli', { kind: 'grok-cli', label: 'SuperGrok' });
 
     invokeMock.mockResolvedValueOnce({ ok: true, data: undefined });
-    await accountGrokLogin({ accountId: 'gk' });
-    expect(invokeMock).toHaveBeenCalledWith('account_grok_login', { accountId: 'gk' });
+    await accountCliLogin({ accountId: 'gk' });
+    expect(invokeMock).toHaveBeenCalledWith('account_cli_login', { accountId: 'gk' });
   });
 
   it('is selectable in the account picker', () => {

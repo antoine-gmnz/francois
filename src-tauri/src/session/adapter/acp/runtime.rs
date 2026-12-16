@@ -276,12 +276,22 @@ impl Inner {
         });
         let args = (self.profile.args)(&settings);
         let program = self.profile.cli.program();
+        // The CLI row's own variables first, so the session's environment
+        // (its account home included) wins on any shared key.
+        let launch_env: Vec<(String, String)> = self
+            .profile
+            .cli
+            .env
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .chain(ctx.execution.environment.iter().cloned())
+            .collect();
         let transport = (self.launcher)(
             Launch {
                 program: &program,
                 args: &args,
                 cwd: &ctx.cwd,
-                environment: &ctx.execution.environment,
+                environment: &launch_env,
                 agent: self.profile.agent,
                 install_hint: self.profile.cli.install_hint,
             },
