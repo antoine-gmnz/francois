@@ -24,6 +24,7 @@ import { FleetCardHead } from './FleetCardHead';
 import { CardDiff } from './FleetCardWork';
 import { keyOf, openTicket } from './ticket-open';
 import {
+  closeRefusedLine,
   cohorteLine,
   cp0ClickError,
   mergedLine,
@@ -66,9 +67,11 @@ export const FleetCardTicketActive = memo(function FleetCardTicketActive({ card,
   const steps = ticketSteps(feature, leadRun);
   const without = startedWithoutLine(step, fleet);
   const pause = pauseLine(step.cohorte);
+  const refused = closeRefusedLine(step.cohorte);
   return (
     <FleetCardFrame card={card} motion={motion}>
       <FleetCardHead card={card} name={ticketTitle(step)} line={line.text} extra={line.behind} />
+      {refused && <div className="fleet-ticket__note fleet-ticket__note--danger" role="status">{refused}</div>}
       {without && <div className="fleet-ticket__note">{without}</div>}
       {pause && <div className="fleet-ticket__note">{pause}</div>}
       {(steps.settled.length > 0 || steps.live) && <TicketStepList settled={steps.settled} live={steps.live} />}

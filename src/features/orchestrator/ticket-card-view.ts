@@ -301,6 +301,18 @@ export function mergedLine(step: FleetStep, feature: CohorteFeatureState | undef
   return { text: stage ? `cohorte · ${stage}` : 'cohorte', problem: false };
 }
 
+// ---------- FR-47: a close cohorte refused ----------
+
+/**
+ * The PR watch saw the merge and cohorte refused the close: the core keeps cohorte's message on the
+ * step with no hold, and sends the close again after its backoff. A queued step's hold keeps its own
+ * line (HOLD_LINE).
+ */
+export function closeRefusedLine(c: FleetStepCohorte | undefined): string | null {
+  if (!c?.holdError || c.hold) return null;
+  return `Merged on GitHub, but cohorte refused to close it: ${noStop(firstLine(c.holdError.message))}. Francois sends it again.`;
+}
+
 // ---------- 74d: a drive that cannot be paused ----------
 
 export function pauseLine(c: FleetStepCohorte | undefined): string | null {

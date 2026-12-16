@@ -232,6 +232,25 @@ describe("Stop all's report stays on every card (FR-50)", () => {
   });
 });
 
+describe('a close cohorte refused after a merge is said (FR-47)', () => {
+  const refused = { phase: 'pr', holdError: { code: 'COHORTE_CLI_FAILED', message: 'nothing to drive\nmore' } } as const;
+  it('on a running card', () => {
+    seed(feat({}, { phase: 'pr' }));
+    const { kind, html } = render(one(ticketStep(1, 'active', { cohorte: refused })));
+    expect(kind).toBe('active');
+    expect(html).toContain('Merged on GitHub, but cohorte refused to close it: nothing to drive. Francois sends it again.');
+  });
+  it('on a card that needs you', () => {
+    seed(feat({ code: 'person', word: 'merge' }, { phase: 'pr' }));
+    const { kind, html } = render(one(ticketStep(1, 'active', { cohorte: refused })));
+    expect(kind).toBe('needsYou');
+    expect(html).toContain('cohorte refused to close it');
+  });
+  it('a queued hold keeps its own words', () => {
+    expect(render(one(ticketStep(1, 'queued', { cohorte: { hold: 'takeFailed', holdError: { code: 'COHORTE_CLI_FAILED', message: 'no' } } }))).html).not.toContain('refused to close');
+  });
+});
+
 describe('a start without a dependency stays on the card (FR-43)', () => {
   const dep = ticketStep(9, 'active', { key: 'ORB-398' });
   const over = { ticket: { startedWithout: ['r1:9'] }, cohorte: { behind: 3, phase: 'autopilot' as const } };

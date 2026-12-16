@@ -16,6 +16,9 @@
   font: var(--type-small);
   overflow-wrap: anywhere;
 }
+.fleet-ticket__note--danger {
+  color: var(--state-danger-text);
+}
 
 /* ── queued: the hold in words (74b) ── */
 .fleet-ticket__hold {

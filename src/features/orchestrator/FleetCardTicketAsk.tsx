@@ -24,7 +24,7 @@ import { CardClock, CardProvider, CardTile } from './FleetCardHead';
 import { FleetCardNeedsYou } from './FleetCardNeedsYou';
 import { Cp0Button, Cp0Strip, type TicketCardProps } from './FleetCardTicket';
 import { keyOf, openTicket } from './ticket-open';
-import { cohorteLine, cp0Body, FLEET_OMITTED_ACTIONS, pauseLine, startedWithoutLine, ticketTitle, ticketWants } from './ticket-card-view';
+import { closeRefusedLine, cohorteLine, cp0Body, FLEET_OMITTED_ACTIONS, pauseLine, startedWithoutLine, ticketTitle, ticketWants } from './ticket-card-view';
 import { useTicketFeature } from './useTicketFeature';
 import './fleet-card-needs-you.css';
 import './fleet-card-ticket.css';
@@ -58,6 +58,7 @@ function FeatureAsk({ card, motion, fleet, feature }: TicketCardProps & { featur
   const pr = mergeLine(card.step, fleet, feature);
   const without = startedWithoutLine(card.step, fleet);
   const pause = pauseLine(card.step.cohorte);
+  const refused = closeRefusedLine(card.step.cohorte);
   const behind = cohorteLine(card.step, feature).behind;
   return (
     <FleetCardFrame card={card} motion={motion}>
@@ -65,6 +66,7 @@ function FeatureAsk({ card, motion, fleet, feature }: TicketCardProps & { featur
       <div className="fleet-ask fleet-ticket-ask">
         <AskHead card={card} wants={ticketWants(kind, answeredAtTerminal(feature))} />
         {pr && <div className="fleet-ticket-ask__pr">{pr}</div>}
+        {refused && <div className="fleet-ticket__note fleet-ticket__note--danger" role="status">{refused}</div>}
         {behind && <div className="fleet-ticket__note">{behind}</div>}
         {without && <div className="fleet-ticket__note">{without}</div>}
         {pause && <div className="fleet-ticket__note">{pause}</div>}
