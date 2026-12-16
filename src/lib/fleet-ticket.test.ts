@@ -68,3 +68,19 @@ describe('fleetCards with tickets', () => {
     expect(fleetCardKind(ticketStep(1, 'active', { sessionId: 'h' }), host).kind).toBe('needsYou');
   });
 });
+
+describe('an epic orchestrator needs you for its CP0s (FR-45)', () => {
+  it('is in the one trigger source, says how many, and its pill asks', async () => {
+    const { orchestratorPhase, orchestratorRosterLine, pendingOrchestratorIds, budgetHolds } = await import('./orchestrator-attention');
+    const dep = ticketStep(1, 'done');
+    const held = ticketStep(2, 'queued', { after: [1], cohorte: { hold: 'cp0' } });
+    const f = epicFleet([dep, held]);
+    const o = { id: 'o1', orchestrator: { scope: [] } } as unknown as SessionMeta;
+    expect([...pendingOrchestratorIds([o], { o1: f })]).toEqual(['o1']);
+    expect(orchestratorPhase(f, [])).toEqual({ kind: 'yes', tickets: 1 });
+    expect(orchestratorRosterLine({ kind: 'yes', tickets: 2 })?.text).toBe('2 tickets wait for your yes');
+    // The token budget never holds an epic's queue (FR-13).
+    expect(budgetHolds(epicFleet([held], { tokensUsed: 9e9 }))).toBe(false);
+    expect(orchestratorPhase(epicFleet([ticketStep(1, 'active')]), [])).toMatchObject({ kind: 'conducting', tickets: true });
+  });
+});

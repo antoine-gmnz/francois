@@ -5,6 +5,7 @@ import { filterSessionsInProject } from '../../lib/session-scope';
 import { sessionOpenInEditor, sessionRemove, sessionWorktreeRemove, sessionWorktreeStatus } from '../../lib/api';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { conductingOrchestratorIds, rosterAttentionIds } from '../../lib/orchestrator-attention';
+import { useCohorteStore } from '../../lib/cohorteStore';
 import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { focusedSessionId, MAX_PANES, paneCount, paneIndicesOf } from '../../lib/layoutStore';
 import { EMPTY_PANEL_COUNTS, type CountedPane } from '../../lib/panelCountsStore';
@@ -151,11 +152,12 @@ export default function Sidebar({ home }: { home: string }) {
   // The painted model, in order: an orchestrator's children leave the bands for its tree (FRAN-70),
   // the bands split into group tiers (roster-group-tier), a ticket's sessions nest under its lead
   // (jira-tickets FR-25). Derived per render — paint only, nothing is stored.
+  const cohorteRoots = useCohorteStore((s) => s.roots);
   const { placedNodes, placement, ticketNested } = useMemo(() => {
-    const orch = placeOrchestratorChildren(stateNodes, sessions, fleets);
+    const orch = placeOrchestratorChildren(stateNodes, sessions, fleets, cohorteRoots);
     const tickets = placeTicketSessions(withGroupTiers(orch.nodes, projects, groupRegistry), sessions);
     return { placedNodes: tickets.nodes, placement: orch.placement, ticketNested: tickets.placement.nested };
-  }, [stateNodes, projects, groupRegistry, sessions, fleets]);
+  }, [stateNodes, projects, groupRegistry, sessions, fleets, cohorteRoots]);
   const ticketMode = useJiraStore(rosterTicketMode);
   // §6: the ticket rows' derived lines and the header read the work records — read each once.
   useEffect(() => {
