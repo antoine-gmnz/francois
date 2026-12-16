@@ -109,6 +109,7 @@ fn with_hameau_detected_every_turn_is_marked_observed() {
         vec![
             set("CLAUDE_CONFIG_DIR", "/homes/work"),
             set("HAMEAU_CONTROL", "observed"),
+            set("HAMEAU_HOST", "francois"),
         ]
     );
 }
@@ -129,6 +130,7 @@ fn the_session_env_rides_the_turn_and_an_explicit_control_wins() {
             set("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "1"),
             set("CLAUDE_CONFIG_DIR", "/homes/work"),
             set("HAMEAU_CONTROL", "answer"),
+            set("HAMEAU_HOST", "francois"),
             set("HAMEAU_MISSION", "m-1"),
         ]
     );
@@ -180,6 +182,7 @@ fn a_wsl_turn_forwards_the_session_keys_through_one_wslenv() {
     for expected in [
         "CLAUDE_CONFIG_DIR/up",
         "HAMEAU_CONTROL/u",
+        "HAMEAU_HOST/u",
         "HAMEAU_MISSION/u",
     ] {
         assert!(entries.contains(&expected), "{expected} in {entries:?}");
@@ -201,6 +204,7 @@ fn every_runtime_resolved_through_the_bridge_gets_the_same_env() {
         vec![
             ("CODEX_HOME".to_string(), "/homes/work".to_string()),
             ("HAMEAU_CONTROL".to_string(), "observed".to_string()),
+            ("HAMEAU_HOST".to_string(), "francois".to_string()),
             ("HAMEAU_MISSION".to_string(), "m".to_string()),
         ]
     );
@@ -243,6 +247,7 @@ fn the_compact_side_run_carries_the_same_session_env() {
         ),
         vec![
             ("HAMEAU_CONTROL".to_string(), "observed".to_string()),
+            ("HAMEAU_HOST".to_string(), "francois".to_string()),
             ("HAMEAU_MISSION".to_string(), "m".to_string()),
             (
                 "CLAUDE_CODE_DISABLE_ADVISOR_TOOL".to_string(),
