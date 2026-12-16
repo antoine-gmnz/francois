@@ -291,7 +291,7 @@ fn canonical_lower(p: &std::path::Path) -> String {
 /// spelling makes every path a test compares against git's output differ from
 /// it by name alone. Canonicalizing once, here, keeps the fixtures and git
 /// speaking the same spelling — no test has to know the runner's `%TEMP%`.
-fn tmp_dir(tag: &str) -> std::path::PathBuf {
+pub(super) fn tmp_dir(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "francois-worktree-{tag}-{}",
         std::time::SystemTime::now()
@@ -307,7 +307,7 @@ fn tmp_dir(tag: &str) -> std::path::PathBuf {
     std::path::PathBuf::from(s.strip_prefix(r"\\?\").unwrap_or(&s))
 }
 
-fn git(dir: &std::path::Path, args: &[&str]) {
+pub(super) fn git(dir: &std::path::Path, args: &[&str]) {
     let status = crate::process_util::spawn("git")
         .args(args)
         .current_dir(dir)
@@ -316,7 +316,7 @@ fn git(dir: &std::path::Path, args: &[&str]) {
     assert!(status.success(), "git {args:?} failed in {dir:?}");
 }
 
-fn init_repo(dir: &std::path::Path) {
+pub(super) fn init_repo(dir: &std::path::Path) {
     git(dir, &["init", "-q", "-b", "main"]);
     git(dir, &["config", "user.email", "t@example.com"]);
     git(dir, &["config", "user.name", "Test"]);

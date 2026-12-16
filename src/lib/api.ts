@@ -45,7 +45,7 @@ import type { OpenTargetRequest, OpenTargetResponse } from '../../contract/open-
 import type { SessionProjectHealthResponse, SessionTrustFolderResponse } from '../../contract/claude-project-health';
 import type { ContextBreakdownResponse } from '../../contract/token-viewer';
 import { invalidateRequestReplies } from './request-replies';
-import type { SessionModelsInput, SessionModelsResponse } from '../../contract/session-engine';
+import type { SessionModelsInput, SessionModelsResponse, SessionRemoveData } from '../../contract/session-engine';
 // Typed wrappers over the Tauri session commands + the session event stream.
 // Each command resolves a Result<T> (never rejects) per the contract.
 
@@ -330,7 +330,10 @@ export const sessionCreate = (
     Pick<ProjectAwareSessionCreateRequest, 'projectId'> &
     Pick<SessionCreateInput, 'worktree' | 'systemPrompt' | 'extraArgs' | 'profileId' | 'responseMode' | 'resourcePolicy' | 'piProfile' | 'runtimeModel' | 'env'>,
 ) => ipc<Result<SessionMeta>>('session_create', req);
-export const sessionRemove = (sessionId: SessionId) => ipc<Result<null>>('session_remove', { sessionId });
+// `removeWorktree`: the worktree goes after the session's processes are stopped — uncommitted files
+// are lost, the branch is kept (session-worktree FR-20).
+export const sessionRemove = (sessionId: SessionId, removeWorktree = false) =>
+  ipc<Result<SessionRemoveData>>('session_remove', { sessionId, removeWorktree });
 // session-rename §5: mutate a session's display name. The core validates/cleans it
 // (FR-1) and emits session.meta — the frontend's single update path (FR-13).
 export const sessionRename = (req: SessionRenameRequest) => ipc<SessionRenameResponse>('session_rename', req);
@@ -346,10 +349,6 @@ export const sessionWorktreeProbe = (req: WorktreeProbeRequest) =>
 // session-worktree §5: dirty/unpushed check before offering removal (FR-18).
 export const sessionWorktreeStatus = (sessionId: SessionId) =>
   ipc<Result<WorktreeStatusData>>('session_worktree_status', { sessionId });
-// session-worktree §5: `git worktree remove` + prune; never deletes the branch (FR-20).
-// `force` removes a dirty/unpushed worktree anyway (uncommitted files are lost).
-export const sessionWorktreeRemove = (sessionId: SessionId, force = false) =>
-  ipc<Result<null>>('session_worktree_remove', { sessionId, force });
 export const sessionPickDirectory = () => ipc<Result<PickDirectoryData>>('session_pick_directory');
 export const sessionSend = (sessionId: SessionId, blockId: string, text: string) =>
   ipc<Result<{ queued: boolean; queuePosition?: number }>>('session_send', { sessionId, blockId, text });

@@ -37,7 +37,7 @@ it('requires an explicit account choice when only a saved Pi model remains', () 
 
 it('does not expose removal or worktree confirmation for read-only history', () => {
   const action = vi.fn();
-  const markup = renderToStaticMarkup(createElement(SessionContextMenu, { readOnly: true, menu: {sessionId: 'pi', x: 0, y: 0, confirming: true, error: null, editors: []}, sessionName: 'Saved Pi', sessionPath: '/repo', worktree: null, containerRef: {current:null}, onStartConfirm:action, onOpenSettings:action, onCopyPath:action, onCancel:action, onToggleRemoveWorktree:action, onRemove:action, onOpenInEditor:action }));
+  const markup = renderToStaticMarkup(createElement(SessionContextMenu, { readOnly: true, menu: {sessionId: 'pi', x: 0, y: 0, confirming: true, error: null, editors: []}, sessionName: 'Saved Pi', sessionPath: '/repo', worktree: null, fleet: [], containerRef: {current:null}, onStartConfirm:action, onOpenSettings:action, onCopyPath:action, onCancel:action, onToggleRemoveWorktree:action, onToggleRemoveFleet:action, onToggleRemoveFleetWorktrees:action, onRemove:action, onOpenInEditor:action }));
   expect(markup).not.toContain('Remove session');
   expect(markup).not.toContain('Also remove the worktree');
   expect(markup).toContain('Copy path');

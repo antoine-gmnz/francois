@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isBusyStatus } from '../../../contract/fleet-board';
+import type { SessionMeta } from '../../../contract/common';
 import type { EditorId } from '../../../contract/open-in-vscode';
 import { filterSessionsInProject } from '../../lib/session-scope';
-import { sessionOpenInEditor, sessionRemove, sessionWorktreeRemove, sessionWorktreeStatus } from '../../lib/api';
+import { sessionOpenInEditor, sessionRemove, sessionWorktreeStatus } from '../../lib/api';
 import { useElapsedClock } from '../../lib/hooks/useElapsedClock';
 import { conductingOrchestratorIds, rosterAttentionIds } from '../../lib/orchestrator-attention';
 import { useOrchestratorStore } from '../../lib/orchestratorStore';
@@ -22,6 +23,9 @@ import { placeOrchestratorChildren } from './orchestrator-placement';
 import { placeTicketSessions } from './ticket-placement';
 import { fleetPulse, type PulseSegment } from './fleet-pulse';
 import { FleetPulse } from './FleetPulse';
+import { childWorktreeOf, fleetChildren, fleetProblemsMessage, removeFleetChildren, type FleetCheck, type FleetRemovalProblem } from './fleet-removal';
+import { bulkRemovalPlan, bulkRemovalSessions, bulkRemovalView, nextPicks, removeSessions, type BulkRemovalPlan, type PickMode } from './bulk-removal';
+import { BulkRemoveBar } from './BulkRemoveBar';
 import { foldIdle, loadOpenedFolds, persistOpenedFolds } from './idle-fold';
 import { hydrateTicketWork, listScope, useJiraStore } from '../../lib/jiraStore';
 import { pickUpCountLabel, rosterTicketMode } from '../jira/ticket-roster';
@@ -110,6 +114,10 @@ export default function Sidebar({ home }: { home: string }) {
   const panes = paneCount({ extraPanes });
 
   const [menu, setMenu] = useState<MenuState | null>(null);
+  // Rows picked for a bulk removal (Ctrl/Cmd-click toggles, Shift-click extends from the anchor).
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
+  const pickAnchor = useRef<string | null>(null);
+  const [bulk, setBulk] = useState<BulkState>(BULK_IDLE);
   const menuRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
 
@@ -173,8 +181,9 @@ export default function Sidebar({ home }: { home: string }) {
     if (activeSessionId !== null) keep.add(activeSessionId);
     if (anchoredId !== null) keep.add(anchoredId);
     for (const pane of extraPanes) if (pane.kind === 'session' && pane.sessionId !== null) keep.add(pane.sessionId);
+    for (const id of picked) keep.add(id); // a picked row never folds out of sight
     return foldIdle(placedNodes, { keep, unseen: unseenTurns, nested: ticketNested, trees: placement.trees, opened: openedFolds });
-  }, [placedNodes, activeSessionId, anchoredId, extraPanes, unseenTurns, ticketNested, placement, openedFolds]);
+  }, [placedNodes, activeSessionId, anchoredId, extraPanes, picked, unseenTurns, ticketNested, placement, openedFolds]);
 
   // The FLAT painted order — what the keyboard cursor walks, so ↑/↓ always
   // follows what is actually on screen (a collapsed group's rows are not). The
@@ -353,30 +362,52 @@ export default function Sidebar({ home }: { home: string }) {
     });
   };
 
-  // FR-20: session_worktree_remove runs first (it needs the session's worktree
-  // metadata), but session_remove always follows regardless of its outcome — a
-  // failed directory removal surfaces as a toast, never blocks removing the
-  // session from Francois.
-  // The user already saw the dirty/unpushed warning and ticked the box, so the
-  // worktree goes with force; the branch (and any unpushed commits) is kept.
-  const doRemove = async (sessionId: string, removeWorktree: boolean) => {
-    if (sessionIsRetired(useStore.getState().sessions.find((s) => s.id === sessionId))) return;
-    setMenu((m) => (m ? { ...m, removing: true } : m));
-    if (removeWorktree) {
-      const wtRes = await sessionWorktreeRemove(sessionId, true);
-      if (!wtRes.ok) showToast(wtRes.error.message, 'error');
+  // orchestrator FR-25: what removing the fleet's worktrees would lose, asked when the confirm opens.
+  const startFleetCheck = (sessionId: string, children: SessionMeta[]) => {
+    const trees = children.filter((s) => s.worktree);
+    if (trees.length === 0) return;
+    setMenu((m) => (m ? { ...m, fleetCheck: { checking: true, worktrees: {} } } : m));
+    void Promise.all(trees.map(async (s) => [s.id, childWorktreeOf(await sessionWorktreeStatus(s.id))] as const)).then((found) => {
+      setMenu((m) =>
+        m?.sessionId === sessionId ? { ...m, fleetCheck: { checking: false, worktrees: Object.fromEntries(found) } } : m,
+      );
+    });
+  };
+
+  const forgetSession = (id: string) => {
+    if (useStore.getState().activeSessionId === id) fleet.reassignAfterRemoval(id);
+    removeSessionFromCache(id);
+    fleet.dropDerived(id); // FR-7
+    prunePaletteSession(id);
+  };
+
+  // FR-20: a worktree that could not be removed surfaces as a toast, never blocks removing the
+  // session. The user already saw the dirty/unpushed warning and ticked the box, so it goes with
+  // its uncommitted files; the branch (and any unpushed commits) is kept.
+  const doRemove = async (target: MenuState) => {
+    const all = useStore.getState().sessions;
+    const session = all.find((s) => s.id === target.sessionId);
+    if (!session || sessionIsRetired(session)) return;
+    setMenu({ ...target, removing: { session, children: fleetChildren(all, session.id) } });
+    const res = await sessionRemove(session.id, target.removeWorktree ?? false);
+    if (!res.ok) {
+      setMenu((m) => (m ? { ...m, removing: undefined, error: res.error } : m));
+      return;
     }
-    const res = await sessionRemove(sessionId);
-    if (res.ok) {
-      const st = useStore.getState();
-      if (st.activeSessionId === sessionId) fleet.reassignAfterRemoval(sessionId);
-      removeSessionFromCache(sessionId);
-      fleet.dropDerived(sessionId); // FR-7
-      prunePaletteSession(sessionId);
-      setMenu(null);
-    } else {
-      setMenu((m) => (m ? { ...m, removing: false, error: res.error } : m));
+    forgetSession(session.id);
+    const problems: FleetRemovalProblem[] = res.data.worktreeError ? [{ name: session.name, error: res.data.worktreeError }] : [];
+    if (session.orchestrator && target.removeFleet) {
+      problems.push(
+        ...(await removeFleetChildren(session.id, target.removeFleetWorktrees ?? false, {
+          sessions: () => useStore.getState().sessions,
+          remove: sessionRemove,
+          forget: forgetSession,
+        })),
+      );
     }
+    const message = fleetProblemsMessage(problems);
+    if (message) showToast(message, 'error');
+    setMenu(null);
   };
 
   // open-in-vscode FR-11: a spawn, not a mutation (FR-12) — no store update, no
@@ -413,12 +444,79 @@ export default function Sidebar({ home }: { home: string }) {
   // Both bodies open the same row menu; open-in-vscode FR-10 fetches the editor
   // list on open (memoized in editors.ts — while unresolved the group stays
   // absent, no spinner, no skeleton).
+  // Only what is on screen is removed: a pick a filter, a scope change or a collapsed band hides stays
+  // out of the plan (and out of the count) until it shows again.
+  const livePlan = useMemo(() => {
+    const shown = new Set(visible.flatMap((r) => (r.session && picked.has(r.session.id) ? [r.session.id] : [])));
+    return bulkRemovalPlan(sessions, shown);
+  }, [sessions, picked, visible]);
+  const bulkProbe = useRef(0);
+  // During a removal the plan is frozen: its sessions leave the store one by one.
+  const plan = bulk.removing ?? livePlan;
+
+  const clearPicks = () => {
+    setPicked(new Set());
+    pickAnchor.current = null;
+    bulkProbe.current++;
+    setBulk(BULK_IDLE);
+  };
+
+  const pickRow = (id: string, mode: PickMode) => {
+    if (bulk.removing) return;
+    const order = visible.flatMap((r) => (r.session ? [r.session.id] : []));
+    setPicked((prev) => nextPicks(prev, id, mode, order, pickAnchor.current));
+    if (mode === 'toggle' || pickAnchor.current === null) pickAnchor.current = id;
+    setBulk(BULK_IDLE);
+  };
+
+  const startBulkConfirm = () => {
+    setMenu(null);
+    const trees = bulkRemovalSessions(livePlan, true).filter((s) => s.worktree);
+    const probe = ++bulkProbe.current;
+    setBulk({ ...BULK_IDLE, confirming: true, check: trees.length > 0 ? { checking: true, worktrees: {} } : undefined });
+    if (trees.length === 0) return;
+    void Promise.all(trees.map(async (s) => [s.id, childWorktreeOf(await sessionWorktreeStatus(s.id))] as const)).then((found) => {
+      // A probe from a confirm that was closed and reopened since is stale.
+      if (probe !== bulkProbe.current) return;
+      setBulk((b) => (b.confirming ? { ...b, check: { checking: false, worktrees: Object.fromEntries(found) } } : b));
+    });
+  };
+
+  const doBulkRemove = async () => {
+    const frozen = livePlan;
+    if (frozen.picked.length === 0 || bulk.removing) return;
+    setBulk((b) => ({ ...b, removing: frozen }));
+    const problems = await removeSessions(
+      frozen,
+      { withFleet: bulk.withFleet, removeWorktrees: bulk.withWorktrees },
+      { sessions: () => useStore.getState().sessions, remove: sessionRemove, forget: forgetSession },
+    );
+    const message = fleetProblemsMessage(problems);
+    if (message) showToast(message, 'error');
+    clearPicks();
+  };
+
+  // Esc backs out of the bulk confirm, then clears the picks.
+  useEffect(() => {
+    if (picked.size === 0 || menu || bulk.removing || !focused) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || sidebarFilter !== null) return;
+      if (bulk.confirming) setBulk(BULK_IDLE);
+      else clearPicks();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- clearPicks only touches setters and a ref
+  }, [picked, menu, bulk, sidebarFilter, focused]);
+
   const openRowMenu = (sessionId: string, x: number, y: number) => {
     setMenu({ sessionId, x, y, confirming: false, error: null, editors: [] });
     void getEditorList().then((editors) => {
       setMenu((m) => (m && m.sessionId === sessionId ? { ...m, editors } : m));
     });
   };
+
+  const menuSession = menu ? (menu.removing?.session ?? sessions.find((s) => s.id === menu.sessionId)) : undefined;
 
   const ctx: RosterRowContext = {
     home,
@@ -445,12 +543,22 @@ export default function Sidebar({ home }: { home: string }) {
       return { label: indices.map(paneBadgeLabel).join('·'), focused: indices.includes(focusedPaneIndex) };
     },
     pulls,
-    onSelect: (id) => {
-      selectSession(id);
+    onSelect: (id, pick) => {
       setFocusedPane('sidebar');
+      if (pick) {
+        pickRow(id, pick);
+        return;
+      }
+      if (picked.size > 0) clearPicks();
+      selectSession(id);
     },
+    pickedIds: picked,
     onReviewPlan: reviewPlan,
-    onContext: openRowMenu,
+    // Right-click on one of several picked rows acts on all of them.
+    onContext: (id, x, y) => {
+      if (picked.size > 1 && picked.has(id)) startBulkConfirm();
+      else openRowMenu(id, x, y);
+    },
     cohorte,
     placement,
     ticketNested,
@@ -524,6 +632,26 @@ export default function Sidebar({ home }: { home: string }) {
           at 12b: four stacked rows spent ~130px of the pane on two counters that
           usually read '—'. Same four destinations, same keys, one strip. */}
       {/* jira-tickets FR-25: Pick up a ticket — above the strip, which stays (only once Jira is set up). */}
+      {plan.picked.length > 0 && (
+        <BulkRemoveBar
+          count={plan.picked.length}
+          confirming={bulk.confirming}
+          view={bulkRemovalView(plan, bulk.withFleet, bulk.check)}
+          checking={bulk.check?.checking ?? false}
+          withFleet={bulk.withFleet}
+          withWorktrees={bulk.withWorktrees}
+          removing={bulk.removing !== null}
+          onStartConfirm={startBulkConfirm}
+          onBack={() => {
+            bulkProbe.current++;
+            setBulk(BULK_IDLE);
+          }}
+          onClear={clearPicks}
+          onToggleFleet={() => setBulk((b) => ({ ...b, withFleet: !b.withFleet }))}
+          onToggleWorktrees={() => setBulk((b) => ({ ...b, withWorktrees: !b.withWorktrees }))}
+          onRemove={() => void doBulkRemove()}
+        />
+      )}
       {ticketMode && <PickUpTicket />}
       <div className="sidebar__footer">
         <div className="sidebar__panes">
@@ -542,10 +670,11 @@ export default function Sidebar({ home }: { home: string }) {
       {menu && (
         <SessionContextMenu
           menu={menu}
-          readOnly={sessionIsRetired(sessions.find((session) => session.id === menu.sessionId))}
-          sessionName={sessions.find((session) => session.id === menu.sessionId)?.name ?? '?'}
-          sessionPath={abbreviate(sessions.find((session) => session.id === menu.sessionId)?.cwd ?? '', home)}
-          worktree={sessions.find((session) => session.id === menu.sessionId)?.worktree ?? null}
+          readOnly={sessionIsRetired(menuSession)}
+          sessionName={menuSession?.name ?? '?'}
+          sessionPath={abbreviate(menuSession?.cwd ?? '', home)}
+          worktree={menuSession?.worktree ?? null}
+          fleet={menu.removing?.children ?? fleetChildren(sessions, menu.sessionId)}
           containerRef={menuRef}
           // split-by-4 FR-18: hidden for a session already in a pane, at
           // All-projects scope, and once the grid is full. It needs no second
@@ -565,10 +694,12 @@ export default function Sidebar({ home }: { home: string }) {
           onStartConfirm={() => {
             const target = sessions.find((session) => session.id === menu.sessionId);
             if (sessionIsRetired(target)) return;
-            setMenu({ ...menu, confirming: true });
+            // orchestrator FR-25: its fleet and their worktrees go with it unless unticked.
+            setMenu({ ...menu, confirming: true, removeFleet: true, removeFleetWorktrees: true });
             // session-worktree FR-17: probe dirty/unpushed only once the confirm
             // step is actually open, and only for a session that has a worktree.
             if (target?.worktree) startWorktreeCheck(menu.sessionId);
+            startFleetCheck(menu.sessionId, fleetChildren(sessions, menu.sessionId));
           }}
           onOpenSettings={() => {
             // session-settings-sheet FR-19: the menu closes, the sheet (rendered
@@ -584,13 +715,26 @@ export default function Sidebar({ home }: { home: string }) {
           }}
           onCancel={() => setMenu(null)}
           onToggleRemoveWorktree={() => setMenu((m) => (m ? { ...m, removeWorktree: !m.removeWorktree } : m))}
-          onRemove={(removeWorktree) => void doRemove(menu.sessionId, removeWorktree)}
+          onToggleRemoveFleet={() => setMenu((m) => (m ? { ...m, removeFleet: !m.removeFleet } : m))}
+          onToggleRemoveFleetWorktrees={() => setMenu((m) => (m ? { ...m, removeFleetWorktrees: !m.removeFleetWorktrees } : m))}
+          onRemove={() => void doRemove(menu)}
           onOpenInEditor={(editorId) => void doOpenInEditor(menu.sessionId, editorId)}
         />
       )}
     </section>
   );
 }
+
+/** The bulk removal's confirm. Fleets and worktrees go along unless unticked; branches are kept. */
+interface BulkState {
+  confirming: boolean;
+  withFleet: boolean;
+  withWorktrees: boolean;
+  check: FleetCheck | undefined;
+  /** The plan being removed, frozen while it runs. */
+  removing: BulkRemovalPlan | null;
+}
+const BULK_IDLE: BulkState = { confirming: false, withFleet: true, withWorktrees: true, check: undefined, removing: null };
 
 /** jira-tickets FR-25 (Figma 64): opens New task on *From a ticket*; the last list's count at the right. */
 function PickUpTicket() {
