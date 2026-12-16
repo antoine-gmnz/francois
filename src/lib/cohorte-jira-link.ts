@@ -5,7 +5,7 @@
 // Shared by `features/jira` and `features/cohorte`, hence `src/lib`.
 //
 // FR-5 hook (JI-13): a cohorte `ref` field, once a version exposes one, would win over the prefix;
-// `CohorteTicket` has none in 4.2.0, so `refOf` returns null and the prefix decides.
+// `CohorteTicket` has none, so `refOf` returns null and the prefix decides.
 
 import type { CohorteTicket, CohorteTicketStatus } from '../../contract/cohorte-native-v4';
 
@@ -26,7 +26,7 @@ export function isFileableKey(key: string): boolean {
   return normKey(key).length <= KEY_PREFIX_MAX;
 }
 
-/** cohorte 4.2.0's `slug` (`ui/dist-server/shared/blocks.js`), verbatim. */
+/** cohorte's `slug` (`engine/dist/shared/blocks.js`), verbatim. */
 export function cohorteSlug(s: string, max = COHORTE_ID_MAX): string {
   const out = s
     .normalize('NFKD')
@@ -66,7 +66,7 @@ export function titleMatchesKey(key: string, title: string): boolean {
   return t.length === k.length || t[k.length] === ' ';
 }
 
-/** FR-5 hook: cohorte 4.2.0 exposes no `ref`; a later schema would be read here. */
+/** FR-5 hook: cohorte exposes no `ref`; a later schema would be read here. */
 function refOf(_t: CohorteTicket): string | null {
   return null;
 }

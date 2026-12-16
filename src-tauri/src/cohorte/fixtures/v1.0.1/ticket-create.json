@@ -1,0 +1,26 @@
+{
+  "schema": "cohorte.ticket/1",
+  "ticket": {
+    "id": "reset-password",
+    "title": "Reset password",
+    "type": "feature",
+    "status": "validate",
+    "requester": "",
+    "priority": "medium",
+    "size": "?",
+    "created": "2026-12-14",
+    "updated": "2026-12-14T14:17:18.461Z",
+    "parent": null,
+    "pr": null,
+    "conversation": null,
+    "need": "A user who forgot it is locked out",
+    "value": "",
+    "criteria": [
+      "a reset link is emailed"
+    ],
+    "outOfScope": [],
+    "notes": "",
+    "feedback": [],
+    "dependsOn": []
+  }
+}

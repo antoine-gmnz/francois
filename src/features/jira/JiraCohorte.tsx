@@ -54,7 +54,7 @@ export interface JiraCohorteProps {
 }
 
 function intro(info: CohorteSectionInfo): string {
-  const version = info.version ? `cohorte ${info.version}` : 'cohorte 4.2+';
+  const version = info.version ? `cohorte ${info.version}` : 'cohorte';
   const where = info.projects.join(', ');
   const key = info.keys[0] ?? 'ORB-412';
   const example = key.includes('-') ? key : `${key}-412`;
@@ -115,12 +115,6 @@ export default function JiraCohorte({ settings, info, statuses, error, onSave }:
               description="For the projects above that have cohorte; a plain session stays one click away"
               on={settings.offerCohorteFirst}
               onChange={(offerCohorteFirst) => onSave((s) => ({ ...s, offerCohorteFirst }))}
-            />
-            <SwitchRow
-              title="Turn Done / Reopened in Jira into a CP4 proposal"
-              description="The requester’s move and comment are shown at CP4 — recording it stays yours"
-              on={settings.cp4FromJira}
-              onChange={(cp4FromJira) => onSave((s) => ({ ...s, cp4FromJira }))}
             />
             {only && (
               <SwitchRow

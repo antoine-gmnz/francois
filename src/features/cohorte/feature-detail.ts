@@ -9,13 +9,13 @@ import { isWaitingOnYou } from './linkage';
 import { costLabel } from './settings';
 import { cardKind } from './waiting-card';
 
-/** Cohorte's ten phases folded into the five steps a person thinks in. */
+/** Cohorte's phases folded into the five steps a person thinks in. */
 export const TRACK = [
-  { id: 'frame', label: 'Frame', phases: ['provisioning', 'framing', 'freezing'], cp: ['cp0', 'cp1'] },
-  { id: 'build', label: 'Build', phases: ['autopilot', 'building'], cp: ['cp2'] },
-  { id: 'review', label: 'Review', phases: ['checkpoint'], cp: ['cp3'] },
-  { id: 'ship', label: 'Ship', phases: ['pr', 'merging'], cp: ['merge'] },
-  { id: 'close', label: 'Close', phases: ['closing', 'done'], cp: ['cp4'] },
+  { id: 'frame', label: 'Frame', phases: ['provisioning', 'framing', 'cp1', 'freezing'], cp: ['cp0', 'cp1'] },
+  { id: 'build', label: 'Build', phases: ['autopilot', 'cp2'], cp: ['cp2'] },
+  { id: 'review', label: 'Review', phases: ['cp3'], cp: ['cp3'] },
+  { id: 'ship', label: 'Ship', phases: ['shipping', 'pr', 'merging'], cp: ['merge'] },
+  { id: 'close', label: 'Close', phases: ['closing', 'done'], cp: [] },
 ] as const;
 
 export type TrackState = 'done' | 'live' | 'todo' | 'failed' | 'abandoned';
@@ -28,7 +28,7 @@ export interface TrackStep {
 }
 
 const STAGE_STEP: [RegExp, number][] = [
-  [/merg|ship|\bpr\b|accept/i, 3],
+  [/merg|ship|\bpr\b/i, 3],
   [/review|fix|verify/i, 2],
   [/build|implement|test/i, 1],
 ];
@@ -43,7 +43,7 @@ function stoppedAt(f: CohorteFeature): number {
 
 export function track(f: CohorteFeature): TrackStep[] {
   const terminal: 'failed' | 'abandoned' | null = f.phase === 'failed' ? 'failed' : f.phase === 'abandoned' ? 'abandoned' : null;
-  // An open checkpoint says which step it belongs to better than Cohorte's generic `checkpoint` phase.
+  // An open checkpoint says which step it belongs to better than the phase.
   const byCheckpoint = f.checkpoint ? TRACK.findIndex((s) => (s.cp as readonly string[]).includes(f.checkpoint?.kind ?? '')) : -1;
   const at = terminal ? stoppedAt(f) : byCheckpoint >= 0 ? byCheckpoint : TRACK.findIndex((s) => (s.phases as readonly string[]).includes(f.phase));
   return TRACK.map((s, i): TrackStep => {
@@ -79,12 +79,13 @@ export interface Headline {
   since?: string;
 }
 
-const LEAD_PHASES = new Set(['provisioning', 'framing', 'freezing']);
+/** The phases the lead works in, before the autopilot (`cp1` waits on you, not on the lead). */
+export const LEAD_PHASES: ReadonlySet<string> = new Set(['provisioning', 'framing', 'freezing']);
 
 /** The one line the screen leads with. A wait on you comes first (the core already drops a lead wait our own drive explains). */
 export function headline(state: CohorteFeatureState, now: number): Headline {
   const { feature: f, waiting, drive } = state;
-  if (f.phase === 'done') return { tone: 'success', label: 'Done', detail: 'Merged and accepted — nothing left to do.' };
+  if (f.phase === 'done') return { tone: 'success', label: 'Done', detail: 'Merged — nothing left to do.' };
   if (f.phase === 'abandoned') return { tone: 'idle', label: 'Abandoned', detail: 'This feature was abandoned; its worktree and branch are kept.' };
   if (waiting.code === 'error' || f.phase === 'failed') {
     return { tone: 'danger', label: 'Failed', detail: waiting.reason ?? f.error ?? 'The last run failed.' };
@@ -103,7 +104,7 @@ export function headline(state: CohorteFeatureState, now: number): Headline {
       since: since(drive.startedAt, now),
     };
   }
-  if (waiting.code === 'elsewhere') return { tone: 'idle', label: 'Driven elsewhere', detail: 'Another terminal or cohorte ui is driving this feature.' };
+  if (waiting.code === 'elsewhere') return { tone: 'idle', label: 'Driven elsewhere', detail: 'Another terminal or app is driving this feature.' };
   return { tone: 'idle', label: 'Nothing running', detail: `Parked in ${f.phase}. Nothing is driving it right now.`, since: since(f.updatedAt, now) };
 }
 
@@ -152,7 +153,7 @@ export interface DecisionRow {
   at: string;
 }
 
-const BY: Record<string, string> = { human: 'you', remote: 'relayed from a session', ui: 'cohorte ui', agent: 'an agent' };
+const BY: Record<string, string> = { human: 'you', remote: 'relayed from a session', ui: 'another app', agent: 'an agent' };
 
 export const decidedBy = (by: string): string => BY[by] ?? by;
 

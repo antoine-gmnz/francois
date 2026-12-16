@@ -46,7 +46,7 @@ window: its own transcript, its own diff, its own subagents, its own MCP servers
 - **Code** and **GitHub / GitLab** views in the app bar — a Monaco editor with language servers,
   and pull/merge requests, commits, branches and CI for a repo. See
   [GitHub & GitLab](/guide/repositories).
-- **Cohorte** — in a Cohorte 4 project, its tickets and the checkpoints waiting on you, answered
+- **Cohorte** — in a Cohorte project, its tickets and the checkpoints waiting on you, answered
   from the app. See [Cohorte](/guide/cohorte).
 
 ## What Francois is not

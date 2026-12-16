@@ -188,7 +188,7 @@
 
 /* ── jira-cohorte-bridge FR-19 (JI-11): a cohorte-linked ticket as checkpoints — Figma 68
    `348:34478`, light L68 `349:35410`. Neutral rows; colour is the state glyph alone, plus the
-   violet outline of a CP4 proposal held from Jira and the live row's card surface. ── */
+   live row's card surface. ── */
 .ticket-cp__cohorte {
   display: inline-flex;
   align-items: center;
@@ -230,10 +230,6 @@
   background: var(--bg-card);
   border-color: var(--line-subtle);
 }
-.ticket-cp__row--held {
-  background: var(--tint-attention);
-  border-color: var(--state-attention);
-}
 .ticket-cp__text {
   display: flex;
   flex: 1 1 auto;
@@ -248,8 +244,7 @@
 .ticket-cp__row--pending .ticket-cp__title {
   color: var(--text-secondary);
 }
-.ticket-cp__row--live .ticket-cp__title,
-.ticket-cp__row--held .ticket-cp__title {
+.ticket-cp__row--live .ticket-cp__title {
   font: var(--type-ui-medium);
 }
 .ticket-cp__sub {
@@ -266,11 +261,6 @@
 }
 .ticket-cp__status--faint {
   color: var(--text-faint);
-}
-.ticket-cp__other {
-  padding: var(--space-2) var(--space-10);
-  color: var(--text-muted);
-  font: var(--type-small);
 }
 .ticket-cp__mirror {
   margin: 0;

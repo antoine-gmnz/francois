@@ -116,20 +116,20 @@ mod tests {
     use crate::cohorte::WaitingCode;
     use serde_json::json;
 
-    const ANSWER_AT: &str = include_str!("fixtures/v4.3.0/status-cp2-answer-at-terminal.json");
-    const NO_CONTROL: &str = include_str!("fixtures/v4.3.0/status-no-control.json");
+    const ANSWER_AT: &str = include_str!("fixtures/v1.0.1/status-cp2-answer-at-terminal.json");
+    const NO_CONTROL: &str = include_str!("fixtures/v1.0.1/status-no-control.json");
 
     #[test]
-    fn a_4_3_status_round_trips_stages_and_decisions_to_the_contract_shape() {
+    fn a_status_round_trips_stages_and_decisions_to_the_contract_shape() {
         let d = parse_status(ANSWER_AT, None, 0).unwrap();
         let v = serde_json::to_value(&d.state).unwrap();
         let stages = v["feature"]["stages"].as_array().unwrap();
         assert_eq!(stages.len(), 3);
         assert_eq!(
             stages[0],
-            json!({"stage":"build","runId":"97dc1f27","model":"sonnet","status":"done",
-                   "costUsd":0.5,"startedAt":"2026-12-07T16:54:47.303Z",
-                   "endedAt":"2026-12-07T16:54:49.377Z","note":null})
+            json!({"stage":"build","runId":"83ed867b","model":"sonnet","status":"done",
+                   "costUsd":0.5,"startedAt":"2026-12-14T14:17:23.791Z",
+                   "endedAt":"2026-12-14T14:17:25.849Z","note":null})
         );
         assert!(stages[2]["costUsd"].is_null());
         assert_eq!(stages[2]["status"], "stopped");
@@ -146,17 +146,17 @@ mod tests {
                    "options":["zod (Recommended)","yup"],"chosen":"zod (Recommended)",
                    "by":"decider",
                    "source":{"kind":"spec","ref":"§5","quote":"zod everywhere"},
-                   "rationale":"the spec says zod (haiku, 3/3)","at":"2026-12-07T16:54:47.372Z"})
+                   "rationale":"the spec says zod (haiku, 3/3)","at":"2026-12-14T14:17:23.845Z"})
         );
     }
 
     #[test]
-    fn a_running_4_3_status_keeps_its_open_stage() {
+    fn a_running_status_keeps_its_open_stage() {
         let d = parse_status(NO_CONTROL, None, 0).unwrap();
         let f = &d.state.feature;
-        assert_eq!(f.stages.len(), 1);
-        assert_eq!(f.stages[0].status, "running");
-        assert_eq!(f.stages[0].ended_at, None);
+        assert_eq!(f.stages.len(), 2);
+        assert_eq!(f.stages[1].status, "running");
+        assert_eq!(f.stages[1].ended_at, None);
         assert_eq!(f.decisions.len(), 2);
         let src = f.decisions[1].source.as_ref().unwrap();
         assert_eq!(
@@ -166,14 +166,14 @@ mod tests {
     }
 
     #[test]
-    fn every_4_2_status_fixture_still_parses() {
+    fn every_status_fixture_parses() {
         for doc in [
-            include_str!("fixtures/v4.2.0/status-cp2.json"),
-            include_str!("fixtures/v4.2.0/status-cp2-terminal-question.json"),
-            include_str!("fixtures/v4.2.0/status-elsewhere.json"),
-            include_str!("fixtures/v4.2.0/status-framing.json"),
-            include_str!("fixtures/v4.2.0/status-abandoned-with-plan.json"),
-            include_str!("fixtures/v4.2.0/status-question.synthetic.json"),
+            include_str!("fixtures/v1.0.1/status-framing.json"),
+            include_str!("fixtures/v1.0.1/status-cp1.json"),
+            include_str!("fixtures/v1.0.1/status-after-cancel.json"),
+            include_str!("fixtures/v1.0.1/status-pause-pending.json"),
+            include_str!("fixtures/v1.0.1/status-abandoned-with-plan.synthetic.json"),
+            include_str!("fixtures/v1.0.1/status-question.synthetic.json"),
         ] {
             let d = parse_status(doc, None, 0).unwrap();
             serde_json::to_value(&d.state).unwrap();
@@ -182,9 +182,10 @@ mod tests {
 
     #[test]
     fn a_real_abandoned_status_carries_its_plan_runs_and_decisions() {
-        // Captured live from cohorte 4.2.0 (`autopilot <id> --status --json`).
+        // Captured from cohorte 4.2.0, then brought to the 1.x shape by hand: abandoning is a
+        // person's decision, so the capture script has none.
         let d = parse_status(
-            include_str!("fixtures/v4.2.0/status-abandoned-with-plan.json"),
+            include_str!("fixtures/v1.0.1/status-abandoned-with-plan.synthetic.json"),
             None,
             0,
         )

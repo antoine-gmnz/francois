@@ -12,6 +12,10 @@ reviewed_digest:
 
 # Cohorte — use `cohorte watch --json` when the CLI has it, poll otherwise
 
+> **Amended 2026-12-14 by [`cohorte-1x`](cohorte-1x.md)**: Francois follows `@plica/cohorte` 1.x. Where this
+> spec names cohorte 4.x, CP4, `accept`, the `acceptance` stage or a `/cohorte-*` command that was renamed,
+> `cohorte-1x` wins.
+
 > **Draft for Antoine.** An implementation exists on `feat/cohorte-watch-poller`
 > (`src-tauri/src/cohorte/watch.rs` + a few lines in `poller.rs`), with tests, so the
 > proposal can be judged on code. Nothing is merged; the upstream verb does not exist yet.

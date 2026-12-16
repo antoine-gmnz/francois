@@ -1,5 +1,5 @@
 // The v3 built-in Cohorte integration was retired (specs/_decisions.md, 2026-11-17)
-// and cohorte-native-v4 re-added a NATIVE one over the Cohorte 4 CLI. Older builds
+// and cohorte-native-v4 re-added a NATIVE one over the Cohorte CLI. Older builds
 // persisted state shaped for the v3 surface — `cohorte:<runId>` tabs, the
 // `francois.cohorte.*` prefs, a `cohorte` Settings page that no longer meant this
 // — and loading it must never strand a pane or a panel on something that does not
@@ -92,7 +92,7 @@ describe('stale v3 Cohorte window state falls back to the defaults', () => {
   });
 });
 
-describe('only the Cohorte 4 surface exists', () => {
+describe('only the native Cohorte surface exists', () => {
   it('exports the v4 wrappers and none of the retired v3 verbs', async () => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
     const api = await import('./api');

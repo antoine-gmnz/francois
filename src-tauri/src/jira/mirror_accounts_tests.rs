@@ -129,7 +129,6 @@ fn an_ambiguous_key_links_and_writes_nothing() {
     let roots = roots_of(&routes, true, &tickets);
     assert_eq!(roots.len(), 1);
     assert!(lines(&routes, &roots[0], &bridge).is_empty());
-    assert!(crate::jira::cp4::lines(&routes, &roots, &bridge).is_empty());
     // Nor does Francois: its own writes for it are off too, on either site.
     for site in [A, B] {
         let said = drive_of(routes.settings(), &bridge, &roots, site, "WEB-12").unwrap();

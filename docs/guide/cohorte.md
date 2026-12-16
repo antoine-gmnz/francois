@@ -1,16 +1,17 @@
 # Cohorte
 
-[Cohorte](https://www.npmjs.com/package/cohorte) 4 takes a ticket from validation to acceptance —
-a lead frames it, checkpoints CP0–CP4 stop for a person, an autopilot builds, reviews, fixes and
-verifies, then it merges and asks for acceptance. Cohorte exposes all of that as
+[Cohorte](https://www.npmjs.com/package/@plica/cohorte) 1 takes a ticket from validation to merge —
+a lead frames it, checkpoints CP0–CP3 stop for a person, an autopilot builds, reviews, fixes and
+verifies, then you merge and the feature is done. Cohorte exposes all of that as
 `cohorte <verb> --json` with meaningful exit codes. Francois reads those documents and shows the flow
 next to your sessions: the tickets, each feature's phase, and the checkpoint that is **waiting on
 you** — and it lets you answer from the app.
 
-::: info Status
-Added in v0.82.0 (spec `specs/cohorte-native-v4.md`). It is covered by unit tests against captured
-`cohorte@4.2.0` output, but its acceptance criteria have **not yet been checked against a live
-Cohorte install** — expect rough edges.
+::: info Cohorte 1.x only
+Cohorte moved to a new package, `@plica/cohorte`, and restarted at 1.0. Francois needs that one:
+the old `cohorte` package (4.x) is no longer supported. Install it with
+`npm uninstall -g cohorte`, then `npm i -g @plica/cohorte && cohorte install`. A project set up with
+4.x is set up again with `/cohorte-setup`.
 :::
 
 ## It is optional
@@ -31,14 +32,14 @@ directory looking for a Cohorte root — a directory holding **both** `PIPELINE.
 own root wins if it qualifies; otherwise the main checkout is tested.
 
 Then it asks the CLI for its version (`cohorte version`). The supported window is
-**`>=4.2.0 <5.0.0`**. The outcome is one of four states:
+**`>=1.0.0 <2.0.0`**. The outcome is one of four states:
 
 | State | Meaning | What you see |
 | --- | --- | --- |
 | `detected` | a Cohorte root and a supported CLI | everything below |
-| `cli-missing` | a root, but no `cohorte` on your login-shell `PATH` | an install hint (`npm i -g cohorte`) in Settings · Cohorte |
-| `cli-incompatible` | a root, but Cohorte 3.x or ≥ 5.0 | the version found and the supported range |
-| `not-detected` | no root (e.g. `PIPELINE.md` without `.claude/pipeline.json`) | a button that starts `/cohorte-init-pipeline` in a session |
+| `cli-missing` | a root, but no `cohorte` on your login-shell `PATH` | an install hint (`npm i -g @plica/cohorte && cohorte install`) in Settings · Cohorte |
+| `cli-incompatible` | a root, but another version, such as the old 4.x package | the version found and the supported range |
+| `not-detected` | no root (e.g. `PIPELINE.md` without `.claude/pipeline.json`) | a button that starts `/cohorte-setup` in a session |
 
 Only `detected` starts any polling.
 
@@ -46,7 +47,7 @@ Only `detected` starts any polling.
 
 Francois talks to Cohorte **only through its public CLI**. It never reads or writes Cohorte's own
 state — feature records, leases, tickets, the journal — and the only files it looks at under the
-Cohorte root are the two detection markers. It does not use `cohorte ui`'s private event stream.
+Cohorte root are the two detection markers. 
 
 Every spawn is an argument list (never a shell), run in the root with `--json --no-interactive`
 where the verb takes them, a 10 s timeout (30 s for `doctor` and `metrics`), and output capped at
@@ -82,7 +83,8 @@ itself. An action you take triggers an immediate poll of that ticket.
   project's waiting features.
 - **Tickets tab** (**⌘K → `Cohorte: Tickets`**) — tickets grouped by Cohorte status, with type,
   priority, phase and a waiting badge. **Take** a backlog ticket, **Open** a feature view, or **New
-  ticket** (`n`), which creates it in `validate`.
+  ticket** (`n`), which creates it in `validate`. Cohorte asks a feature or a bug for a need and at
+  least one criterion; the form says so before sending.
 - **Feature view** — header (title, branch, worktree, PR, cost), phase strip, stages, waiting card
   and drive tail.
 - **Settings · Cohorte** (**⌘K → `Cohorte: Settings`**) — the detection line (root, CLI version,
@@ -90,8 +92,7 @@ itself. An action you take triggers an immediate poll of that ticket.
 - **Actions menu** — `Ctrl/Cmd+Shift+C`, **⌘K → `Cohorte: Actions…`**, or the composer control
   (shown in a detected project only).
   Each item starts a new session in the project whose first message is a Cohorte skill:
-  `/cohorte-po`, `/cohorte-lead <ticket>`, `/cohorte-brainstorm`, `/cohorte-spec`,
-  `/cohorte-patch`, `/cohorte-loop <id>`, `/cohorte-doctor`. Hold `Alt` to send it into the focused
+  `/cohorte-ticket`, `/cohorte-plan <ticket>`, `/cohorte-spec`, `/cohorte-check`. Hold `Alt` to send it into the focused
   idle session of that project instead.
 
 ## What Francois relays, and what only you can decide
@@ -104,12 +105,12 @@ line.
 - `take <ticket> --detach`
 - reply to the lead (`lead --note`)
 - CP1: approve, correct
-- CP2: continue, correct, reframe
+- CP2: continue, correct
 - start or retry the autopilot (`autopilot --detach`)
 - create a ticket in `validate`
 
 **Person-only** — CP0 (move a ticket to backlog or rejected), abandon at CP1/CP2/CP3, CP3 approve
-and ship, merge, acceptance (`ok` / `not-quite`), and taking over a feature driven elsewhere. These
+and ship, merge, reframe at CP2, and taking over a feature driven elsewhere. These
 buttons end in `…`, and the card reminds you that you confirm them by typing yes. Clicking one runs the Cohorte command in a
 **pseudo-terminal owned by the core** and opens a strip inside the waiting card showing Cohorte's own
 prompt and an empty field, *"Type yes to confirm"*. You type the answer and press Enter.
@@ -121,7 +122,7 @@ prompt and an empty field, *"Type yes to confirm"*. You type the answer and pres
 - Anything other than `yes` is forwarded as typed; Cohorte declines and the strip shows its output.
 - After 5 minutes without input the process is killed: *"Timed out — nothing was changed"*.
 
-If a feature is being driven by `cohorte ui` or another terminal, its card turns read-only —
+If a feature is being driven by another terminal or app, its card turns read-only —
 *"Driven by … (pid N)"* — with only **Take over…**, itself a typed confirmation.
 
 ## The old plugin
@@ -134,19 +135,16 @@ remove it with `francois ext remove cohorte` — Francois no longer hides it for
 
 - **The autopilot is not a Francois session.** Cohorte runs it in its own detached processes; Francois
   shows its phase, waiting state, cost and the last 20 lines of the drive's log — not its transcript.
-- **Pause, resume and cancel need Cohorte 4.3.** With a 4.3 CLI, a running autopilot shows **Pause**
-  (stops at CP2 when the stage in flight ends), **Cancel…** (stops the stage now — click twice) and,
-  while a pause is pending, **Resume**. With 4.2 there are no such buttons: Abandon (a typed
-  confirmation) is the only way to stop a feature.
+- **Pause, cancel, resume.** A running autopilot shows **Pause** (stops at CP2 when the stage in
+  flight ends), **Cancel…** (stops the stage now — click twice) and, while a pause is pending,
+  **Resume**.
 - **Questions only a terminal may answer.** A CP2 opened for a security, irreversible, cost or ship
   question cannot be answered from the card: it shows the `cohorte autopilot <id> --project <root>`
-  command to copy and run in a terminal (Cohorte 4.3 marks it `answerAt: "terminal"`; with 4.2 the
-  card recognises Cohorte's wording).
-- **Polling, unless the CLI streams.** With `cohorte watch` (4.3) a change triggers a poll at once;
+  command to copy and run in a terminal.
+- **Polling, unless the CLI streams.** With `cohorte watch` a change triggers a poll at once;
   otherwise it shows up on the next poll (3 s for an active feature, 15 s for the ticket list).
 - **A confirmation timeout cannot yet be told apart from a decline** by the exit alone; the UI infers
   it from the elapsed time (backlog item in `specs/refactor-backlog.md`).
-- **The full ticket board, new-project and founding flows** stay in `cohorte ui`.
 - **WSL**: spawns and the confirmation terminal are routed into the project's WSL distro, and a
   distro without `cohorte` is meant to read as `cli-missing`. The spec still lists two WSL
   follow-ups as open (probing the CLI through the distro, and mapping exit 127 there to

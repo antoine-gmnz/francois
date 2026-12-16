@@ -5,7 +5,7 @@
 //! `jira_cohorte_settings` / `jira_save_cohorte_settings`. `jira_save_settings` keeps the key it
 //! does not model (`settings_file::save_settings`), and both saves share one file lock.
 //!
-//! **Accessors for the next layers** — JI-10 (the mirror) and JI-11 (checkpoints, CP4) call these
+//! **Accessors for the next layers** — JI-10 (the mirror) and JI-11 (checkpoints) call these
 //! on a settings value read from disk at the moment they need it (`commands::cohorte_settings`),
 //! never a cached copy. That is how *a change of the table applies to the next stage change,
 //! without rewriting the past*: a save writes `jira.json` › `cohorte` and nothing else — no Jira
@@ -21,7 +21,6 @@
 //!  * [`JiraCohorteTable::posts`] — FR-15: the group's *also posts*
 //!  * [`JiraCohorteSettings::todo_counts_as_validated`] — FR-23 / FR-9 step 2
 //!  * [`JiraCohorteSettings::offer_cohorte_first`] — FR-23 / FR-7
-//!  * [`JiraCohorteSettings::cp4_from_jira`] — FR-23 / FR-20
 //!  * [`JiraCohorteTable::posts_cp1_plan`] — FR-23 (= `posts(Working)`)
 
 use super::settings_file::Accounts;
@@ -43,28 +42,26 @@ pub enum StageGroup {
     Backlog,
     Working,
     Review,
-    Acceptance,
     Done,
     Rejected,
 }
 
 impl StageGroup {
-    pub const ALL: [StageGroup; 7] = [
+    pub const ALL: [StageGroup; 6] = [
         StageGroup::Intake,
         StageGroup::Backlog,
         StageGroup::Working,
         StageGroup::Review,
-        StageGroup::Acceptance,
         StageGroup::Done,
         StageGroup::Rejected,
     ];
 
-    /// FR-12 *also posts*: working (the CP1 plan, off), review (the PR link), acceptance (the
-    /// note), rejected (the reason). The others post nothing.
+    /// FR-12 *also posts*: working (the CP1 plan, off), review (the PR link), rejected
+    ///  (the reason). The others post nothing.
     pub fn default_post(self) -> Option<bool> {
         match self {
             StageGroup::Working => Some(false),
-            StageGroup::Review | StageGroup::Acceptance | StageGroup::Rejected => Some(true),
+            StageGroup::Review | StageGroup::Rejected => Some(true),
             _ => None,
         }
     }
@@ -86,13 +83,24 @@ pub struct StageMapping {
 #[serde(rename_all = "camelCase")]
 pub struct JiraCohorteTable {
     pub connection_id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "known_rows")]
     pub stages: Vec<StageMapping>,
     /// The table has been saved at least once. Until then Settings preselects it from the
     /// workflow's names (FR-12) — so a table the user deliberately set to *not mirrored*
     /// everywhere is never re-preselected. Once true, a save cannot clear it.
     #[serde(default)]
     pub table_saved: bool,
+}
+
+/// The rows of the groups this build knows. A table saved against cohorte 4 has an `acceptance`
+/// row: it is dropped, and the rest of the table is kept as the user saved it.
+fn known_rows<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<StageMapping>, D::Error> {
+    let rows = Vec::<Value>::deserialize(d)?;
+    let known = |v: &Value| v.get("group") != Some(&json!("acceptance"));
+    rows.into_iter()
+        .filter(known)
+        .map(|v| serde_json::from_value(v).map_err(serde::de::Error::custom))
+        .collect()
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -103,7 +111,6 @@ pub struct JiraCohorteSettings {
     pub tables: Vec<JiraCohorteTable>,
     pub todo_counts_as_validated: bool,
     pub offer_cohorte_first: bool,
-    pub cp4_from_jira: bool,
 }
 
 impl Default for JiraCohorteSettings {
@@ -113,7 +120,6 @@ impl Default for JiraCohorteSettings {
             tables: Vec::new(),
             todo_counts_as_validated: true,
             offer_cohorte_first: true,
-            cp4_from_jira: true,
         }
     }
 }
@@ -153,8 +159,8 @@ impl JiraCohorteTable {
         self.posts(StageGroup::Working)
     }
 
-    /// What any reader sees, whatever the file held: exactly seven rows in FR-12 order, blank or
-    /// unusable statuses ⇒ not mirrored, `post` only on the four groups that have one. The first
+    /// What any reader sees, whatever the file held: exactly six rows in FR-12 order, blank or
+    /// unusable statuses ⇒ not mirrored, `post` only on the three groups that have one. The first
     /// row of a group wins; a missing group is its default row.
     fn normalised(mut self) -> JiraCohorteTable {
         self.stages = StageGroup::ALL
@@ -191,11 +197,6 @@ impl JiraCohorteSettings {
     /// FR-23 / FR-7: *Through cohorte* is the picker's default.
     pub fn offer_cohorte_first(&self) -> bool {
         self.offer_cohorte_first
-    }
-
-    /// FR-23 / FR-20: a Done / Reopened move in Jira becomes a CP4 proposal.
-    pub fn cp4_from_jira(&self) -> bool {
-        self.cp4_from_jira
     }
 }
 
@@ -307,7 +308,7 @@ fn old_table(cohorte: &Map<String, Value>) -> Option<JiraCohorteTable> {
     let stages = cohorte.get("stages")?.clone();
     let table = JiraCohorteTable {
         connection_id: String::new(),
-        stages: serde_json::from_value(stages).ok()?,
+        stages: known_rows(stages).ok()?,
         table_saved: cohorte.get("tableSaved") == Some(&json!(true)),
     };
     Some(table.normalised())
@@ -484,13 +485,11 @@ mod tests {
     #[test]
     fn settings_default_on_and_read_tolerantly() {
         let d = JiraCohorteSettings::default();
-        assert!(
-            d.enabled && d.todo_counts_as_validated && d.offer_cohorte_first && d.cp4_from_jira
-        );
+        assert!(d.enabled && d.todo_counts_as_validated && d.offer_cohorte_first);
         assert!(d.tables.is_empty());
         // An account without a table: nothing mirrored, nothing saved.
         let t = d.table("a");
-        assert!(!t.table_saved && t.stages.len() == 7);
+        assert!(!t.table_saved && t.stages.len() == 6);
         assert!(t.stages.iter().all(|m| m.status.is_none()));
         let v = serde_json::to_value(of(&[t])).unwrap();
         assert_eq!(v["tables"][0]["connectionId"], "a");
@@ -516,7 +515,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hand_edited_table_reads_as_seven_canonical_rows() {
+    fn a_hand_edited_table_reads_as_six_canonical_rows() {
         let dir = TempDir::new();
         std::fs::write(
             dir.0.join(SETTINGS_FILE),
@@ -539,42 +538,73 @@ mod tests {
         assert_eq!(s.status_for(StageGroup::Working), None);
     }
 
+    /// Saved by a version that followed cohorte 4: an `acceptance` row and the CP4 switch.
+    #[test]
+    fn a_table_saved_against_cohorte_4_keeps_everything_but_acceptance() {
+        let rows = json!([
+            {"group": "intake", "status": null}, {"group": "backlog", "status": "À faire"},
+            {"group": "working", "status": "En cours", "post": true},
+            {"group": "review", "status": "En revue", "post": false},
+            {"group": "acceptance", "status": "Recette", "post": true},
+            {"group": "done", "status": "Terminé"},
+            {"group": "rejected", "status": "Abandonné", "post": true}
+        ]);
+        let dir = TempDir::new();
+        let write = |cohorte: Value| {
+            let doc = json!({ "cohorte": cohorte }).to_string();
+            std::fs::write(dir.0.join(SETTINGS_FILE), doc).unwrap();
+        };
+        write(
+            json!({"enabled": true, "todoCountsAsValidated": false, "cp4FromJira": false,
+            "tables": [{"connectionId": "a", "stages": rows, "tableSaved": true}]}),
+        );
+        let s = load_cohorte_settings(&dir.0);
+        assert!(!s.todo_counts_as_validated());
+        let t = s.table("a");
+        assert!(t.table_saved && t.stages.len() == 6);
+        assert_eq!(t.status_for(StageGroup::Done), Some("Terminé"));
+        assert_eq!(t.status_for(StageGroup::Review), Some("En revue"));
+        assert!(t.posts_cp1_plan() && !t.posts(StageGroup::Review));
+        // What was read can be saved again as it is.
+        assert_eq!(validate(&s, &s, &who()).unwrap(), s);
+
+        // The one table of an older version still, before the accounts.
+        let mut old = Some(json!({"stages": rows, "tableSaved": true}));
+        assert!(attach(&mut old, Some("a")));
+        let t = decode(old.unwrap()).table("a");
+        assert_eq!(t.status_for(StageGroup::Rejected), Some("Abandonné"));
+    }
+
     #[test]
     fn accessors_answer_one_concern_each() {
         let mut s = with_status(empty(), StageGroup::Backlog, "À faire");
         assert_eq!(s.status_for(StageGroup::Backlog), Some("À faire"));
         assert_eq!(s.status_for(StageGroup::Intake), None);
         assert!(!s.posts_cp1_plan(), "Post the CP1 plan is off by default");
-        assert!(s.posts(StageGroup::Acceptance) && s.posts(StageGroup::Rejected));
+        assert!(s.posts(StageGroup::Review) && s.posts(StageGroup::Rejected));
         assert!(!s.posts(StageGroup::Done) && !s.posts(StageGroup::Intake));
         s.stages[2].post = Some(true);
         assert!(s.posts_cp1_plan());
         // A stray post on a group without one is never honoured.
-        s.stages[5].post = Some(true);
+        s.stages[4].post = Some(true);
         assert!(!s.posts(StageGroup::Done));
         let mut s = of(&[s]);
         s.enabled = false;
         s.todo_counts_as_validated = false;
         s.offer_cohorte_first = false;
-        s.cp4_from_jira = false;
         assert!(!s.bridge_enabled());
-        assert!(!s.todo_counts_as_validated() && !s.offer_cohorte_first() && !s.cp4_from_jira());
+        assert!(!s.todo_counts_as_validated() && !s.offer_cohorte_first());
     }
 
     #[test]
     fn many_stages_may_map_to_one_status() {
         let mut s = empty();
-        for g in [
-            StageGroup::Working,
-            StageGroup::Review,
-            StageGroup::Acceptance,
-        ] {
+        for g in [StageGroup::Working, StageGroup::Review] {
             s = with_status(s, g, "En cours");
         }
         let clean = check(&s, &empty()).unwrap();
         assert_eq!(clean.status_for(StageGroup::Working), Some("En cours"));
         assert_eq!(clean.status_for(StageGroup::Review), Some("En cours"));
-        assert_eq!(clean.status_for(StageGroup::Acceptance), Some("En cours"));
     }
 
     #[test]

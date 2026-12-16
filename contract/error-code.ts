@@ -139,9 +139,9 @@ export type ErrorCode =
   | 'VSX_INVALID_PACKAGE' // code-editor-vsx FR-4: checksum mismatch, bad zip, zip-slip, over a size cap (detail: { reason })
   | 'VSX_UNSUPPORTED' // code-editor-vsx FR-3: the extension has no declarative contribution Francois can load
   | 'INTERNAL'
-  | 'COHORTE_NOT_DETECTED' // cohorte-native-v4: no Cohorte 4 root for the project
+  | 'COHORTE_NOT_DETECTED' // cohorte-native-v4: no Cohorte root for the project
   | 'COHORTE_CLI_MISSING' // cohorte-native-v4: `cohorte` is not on PATH
-  | 'COHORTE_CLI_INCOMPATIBLE' // cohorte-native-v4: installed version outside >=4.2.0 <5.0.0 (detail: { version, supportedRange })
+  | 'COHORTE_CLI_INCOMPATIBLE' // cohorte-native-v4: installed version outside >=1.0.0 <2.0.0 (detail: { version, supportedRange })
   | 'COHORTE_CLI_FAILED' // cohorte-native-v4: exited non-zero with no parseable document (detail: { exitCode, stderr })
   | 'COHORTE_CLI_TIMEOUT' // cohorte-native-v4: spawn exceeded its timeout and was killed
   | 'COHORTE_OUTPUT_INVALID' // cohorte-native-v4: stdout over 4 MiB or missing a required field

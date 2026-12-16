@@ -1,4 +1,4 @@
-// cohorte-drive-control — the drive controls of cohorte ≥ 4.3 (`autopilot <id>
+// cohorte-drive-control — the drive controls of cohorte (`autopilot <id>
 // --pause|--cancel|--resume`) as pure data: whether a feature offers them and
 // which buttons it shows.
 //
@@ -18,9 +18,8 @@ export const CANCEL_REQUESTED_NOTICE = 'Cancel requested — the stage in flight
 export type PendingOp = 'pause' | 'cancel' | null;
 
 /**
- * What is pending on this drive. The status document's `control` is the source of truth (cohorte 4.3
- * after the pending-control change; `null` = nothing). Only when the document has no `control` key at
- * all (an older 4.3 build) does the window fall back to what the control command itself answered
+ * What is pending on this drive. The status document's `control` is the source of truth (`null` = nothing). Only when the document has no `control` key at
+ * all (a list- or action-derived state) does the window fall back to what the control command itself answered
  * (`rememberedPause`, kept in the store).
  */
 export function pendingControl(state: CohorteFeatureState, rememberedPause: boolean): PendingOp {
@@ -28,7 +27,7 @@ export function pendingControl(state: CohorteFeatureState, rememberedPause: bool
   return rememberedPause ? 'pause' : null;
 }
 
-/** A running autopilot that nothing blocks, printed by a CLI that has the controls (4.2.0 has not: no buttons). */
+/** A running autopilot that nothing blocks, printed by a CLI that has the controls. */
 export function showsControls(state: CohorteFeatureState): boolean {
   return state.controls === true && state.feature.phase === 'autopilot' && state.waiting.code === 'none';
 }

@@ -16,16 +16,21 @@ function st(phase: string, over: Partial<CohorteFeatureState> = {}, feat: Partia
 }
 
 describe('track', () => {
-  it('groups the ten phases into five steps, each label tied to its own segment', () => {
-    const t = track(st('building').feature);
+  it('groups the phases into five steps, each label tied to its own segment', () => {
+    const t = track(st('autopilot').feature);
     expect(t.map((s) => s.label)).toEqual(['Frame', 'Build', 'Review', 'Ship', 'Close']);
     expect(t.map((s) => s.state)).toEqual(['done', 'live', 'todo', 'todo', 'todo']);
-    expect(t[1].detail).toBe('building');
+    expect(t[1].detail).toBe('autopilot');
   });
 
   it('places an open checkpoint on its own step, not on Review', () => {
-    const t = track(st('checkpoint', {}, { checkpoint: { kind: 'cp1', reason: null, openedAt: '' } }).feature);
+    const t = track(st('cp1', {}, { checkpoint: { kind: 'cp1', reason: null, openedAt: '' } }).feature);
     expect(t.map((s) => s.state)).toEqual(['live', 'todo', 'todo', 'todo', 'todo']);
+  });
+
+  it('puts cp1, cp2, cp3 and shipping on a step even with no checkpoint object', () => {
+    const live = (phase: string) => track(st(phase).feature).find((s) => s.state === 'live')?.label;
+    expect(['cp1', 'cp2', 'cp3', 'shipping'].map(live)).toEqual(['Frame', 'Build', 'Review', 'Ship']);
   });
 
   it('completes every step at done and leaves an unknown phase all todo', () => {

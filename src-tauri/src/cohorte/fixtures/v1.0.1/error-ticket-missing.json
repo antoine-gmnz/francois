@@ -1,0 +1,8 @@
+{
+  "schema": "cohorte.error/1",
+  "error": {
+    "kind": "error",
+    "message": "no ticket nope in /sandbox/app"
+  },
+  "exit": 1
+}

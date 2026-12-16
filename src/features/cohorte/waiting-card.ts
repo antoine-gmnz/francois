@@ -37,15 +37,14 @@ export interface CardAction {
   run: CardRun;
 }
 
-const CP = /\bcp([0-4])\b/i;
+const CP = /\bcp([0-3])\b/i;
 
 /**
  * Assumed mapping (the spec does not give one):
  *  - code `none` / `elsewhere` / `error` / `lead` / `question` decide on their own
  *    (`question` is a CP2 parked question);
  *  - `checkpoint` and `person` read the open checkpoint's kind, else a `cpN` in
- *    Cohorte's `word`, else `merge` (word or phase `merging`), else CP4 for the
- *    acceptance/closing phases, else `other` (reason only, no buttons).
+ *    Cohorte's `word`, else `merge` (word or phase `merging`), else `other` (reason only, no buttons).
  */
 export function cardKind(state: CohorteFeatureState): CardKind {
   const { waiting, feature } = state;
@@ -66,7 +65,6 @@ export function cardKind(state: CohorteFeatureState): CardKind {
       const cp = CP.exec(waiting.word);
       if (cp) return `cp${cp[1]}` as CohorteCheckpointKind;
       if (/merg/i.test(waiting.word) || feature.phase === 'merging') return 'merge';
-      if (feature.phase === 'closing' || /accept/i.test(waiting.word)) return 'cp4';
       return 'other';
     }
   }
@@ -90,8 +88,6 @@ export function cardHeading(kind: CardKind): CardHeading {
       return { label: 'Checkpoint 2 · a question', icon: 'question' };
     case 'cp3':
       return { label: 'Checkpoint 3 · the review', icon: 'approval' };
-    case 'cp4':
-      return { label: 'Checkpoint 4 · acceptance', icon: 'approval' };
     case 'merge':
       return { label: 'Ready to merge', icon: 'approval' };
     case 'elsewhere':
@@ -105,14 +101,14 @@ export function cardHeading(kind: CardKind): CardHeading {
   }
 }
 
-/** The phase written in grey after the label — not when it only repeats the checkpoint (`checkpoint`, `cp2`). */
+/** The phase written in grey after the label — not when it only repeats the checkpoint (`cp2`). */
 export function phaseNote(phase: string | null | undefined): string | null {
   const p = (phase ?? '').trim();
-  return p === '' || p === 'checkpoint' || /^cp[0-4]$/i.test(p) ? null : p;
+  return p === '' || /^cp[0-3]$/i.test(p) ? null : p;
 }
 
 // A sentence ends at . ? ! (closing quotes/brackets allowed after) followed by whitespace or
-// the end, so `4.3.0` or `src/a.ts` never cuts it; a line break always ends one.
+// the end, so `1.0.1` or `src/a.ts` never cuts it; a line break always ends one.
 interface Sentence {
   text: string;
   /** ended by a line break, which the context keeps */
@@ -259,21 +255,12 @@ export function questionText(q: unknown): string {
 
 // A detached drive that meets a security / irreversible / cost question parks
 // at CP2 and takes the answer ONLY at an interactive `cohorte autopilot <id>`.
-// cohorte ≥ 4.3.0 says so in a structured field (`waiting.answerAt ===
-// 'terminal'`, read from `rest.answerAt` / `checkpoint.answerAt` by the core),
-// which wins. cohorte 4.2.0 has no field — only its reason says "… is answered
-// only at the terminal that runs it: run `cohorte autopilot <id>` in a
-// terminal" — so without the field we still match that prose conservatively:
-// either signal is enough; neither → the card is unchanged. Keep the fallback
-// while 4.2.0 is in the supported range.
-const AT_TERMINAL = [/answered only at the terminal/i, /run `cohorte autopilot\b/i];
+// Cohorte says so in a structured field (`waiting.answerAt === 'terminal'`,
+// read from `rest.answerAt` / `checkpoint.answerAt` by the core).
 
 /** Whether this CP2 waits on a question Cohorte answers only at a terminal (Continue would re-park it forever). */
 export function answeredAtTerminal(state: CohorteFeatureState): boolean {
-  if (cardKind(state) !== 'cp2') return false;
-  if (state.waiting.answerAt === 'terminal') return true;
-  const reasons = [state.waiting.reason, state.feature.checkpoint?.reason];
-  return reasons.some((r) => typeof r === 'string' && AT_TERMINAL.some((re) => re.test(r)));
+  return cardKind(state) === 'cp2' && state.waiting.answerAt === 'terminal';
 }
 
 const SHELL_SAFE = /^[\w@%+=:,./-]+$/;
@@ -300,7 +287,7 @@ export function permissionCommand(ticket: string, root: string): string {
 export function drivenByLine(waiting: CohorteWaiting): string {
   const d = waiting.driver;
   if (!d) return 'Driven elsewhere';
-  return `Driven by ${d.by === 'ui' ? 'cohorte ui' : 'another terminal'} (pid ${d.pid})`;
+  return `Driven by ${d.by === 'ui' ? 'another app' : 'another terminal'} (pid ${d.pid})`;
 }
 
 const withNote = (note: string): { note?: string } => (note.trim() ? { note: note.trim() } : {});
@@ -333,7 +320,7 @@ export function cardActions(kind: CardKind, ticket: string, opts: CardActionOpti
       const acts: CardAction[] = [
         { id: 'continue', label: 'Continue', tier: 'primary', note: 'required', run: { mode: 'relay', build: (n) => ({ verb: 'checkpoint', ticket, cp: 'cp2', action: 'continue', ...withNote(n) }) } },
         { id: 'correct', label: 'Correct', tier: 'secondary', note: 'required', run: { mode: 'relay', build: (n) => ({ verb: 'checkpoint', ticket, cp: 'cp2', action: 'correct', ...withNote(n) }) } },
-        // cohorte 4.2.0 relays only continue/correct from a pipe: a reframe is the person's, typed `yes` in the strip.
+        // cohorte relays only continue/correct from a pipe: a reframe is the person's, typed `yes` in the strip.
         { id: 'reframe', label: 'Reframe…', tier: 'secondary', note: 'required', run: { mode: 'confirm', decision: (n) => ({ kind: 'cp2-reframe', ticket, note: n.trim() }) } },
         abandon('cp2-abandon', ticket),
       ];
@@ -349,11 +336,6 @@ export function cardActions(kind: CardKind, ticket: string, opts: CardActionOpti
       return [
         { id: 'backlog', label: 'Move to backlog…', tier: 'primary', note: 'none', run: { mode: 'confirm', decision: { kind: 'cp0', ticket, to: 'backlog' } } },
         { id: 'reject', label: 'Reject…', tier: 'danger', note: 'none', run: { mode: 'confirm', decision: { kind: 'cp0', ticket, to: 'rejected' } } },
-      ];
-    case 'cp4':
-      return [
-        { id: 'accept', label: 'Accept…', tier: 'primary', note: 'none', run: { mode: 'confirm', decision: { kind: 'accept', ticket, verdict: 'ok' } } },
-        { id: 'not-quite', label: 'Not quite…', tier: 'secondary', note: 'none', run: { mode: 'confirm', decision: { kind: 'accept', ticket, verdict: 'not-quite' } } },
       ];
     case 'merge':
       return [{ id: 'merge', label: 'Merge…', tier: 'primary', note: 'none', run: { mode: 'confirm', decision: { kind: 'merge', ticket } } }];
@@ -385,7 +367,7 @@ export function takesNote(actions: readonly CardAction[]): boolean {
 export function actErrorMessage(error: AppError): string {
   const d = (error.detail ?? {}) as { by?: string; pid?: number };
   if (error.code === 'COHORTE_DRIVEN_ELSEWHERE') {
-    return `Driven by ${d.by === 'ui' ? 'cohorte ui' : 'another terminal'}${typeof d.pid === 'number' ? ` (pid ${d.pid})` : ''} — take over to act.`;
+    return `Driven by ${d.by === 'ui' ? 'another app' : 'another terminal'}${typeof d.pid === 'number' ? ` (pid ${d.pid})` : ''} — take over to act.`;
   }
   if (error.code === 'COHORTE_PERSON_ONLY') return 'Cohorte wants this decision confirmed by you — use the confirmation button.';
   if (error.code === 'COHORTE_CLI_TIMEOUT') return 'Cohorte did not answer in time. Nothing was changed that we know of — check the feature and retry.';

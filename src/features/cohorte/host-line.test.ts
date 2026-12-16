@@ -21,7 +21,7 @@ describe('stageLabel', () => {
 
   it('hostActive: done and abandoned features drive nothing', async () => {
     const { hostActive } = await import('./host-line');
-    expect(hostActive(featureState({}, { phase: 'acceptance' }).feature)).toBe(true);
+    expect(hostActive(featureState({}, { phase: 'closing' }).feature)).toBe(true);
     expect(hostActive(featureState({}, { phase: 'done' }).feature)).toBe(false);
     expect(hostActive(featureState({}, { phase: 'abandoned' }).feature)).toBe(false);
   });
@@ -41,9 +41,9 @@ describe('driveWord / hostRosterLine (FR-9c, frame 68)', () => {
   });
 
   it('says waiting on you when the feature waits, and nothing when it is still', () => {
-    const waiting = featureState({ code: 'checkpoint', word: 'cp3' }, { phase: 'checkpoint' });
+    const waiting = featureState({ code: 'checkpoint', word: 'cp3' }, { phase: 'cp3' });
     expect(driveWord(waiting)).toBe('waiting on you');
-    expect(hostRosterLine(waiting)).toBe('cohorte · checkpoint · waiting on you');
+    expect(hostRosterLine(waiting)).toBe('cohorte · cp3 · waiting on you');
     const still = featureState({}, { phase: 'pr' });
     expect(driveWord(still)).toBeNull();
     expect(hostRosterLine(still)).toBe('cohorte · pr');

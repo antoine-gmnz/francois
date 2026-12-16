@@ -12,6 +12,10 @@ reviewed_digest:
 
 # Cohorte — pause, cancel and resume a running autopilot (cohorte ≥ 4.3)
 
+> **Amended 2026-12-14 by [`cohorte-1x`](cohorte-1x.md)**: Francois follows `@plica/cohorte` 1.x. Where this
+> spec names cohorte 4.x, CP4, `accept`, the `acceptance` stage or a `/cohorte-*` command that was renamed,
+> `cohorte-1x` wins.
+
 ## 1. Summary
 
 `cohorte-native-v4` could only watch a running autopilot: 4.2.0 has no way to stop a drive short of

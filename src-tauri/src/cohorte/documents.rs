@@ -6,7 +6,8 @@
 //! `COHORTE_OUTPUT_INVALID`). Everything else defaults, so a field Cohorte adds
 //! or drops in a patch release does not take the integration down.
 //!
-//! Shapes were captured from `cohorte@4.2.0` (see `fixtures/v4.2.0/`).
+//! Shapes were captured from `@plica/cohorte@1.0.1` (see `fixtures/v1.0.1/`,
+//! recorded by `scripts/cohorte-live/capture.mjs`).
 
 use super::schema::{control_reply, error_message, has_controls, pending_control};
 use super::{
@@ -71,20 +72,6 @@ pub fn parse_ticket(v: &Value) -> Result<Ticket, AppError> {
         parent: s(v, "parent"),
         pr: s(v, "pr"),
         updated: s_or(v, "updated", ""),
-        acceptance: v
-            .get("acceptance")
-            .and_then(|a| a.get("summary"))
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|t| !t.is_empty())
-            .map(str::to_owned),
-        acceptance_at: v
-            .get("acceptance")
-            .and_then(|a| a.get("at"))
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|t| !t.is_empty())
-            .map(str::to_owned),
     })
 }
 
@@ -105,7 +92,8 @@ pub fn parse_feature(v: &Value) -> Result<Feature, AppError> {
         checkpoint,
         worktree: s(v, "worktree"),
         branch: s(v, "branch"),
-        pr: s(v, "pr"),
+        // `{number, url, state}` on a feature; a ticket keeps the bare URL
+        pr: v.get("pr").and_then(|p| s(p, "url")).or_else(|| s(v, "pr")),
         rounds: v.get("rounds").and_then(Value::as_u64).unwrap_or(0),
         cost_usd: v.get("costUsd").and_then(Value::as_f64).unwrap_or(0.0),
         error: s(v, "error"),
@@ -211,7 +199,7 @@ fn question_texts(entries: &[Value]) -> Vec<Value> {
     out
 }
 
-/// cohorte 4.3.0's structured marker for a checkpoint only a terminal can
+/// The structured marker for a checkpoint only a terminal can
 /// answer: `rest.answerAt`, else `feature.checkpoint.answerAt`. Only the value
 /// `"terminal"` is known; anything else is dropped rather than guessed at.
 fn answer_at(rest: Option<&Value>, checkpoint: Option<&Value>) -> Option<String> {
@@ -374,6 +362,8 @@ pub struct TicketList {
     /// cohorte-lisible CL-8: `feature.spec` per ticket, resolved by `poller::fetch_list`
     /// before the state lock is taken (it stats the disk). Empty = none known.
     pub specs: std::collections::HashMap<String, String>,
+    /// `tickets.provider` of the project (`markdown`, `jira`).
+    pub provider: Option<String>,
 }
 
 pub fn parse_ticket_list(stdout: &str) -> Result<TicketList, AppError> {
@@ -396,6 +386,7 @@ pub fn parse_ticket_list(stdout: &str) -> Result<TicketList, AppError> {
         features,
         controls: has_controls(&doc),
         specs: Default::default(),
+        provider: s(&doc, "provider"),
     })
 }
 
@@ -442,7 +433,7 @@ pub struct ActDoc {
     pub feature: Option<FeatureState>,
     /// cohorte-drive-control: the reply of `autopilot --pause|--cancel|--resume`.
     pub control: Option<ControlReply>,
-    /// `error.message` of a `cohorte.error/1` document (4.3 prints one on
+    /// `error.message` of a `cohorte.error/1` document (printed on
     /// stdout when a verb fails, e.g. exit 1 "not running the autopilot").
     pub error: Option<String>,
 }
@@ -567,30 +558,27 @@ pub fn parse_metrics(stdout: &str, days: u64) -> Result<Metrics, AppError> {
 mod tests {
     use super::*;
 
-    const LIST: &str = include_str!("fixtures/v4.2.0/ticket-list.json");
-    const STATUS_FRAMING: &str = include_str!("fixtures/v4.2.0/status-framing.json");
-    const STATUS_CP2: &str = include_str!("fixtures/v4.2.0/status-cp2.json");
-    const STATUS_ELSEWHERE: &str = include_str!("fixtures/v4.2.0/status-elsewhere.json");
-    // Captured live: the detached autopilot met a security question, which
-    // 4.2.0 answers only at an interactive `cohorte autopilot <id>`.
-    const STATUS_CP2_TERMINAL_Q: &str =
-        include_str!("fixtures/v4.2.0/status-cp2-terminal-question.json");
-    // Captured from cohorte 4.3.0: the same terminal-only question, now with
-    // the structured `answerAt: "terminal"` on `rest` and on the checkpoint.
+    const LIST: &str = include_str!("fixtures/v1.0.1/ticket-list.json");
+    const STATUS_FRAMING: &str = include_str!("fixtures/v1.0.1/status-framing.json");
+    // A cancelled drive rests at a plain CP2: anyone may answer it.
+    const STATUS_CP2: &str = include_str!("fixtures/v1.0.1/status-after-cancel.json");
+    const STATUS_CP1: &str = include_str!("fixtures/v1.0.1/status-cp1.json");
+    // The detached autopilot met a security question, which only an interactive
+    // `cohorte autopilot <id>` answers: `answerAt: "terminal"`.
     const STATUS_CP2_ANSWER_AT: &str =
-        include_str!("fixtures/v4.3.0/status-cp2-answer-at-terminal.json");
-    const ACT_CP2: &str = include_str!("fixtures/v4.2.0/autopilot-cp2.json");
-    const ACT_ELSEWHERE: &str = include_str!("fixtures/v4.2.0/autopilot-elsewhere.json");
-    const TAKE: &str = include_str!("fixtures/v4.2.0/take.json");
-    const CREATE: &str = include_str!("fixtures/v4.2.0/ticket-create.json");
-    const DOCTOR: &str = include_str!("fixtures/v4.2.0/doctor.json");
-    const METRICS: &str = include_str!("fixtures/v4.2.0/metrics.json");
+        include_str!("fixtures/v1.0.1/status-cp2-answer-at-terminal.json");
+    const ACT_CP2: &str = include_str!("fixtures/v1.0.1/autopilot-cp2.json");
+    const ACT_ELSEWHERE: &str = include_str!("fixtures/v1.0.1/autopilot-elsewhere.json");
+    const TAKE: &str = include_str!("fixtures/v1.0.1/take.json");
+    const CREATE: &str = include_str!("fixtures/v1.0.1/ticket-create.json");
+    const DOCTOR: &str = include_str!("fixtures/v1.0.1/doctor.json");
+    const METRICS: &str = include_str!("fixtures/v1.0.1/metrics.json");
     // Hand-built from `status()` in bin/flow.js — a parked question cannot be
-    // produced without running `claude`, so no capture pins it.
-    const STATUS_QUESTION: &str = include_str!("fixtures/v4.2.0/status-question.synthetic.json");
+    // caught by the capture script, so this one is built by hand.
+    const STATUS_QUESTION: &str = include_str!("fixtures/v1.0.1/status-question.synthetic.json");
     // Hand-built from `rollup()` in scripts/metrics/collect.mjs — the throwaway
     // project has no transcripts, so the captured `commands` array is empty.
-    const METRICS_ROWS: &str = include_str!("fixtures/v4.2.0/metrics-rows.synthetic.json");
+    const METRICS_ROWS: &str = include_str!("fixtures/v1.0.1/metrics-rows.synthetic.json");
 
     #[test]
     fn the_ticket_list_fixture_parses_with_and_without_a_feature() {
@@ -620,10 +608,12 @@ mod tests {
     #[test]
     fn status_framing_parses_the_drive_and_ignores_unknown_fields() {
         let d = parse_status(STATUS_FRAMING, Some("acct".into()), 7).unwrap();
-        assert_eq!(d.state.feature.id, "add-login");
+        assert_eq!(d.state.feature.id, "export-csv");
+        // `rest` says the lead waits, but its turn is still running: nothing to answer yet
+        assert_eq!(d.state.waiting.code, WaitingCode::None);
         assert_eq!(d.state.account_id.as_deref(), Some("acct"));
-        let drive = d.state.drive.expect("the fixture has a (finished) drive");
-        assert!(!drive.running);
+        let drive = d.state.drive.expect("the lead runs in a detached drive");
+        assert!(drive.running);
         assert!(drive.tail.len() <= TAIL_KEEP);
         assert_eq!(d.ticket.unwrap().status, "framing");
     }
@@ -642,43 +632,25 @@ mod tests {
         let d = parse_status(STATUS_CP2, None, 0).unwrap();
         assert_eq!(d.state.waiting.code, WaitingCode::Checkpoint);
         assert_eq!(d.state.waiting.word, "cp2");
-        assert_eq!(
-            d.state.waiting.reason.as_deref(),
-            Some("Which auth provider?")
-        );
+        let reason = d.state.waiting.reason.unwrap();
+        assert!(reason.starts_with("cancelled from a terminal"), "{reason}");
+        assert_eq!(d.state.waiting.answer_at, None);
         let cp = d.state.feature.checkpoint.unwrap();
         assert_eq!(cp.kind, "cp2");
-    }
-
-    #[test]
-    fn a_terminal_only_question_parks_as_a_plain_cp2_checkpoint() {
-        let d = parse_status(STATUS_CP2_TERMINAL_Q, None, 0).unwrap();
+        let d = parse_status(STATUS_CP1, None, 0).unwrap();
         assert_eq!(d.state.waiting.code, WaitingCode::Checkpoint);
-        assert_eq!(d.state.waiting.word, "cp2");
-        // no structured question: only the prose reason says where to answer
-        assert!(d.state.waiting.questions.is_none_or(|q| q.is_empty()));
-        let reason = d.state.waiting.reason.as_deref().expect("a reason");
-        assert!(reason.contains("answered only at the terminal"), "{reason}");
-        assert!(
-            reason.contains("`cohorte autopilot export-csv`"),
-            "{reason}"
+        assert_eq!(
+            (
+                d.state.waiting.word.as_str(),
+                d.state.feature.phase.as_str()
+            ),
+            ("cp1", "cp1")
         );
-        let cp = d.state.feature.checkpoint.expect("the open checkpoint");
-        assert_eq!(cp.kind, "cp2");
-        assert_eq!(cp.reason.as_deref(), Some(reason));
+        assert!(d.state.feature.plan.is_some(), "CP1 shows the plan");
     }
 
     #[test]
-    fn a_4_2_terminal_only_question_has_no_answer_at_marker() {
-        // 4.2.0 says it only in prose: the field stays absent (and off the wire).
-        let d = parse_status(STATUS_CP2_TERMINAL_Q, None, 0).unwrap();
-        assert_eq!(d.state.waiting.answer_at, None);
-        let v = serde_json::to_value(&d.state.waiting).unwrap();
-        assert!(v.get("answerAt").is_none(), "{v}");
-    }
-
-    #[test]
-    fn a_4_3_terminal_only_question_carries_answer_at_terminal() {
+    fn a_terminal_only_question_carries_answer_at_terminal() {
         let d = parse_status(STATUS_CP2_ANSWER_AT, None, 0).unwrap();
         assert_eq!(d.state.waiting.code, WaitingCode::Checkpoint);
         assert_eq!(d.state.waiting.word, "cp2");
@@ -715,9 +687,10 @@ mod tests {
 
     #[test]
     fn the_status_document_never_says_elsewhere_so_a_checkpoint_still_wins() {
-        // status-elsewhere is `--status` on a feature whose lease is foreign AND
-        // whose checkpoint is open: the person's action is the checkpoint.
-        let d = parse_status(STATUS_ELSEWHERE, None, 0).unwrap();
+        // a foreign lease AND an open checkpoint: the person's action is the checkpoint
+        let mut doc: Value = serde_json::from_str(STATUS_CP2).unwrap();
+        doc["feature"]["driver"] = serde_json::json!({"pid": 3, "by": "cli"});
+        let d = parse_status(&doc.to_string(), None, 0).unwrap();
         assert_eq!(d.state.waiting.code, WaitingCode::Checkpoint);
     }
 
@@ -729,8 +702,8 @@ mod tests {
         assert_eq!(
             w.driver,
             Some(Driver {
-                by: "ui",
-                pid: 65712
+                by: "terminal",
+                pid: 3469
             })
         );
     }
@@ -741,6 +714,27 @@ mod tests {
         assert_eq!(d.feature.unwrap().waiting.code, WaitingCode::Checkpoint);
     }
 
+    /// `feature.pr` is `{number, url, state}`; the ticket's is the bare URL.
+    #[test]
+    fn a_feature_gives_the_url_of_its_pull_request() {
+        let url = "https://example.test/pr/7";
+        let pr = |pr: Value| {
+            parse_feature(&serde_json::json!({"id":"a","phase":"pr","pr":pr}))
+                .unwrap()
+                .pr
+        };
+        let doc = serde_json::json!({"number": 7, "url": url, "state": "OPEN"});
+        assert_eq!(pr(doc).as_deref(), Some(url));
+        assert_eq!(pr(serde_json::json!(url)).as_deref(), Some(url));
+        assert_eq!(pr(Value::Null), None);
+    }
+
+    #[test]
+    fn the_list_says_where_the_tickets_are_mirrored() {
+        let l = parse_ticket_list(LIST).unwrap();
+        assert_eq!(l.provider.as_deref(), Some("markdown"));
+    }
+
     #[test]
     fn the_take_and_create_documents_parse() {
         assert!(parse_action(TAKE, None, 0).unwrap().feature.is_some());
@@ -749,14 +743,14 @@ mod tests {
         assert_eq!(c.ticket.unwrap().status, "validate");
     }
 
-    /// jira-cohorte-bridge FR-3 / FR-8, pinned against the real cohorte 4.2.0 (FRAN-36): a
+    /// jira-cohorte-bridge FR-3 / FR-8, pinned against the real cohorte (FRAN-36): a
     /// ticket filed as `"<KEY> <name>"` gets an id that starts with the lowercased key, keeps its
     /// title verbatim (the link's title check reads it), echoes `--requester` / `--priority`, and
     /// a second filing of the same title takes cohorte's `-2` suffix.
     #[test]
     fn a_ticket_filed_from_jira_carries_the_key_prefix_in_its_id() {
         let t = parse_action(
-            include_str!("fixtures/v4.2.0/ticket-create-jira.json"),
+            include_str!("fixtures/v1.0.1/ticket-create-jira.json"),
             None,
             0,
         )
@@ -771,7 +765,7 @@ mod tests {
         );
         assert_eq!((t.kind.as_str(), t.status.as_str()), ("bug", "validate"));
         let again = parse_action(
-            include_str!("fixtures/v4.2.0/ticket-create-jira-collision.json"),
+            include_str!("fixtures/v1.0.1/ticket-create-jira-collision.json"),
             None,
             0,
         )
@@ -904,7 +898,7 @@ mod tests {
         );
         let m = parse_metrics(METRICS_ROWS, 30).unwrap();
         assert!((m.cost_usd - 3.5).abs() < 1e-9);
-        assert_eq!(m.by_command[0].command, "/cohorte-lead");
+        assert_eq!(m.by_command[0].command, "/cohorte-plan");
         assert_eq!(m.by_command[0].runs, 2);
         assert!((m.by_command[0].minutes - 2.0).abs() < 1e-9);
     }
@@ -913,7 +907,7 @@ mod tests {
     fn contract_shapes_serialize_camel_case() {
         let d = parse_status(STATUS_CP2, None, 3).unwrap();
         let v = serde_json::to_value(&d.state).unwrap();
-        assert_eq!(v["feature"]["ticketId"], "add-login");
+        assert_eq!(v["feature"]["ticketId"], "remind-patients");
         assert!(v["feature"]["checkpoint"]["openedAt"].is_string());
         assert_eq!(v["waiting"]["code"], "checkpoint");
         assert_eq!(v["polledAt"], 3);

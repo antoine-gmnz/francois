@@ -127,7 +127,7 @@ impl Plan {
 
     /// `doctor` / `metrics`: the root is POSITIONAL, the days flag is `--days=N`,
     /// and neither verb knows `--no-interactive` or `--project` (verified
-    /// against cohorte@4.2.0: "unknown flag").
+    /// against the real CLI: "unknown flag").
     pub fn report(root: &str, verb: &str, extra: &[&str], config_dir: Option<String>) -> Plan {
         let t = target(root);
         let mut argv = vec![verb.to_string(), t.root_arg, "--json".to_string()];
@@ -211,7 +211,7 @@ pub fn program() -> Result<PathBuf, AppError> {
 fn missing() -> AppError {
     AppError::new(
         ErrorCode::CohorteCliMissing,
-        "The `cohorte` CLI is not installed (npm i -g cohorte).",
+        "The `cohorte` CLI is not installed (npm i -g @plica/cohorte && cohorte install).",
     )
 }
 
@@ -247,6 +247,7 @@ pub fn adapt_for_shim(program: PathBuf, plan: &Plan, node: Option<PathBuf>) -> (
         .parent()
         .map(|d| {
             d.join("node_modules")
+                .join("@plica")
                 .join("cohorte")
                 .join("bin")
                 .join("cli.js")
@@ -357,7 +358,7 @@ pub fn failed(exit: i32, stderr: &str) -> AppError {
 }
 
 /// `failed`, with the message a `cohorte.error/1` document on stdout gave
-/// (cohorte 4.3) preferred over stderr's first line — the document is the
+/// preferred over stderr's first line — the document is the
 /// structured form of the same text, without the `error:` prefix. stderr stays
 /// in the detail either way.
 pub fn failed_with(exit: i32, stderr: &str, message: Option<&str>) -> AppError {
@@ -391,7 +392,11 @@ mod tests {
     #[test]
     fn a_multiline_argument_never_reaches_a_batch_shim_as_is() {
         let tmp = std::env::temp_dir().join(format!("francois-shim-{}", crate::ids::uuid()));
-        let pkg = tmp.join("node_modules").join("cohorte").join("bin");
+        let pkg = tmp
+            .join("node_modules")
+            .join("@plica")
+            .join("cohorte")
+            .join("bin");
         std::fs::create_dir_all(&pkg).unwrap();
         std::fs::write(pkg.join("cli.js"), "").unwrap();
         let shim = tmp.join("cohorte.cmd");

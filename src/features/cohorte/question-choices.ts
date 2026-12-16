@@ -3,7 +3,7 @@
 // `waiting.questions` is `unknown[]`: the core copies Cohorte's `waiting[].questions[]`
 // items verbatim. The `{ question, header, options[], multiSelect }` shape read here comes
 // from the SYNTHETIC fixture `status-question.synthetic.json` only — it has not been seen on a
-// real cohorte 4.3 CP2. Anything else stays the plain text line it was before.
+// real cohorte CP2. Anything else stays the plain text line it was before.
 
 import type { CohorteQuestion } from '../../../contract/cohorte-native-v4';
 import { questionText, type CardAction } from './waiting-card';

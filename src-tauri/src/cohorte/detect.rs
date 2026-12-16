@@ -1,4 +1,4 @@
-//! cohorte-native-v4 FR-4 / FR-5: is this a Cohorte 4 project, and can we drive it?
+//! cohorte-native-v4 FR-4 / FR-5: is this a Cohorte project, and can we drive it?
 //!
 //! A directory is a Cohorte root iff it holds `PIPELINE.md` **and**
 //! `.claude/pipeline.json` — Cohorte's own test (`lib/registry.js` is laxer, but
@@ -36,9 +36,10 @@ pub fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
     })
 }
 
-/// `>=4.2.0 <5.0.0` (FR-5).
+/// `>=1.0.0 <2.0.0` (FR-5): `@plica/cohorte`. The old `cohorte` package (2.x to 4.3) is a higher
+/// number and an older tool, so this is a range, never a minimum.
 pub fn in_supported_range(v: (u64, u64, u64)) -> bool {
-    ((4, 2, 0)..(5, 0, 0)).contains(&v)
+    ((1, 0, 0)..(2, 0, 0)).contains(&v)
 }
 
 /// The probe cache key for `root` (FR-5 "cached per process", §7): every
@@ -249,15 +250,17 @@ mod tests {
     }
 
     #[test]
-    fn versions_parse_and_the_range_is_4_2_to_5() {
-        assert_eq!(parse_version("4.2.0\n"), Some((4, 2, 0)));
-        assert_eq!(parse_version("cohorte v4.3.1-beta.1"), Some((4, 3, 1)));
+    fn versions_parse_and_the_range_is_1_x() {
+        assert_eq!(parse_version("1.0.1\n"), Some((1, 0, 1)));
+        assert_eq!(parse_version("cohorte v1.3.1-beta.1"), Some((1, 3, 1)));
         assert_eq!(parse_version("nope"), None);
-        assert!(in_supported_range((4, 2, 0)));
-        assert!(in_supported_range((4, 99, 3)));
-        assert!(!in_supported_range((4, 1, 9)));
-        assert!(!in_supported_range((3, 0, 0)));
-        assert!(!in_supported_range((5, 0, 0)));
+        assert!(in_supported_range((1, 0, 0)));
+        assert!(in_supported_range((1, 99, 3)));
+        assert!(!in_supported_range((0, 9, 9)));
+        assert!(!in_supported_range((2, 0, 0)));
+        // the old package: higher numbers, and commands that are gone
+        assert!(!in_supported_range((4, 2, 0)));
+        assert!(!in_supported_range((4, 3, 0)));
     }
 
     #[test]
@@ -266,7 +269,7 @@ mod tests {
         let mut asked = None;
         let d = detect(t.0.to_str().unwrap(), |r| {
             asked = Some(r.to_string());
-            found("4.2.0")
+            found("1.0.1")
         });
         assert_eq!(d.state, DetectState::NotDetected);
         assert_eq!(asked, None, "no root, no spawn");
@@ -275,7 +278,7 @@ mod tests {
         std::fs::create_dir_all(&sub).unwrap();
         detect(sub.to_str().unwrap(), |r| {
             asked = Some(r.to_string());
-            found("4.2.0")
+            found("1.0.1")
         });
         assert_eq!(asked.as_deref(), t.0.to_str());
     }
@@ -323,9 +326,9 @@ mod tests {
             }
         );
         assert_eq!(
-            classify_probe(Ok(output(0, "cohorte 4.2.0\n")), p.clone()),
+            classify_probe(Ok(output(0, "cohorte 1.0.1\n")), p.clone()),
             CliProbe::Found {
-                version: "4.2.0".into(),
+                version: "1.0.1".into(),
                 path: p
             }
         );
@@ -335,15 +338,15 @@ mod tests {
     fn both_markers_make_a_root_and_one_alone_does_not() {
         let t = Tmp::new();
         t.mark("PIPELINE.md");
-        let d = detect(t.0.to_str().unwrap(), |_| found("4.2.0"));
+        let d = detect(t.0.to_str().unwrap(), |_| found("1.0.1"));
         assert_eq!(d.state, DetectState::NotDetected);
         assert!(d.root.is_none());
         t.mark(".claude/pipeline.json");
-        let d = detect(t.0.to_str().unwrap(), |_| found("4.2.0"));
+        let d = detect(t.0.to_str().unwrap(), |_| found("1.0.1"));
         assert_eq!(d.state, DetectState::Detected);
         assert_eq!(d.root.as_deref(), t.0.to_str());
-        assert_eq!(d.cli.unwrap().version, "4.2.0");
-        assert_eq!(d.supported_range, ">=4.2.0 <5.0.0");
+        assert_eq!(d.cli.unwrap().version, "1.0.1");
+        assert_eq!(d.supported_range, ">=1.0.0 <2.0.0");
     }
 
     #[test]
@@ -352,7 +355,7 @@ mod tests {
         t.root_marked();
         let sub = t.0.join("a").join("b");
         std::fs::create_dir_all(&sub).unwrap();
-        let d = detect(sub.to_str().unwrap(), |_| found("4.2.0"));
+        let d = detect(sub.to_str().unwrap(), |_| found("1.0.1"));
         assert_eq!(d.root.as_deref(), t.0.to_str());
     }
 
@@ -455,7 +458,7 @@ mod tests {
         let (root, via) = resolve_root(&wt).expect("detected");
         assert!(via, "reached through the worktree");
         assert_eq!(root.canonicalize().unwrap(), main.canonicalize().unwrap());
-        let d = detect(wt.to_str().unwrap(), |_| found("4.2.0"));
+        let d = detect(wt.to_str().unwrap(), |_| found("1.0.1"));
         assert_eq!(d.via_worktree, Some(true));
     }
 }

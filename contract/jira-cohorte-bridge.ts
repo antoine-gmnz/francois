@@ -5,19 +5,19 @@
 //
 // Layering (FRAN-26 stack): JI-9 (FRAN-36) ships the link, `jira_cohorte_settings` (read only —
 // defaults until JI-12 adds the save), `jira_cohorte_draft` and `jira_cohorte_host`. The mirror
-// (JI-10), the CP4 watch (JI-11) and Settings › With cohorte (JI-12) add `jira_links`,
-// `jira_cp4_proposals`, `jira_save_cohorte_settings` and the `link.update` / `mirror` /
-// `cp4.proposal` events on `francois://jira/event`.
+// (JI-10) and Settings › With cohorte (JI-12) add `jira_links`, `jira_save_cohorte_settings` and
+// the `link.update` / `mirror` events on `francois://jira/event`. The CP4 watch (JI-11) left with
+// cohorte 1.0: a merged feature is `done`, nobody accepts it.
 import type { JiraIssueId, JiraKey, JiraSite, TicketRef } from './common';
 import type { CohorteAction, CohorteTicketStatus } from './cohorte-native-v4';
 import type { JiraConnectionId } from './jira-tickets';
 
-export type StageGroup = 'intake' | 'backlog' | 'working' | 'review' | 'acceptance' | 'done' | 'rejected';
+export type StageGroup = 'intake' | 'backlog' | 'working' | 'review' | 'done' | 'rejected';
 
 export interface StageMapping {
   group: StageGroup;
   status: string | null; // null = not mirrored; default per FR-12
-  post?: boolean; // groups with an "also posts": working(false) review acceptance rejected(true)
+  post?: boolean; // groups with an "also posts": working(false) review rejected(true)
 }
 
 /** jira-multi-account FR-52: the stage table of one Jira account. */
@@ -37,7 +37,6 @@ export interface JiraCohorteSettings {
   tables: JiraCohorteTable[]; // at most one per connection; none = nothing mirrored
   todoCountsAsValidated: boolean; // default true
   offerCohorteFirst: boolean; // default true
-  cp4FromJira: boolean; // default true
 }
 
 export interface JiraCohorteLink {
@@ -50,38 +49,6 @@ export interface JiraCohorteLink {
   status: CohorteTicketStatus;
   group: StageGroup;
   others: string[]; // also filed as … (FR-3)
-}
-
-export interface Cp4Proposal {
-  site: JiraSite; // with ticketId, the ticket's identity
-  ticketId: JiraIssueId;
-  key: JiraKey;
-  cohorteId: string;
-  root: string;
-  verdict: 'ok' | 'not-quite';
-  movedTo: string; // Jira status name
-  by: { accountId: string; displayName: string };
-  at: number;
-  comment?: { body: string; at: number };
-}
-
-/**
- * Additive (JI-11, FRAN-38): FR-20's "a change by anyone else ⇒ no proposal; the tab notes
- * *moved to Done by X — not the requester*". Carried beside a `null` proposal on `cp4.proposal`.
- */
-export interface Cp4OtherMove {
-  movedTo: string; // Jira status name
-  by: { accountId: string; displayName: string };
-  at: number;
-}
-
-/** `jira_cp4_proposals` row: the watch's current reading of one linked ticket in `acceptance`. */
-export interface Cp4State {
-  site: JiraSite; // with ticketId, the ticket's identity
-  ticketId: JiraIssueId;
-  key: JiraKey;
-  proposal: Cp4Proposal | null;
-  otherMove?: Cp4OtherMove;
 }
 
 // ---- requests ----
@@ -99,7 +66,7 @@ export interface CohorteDraftInput {
 export interface CohorteDraftData {
   action: Extract<CohorteAction, { verb: 'ticket-create' }>;
   expectedId: string; // norm(key)-slug, cut at 48 (FR-8)
-  folded: ('requester' | 'priority')[]; // sent inside need because the CLI lacks the flag — empty on 4.2.0
+  folded: ('requester' | 'priority')[]; // sent inside need because the CLI lacks the flag — always empty today
 }
 export interface LinksInput {
   root?: string; // omit = every root
@@ -129,5 +96,4 @@ export type JiraCohorteErrorCode =
 // | francois:jira:cohorteHost        | jira_cohorte_host           | CohorteHostInput → SessionMeta              |
 // |   errors: INVALID_INPUT { field }, JIRA_PROJECT_NOT_MAPPED, JIRA_COHORTE_ID_MISMATCH, JIRA_COHORTE_AMBIGUOUS, |
 // |           every session_create error                                                           |
-// | francois:jira:cp4Proposals      | jira_cp4_proposals          | void → Cp4State[]  (memory only; FR-20)  |
 // Filing itself uses cohorte_act / cohorte_confirm_start / cohorte_confirm_input (FR-9).

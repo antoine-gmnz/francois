@@ -10,7 +10,7 @@
 //! exactly as before (FR-7).
 //!
 //! Support is detected by behaviour, not by version number: a CLI that exits
-//! before printing one valid line does not have the verb (cohorte 4.2.0 prints
+//! before printing one valid line does not have the verb (an old cohorte prints
 //! its usage and exits 2) and is not asked again until `cohorte_refresh`.
 
 use super::cli::{self, Plan};
@@ -512,7 +512,7 @@ mod tests {
         }
     }
 
-    /// cohorte 4.2.0 has no `watch`: it prints its usage and exits 2.
+    /// An old cohorte has no `watch`: it prints its usage and exits 2.
     #[cfg(unix)]
     #[test]
     fn a_cli_without_watch_is_unsupported() {

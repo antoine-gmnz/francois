@@ -5,26 +5,23 @@ import type { CohorteTicket } from '../../../contract/cohorte-native-v4';
 import type { CohorteStoreState } from '../../lib/cohorteStore';
 
 export interface CohorteMenuItem {
-  id: 'po' | 'lead' | 'brainstorm' | 'spec' | 'patch' | 'loop' | 'doctor' | 'init';
+  id: 'ticket' | 'plan' | 'spec' | 'check' | 'init';
   label: string;
   hint: string;
   slash: string;
-  /** the command takes a ticket id (`/cohorte-lead <ticket>`, `/cohorte-loop <id>`) */
+  /** the command takes a ticket id (`/cohorte-plan <ticket>`) */
   needsTicket: boolean;
 }
 
 export const MENU_ITEMS: readonly CohorteMenuItem[] = [
-  { id: 'po', label: 'Talk to the product owner', hint: 'a new idea', slash: '/cohorte-po', needsTicket: false },
-  { id: 'lead', label: 'Frame a ticket', hint: 'pick a ticket', slash: '/cohorte-lead', needsTicket: true },
-  { id: 'brainstorm', label: 'Brainstorm', hint: 'explore options', slash: '/cohorte-brainstorm', needsTicket: false },
-  { id: 'spec', label: 'Write a spec', hint: 'freeze the what', slash: '/cohorte-spec', needsTicket: false },
-  { id: 'patch', label: 'Patch a bug', hint: 'small fix', slash: '/cohorte-patch', needsTicket: false },
-  { id: 'loop', label: 'Loop a feature', hint: 'pick a feature', slash: '/cohorte-loop', needsTicket: true },
-  { id: 'doctor', label: 'Doctor', hint: 'check the setup', slash: '/cohorte-doctor', needsTicket: false },
+  { id: 'ticket', label: 'Talk to the product owner', hint: 'an idea or a bug', slash: '/cohorte-ticket', needsTicket: false },
+  { id: 'plan', label: 'Frame a ticket', hint: 'pick a ticket', slash: '/cohorte-plan', needsTicket: true },
+  { id: 'spec', label: 'Write a spec or a bug patch', hint: 'freeze the what', slash: '/cohorte-spec', needsTicket: false },
+  { id: 'check', label: 'Check the setup', hint: 'find what is wrong', slash: '/cohorte-check', needsTicket: false },
 ];
 
 /** Settings · Cohorte offers this when a project is not set up (FR-38); it is not in the menu. */
-export const INIT_ITEM: CohorteMenuItem = { id: 'init', label: 'Set up Cohorte', hint: 'initialise the pipeline', slash: '/cohorte-init-pipeline', needsTicket: false };
+export const INIT_ITEM: CohorteMenuItem = { id: 'init', label: 'Set up Cohorte', hint: 'initialise the pipeline', slash: '/cohorte-setup', needsTicket: false };
 
 const TICKET_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -36,8 +33,7 @@ export function slashCommand(item: CohorteMenuItem, ticket?: string | null): str
 
 /** The tickets a ticket-taking item offers. */
 export function pickableTickets(item: CohorteMenuItem, tickets: readonly CohorteTicket[]): CohorteTicket[] {
-  if (item.id === 'lead') return tickets.filter((t) => t.status === 'validate' || t.status === 'backlog' || t.status === 'framing');
-  if (item.id === 'loop') return tickets.filter((t) => t.status !== 'done' && t.status !== 'rejected' && t.status !== 'discussion');
+  if (item.id === 'plan') return tickets.filter((t) => t.status === 'validate' || t.status === 'backlog' || t.status === 'framing');
   return [];
 }
 

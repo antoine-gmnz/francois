@@ -14,7 +14,7 @@ const root = (...fs: ReturnType<typeof featureState>[]): CohorteRootState => ({
   pollError: null,
   loaded: true,
 });
-const det: CohorteDetection = { state: 'detected', root: '/repo', supportedRange: '>=4.2.0 <5.0.0' };
+const det: CohorteDetection = { state: 'detected', root: '/repo', supportedRange: '>=1.0.0 <2.0.0' };
 
 describe('isWaitingOnYou', () => {
   it('is true for the codes that need a person and false for elsewhere/none', () => {

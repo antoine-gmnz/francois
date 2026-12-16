@@ -51,7 +51,7 @@ pub enum Action {
         kind: Option<String>,
         #[serde(default)]
         criteria: Option<Vec<String>>,
-        /// jira-cohorte-bridge FR-8 — both are `ticket create` flags in cohorte 4.2.0.
+        /// jira-cohorte-bridge FR-8 — both are `ticket create` flags.
         #[serde(default)]
         requester: Option<String>,
         #[serde(default)]
@@ -76,7 +76,7 @@ pub enum Decision {
         ticket: String,
     },
     /// cohorte-abandon — the same `checkpoint <t> abandon`, from a feature with no open checkpoint:
-    /// cohorte 4.2.0 applies it in any phase (the frontend offers it before a merge only).
+    /// cohorte applies it in any phase (the frontend offers it before a merge only).
     Abandon {
         ticket: String,
     },
@@ -84,7 +84,7 @@ pub enum Decision {
         ticket: String,
     },
     /// CP2 reframe: sends the feature back to the lead with the user's words.
-    /// Person-only in cohorte 4.2.0 (`bin/flow.js` relays only cp2
+    /// Person-only in cohorte (`bin/flow.js` relays only cp2
     /// continue|correct from a pipe), and `--note` is required by Cohorte.
     Cp2Reframe {
         ticket: String,
@@ -92,14 +92,6 @@ pub enum Decision {
     },
     Merge {
         ticket: String,
-    },
-    /// CP4. `note` (jira-cohorte-bridge FR-20c): the user's own words, optional — a blank note
-    /// sends no `--note`, so the argv is unchanged from before.
-    Accept {
-        ticket: String,
-        verdict: String,
-        #[serde(default)]
-        note: Option<String>,
     },
     TakeOver {
         ticket: String,
@@ -166,7 +158,7 @@ fn one_line(text: &str, what: &str) -> Result<String, AppError> {
 }
 
 /// Free text bound to its flag as ONE argv element (`--note=<text>`), so text
-/// that itself starts with `--` can never be read as a flag. Cohorte 4.2.0's
+/// that itself starts with `--` can never be read as a flag. Cohorte's
 /// parser splits on the first `=` (multi-line values included).
 fn bound(flag: &str, text: impl AsRef<str>) -> String {
     format!("{flag}={}", text.as_ref())
@@ -207,7 +199,7 @@ pub fn argv(action: &Action) -> Result<Vec<String>, AppError> {
         } => {
             let allowed: &[&str] = match cp.as_str() {
                 "cp1" => &["approve", "correct"],
-                // `reframe` is a person's decision in 4.2.0 (exit 5 from a
+                // `reframe` is a person's decision (exit 5 from a
                 // pipe): it goes through the confirmation PTY (`Decision::Cp2Reframe`).
                 "cp2" => &["continue", "correct"],
                 _ => return Err(invalid("Only CP1 and CP2 answers can be relayed.")),
@@ -283,13 +275,11 @@ pub fn argv(action: &Action) -> Result<Vec<String>, AppError> {
 /// `cp3-approve` and `merge` carry `--detach`: Cohorte applies the decision in
 /// the foreground, then hands only what follows to a background drive, so the
 /// PTY ends once the person's part is done instead of running the whole ship.
-/// `cp2-reframe` does not: 4.2.0 ignores `--detach` for a confirmed reframe
+/// `cp2-reframe` does not: cohorte ignores `--detach` for a confirmed reframe
 /// ("this decision runs here, in the foreground") and follows the lead's
 /// re-framing turn in the PTY, so passing it would only mislead `shown`.
 pub fn decision_argv(d: &Decision, root: &str) -> Result<(Vec<String>, String), AppError> {
     let s = |v: &str| v.to_string();
-    // What the strip shows for a bound note, when it differs from the argv (`--note "<text>"`).
-    let mut shown_note: Option<String> = None;
     let args = match d {
         Decision::Cp0 { ticket, to } => {
             if !["backlog", "rejected"].contains(&to.as_str()) {
@@ -318,32 +308,9 @@ pub fn decision_argv(d: &Decision, root: &str) -> Result<(Vec<String>, String), 
             bound("--note", nonblank_note(note)?),
         ],
         Decision::Merge { ticket } => vec![s("merge"), s(check_ticket(ticket)?), s("--detach")],
-        Decision::Accept {
-            ticket,
-            verdict,
-            note,
-        } => {
-            if !["ok", "not-quite"].contains(&verdict.as_str()) {
-                return Err(invalid("The verdict must be ok or not-quite."));
-            }
-            let mut v = vec![s("accept"), s(check_ticket(ticket)?), verdict.clone()];
-            let note = sanitize_note(note.as_deref().unwrap_or(""))?;
-            if !note.trim().is_empty() {
-                shown_note = Some(format!(
-                    "--note \"{}\"",
-                    note.replace('\\', "\\\\").replace('"', "\\\"")
-                ));
-                v.push(bound("--note", note));
-            }
-            v
-        }
         Decision::TakeOver { ticket } => vec![s("take-over"), s(check_ticket(ticket)?)],
     };
-    let shown = match shown_note {
-        // the bound note is always the last element
-        Some(n) => format!("cohorte {} {n}", args[..args.len() - 1].join(" ")),
-        None => format!("cohorte {}", args.join(" ")),
-    };
+    let shown = format!("cohorte {}", args.join(" "));
     let mut argv = args;
     argv.extend([s("--project"), root.to_string()]);
     Ok((argv, shown))
@@ -422,7 +389,7 @@ mod tests {
 
     #[test]
     fn a_cp2_reframe_is_never_relayed() {
-        // cohorte 4.2.0 relays only cp1 approve|reply and cp2 continue|correct
+        // cohorte relays only cp1 approve|reply and cp2 continue|correct
         // from a pipe; a reframe is the person's (exit 5 → COHORTE_PERSON_ONLY).
         let e = argv(&parse(
             serde_json::json!({"verb":"checkpoint","ticket":"T-1",
@@ -441,7 +408,7 @@ mod tests {
             "/r",
         )
         .unwrap();
-        // 4.2.0 runs a confirmed reframe in the foreground whatever --detach
+        // cohorte runs a confirmed reframe in the foreground whatever --detach
         // says, so it is not passed (the shown command stays what runs).
         assert_eq!(
             argv,
@@ -539,8 +506,8 @@ mod tests {
         }
     }
 
-    /// jira-cohorte-bridge FR-8: cohorte 4.2.0 takes `--requester` and `--priority` on
-    /// `ticket create` (fixture `v4.2.0/ticket-create-jira.json` echoes both back). A blank
+    /// jira-cohorte-bridge FR-8: cohorte takes `--requester` and `--priority` on
+    /// `ticket create` (fixture `v1.0.1/ticket-create-jira.json` echoes both back). A blank
     /// requester is omitted; the requester is one bound argv element, so it cannot become a flag.
     #[test]
     fn ticket_create_sends_requester_and_priority_as_flags() {
@@ -587,61 +554,6 @@ mod tests {
         assert!(sanitize_note(&"x".repeat(NOTE_MAX_BYTES + 1)).is_err());
     }
 
-    /// jira-cohorte-bridge FR-20c (JI-11): CP4 carries the user's own note as ONE `--note=<text>`
-    /// argv element (cohorte 4.2.0: `accept <ticket> ok|not-quite [--note TEXT]`); without a note
-    /// the argv is exactly what it was before; the shown command quotes it.
-    #[test]
-    fn an_accept_decision_carries_an_optional_note() {
-        use serde_json::json;
-        let d = |v: serde_json::Value| serde_json::from_value::<Decision>(v).unwrap();
-        let (argv, shown) = decision_argv(
-            &d(json!({"kind":"accept","ticket":"T-1","verdict":"ok"})),
-            "/r",
-        )
-        .unwrap();
-        assert_eq!(argv, ["accept", "T-1", "ok", "--project", "/r"]);
-        assert_eq!(shown, "cohorte accept T-1 ok");
-        for blank in ["", "  \n "] {
-            let (argv, _) = decision_argv(
-                &d(json!({"kind":"accept","ticket":"T-1","verdict":"ok","note":blank})),
-                "/r",
-            )
-            .unwrap();
-            assert_eq!(
-                argv,
-                ["accept", "T-1", "ok", "--project", "/r"],
-                "{blank:?}"
-            );
-        }
-        let (argv, shown) = decision_argv(
-            &d(json!({"kind":"accept","ticket":"T-1","verdict":"not-quite",
-                "note":"\"Not the login\" — L\u{e9}a\r\u{1b} in Jira"})),
-            "/r",
-        )
-        .unwrap();
-        assert_eq!(
-            argv,
-            [
-                "accept",
-                "T-1",
-                "not-quite",
-                "--note=\"Not the login\" — Léa in Jira",
-                "--project",
-                "/r"
-            ]
-        );
-        assert_eq!(
-            shown,
-            "cohorte accept T-1 not-quite --note \"\\\"Not the login\\\" — Léa in Jira\""
-        );
-        let long = "x".repeat(NOTE_MAX_BYTES + 1);
-        assert!(decision_argv(
-            &d(json!({"kind":"accept","ticket":"T-1","verdict":"ok","note":long})),
-            "/r"
-        )
-        .is_err());
-    }
-
     #[test]
     fn decisions_map_to_the_person_only_commands_without_json_flags() {
         let d = |v: serde_json::Value| serde_json::from_value::<Decision>(v).unwrap();
@@ -667,7 +579,6 @@ mod tests {
             json!({"kind":"cp3-abandon","ticket":"T-1"}),
             json!({"kind":"abandon","ticket":"T-1"}),
             json!({"kind":"merge","ticket":"T-1"}),
-            json!({"kind":"accept","ticket":"T-1","verdict":"not-quite"}),
             json!({"kind":"take-over","ticket":"T-1"}),
             json!({"kind":"cp2-reframe","ticket":"T-1","note":"n"}),
         ] {
@@ -681,6 +592,11 @@ mod tests {
             assert_eq!(&argv[argv.len() - 2..], ["--project", "/r"]);
         }
         assert!(decision_argv(&d(json!({"kind":"cp0","ticket":"T-1","to":"done"})), "/r").is_err());
+        // cohorte 1.0 has no acceptance: nothing can ask for one
+        assert!(serde_json::from_value::<Decision>(
+            json!({"kind":"accept","ticket":"T-1","verdict":"ok"})
+        )
+        .is_err());
         assert!(decision_argv(&d(json!({"kind":"merge","ticket":"-x"})), "/r").is_err());
     }
 

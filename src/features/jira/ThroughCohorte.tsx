@@ -43,7 +43,6 @@ export function ThroughCohorte({ tc, ticket, projectName, onOpen }: { tc: State;
     );
   }
 
-  const reporter = ticket.reporter?.displayName ?? 'the requester';
   const version = offer.version ? `cohorte ${offer.version}` : 'cohorte';
   const busy = tc.step !== null;
   const card = (mode: 'session' | 'cohorte', title: string, body: string) => (
@@ -77,7 +76,7 @@ export function ThroughCohorte({ tc, ticket, projectName, onOpen }: { tc: State;
         {card(
           'cohorte',
           'Through cohorte',
-          `The lead frames it with you (CP1), the autopilot builds and reviews, you ship (CP3), ${reporter} accepts (CP4). ${version} · ${projectName}.`,
+          `The lead frames it with you (CP1), the autopilot builds and reviews, you ship (CP3) and merge. ${version} · ${projectName}.`,
         )}
       </div>
 

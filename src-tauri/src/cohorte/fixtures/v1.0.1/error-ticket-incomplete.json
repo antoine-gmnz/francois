@@ -1,0 +1,8 @@
+{
+  "schema": "cohorte.error/1",
+  "error": {
+    "kind": "error",
+    "message": "the ticket is not valid: at least one acceptance criterion is required"
+  },
+  "exit": 1
+}

@@ -37,7 +37,7 @@ describe('cohorte-jira-link (jira-cohorte-bridge FR-2/FR-3)', () => {
     expect(isFileableKey(`${'A'.repeat(39)}-1`)).toBe(false);
   });
 
-  it("slugs titles exactly as cohorte 4.2.0 does (pinned by the core's fixture)", () => {
+  it("slugs titles exactly as cohorte does (pinned by the core's fixture)", () => {
     expect(expectedCohorteId('ORB-412 OAuth state retry')).toBe('orb-412-oauth-state-retry');
     expect(expectedCohorteId('A_1-7 Under score key')).toBe('a-1-7-under-score-key');
     expect(expectedCohorteId("ORB-412 Réessai de l'état — OAuth!")).toBe('orb-412-reessai-de-l-etat-oauth');

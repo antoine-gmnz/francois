@@ -4,7 +4,7 @@
 // no Jira call, no cohorte command.
 //
 // The *Jira status* column is the status FR-12's table sets when the row's checkpoint is passed:
-// CP0 → backlog, CP1 → working, CP3 → review, CP4 → done (frame 68 reads To Do / In Progress /
+// CP0 → backlog, CP1 → working, CP3 → review, Merged → done (frame 68 reads To Do / In Progress /
 // — / In Review / Done). Autopilot has no group of its own (FR-13: rounds write nothing), so it
 // reads `—`, which is not the same as a group the user set to *not mirrored*.
 //
@@ -13,15 +13,13 @@
 // *Validated in Jira — no CP0 here* reads the *To Do counts as validated* setting.
 
 import type { CohorteFeatureState, CohorteTicket, CohorteTicketStatus } from '../../../contract/cohorte-native-v4';
-import type { Cp4State, JiraCohorteSettings, JiraCohorteTable, StageGroup } from '../../../contract/jira-cohorte-bridge';
+import type { JiraCohorteSettings, JiraCohorteTable, StageGroup } from '../../../contract/jira-cohorte-bridge';
 import type { StateKind } from '../../ui/state-kind';
 import { autopilotLine } from '../cohorte/host-line';
 import { cardKind, type CardKind } from '../cohorte/waiting-card';
 import { stagePost, stageStatus } from './cohorte-settings';
-import { firstName } from '../cohorte/cp4-jira-card';
-import { otherMoveLine } from './cp4';
 
-export type CheckpointId = 'cp0' | 'cp1' | 'autopilot' | 'cp3' | 'cp4';
+export type CheckpointId = 'cp0' | 'cp1' | 'autopilot' | 'cp3' | 'merged';
 
 export interface CheckpointRow {
   id: CheckpointId;
@@ -32,8 +30,6 @@ export interface CheckpointRow {
   jira: string;
   /** false only for a group the user set to *not mirrored* (shown faint). */
   mirrored: boolean;
-  /** CP4 while a proposal from Jira is held: the row is violet-outlined. */
-  held: boolean;
 }
 
 export interface CheckpointsInput {
@@ -42,7 +38,6 @@ export interface CheckpointsInput {
   settings: Pick<JiraCohorteSettings, 'todoCountsAsValidated'> | null;
   /** The stage table of the ticket's own account (jira-multi-account FR-52). */
   table: JiraCohorteTable | null;
-  cp4: Cp4State | undefined;
   /** The Jira ticket's own acceptance criteria (the work record's, else the detail's). */
   jiraCriteria: readonly string[];
 }
@@ -54,7 +49,6 @@ export interface CheckpointsView {
   criteria: { text: string; origin: string }[];
   /** `plan` — the frozen spec (`feature.plan.criteria`); `ticket` — the cohorte ticket's, while there is no plan. */
   criteriaFrom: 'plan' | 'ticket';
-  otherMove: string | null;
   others: string | null;
 }
 
@@ -66,12 +60,11 @@ const RANK: Record<CohorteTicketStatus, number> = {
   building: 3,
   checkpoint: 3,
   pr: 4,
-  acceptance: 5,
-  done: 6,
+  done: 5,
   rejected: -1,
 };
 
-const GROUP: Record<Exclude<CheckpointId, 'autopilot'>, StageGroup> = { cp0: 'backlog', cp1: 'working', cp3: 'review', cp4: 'done' };
+const GROUP: Record<Exclude<CheckpointId, 'autopilot'>, StageGroup> = { cp0: 'backlog', cp1: 'working', cp3: 'review', merged: 'done' };
 
 const norm = (s: string) => s.trim().toLowerCase();
 
@@ -95,7 +88,6 @@ function jiraColumn(id: CheckpointId, table: JiraCohorteTable | null): { jira: s
 const POSTS: [StageGroup, string][] = [
   ['working', 'the CP1 plan'],
   ['review', 'the PR link'],
-  ['acceptance', 'the acceptance note'],
   ['rejected', 'why it was dropped'],
 ];
 
@@ -107,21 +99,19 @@ function mirrorLine(key: string, table: JiraCohorteTable | null, active: boolean
 }
 
 export function checkpointsView(input: CheckpointsInput): CheckpointsView {
-  const { key, cohorte, settings, table, cp4 } = input;
+  const { key, cohorte, settings, table } = input;
   const { ticket, state } = cohorte;
   const rank = RANK[ticket.status];
   const feature = state?.feature;
   const open: CardKind | null = state && state.waiting.code !== 'none' ? cardKind(state) : null;
   const failed = feature?.phase === 'failed';
-  const proposal = cp4?.proposal ?? null;
   const planCount = feature?.plan?.criteria.length ?? 0;
 
-  const row = (id: CheckpointId, title: string, glyph: CheckpointRow['glyph'], sub: string, held = false): CheckpointRow => ({
+  const row = (id: CheckpointId, title: string, glyph: CheckpointRow['glyph'], sub: string): CheckpointRow => ({
     id,
     title,
     sub,
     glyph,
-    held,
     ...jiraColumn(id, table),
   });
 
@@ -150,17 +140,12 @@ export function checkpointsView(input: CheckpointsInput): CheckpointsView {
   const autoGlyph =
     open === 'cp2' ? 'approval' : rank >= 4 || open === 'cp3' ? 'done' : rank === 3 && failed ? 'failed' : state?.drive?.running ? 'running' : 'pending';
 
-  const cp3Glyph = open === 'cp3' || open === 'merge' ? 'approval' : rank >= 4 ? 'done' : 'pending';
+  const cp3Glyph = open === 'cp3' ? 'approval' : rank >= 4 ? 'done' : 'pending';
   const cp3Sub =
     cp3Glyph === 'approval' ? 'Waiting on you — opens the PR' : cp3Glyph === 'done' ? (feature?.pr ? `Shipped · ${prLabel(feature.pr)}` : 'Shipped') : 'You · opens the PR';
 
-  const cp4Glyph = proposal || open === 'cp4' || rank === 5 ? 'approval' : rank >= 6 ? 'done' : 'pending';
-  const requester = ticket.requester.trim() || 'The requester';
-  const cp4Sub = proposal
-    ? `${firstName(proposal.by.displayName)} moved it to ${proposal.movedTo} in Jira — confirm`
-    : cp4Glyph === 'done'
-      ? 'Accepted'
-      : `${requester} — from Jira or here`;
+  const mergedGlyph = open === 'merge' ? 'approval' : rank >= 5 ? 'done' : 'pending';
+  const mergedSub = mergedGlyph === 'approval' ? 'Waiting on you — merge the PR' : mergedGlyph === 'done' ? 'Merged — nothing left to do' : 'You · merges the PR';
 
   const planned = feature?.plan?.criteria.map((c) => c.text).filter((t) => t.trim() !== '') ?? [];
   const criteriaFrom = planned.length > 0 ? 'plan' : 'ticket';
@@ -173,12 +158,11 @@ export function checkpointsView(input: CheckpointsInput): CheckpointsView {
       row('cp1', 'CP1 Plan', cp1Glyph, cp1Sub),
       row('autopilot', 'Autopilot', autoGlyph, feature ? autopilotLine(feature) : 'not started'),
       row('cp3', 'CP3 Ship', cp3Glyph, cp3Sub),
-      row('cp4', 'CP4 Acceptance', cp4Glyph, cp4Sub, proposal !== null),
+      row('merged', 'Merged', mergedGlyph, mergedSub),
     ],
     mirror: mirrorLine(key, table, cohorte.active, ticket.status),
     criteria: texts.map((text) => ({ text, origin: criterionOrigin(text, input.jiraCriteria, key) })),
     criteriaFrom,
-    otherMove: cp4?.otherMove ? otherMoveLine(cp4.otherMove) : null,
     others: cohorte.others.length > 0 ? `also filed as ${cohorte.others.join(', ')}` : null,
   };
 }
