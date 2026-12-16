@@ -59,7 +59,8 @@ export interface SessionsListParams {
   parentId?: SessionId; // empty result until orchestrator adds SessionMeta.parentId
 }
 export interface SessionsListResult {
-  sessions: SessionMeta[];
+  /** jira-epic-cohorte FR-31: a ticket's host also carries `cohorte`, which only the CLI reads. */
+  sessions: (SessionMeta & { cohorte?: SessionStatusResult['cohorte'] })[];
 }
 
 // ---- agents.status ----

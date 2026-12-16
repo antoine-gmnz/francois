@@ -1,6 +1,8 @@
 //! jira-epic-cohorte FR-26 (EP-5): the first message of an epic orchestrator, composed by the core.
 //!
-//! At most [`BRIEF_MAX`] bytes. The epic's goal (≤ 4 KiB, already cut by the read), then each
+//! At most [`BRIEF_MAX`] bytes — unless the parts that are never cut fill it alone (32 summaries of
+//! 255 CJK characters with long link lists): then nothing else is added and the message runs over,
+//! rather than forget a ticket. The epic's goal (≤ 4 KiB, already cut by the read), then each
 //! chosen ticket's key, type, project, summary and `blockedBy` — **never cut**, so no ticket is ever
 //! forgotten — then its criteria and an excerpt of its description. What is left of the budget is
 //! shared equally between the tickets, and the share a ticket does not use goes back to the others.

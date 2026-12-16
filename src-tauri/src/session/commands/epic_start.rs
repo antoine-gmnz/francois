@@ -126,8 +126,7 @@ pub fn jira_epic_start(
         }
         check_choice(&detail, &tickets)?;
         let snapshot = epic_start::snapshot(&detail, &tickets, crate::ids::now_ms());
-        let brief = crate::jira::epic_brief(&app, &detail, &tickets);
-        let input = OrchestratorCreateInput {
+        let mut input = OrchestratorCreateInput {
             name,
             session: OrchestratorSessionPick {
                 model_id,
@@ -138,6 +137,16 @@ pub fn jira_epic_start(
             // D4: 2 in parallel by default.
             config: config_for(snapshot, max_parallel.unwrap_or(2), cost_budget_usd),
         };
+        // The name, the limits and the scope are checked before the tickets are read one by one.
+        let known = crate::project::known_ids(&app);
+        let live = engine.live_session_names();
+        let live: Vec<&str> = live.iter().map(String::as_str).collect();
+        input.name = super::orchestrator_validate::validate_epic_create(
+            &input,
+            &|id| known.contains(id),
+            &live,
+        )?;
+        let brief = crate::jira::epic_brief(&app, &detail, &tickets);
         Ok((input, detail.ticket, brief))
     };
     let (input, epic, brief) = match run() {

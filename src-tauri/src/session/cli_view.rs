@@ -24,7 +24,8 @@ pub struct CliSessionRow {
     pub id: String,
     pub name: String,
     pub cwd: String,
-    /// The serialized `SessionMeta`, exactly what `session_list` would send.
+    /// The serialized `SessionMeta`, exactly what `session_list` would send — plus, on a ticket's
+    /// host, `cohorte` (jira-epic-cohorte FR-31), which only the CLI reads.
     pub meta: Value,
 }
 
