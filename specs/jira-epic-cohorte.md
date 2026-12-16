@@ -787,6 +787,12 @@ Order: (EP-2 ∥ EP-3) → EP-4 → EP-5 → (EP-7 ∥ EP-8 ∥ EP-9) → EP-6 �
 Also fixed: an epic orchestrator's approval card no longer offers *Always allow* / *Always deny* (FR-30;
 the core already refused them) — `permission-actions.test.ts` *cardDecisionActions*.
 
+FR-47, decided on 2026-12-16: a close cohorte refuses (exit 1) is sent again after the root's backoff, and
+its message is on the card; exit 4 and exit 5 stay final. The third case of FRAN-113's
+`a_failed_spawn_is_sent_again_at_the_next_reading_and_exit_4_never` asserted the opposite and was reversed
+(`f931ec77`, `beeb903e`). Session fleets are left alone by the driver:
+`a_session_fleet_is_left_alone_by_the_pass_retry_now_and_host_removed`.
+
 Left open, each for a later ticket or FRAN-115:
 
 - FR-32 has no screen: the brief draws none; the command and its wrapper exist.
