@@ -102,9 +102,11 @@ impl RuntimePort for NativeRuntime {
         if state.closed {
             return Err(transport::unavailable());
         }
+        // session-env FR-17: a rename changes `HAMEAU_MISSION`, never the
+        // process — the declarations are left out of the reconnect identity.
         let identity = (
             ctx.execution.identity.clone(),
-            ctx.execution.environment.clone(),
+            crate::session::child_env::process_identity_env(&ctx.execution.environment),
             ctx.session_id.clone(),
         );
         if state
@@ -139,7 +141,7 @@ impl RuntimePort for NativeRuntime {
             }
             state.identity = Some((
                 ctx.execution.identity.clone(),
-                ctx.execution.environment.clone(),
+                crate::session::child_env::process_identity_env(&ctx.execution.environment),
                 ctx.session_id.clone(),
             ));
             state.turn = Some(Turn {

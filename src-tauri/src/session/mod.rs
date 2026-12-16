@@ -1,4 +1,5 @@
 mod child_env;
+mod hameau_declarations;
 // session.rs — the Francois session engine (specs/session-engine.md).
 //
 // Owns the registry of Claude Code sessions, spawns `claude -p --output-format
@@ -1110,6 +1111,19 @@ impl Session {
 
     pub(crate) fn is_orchestrator(&self) -> bool {
         self.orchestrator.is_some()
+    }
+
+    /// session-env FR-13 (FRAN-117): what this session declares to Hameau,
+    /// derived from its CURRENT name, ticket, `parentId` and marker — so a
+    /// rename is picked up by the next spawn. Never written to `session_env`.
+    pub(crate) fn hameau_declarations(&self) -> child_env::SessionEnvVars {
+        child_env::hameau_declarations(&child_env::HameauIdentity {
+            session_id: self.id.clone(),
+            name: self.name.clone(),
+            parent_id: self.parent_id.clone(),
+            orchestrator: self.orchestrator.is_some(),
+            ticket_key: self.ticket.as_ref().map(|t| t.key.clone()),
+        })
     }
 
     /// The persisted config of an orchestrator; `None` for a plain session.

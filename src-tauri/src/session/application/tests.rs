@@ -258,6 +258,7 @@ fn context(id: &str) -> TurnContext {
         system_prompt: None,
         extra_args: vec![],
         session_env: Default::default(),
+        hameau_declarations: Default::default(),
         response_mode: ResponseMode::Default,
         scope: RuntimeScope::default(),
         execution: ExecutionConfig::default(),

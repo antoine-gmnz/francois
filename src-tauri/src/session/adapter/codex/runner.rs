@@ -179,6 +179,7 @@ mod tests {
             system_prompt: None,
             extra_args: vec![],
             session_env: Default::default(),
+            hameau_declarations: Default::default(),
             response_mode: crate::session::response_mode::ResponseMode::Default,
             scope: scope.clone(),
             execution: ExecutionConfig::default(),

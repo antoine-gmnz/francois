@@ -61,6 +61,8 @@ pub(crate) fn build_turn_context(
             extra_args: s.extra_args.clone(),
             // session-env FR-6: every turn of the session carries its env.
             session_env: s.session_env.clone(),
+            // session-env FR-13: derived, never stored in `session_env`.
+            hameau_declarations: s.hameau_declarations(),
             // response-mode FR-5: snapshotted at spawn like everything else
             // here — a switch mid-turn cannot reach the running turn (FR-4).
             response_mode: s.response_mode,

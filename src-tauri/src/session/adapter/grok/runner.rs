@@ -253,6 +253,7 @@ mod tests {
             system_prompt: None,
             extra_args: vec![],
             session_env: Default::default(),
+            hameau_declarations: Default::default(),
             response_mode: ResponseMode::Concise,
             scope: RuntimeScope::default(),
             execution: Default::default(),
