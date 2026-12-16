@@ -24,6 +24,7 @@
 use super::{emit, AccountEvent};
 use crate::ipc::AppError;
 use crate::ipc::ErrorCode;
+use crate::vendor_cli;
 use serde::Serialize;
 use serde_json::json;
 use std::collections::HashSet;
@@ -54,6 +55,12 @@ struct CliToolSpec {
     bin: &'static str,
     npm_package: &'static str,
     docs_url: &'static str,
+    /// MP-4 (FRAN-6): the descriptor fields the Accounts modal displays — see
+    /// the mirrored `CliToolStatus` fields in contract/multi-account.ts.
+    name: &'static str,
+    install_hint: &'static str,
+    needs_first_login: bool,
+    login_action_label: &'static str,
 }
 
 const TOOLS: &[CliToolSpec] = &[
@@ -62,18 +69,32 @@ const TOOLS: &[CliToolSpec] = &[
         bin: "claude",
         npm_package: "@anthropic-ai/claude-code",
         docs_url: "https://docs.claude.com/en/docs/claude-code/overview",
+        name: "Claude Code",
+        install_hint: "could not start claude — install it with `npm i -g @anthropic-ai/claude-code`, then sign in from the Accounts modal",
+        // A Claude account is minted by its own login, so it never exists
+        // signed-out; its cards only ever renew a credential.
+        needs_first_login: false,
+        login_action_label: "Re-login",
     },
     CliToolSpec {
         id: "codex",
-        bin: "codex",
+        bin: vendor_cli::CODEX.binary,
         npm_package: "@openai/codex",
         docs_url: "https://developers.openai.com/codex/cli",
+        name: "Codex",
+        install_hint: vendor_cli::CODEX.install_hint,
+        needs_first_login: true,
+        login_action_label: "Sign in",
     },
     CliToolSpec {
         id: "grok",
-        bin: "grok",
+        bin: vendor_cli::GROK.binary,
         npm_package: "@xai-official/grok",
         docs_url: "https://docs.x.ai/build/overview",
+        name: "Grok",
+        install_hint: vendor_cli::GROK.install_hint,
+        needs_first_login: true,
+        login_action_label: "Sign in",
     },
 ];
 
@@ -95,6 +116,13 @@ pub struct CliToolStatus {
     pub(crate) npm_package: String,
     #[serde(rename = "docsUrl")]
     pub(crate) docs_url: String,
+    pub(crate) name: String,
+    #[serde(rename = "installHint")]
+    pub(crate) install_hint: String,
+    #[serde(rename = "needsFirstLogin")]
+    pub(crate) needs_first_login: bool,
+    #[serde(rename = "loginActionLabel")]
+    pub(crate) login_action_label: String,
 }
 
 /// Which tools have an `npm i -g` running right now. Guards the button against
@@ -145,6 +173,10 @@ fn probe(spec: &CliToolSpec) -> CliToolStatus {
         program: program.map(|p| p.to_string_lossy().into_owned()),
         npm_package: spec.npm_package.to_string(),
         docs_url: spec.docs_url.to_string(),
+        name: spec.name.to_string(),
+        install_hint: spec.install_hint.to_string(),
+        needs_first_login: spec.needs_first_login,
+        login_action_label: spec.login_action_label.to_string(),
     }
 }
 
@@ -384,6 +416,35 @@ mod tests {
         assert!(spec("grok--; rm -rf /").is_none());
     }
 
+    /// MP-4 (FRAN-6): the displayable half of each descriptor. The vendor rows
+    /// read their binary and install hint from `vendor_cli`, so the Accounts
+    /// modal and the spawn error can never disagree about either.
+    #[test]
+    fn the_catalog_carries_the_displayable_descriptor() {
+        let codex = spec("codex").unwrap();
+        assert_eq!(codex.bin, crate::vendor_cli::CODEX.binary);
+        assert_eq!(codex.install_hint, crate::vendor_cli::CODEX.install_hint);
+        let grok = spec("grok").unwrap();
+        assert_eq!(grok.bin, crate::vendor_cli::GROK.binary);
+        assert_eq!(grok.install_hint, crate::vendor_cli::GROK.install_hint);
+
+        let names: Vec<&str> = TOOLS.iter().map(|t| t.name).collect();
+        assert_eq!(names, vec!["Claude Code", "Codex", "Grok"]);
+        // A Codex/Grok account is created signed-out (`signedIn: false`); a
+        // Claude account is minted by its own login, so it never is.
+        let first: Vec<(bool, &str)> = TOOLS
+            .iter()
+            .map(|t| (t.needs_first_login, t.login_action_label))
+            .collect();
+        assert_eq!(
+            first,
+            vec![(false, "Re-login"), (true, "Sign in"), (true, "Sign in")]
+        );
+        for tool in TOOLS {
+            assert!(tool.install_hint.contains(tool.npm_package), "{}", tool.id);
+        }
+    }
+
     /// A probe answers for all three whether or not any is installed — the
     /// modal renders a row per tool and a missing entry would render nothing.
     #[test]
@@ -412,9 +473,17 @@ mod tests {
             program: None,
             npm_package: "@xai-official/grok".into(),
             docs_url: "https://docs.x.ai/build/overview".into(),
+            name: "Grok".into(),
+            install_hint: "install grok".into(),
+            needs_first_login: true,
+            login_action_label: "Sign in".into(),
         })
         .unwrap();
         assert_eq!(json["id"], "grok");
+        assert_eq!(json["name"], "Grok");
+        assert_eq!(json["installHint"], "install grok");
+        assert_eq!(json["needsFirstLogin"], true);
+        assert_eq!(json["loginActionLabel"], "Sign in");
         assert_eq!(json["installed"], false);
         assert_eq!(json["npmPackage"], "@xai-official/grok");
         // Absent, not null: `version?`/`program?` are optional in the contract,
