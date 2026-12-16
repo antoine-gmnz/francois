@@ -148,10 +148,11 @@ describe('runtimeCapabilities', () => {
     }
   });
 
-  it("states grok's sandbox rather than calling permissions an unbuilt gap (FR-26)", () => {
+  it('gives grok live-only approvals over its ACP connection (FR-26 as amended by MP-5)', () => {
     const reason = runtimeCapabilities('grok').permissions.reason!;
-    expect(reason).toBe('Grok enforces permissions with its own sandbox.');
+    expect(reason).toBe('Grok approvals require a live Grok connection.');
     expect(reason).not.toMatch(/yet/);
+    expect(runtimeDescriptor('grok').liveOnlyKeys).toEqual(['permissions']);
   });
 
   it('gives grok its own usageBar wording distinct from francois (FR-26)', () => {

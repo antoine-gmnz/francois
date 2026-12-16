@@ -1,114 +1,113 @@
-//! `GrokAdapter` — the fourth `SessionAdapter` (multi-provider-grok FR-3).
+//! `GrokAdapter` — xAI's `grok` CLI, on the generic ACP transport (MP-5,
+//! FRAN-7; multi-provider-grok as amended).
 //!
-//! Structurally this is `CodexAdapter` again — a vendor CLI, a relocatable
-//! config home (`GROK_HOME`), a non-interactive turn, sandbox-as-enforcement —
-//! and it deliberately reuses that shape (§1 of the spec). Two differences,
-//! each an absence-or-addition rather than a workaround:
+//! What is Grok's and only Grok's lives here, as data: the profile the
+//! descriptor's `Transport::Acp` points at (argv, auth method, plan mode, the
+//! `_x.ai` extension table), the permission-mode → sandbox mapping, the model
+//! catalog (`models.rs`) and the preflight's sign-in check. The login itself
+//! is the `vendor_cli::GROK` row `account/` spawns. The turn — handshake,
+//! streaming, approvals, questions, stop, resume — is `acp/`'s.
 //!
-//! 1. **Real text deltas.** `codex exec --json` hands back a whole
-//!    `agent_message` in one `item.completed`; Grok's `streaming-json` streams
-//!    `{"type":"text","data":"…"}` chunks, so a reply types itself in (FR-14).
-//! 2. **The session id is ours from turn one.** Codex mints its own
-//!    `thread_id` on `thread.started` and we capture it; Grok's `-s
-//!    <uuid>`/`--resume <uuid>` both take OUR `SessionId` directly (FR-8), so
-//!    there is no anchor to capture at all — `claude_session_id` is set once,
-//!    up front, and never re-derived from the stream.
-//!
-//! **Wire format — reconciled against the real CLI, not the frozen contract
-//! (build-step FR-11).** `grok` 1.0.5 (`@xai-official/grok`) was installed and
-//! runnable in this environment, but no xAI account/API key was available to
-//! authenticate a real turn — `grok -p … --output-format streaming-json`
-//! reaches the model and never completes one. Two things WERE verified live,
-//! against the real binary:
-//!
-//! - An unauthenticated invocation still emits real `streaming-json` NDJSON on
-//!   stdout before failing: `{"type":"error","message":"Not signed in. …"}` —
-//!   a flat `type`-tagged object, NOT the JSON-RPC 2.0 / ACP envelope
-//!   (`{"jsonrpc":"2.0","method":"session/update",…}`) `contract/
-//!   multi-provider-grok.ts` assumes throughout. That contract was authored
-//!   PROVISIONAL, from docs.x.ai and the ACP standard, before this CLI was
-//!   installed — the two disagree on the top-level envelope, and this parser
-//!   follows the real binary.
-//! - `grok --help` / `grok agent --help` confirm the flag surface `args.rs`
-//!   documents (`-s` mints a NEW session only; `--resume` is the follow-up
-//!   verb; `--sandbox`/`--always-approve`/`--no-auto-update` are all real).
-//!
-//! For the event vocabulary itself (`text`/`tool_call`/`tool_call_update`/
-//! `usage`/`end`/`error`), this parser follows `grok`'s OWN bundled
-//! documentation shipped inside the installed CLI's `GROK_HOME`
-//! (`~/.grok/docs/user-guide/14-headless-mode.md`, xAI's committed reference
-//! for exactly this build) rather than the frozen contract's ACP-JSON-RPC
-//! guess — see `wire.rs`'s module doc for the full reconciliation and
-//! `fixtures/exec_turn.jsonl` for its provenance. **This is reported as a
-//! spec/contract finding in the handoff, not silently coded around** (FR-11).
+//! The headless `grok -p --output-format streaming-json` transport is gone:
+//! it could not carry an approval (`--always-approve` was forced on every
+//! turn) nor a question. `specs/research/acp-transport.md` holds the evidence
+//! for every behaviour this relies on, captured against grok 1.0.106.
 
-mod args;
 mod models;
-mod normalize;
-pub(crate) mod runner;
-mod translate;
-mod wire;
 
+use super::acp::{self, AcpProfile, LaunchSettings};
 use super::*;
 use crate::ipc::{AppError, ErrorCode};
-use crate::session::*;
-
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
 
 /// The program to spawn for `grok` — MP-2: the binary, its install hint and
 /// its login are the `vendor_cli::GROK` row.
-pub fn grok_program() -> String {
+#[cfg(test)]
+fn grok_program() -> String {
     crate::vendor_cli::GROK.program()
 }
 
+/// Grok's sandbox profiles (`docs/user-guide/18-sandbox.md`). The sandbox
+/// confines the agent process itself and everything it runs — which, with no
+/// client `fs`/`terminal` advertised, is every tool call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sandbox {
+    Off,
+    Workspace,
+    ReadOnly,
+}
+
+impl Sandbox {
+    fn as_str(self) -> &'static str {
+        match self {
+            Sandbox::Off => "off",
+            Sandbox::Workspace => "workspace",
+            Sandbox::ReadOnly => "read-only",
+        }
+    }
+}
+
+/// Francois' `permissionMode` → Grok's sandbox. **Fail closed**: an unknown
+/// mode is `read-only`.
+///
+/// MP-5 moved `default` from `read-only` to `workspace`. On the headless
+/// transport nothing could be approved, so the sandbox WAS the gate; on ACP an
+/// edit asks first (`session/request_permission` → the approval card), and a
+/// `read-only` sandbox would make every approved edit fail. `plan` keeps
+/// `read-only` (and also asks the agent for its plan mode).
+fn sandbox_for(permission_mode: &str) -> Sandbox {
+    match permission_mode {
+        "default" | "acceptEdits" | "auto" => Sandbox::Workspace,
+        "bypassPermissions" => Sandbox::Off,
+        "plan" => Sandbox::ReadOnly,
+        _ => Sandbox::ReadOnly,
+    }
+}
+
+/// `grok --sandbox <p> --no-auto-update agent --no-leader -m <model>
+/// [--reasoning-effort <e>] [--always-approve] stdio`.
+///
+/// - `--no-leader`: one child per session and per account home, never the
+///   machine's shared leader (`~/.grok/leader.sock`), which would mix homes.
+/// - `--always-approve` only under `bypassPermissions`: every other mode
+///   routes the agent's asks to the cards.
+/// - The account home is `GROK_HOME`, set by the turn's environment.
+fn grok_args(settings: &LaunchSettings) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "--sandbox".into(),
+        sandbox_for(&settings.permission_mode).as_str().into(),
+        "--no-auto-update".into(),
+        "agent".into(),
+        "--no-leader".into(),
+        "-m".into(),
+        settings.model.clone(),
+    ];
+    if let Some(effort) = settings.effort.as_deref().filter(|e| !e.is_empty()) {
+        args.push("--reasoning-effort".into());
+        args.push(effort.into());
+    }
+    if settings.permission_mode == "bypassPermissions" {
+        args.push("--always-approve".into());
+    }
+    args.push("stdio".into());
+    args
+}
+
+/// Grok's ACP profile — what `descriptor(Grok).transport` points at.
+pub(super) static GROK_ACP: AcpProfile = AcpProfile {
+    runtime: AgentRuntime::Grok,
+    agent: "Grok",
+    cli: &crate::vendor_cli::GROK,
+    args: grok_args,
+    // Accepted before and after `grok login` (which adds `cached_token`).
+    auth_method: Some("grok.com"),
+    plan_mode: Some("plan"),
+    extensions: &acp::xai::EXTENSIONS,
+};
+
+const SANDBOX_UNAVAILABLE_NOTICE: &str =
+    "Grok's sandbox (Landlock/Seatbelt) has no Windows implementation — this session runs with no OS-level sandboxing, relying on the model's own cooperation.";
+
 pub struct GrokAdapter;
-
-/// FR-10: the live turn. A `Child` and an interrupt flag, and deliberately
-/// nothing else — `grok -p` is one-shot and non-interactive (`--always-approve`
-/// on every invocation, FR-6), so nothing on this transport is ever pending.
-pub struct GrokTurnHandle {
-    child: Arc<Mutex<std::process::Child>>,
-    interrupted: Arc<AtomicBool>,
-}
-
-impl TurnControl for GrokTurnHandle {
-    fn interrupt(&self) {
-        self.interrupted
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        self.kill();
-    }
-
-    fn kill(&self) {
-        let _ = self.child.lock().unwrap().kill();
-    }
-
-    /// FR-10: no ask is ever asked on this transport (§2 non-goal), so no id
-    /// can ever be pending.
-    fn answer_question(&self, _id: &str, _answers: &serde_json::Value) -> ControlAck {
-        ControlAck::NotPending
-    }
-
-    /// FR-10, same reasoning: enforcement is the sandbox (FR-9).
-    fn decide_permission(&self, _id: &str, _decision: PermissionDecision) -> ControlAck {
-        ControlAck::NotPending
-    }
-
-    /// `None` is also the authorization gate on a rule write
-    /// (permission-guardrails FR-7) — a Grok session must never author an
-    /// `*Always` rule, since it has no ask to authorize one.
-    fn pending_permission_pattern(&self, _id: &str) -> Option<String> {
-        None
-    }
-
-    fn pending_counts(&self) -> PendingCounts {
-        PendingCounts::default()
-    }
-
-    fn drain_pending(&self) -> (Vec<String>, Vec<String>) {
-        (Vec::new(), Vec::new())
-    }
-}
 
 impl SessionAdapter for GrokAdapter {
     fn agent_runtime(&self) -> AgentRuntime {
@@ -116,7 +115,7 @@ impl SessionAdapter for GrokAdapter {
     }
 
     /// FR-23: signed in iff the account's `GROK_HOME` holds an `auth.json` —
-    /// derived, never persisted, mirroring the Codex adapter's preflight.
+    /// derived, never persisted.
     fn preflight(&self, app: &tauri::AppHandle, ctx: &TurnContext) -> Result<(), AppError> {
         let config_dir = crate::account::config_dir_of(app, &ctx.account_id);
         if let Some(dir) = config_dir.as_deref() {
@@ -127,9 +126,8 @@ impl SessionAdapter for GrokAdapter {
                     message: "this session's account is not signed in to Grok — use Sign in in the Accounts modal"
                         .into(),
                     detail: None,
-
-                runtime_failure: None,
-});
+                    runtime_failure: None,
+                });
             }
         }
         Ok(())
@@ -142,18 +140,32 @@ impl SessionAdapter for GrokAdapter {
         models::catalog_for_home(config_dir.as_deref().map(std::path::Path::new))
     }
 
+    /// The session-owned ACP runtime: one `grok agent stdio` child kept across
+    /// turns, bound to the session's account and environment.
     fn port(
         &self,
-        app: &tauri::AppHandle,
+        _app: &tauri::AppHandle,
         state: &crate::session::runtime_bridge::EngineState,
         ctx: &TurnContext,
     ) -> Result<std::sync::Arc<dyn crate::session::application::RuntimePort>, AppError> {
-        Ok(std::sync::Arc::new(runner::GrokPort {
-            app: app.clone(),
-            // FR-27: once per session, Windows only. The claim mutates the
-            // session, so the bridge makes it and hands the port a flag.
-            sandbox_notice: cfg!(windows) && state.claim_sandbox_notice(&ctx.session_id),
-        }))
+        let descriptor::Transport::Acp(profile) =
+            descriptor::descriptor(self.agent_runtime()).transport
+        else {
+            return Err(AppError::new(
+                ErrorCode::RuntimeUnsupported,
+                "Grok has no ACP profile",
+            ));
+        };
+        let candidate = acp::session_runtime(profile);
+        // FR-27: once per session, Windows only. Claimed here (a session
+        // mutation) and published by the runtime's next turn. The claim
+        // succeeds on a session's first turn, before any runtime is bound, so
+        // the candidate is the runtime that gets used.
+        if cfg!(windows) && state.claim_sandbox_notice(&ctx.session_id) {
+            candidate.queue_notice(SANDBOX_UNAVAILABLE_NOTICE);
+        }
+        let runtime = state.session_runtime(&ctx.session_id, &ctx.execution.identity, candidate)?;
+        Ok(runtime)
     }
 }
 
@@ -161,20 +173,80 @@ impl SessionAdapter for GrokAdapter {
 mod tests {
     use super::*;
 
+    fn settings(mode: &str) -> LaunchSettings {
+        LaunchSettings {
+            model: "grok-4.6".into(),
+            effort: None,
+            permission_mode: mode.into(),
+        }
+    }
+
     #[test]
     fn grok_adapter_reports_its_runtime() {
         assert_eq!(GrokAdapter.agent_runtime(), AgentRuntime::Grok);
     }
 
-    /// Same regression Codex's resolver test guards against: the resolver
-    /// must never hand back a bare, extensionless name on Windows when a shim
-    /// exists.
+    #[test]
+    fn every_permission_mode_maps_to_its_sandbox_and_unknown_fails_closed() {
+        assert_eq!(sandbox_for("default"), Sandbox::Workspace);
+        assert_eq!(sandbox_for("acceptEdits"), Sandbox::Workspace);
+        assert_eq!(sandbox_for("auto"), Sandbox::Workspace);
+        assert_eq!(sandbox_for("bypassPermissions"), Sandbox::Off);
+        assert_eq!(sandbox_for("plan"), Sandbox::ReadOnly);
+        assert_eq!(sandbox_for("somethingNew"), Sandbox::ReadOnly);
+    }
+
+    #[test]
+    fn the_argv_runs_one_isolated_stdio_agent_on_the_sessions_model() {
+        assert_eq!(
+            grok_args(&settings("default")),
+            [
+                "--sandbox",
+                "workspace",
+                "--no-auto-update",
+                "agent",
+                "--no-leader",
+                "-m",
+                "grok-4.6",
+                "stdio"
+            ]
+        );
+    }
+
+    #[test]
+    fn effort_rides_its_flag_and_only_bypass_always_approves() {
+        let mut s = settings("bypassPermissions");
+        s.effort = Some("high".into());
+        let args = grok_args(&s);
+        assert!(args.windows(2).any(|w| w == ["--reasoning-effort", "high"]));
+        assert!(args.contains(&"--always-approve".to_string()));
+        assert!(args.windows(2).any(|w| w == ["--sandbox", "off"]));
+        assert_eq!(args.last().map(String::as_str), Some("stdio"));
+        for mode in ["default", "acceptEdits", "plan", "auto"] {
+            assert!(
+                !grok_args(&settings(mode)).contains(&"--always-approve".to_string()),
+                "{mode}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_profile_is_groks() {
+        assert_eq!(GROK_ACP.runtime, AgentRuntime::Grok);
+        assert_eq!(GROK_ACP.cli.binary, "grok");
+        assert_eq!(GROK_ACP.auth_method, Some("grok.com"));
+        assert_eq!(
+            GROK_ACP.extensions.question_method,
+            Some("_x.ai/ask_user_question")
+        );
+    }
+
+    /// The resolver must never hand back a bare, extensionless name on
+    /// Windows when a shim exists.
     #[test]
     fn the_resolved_program_is_runnable_or_honestly_absent() {
         let program = grok_program();
         assert!(program.to_lowercase().contains("grok"));
-        assert_eq!(program, grok_program());
-
         if cfg!(windows) {
             let found_on_path = std::env::var_os("PATH")
                 .map(|path| {
@@ -198,41 +270,5 @@ mod tests {
         } else {
             assert_eq!(program, crate::vendor_cli::GROK.binary);
         }
-    }
-
-    /// FR-10 as a whole, on the real handle: a Grok turn answers "nothing
-    /// pending" to every control question.
-    #[test]
-    fn a_grok_turn_never_has_anything_pending() {
-        let handle = GrokTurnHandle {
-            child: Arc::new(Mutex::new(
-                crate::process_util::spawn(if cfg!(windows) { "cmd" } else { "true" })
-                    .args(if cfg!(windows) {
-                        vec!["/C", "exit"]
-                    } else {
-                        vec![]
-                    })
-                    .start()
-                    .expect("spawns a trivial process"),
-            )),
-            interrupted: Arc::new(AtomicBool::new(false)),
-        };
-
-        assert_eq!(handle.pending_counts().questions, 0);
-        assert_eq!(handle.pending_counts().permissions, 0);
-        assert_eq!(
-            handle.answer_question("b1", &serde_json::json!({})),
-            ControlAck::NotPending
-        );
-        assert_eq!(
-            handle.decide_permission("b1", PermissionDecision::Allow),
-            ControlAck::NotPending
-        );
-        assert_eq!(handle.pending_permission_pattern("b1"), None);
-        assert_eq!(handle.drain_pending(), (Vec::new(), Vec::new()));
-
-        handle.interrupt();
-        assert!(handle.interrupted.load(std::sync::atomic::Ordering::SeqCst));
-        handle.kill();
     }
 }

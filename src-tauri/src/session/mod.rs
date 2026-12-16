@@ -216,6 +216,9 @@ pub use commands::{
     session_switch_response_mode, session_unqueue, session_update_settings, SendSource,
     SessionSettingsPatch,
 };
+/// FRAN-7: the ACP question extension parses its cards with the same lenient
+/// reader `AskUserQuestion` uses.
+pub(crate) use control::parse_questions;
 #[cfg(test)]
 pub(crate) use control::QuestionOption;
 pub use control::{

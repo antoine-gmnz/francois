@@ -31,7 +31,7 @@ test('session application imports values and explicit ports only', () => {
 });
 test('no adapter writes the session; the projection is the only writer (MP-1)', () => {
   const at = (path, source) => nativeBoundaryFindings([{ path, source }]);
-  const grok = 'src-tauri/src/session/adapter/grok/runner.rs';
+  const grok = 'src-tauri/src/session/adapter/grok/mod.rs';
   const openai = 'src-tauri/src/session/adapter/openai/runner.rs';
   for (const path of [grok, openai]) {
     assert.equal(at(path, 'fn f(app: &AppHandle) { emit(app, ev); }').length, 1, path);

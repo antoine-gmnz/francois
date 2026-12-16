@@ -13,6 +13,8 @@
 //! the one real implementation — same "model in mod.rs, one concern per
 //! child" shape the rest of this domain follows.
 
+/// MP-5: the generic Agent Client Protocol transport (Grok runs on it).
+mod acp;
 pub(crate) mod capabilities;
 mod claude_auto;
 mod claude_code;

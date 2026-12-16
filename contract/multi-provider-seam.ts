@@ -105,17 +105,18 @@ const CAPABILITIES: Record<AgentRuntime, RuntimeCapabilities> = {
     contextMetrics: { available: true },
     costMetrics: { available: false, reason: 'Codex does not report a monetary cost for ChatGPT plan turns.' },
   },
-  // multi-provider-grok FR-26. Grok owns its own loop like claude-code and codex,
-  // over the same shape of NON-INTERACTIVE transport as codex (`grok -p
-  // --output-format streaming-json`, prompt on stdin, stdin then closed) — so the
-  // same reasoning drives most of these falses.
+  // multi-provider-grok FR-26, amended by FRAN-7 (MP-5). Grok owns its own loop
+  // like claude-code and codex, now over the generic ACP transport (`grok agent
+  // stdio`, one long-lived child per session) instead of the one-shot headless
+  // mode — so its approvals and questions reach the cards.
   //
-  // `permissions` DIVERGES from both other rows for the same reason codex's does:
-  // not a gap, Grok enforces with an OS-level sandbox chosen from permissionMode
-  // (FR-9). `usageBar` diverges from BOTH: a Grok CLI session bills against a
-  // SuperGrok / X Premium+ plan, which is neither francois' "bills per token, not
-  // against a plan" nor codex's ChatGPT wording — so it gets its own sentence
-  // rather than reusing either.
+  // `permissions` is live-only, exactly like codex's: the agent's
+  // `session/request_permission` can only be answered while its connection is
+  // up. Rules stay Claude Code's (`permissionRulesCapability`). `usageBar`
+  // diverges from BOTH other rows: a Grok CLI session bills against a
+  // SuperGrok / X Premium+ plan, which is neither francois' "bills per token,
+  // not against a plan" nor codex's ChatGPT wording — so it gets its own
+  // sentence rather than reusing either.
   grok: {
     mcp: { available: false, reason: "MCP servers aren't available on this provider yet." },
     subagents: { available: false, reason: "Subagents aren't available on this provider yet." },
@@ -131,10 +132,7 @@ const CAPABILITIES: Record<AgentRuntime, RuntimeCapabilities> = {
       available: false,
       reason: "Slash commands aren't available on this provider yet.",
     },
-    permissions: {
-      available: false,
-      reason: 'Grok enforces permissions with its own sandbox.',
-    },
+    permissions: { available: false, reason: 'Grok approvals require a live Grok connection.' },
     remoteControl: { available: false, reason: 'Remote Control is an Anthropic service.' },
     usageBar: {
       available: false,
@@ -220,7 +218,7 @@ const DESCRIPTORS: Record<AgentRuntime, RuntimeDescriptor> = {
   },
   grok: {
     accountKind: 'grok-cli',
-    liveOnlyKeys: [],
+    liveOnlyKeys: ['permissions'],
     name: 'Grok',
     nativeMcpAuth: false,
     nativeProfileConfig: false,

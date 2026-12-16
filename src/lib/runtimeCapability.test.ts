@@ -256,7 +256,9 @@ describe('runtime-name mapping predicates (process-frontend-boundaries)', () => 
 
   it('derives live-generation request authority from the capability table, not a runtime name', () => {
     expect(requestNeedsLiveGeneration(meta({ agentRuntime: 'codex' }))).toBe(true);
-    for (const agentRuntime of ['claude-code', 'grok', 'francois', 'pi'] as const) {
+    // MP-5: Grok's asks ride its live ACP connection.
+    expect(requestNeedsLiveGeneration(meta({ agentRuntime: 'grok' }))).toBe(true);
+    for (const agentRuntime of ['claude-code', 'francois', 'pi'] as const) {
       expect(requestNeedsLiveGeneration(meta({ agentRuntime }))).toBe(false);
     }
     expect(requestNeedsLiveGeneration(null)).toBe(false);
