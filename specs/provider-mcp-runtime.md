@@ -4,13 +4,16 @@ title: "09 · MCP natif et client François"
 status: draft
 branch: feat/provider-mcp-runtime
 created: 2026-09-17
-depends_on: [capability-registry, codex-interactive-session, grok-interactive-session]
+depends_on: [multi-provider-seam, codex-process-adapter, grok-interactive-session]
 reviewed_base:
 reviewed_digest:
 design_files: []
 ---
 
 # 09 · MCP natif et client François
+
+> **Décision MP-7 (FRAN-9), 2026-12-16 — garder, réduit : méthode par défaut + surcharge par runtime ; la partie « client MCP de la boucle François » est abandonnée.** Défauts du trait : `resource` → `None` (l'inventaire au format Claude répond) et `native_mcp_trust` → `None` ; Codex surcharge les deux. Reste la surcharge des runtimes ACP. Le client MCP dans la boucle Rust de François est abandonné : `legacy-runtime-scope` exclut tout nouveau harnais maison, et ajouter un provider doit rester l'écriture d'un descripteur, pas l'agrandissement de la boucle.
+> Hors périmètre de l'epic FRAN-1 : la décision est prise, rien n'est implémenté ici.
 
 > Draft de découpage — non dispatchable. Les critères ci-dessous fixent la cible, pas un contrat gelé.
 > Programme : [provider-capability-parity](provider-capability-parity.md), phase 3.

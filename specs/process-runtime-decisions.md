@@ -2,7 +2,7 @@
 id: process-runtime-decisions
 feature_id: process-runtime-decisions
 title: "00 · Reconcile native-process architecture and existing backlog"
-status: in-review
+status: shipped
 branch: feat-rollback-pi-changes
 created: 2026-09-21
 depends_on: []
@@ -10,6 +10,13 @@ design_files: []
 ---
 
 # 00 · Architecture decisions
+
+> **Closed — MP-7 (FRAN-9), 2026-12-16.** A decisions record, not a build: every box in §9 is ticked
+> and Remediation is empty. Its decisions landed with #145 (Pi retired, Claude/Codex rebuilt as
+> process runtimes; Codex on the native App Server per D3). D6 still holds after MP-5: Grok stayed
+> operational and moved onto the generic ACP adapter (FRAN-7). The §6 backlog rows it names
+> (capability/registry, MCP/agents/workflows, continuity/settings/usage/input parity) now carry their
+> own MP-7 decisions in each `provider-*` spec.
 
 ## 1. Summary
 

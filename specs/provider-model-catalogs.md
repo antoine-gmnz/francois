@@ -4,13 +4,16 @@ title: "02 · Catalogues Claude, Grok et endpoints"
 status: draft
 branch: feat/provider-model-catalogs
 created: 2026-09-17
-depends_on: [codex-model-catalog]
+depends_on: [codex-model-catalog, multi-provider-grok, multi-provider-endpoint]
 reviewed_base:
 reviewed_digest:
 design_files: []
 ---
 
 # 02 · Catalogues Claude, Grok et endpoints
+
+> **Décision MP-7 (FRAN-9), 2026-12-16 — garder : méthode par défaut + surcharge par runtime.** Le point d'extension existe : `SessionAdapter::model_catalog` (défaut : la liste `models()` du runtime, marquée non vérifiée). Codex le surcharge déjà (`codex-model-catalog`), Grok lit son `config.toml` (`multi-provider-grok`). Ce draft se réduit aux surcharges qui manquent : un catalogue Claude par compte (aujourd'hui les credentials globaux) et la liste `/models` des endpoints.
+> Hors périmètre de l'epic FRAN-1 : la décision est prise, rien n'est implémenté ici.
 
 > Draft de découpage — non dispatchable. Les critères ci-dessous fixent la cible, pas un contrat gelé.
 > Programme : [provider-capability-parity](provider-capability-parity.md), phase 1.

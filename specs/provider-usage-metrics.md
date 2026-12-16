@@ -4,13 +4,16 @@ title: "14 · Contexte, consommation et quotas fiables"
 status: draft
 branch: feat/provider-usage-metrics
 created: 2026-09-17
-depends_on: [provider-model-catalogs, codex-interactive-session, grok-interactive-session]
+depends_on: [provider-model-catalogs, codex-process-adapter, grok-interactive-session]
 reviewed_base:
 reviewed_digest:
 design_files: []
 ---
 
 # 14 · Contexte, consommation et quotas fiables
+
+> **Décision MP-7 (FRAN-9), 2026-12-16 — garder : méthode par défaut + surcharge par runtime.** Défaut du trait : `usage_probe` → `UsageProbe::ClaudePrint` ; Codex le surcharge (quotas App Server, #143). Reste à faire : l'usage des runtimes ACP (dont `costUsdTicks` de Grok, unité non documentée) et l'état « inconnu » plutôt qu'une estimation.
+> Hors périmètre de l'epic FRAN-1 : la décision est prise, rien n'est implémenté ici.
 
 > Draft de découpage — non dispatchable. Les critères ci-dessous fixent la cible, pas un contrat gelé.
 > Programme : [provider-capability-parity](provider-capability-parity.md), phase 4.

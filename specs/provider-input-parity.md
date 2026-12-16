@@ -4,13 +4,16 @@ title: "15 · Pièces jointes et entrées multimodales"
 status: draft
 branch: feat/provider-input-parity
 created: 2026-09-17
-depends_on: [provider-model-catalogs, codex-interactive-session, grok-interactive-session]
+depends_on: [provider-model-catalogs, codex-process-adapter, grok-interactive-session, session-attachments]
 reviewed_base:
 reviewed_digest:
 design_files: []
 ---
 
 # 15 · Pièces jointes et entrées multimodales
+
+> **Décision MP-7 (FRAN-9), 2026-12-16 — garder : nouvelle méthode par défaut + surcharge par runtime.** Il n'y a pas encore de méthode du trait ; la clé de capacité `images` décide seulement de l'affichage. Décision : une méthode qui transforme les pièces jointes d'un tour, dont le défaut est le chemin Claude (`session-attachments`) et que chaque runtime surcharge (blocs `image` ACP quand l'agent annonce `promptCapabilities.image`, entrées image de `turn/start` pour Codex).
+> Hors périmètre de l'epic FRAN-1 : la décision est prise, rien n'est implémenté ici.
 
 > Draft de découpage — non dispatchable. Les critères ci-dessous fixent la cible, pas un contrat gelé.
 > Programme : [provider-capability-parity](provider-capability-parity.md), phase 4.
