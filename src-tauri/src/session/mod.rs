@@ -1117,7 +1117,9 @@ impl Session {
 
     /// jira-epic-cohorte FR-30: it conducts a Jira epic, and so runs without the user's rules.
     pub(crate) fn is_epic_orchestrator(&self) -> bool {
-        self.orchestrator_config().is_some_and(|c| c.epic.is_some())
+        // The marker too: a fleet that failed to load must not turn an epic into a plain session.
+        self.orchestrator.as_ref().is_some_and(|m| m.epic.is_some())
+            || self.orchestrator_config().is_some_and(|c| c.epic.is_some())
     }
 
     /// The persisted config of an orchestrator; `None` for a plain session.

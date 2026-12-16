@@ -305,18 +305,44 @@ pub fn orchestrator_decide(
 
 /// The args to add to the turn of `session_id`: empty for a plain session. A
 /// scope project that left the registry since creation is simply not offered.
-pub(crate) fn turn_args_for(app: &AppHandle, engine: &Engine, session_id: &str) -> Vec<String> {
-    let Some(Some(config)) = engine.with_session(session_id, |s| s.orchestrator_config().cloned())
-    else {
-        return Vec::new();
+/// jira-epic-cohorte FR-30: an epic's orchestrator whose fleet is missing runs no turn — it would
+/// otherwise run with the user's own setting sources.
+pub(crate) fn turn_args_for(
+    app: &AppHandle,
+    engine: &Engine,
+    session_id: &str,
+) -> Result<Vec<String>, AppError> {
+    turn_args_of(engine, session_id, |config| {
+        config
+            .scope
+            .iter()
+            .filter_map(|id| crate::project::name_and_root(app, id).ok())
+            .map(|(name, root)| ScopeProject { name, root })
+            .collect()
+    })
+}
+
+fn turn_args_of(
+    engine: &Engine,
+    session_id: &str,
+    scope: impl FnOnce(&crate::orchestrator::OrchestratorConfig) -> Vec<ScopeProject>,
+) -> Result<Vec<String>, AppError> {
+    let Some((epic, config)) = engine.with_session(session_id, |s| {
+        (s.is_epic_orchestrator(), s.orchestrator_config().cloned())
+    }) else {
+        return Ok(Vec::new());
     };
-    let scope: Vec<ScopeProject> = config
-        .scope
-        .iter()
-        .filter_map(|id| crate::project::name_and_root(app, id).ok())
-        .map(|(name, root)| ScopeProject { name, root })
-        .collect();
-    crate::orchestrator::turn::extra_args(&config, &scope)
+    let Some(config) = config else {
+        if epic {
+            return Err(AppError::new(
+                ErrorCode::Internal,
+                "This epic's orchestrator lost its fleet: it cannot run a turn.",
+            ));
+        }
+        return Ok(Vec::new());
+    };
+    let scope = scope(&config);
+    Ok(crate::orchestrator::turn::extra_args(&config, &scope))
 }
 
 #[cfg(test)]
@@ -410,6 +436,62 @@ mod tests {
             parse_input::<EditPlanInput>(&[("requestId", Some(json!("r"))), ("steps", None)])
                 .unwrap_err();
         assert_eq!(field_of(missing), "steps");
+    }
+
+    /// An epic orchestrator whose fleet did not load (`parse_record` turned a serde error into
+    /// "no fleet"), the marker alone saying what it is.
+    fn epic_without_a_fleet() -> Engine {
+        let mut s = test_session();
+        s.orchestrator = Some(crate::orchestrator::OrchestratorMarker {
+            scope: vec![],
+            epic: Some(crate::orchestrator::ticket::testutil::ticket_ref("ORB-400")),
+        });
+        test_engine_with(s)
+    }
+
+    /// FR-30: no silent fallback to the user's setting sources.
+    #[test]
+    fn an_epic_orchestrator_without_its_fleet_runs_no_turn() {
+        let engine = epic_without_a_fleet();
+        let e = turn_args_of(&engine, "s1", |_| Vec::new()).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Internal);
+    }
+
+    #[test]
+    fn the_marker_alone_makes_it_an_epic_so_always_allow_stays_refused() {
+        let engine = epic_without_a_fleet();
+        assert_eq!(
+            engine.with_session("s1", |s| s.is_epic_orchestrator()),
+            Some(true)
+        );
+        let e =
+            super::super::decisions::refuse_remembered_on_an_epic(&engine, "s1", true).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn an_epic_with_its_fleet_carries_no_setting_sources_and_a_plain_session_nothing() {
+        let mut s = test_session();
+        s.orchestrator = Some(crate::orchestrator::OrchestratorMarker {
+            scope: vec![],
+            epic: None,
+        });
+        let s = s.into_orchestrator(
+            crate::orchestrator::OrchestratorMarker {
+                scope: vec![],
+                epic: None,
+            },
+            crate::orchestrator::ticket::testutil::epic_config(),
+        );
+        let args = turn_args_of(&test_engine_with(s), "s1", |_| Vec::new()).unwrap();
+        assert!(args.iter().any(|a| a == "--setting-sources="));
+        let plain = test_engine_with(test_session());
+        assert!(turn_args_of(&plain, "s1", |_| Vec::new())
+            .unwrap()
+            .is_empty());
+        assert!(turn_args_of(&plain, "gone", |_| Vec::new())
+            .unwrap()
+            .is_empty());
     }
 
     #[test]

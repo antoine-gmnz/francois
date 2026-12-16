@@ -90,7 +90,7 @@ fn remember_rule(
 /// jira-epic-cohorte FR-30: an epic orchestrator ignores the user's rules, so *Always allow* /
 /// *Always deny* would write a rule it never reads. The card does not offer them; the core refuses
 /// them too, before anything is written.
-fn refuse_remembered_on_an_epic(
+pub(super) fn refuse_remembered_on_an_epic(
     engine: &Engine,
     session_id: &str,
     remember: bool,
