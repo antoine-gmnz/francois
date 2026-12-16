@@ -9,6 +9,7 @@ import { draftKey, useCohorteStore } from '../../lib/cohorteStore';
 import { sendPrompt } from '../../lib/send-prompt';
 import { useStore } from '../../lib/store';
 import { showToast } from '../../lib/toast';
+import { confirmLock, confirmLockLine } from '../../lib/confirm-lock';
 import { cohorteTabId } from './tab';
 import { actErrorMessage } from './waiting-card';
 
@@ -86,6 +87,13 @@ export function hasStrip(root: string): boolean {
   return stripFocus.has(root);
 }
 
+/** FR-40 *Go to it*: focus the open strip's field on this root. False when no strip is shown. */
+export function focusStrip(root: string): boolean {
+  const focus = stripFocus.get(root);
+  focus?.();
+  return focus !== undefined;
+}
+
 export function registerStripFocus(root: string, focus: () => void): () => void {
   stripFocus.set(root, focus);
   return () => {
@@ -102,8 +110,9 @@ export async function startConfirm(root: string, decision: CohortePersonDecision
     if (open.exitCode !== null) store.closeConfirm(root);
     else {
       stripFocus.get(root)?.();
-      if (open.ticket === decision.ticket) return null;
-      return { code: 'COHORTE_CONFIRM_BUSY', message: `A confirmation for ${open.ticket} is still open — finish or cancel it first.` };
+      const lock = confirmLock(open, decision.ticket);
+      if (!lock) return null;
+      return { code: 'COHORTE_CONFIRM_BUSY', message: confirmLockLine(lock.ticket) };
     }
   }
   const res = await cohorteConfirmStart({ root, ...(sessionId ? { sessionId } : {}), decision }).catch(() => null);
