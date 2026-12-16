@@ -546,5 +546,8 @@ fn the_compact_side_run_carries_the_declarations_too() {
         &[],
         false,
     );
-    assert!(off.is_empty(), "{off:?}");
+    assert!(
+        off.is_empty(),
+        "expected no declarations when Hameau is not detected"
+    );
 }
