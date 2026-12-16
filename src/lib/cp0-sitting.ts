@@ -43,7 +43,9 @@ export function classify(step: FleetStep): 'ask' | 'filing' | 'skip' {
     const failed = c?.holdError !== undefined || (c?.hold !== undefined && c.hold !== 'notFiled');
     return failed ? 'skip' : 'filing';
   }
-  return c?.hold === 'cp0' && c.status === 'validate' ? 'ask' : 'skip';
+  // Filed, but cohorte's documents have not been projected onto it yet: still on its way.
+  if (!c || c.status === null) return 'filing';
+  return c.hold === 'cp0' && c.status === 'validate' ? 'ask' : 'skip';
 }
 
 const ofPlan = (s: SittingState, steps: readonly FleetStep[]) => steps.filter((x) => x.requestId === s.requestId && x.step.ticket !== undefined);
@@ -128,6 +130,7 @@ export function sittingEndLine(s: SittingState, rows: readonly SittingRow[]): st
   const rest = waiting === 0 ? '' : ` ${waiting} ${waiting === 1 ? 'waits' : 'wait'} at CP0, each on its card.`;
   switch (s.ended) {
     case 'done':
+      if (!rows.some((r) => r.state === 'confirmed')) return 'No ticket of this order waits for its CP0 here.';
       return 'Every ticket is confirmed. They start as slots free up and what they wait on is merged.';
     case 'stopped':
       return `Stopped.${rest}`;
@@ -143,8 +146,8 @@ export function sittingEndLine(s: SittingState, rows: readonly SittingRow[]): st
 /**
  * FR-38/FR-39: approving an epic's order starts a sitting — unless *A Jira ticket in To Do counts as
  * validated* is off (bridge FR-23): the tickets then wait for their CP0 on their cards or in cohorte.
- * Settings not read yet read as their default (on).
+ * Settings that could not be read start no sitting: the tickets wait on their cards.
  */
 export function sitsAfterApproval(steps: readonly { ticket?: unknown }[], settings: { todoCountsAsValidated: boolean } | null): boolean {
-  return steps.some((s) => s.ticket !== undefined) && settings?.todoCountsAsValidated !== false;
+  return steps.some((s) => s.ticket !== undefined) && settings?.todoCountsAsValidated === true;
 }

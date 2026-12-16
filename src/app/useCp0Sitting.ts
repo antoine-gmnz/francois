@@ -7,7 +7,7 @@
 
 import { useEffect, useRef } from 'react';
 import type { FleetStep } from '../../contract/orchestrator';
-import { startConfirm } from '../features/cohorte/actions';
+import { closeConfirm, startConfirm } from '../features/cohorte/actions';
 import { useCohorteStore } from '../lib/cohorteStore';
 import { confirmLock } from '../lib/confirm-lock';
 import { confirmed, finish, nextAction, startFailed, started, type SittingNext, type SittingState } from '../lib/cp0-sitting';
@@ -59,6 +59,9 @@ export function useCp0Sitting(orchestratorId: string): Cp0SittingView {
     void startConfirm(root, { kind: 'cp0', ticket: askId, to: 'backlog' }).then((err) => {
       starting.current = false;
       if (err) return update(orchestratorId, (s) => startFailed(s, err));
+      // Stopped (or closed) while it was opening: nothing is left running unseen.
+      const now = useCp0SittingStore.getState().sittings[orchestratorId];
+      if (!now || now.ended !== null) return closeConfirm(root);
       const c = useCohorteStore.getState().confirms[root];
       if (c) update(orchestratorId, (s) => (s.current === null && s.ended === null ? started(s, askKey, c.confirmId) : s));
     });

@@ -165,7 +165,7 @@ describe('+ Add a ticket from the epic, and only from it (FR-37)', () => {
     expect(added.projectName).toBe('orbit');
     expect(added.name).toMatch(/^[a-z0-9][a-z0-9._-]{0,47}$/);
     expect(added.name.length).toBeLessThanOrEqual(32);
-    expect(added.task).toBe('');
+    expect(added.task).toBe('Added by you in Edit order.');
     expect(added.key).not.toBe(d.steps[0]!.key);
   });
 

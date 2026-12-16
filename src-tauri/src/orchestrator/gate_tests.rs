@@ -708,3 +708,56 @@ fn a_ticket_refusal_creates_nothing_and_an_epic_plan_survives_its_edit() {
     assert_eq!(detail(e)["why"], "missing");
     assert_eq!(gate.pending_of("o1").unwrap().steps.len(), 1);
 }
+
+// ---- jira-epic-cohorte FR-37 / FR-29 ----
+
+#[test]
+fn only_the_users_edit_adds_a_ticket_that_was_not_chosen() {
+    use crate::orchestrator::ticket::testutil::{epic_config, ticket_ref};
+    let mut snap = snapshot();
+    let mut epic = epic_config().epic.unwrap();
+    let mut unchosen = epic.children[0].clone();
+    unchosen.ticket = ticket_ref("ORB-4");
+    unchosen.chosen = false;
+    epic.children.push(unchosen);
+    snap.config.epic = Some(epic);
+    let (gate, _) = gate_with(snap);
+    let t = |name: &str, key: &str| {
+        let mut s = spawn_step(name, None);
+        s.ticket = Some(key.into());
+        s
+    };
+    // The orchestrator's own plan may not name it (FR-29)…
+    let d = detail(
+        gate.submit(&caller("o1"), req(vec![t("a", "ORB-1"), t("b", "ORB-4")]))
+            .unwrap_err(),
+    );
+    assert_eq!(
+        d,
+        json!({ "reason": "ticket", "step": 2, "why": "excluded" })
+    );
+    // …the user's Edit order may (FR-37).
+    let request_id = match gate
+        .submit(&caller("o1"), req(vec![t("a", "ORB-1")]))
+        .unwrap()
+    {
+        SpawnRequestState::AwaitingApproval { request_id } => request_id,
+        s => panic!("not parked: {s:?}"),
+    };
+    let first = gate.pending_of("o1").unwrap().steps[0].clone();
+    let mut added = edit_step(&first);
+    added.name = "b".into();
+    added.ticket.as_mut().unwrap().ticket = ticket_ref("ORB-4");
+    let plan = gate
+        .edit_plan(EditPlanInput {
+            request_id,
+            steps: vec![edit_step(&first), added],
+        })
+        .unwrap();
+    let keys: Vec<_> = plan
+        .steps
+        .iter()
+        .map(|s| s.ticket.as_ref().unwrap().ticket.key.clone())
+        .collect();
+    assert_eq!(keys, ["ORB-1", "ORB-4"]);
+}

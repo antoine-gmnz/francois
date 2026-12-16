@@ -15,6 +15,9 @@ import type { FleetMeters, FleetStep, OrchestratorConfig, PlanStep } from '../..
 import { cohorteSlug, cohorteTitle, expectedCohorteId } from '../../lib/cohorte-jira-link';
 import type { DraftStep, PlanChip, PlanDraft } from './plan-draft';
 
+/** The reason a ticket the user added carries until they write their own. */
+export const ADDED_REASON = 'Added by you in Edit order.';
+
 /** EditPlanInput.steps is 1..32 (cli-companion FR-22, amended by jira-epic-cohorte). */
 export const MAX_PLAN_STEPS = 32;
 
@@ -116,7 +119,8 @@ export function addTicketStep(draft: PlanDraft, child: EpicSnapshotChild, projec
   const step: DraftStep = {
     key: `k${draft.nextKey}`,
     name: shortName(child.ref.summary, new Set(draft.steps.map((s) => s.name))),
-    task: '',
+    // The core refuses an empty task (cli-companion FR-22); the user may say more in Edit order.
+    task: ADDED_REASON,
     projectId,
     projectName: projects.find((p) => p.id === projectId)?.name ?? draft.steps.find((s) => s.projectId === projectId)?.projectName ?? projectId,
     modelId: '',

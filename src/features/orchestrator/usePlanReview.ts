@@ -16,7 +16,8 @@ import { useCallback, useState } from 'react';
 import type { AppError, SessionId } from '../../../contract/common';
 import type { EpicSnapshotChild } from '../../../contract/jira-epic-cohorte';
 import type { FleetMeters, FleetStep, OrchestratorConfig, PlanStep, SpawnPlan } from '../../../contract/orchestrator';
-import { orchestratorDecide, orchestratorEditPlan } from '../../lib/api';
+import type { JiraCohorteSettings } from '../../../contract/jira-cohorte-bridge';
+import { jiraCohorteSettings, orchestratorDecide, orchestratorEditPlan } from '../../lib/api';
 import { sitsAfterApproval } from '../../lib/cp0-sitting';
 import { useCp0SittingStore } from '../../lib/cp0SittingStore';
 import { useJiraStore } from '../../lib/jiraStore';
@@ -146,9 +147,22 @@ export function usePlanReview(orchestratorId: SessionId): PlanReview {
       (r) => {
         if (!r.ok) return fail(r.error);
         decided();
-        // jira-epic-cohorte FR-38/FR-39: an epic's order approved here starts its CP0 sitting.
-        if (decision === 'approve' && sitsAfterApproval(pending.steps, useJiraStore.getState().cohorte)) {
-          useCp0SittingStore.getState().begin(orchestratorId, input.requestId);
+        // jira-epic-cohorte FR-38/FR-39: an epic's order approved here starts its CP0 sitting — read
+        // the bridge's settings first when this window has not yet, never assume them.
+        if (decision === 'approve' && pending.steps.some((s) => s.ticket)) {
+          const sit = (settings: JiraCohorteSettings | null) => {
+            if (sitsAfterApproval(pending.steps, settings)) useCp0SittingStore.getState().begin(orchestratorId, input.requestId);
+          };
+          const known = useJiraStore.getState().cohorte;
+          if (known) sit(known);
+          else
+            void jiraCohorteSettings().then(
+              (res) => {
+                if (res.ok) useJiraStore.getState().setCohorte(res.data);
+                sit(res.ok ? res.data : null);
+              },
+              () => {},
+            );
         }
       },
       () => fail(null),

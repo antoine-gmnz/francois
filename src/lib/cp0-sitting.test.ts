@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FleetStep, FleetStepCohorte, PlanStep } from '../../contract/orchestrator';
-import { beginSitting, classify, confirmed, nextAction, sitsAfterApproval, sittingHead, sittingRows, startFailed, started, type SittingState } from './cp0-sitting';
+import { beginSitting, classify, confirmed, finish, nextAction, sitsAfterApproval, sittingEndLine, sittingHead, sittingRows, startFailed, started, type SittingState } from './cp0-sitting';
 
 const SITE = 'acme.atlassian.net';
 const plan = (key: string, name: string, cohorteId?: string): PlanStep => ({
@@ -35,6 +35,9 @@ describe('which ticket the sitting asks (FR-38)', () => {
     expect(classify(step(1, {}, cohorte({ hold: 'notFiled', status: null, holdError: { code: 'JIRA_UNREACHABLE', message: 'x' } }), false))).toBe('skip');
     // adopted already in backlog: no CP0 to ask
     expect(classify(step(1, {}, cohorte({ status: 'backlog', hold: undefined })))).toBe('skip');
+    // filed, but its projection has not arrived: still being filed, never skipped
+    expect(classify(step(1, {}, null))).toBe('filing');
+    expect(classify(step(1, {}, cohorte({ status: null, hold: undefined })))).toBe('filing');
     expect(classify(step(1, {}, cohorte({ status: 'discussion' })))).toBe('skip');
     expect(classify(step(1, { state: 'active' }))).toBe('skip');
     expect(classify(step(1, { step: { ...plan('X-1', 'x'), ticket: undefined } }))).toBe('skip');
@@ -101,6 +104,13 @@ describe('one ticket at a time, in plan order', () => {
 
   it('waits for the accepted plan’s steps to arrive rather than ending at once', () => {
     expect(nextAction(beginSitting('o1', 'r9'), [step(1)])).toEqual({ kind: 'wait' });
+    // filed, not projected yet: waits, never “every ticket is confirmed”
+    expect(nextAction(beginSitting('o1', 'r1'), [step(1, {}, null)])).toEqual({ kind: 'wait' });
+  });
+
+  it('a sitting with nothing to ask never claims a ticket was confirmed', () => {
+    const s = finish(beginSitting('o1', 'r1'));
+    expect(sittingEndLine(s, [])).toBe('No ticket of this order waits for its CP0 here.');
   });
 
   it('is done when every ticket was answered, and asks nothing of another plan', () => {
@@ -131,7 +141,7 @@ describe('no sitting when To Do does not count as validated (FR-39)', () => {
   it('sits after an epic’s order only, and only with the setting on', () => {
     const tickets = [step(1).step];
     expect(sitsAfterApproval(tickets, { todoCountsAsValidated: true })).toBe(true);
-    expect(sitsAfterApproval(tickets, null)).toBe(true);
+    expect(sitsAfterApproval(tickets, null)).toBe(false);
     expect(sitsAfterApproval(tickets, { todoCountsAsValidated: false })).toBe(false);
     expect(sitsAfterApproval([{ ...step(1).step, ticket: undefined }], { todoCountsAsValidated: true })).toBe(false);
   });

@@ -296,6 +296,10 @@ function TicketStepCard(
               <span className="plan-field__label">Short name</span>
               <input className="plan-field__input plan-field__input--mono" disabled={locked} value={step.name} onChange={(e) => onEdit({ name: e.target.value })} />
             </label>
+            <label className="plan-field plan-field--wide">
+              <span className="plan-field__label">Why here — shown to you, never sent to cohorte</span>
+              <textarea className="plan-field__input plan-field__input--task" disabled={locked} value={step.task} onChange={(e) => onEdit({ task: e.target.value })} />
+            </label>
             <div className="plan-field plan-field--wide" role="group" aria-label="Starts once these are merged">
               <span className="plan-field__label">After — starts once these are merged</span>
               {index === 0 ? (
