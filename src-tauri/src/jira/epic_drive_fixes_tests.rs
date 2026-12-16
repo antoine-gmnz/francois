@@ -80,3 +80,39 @@ fn a_step_dropped_during_its_own_create_records_no_cohorte_id() {
     assert_eq!(f.step(0).state, Dropped);
     assert_eq!(cohorte_id(&f, 0), None);
 }
+
+/// FR-6, FR-15/16: a fleet of session steps (no `ticket`, no `config.epic`) is none of the
+/// driver's business — no command, and the fleet is the one it was.
+#[test]
+fn a_session_fleet_is_left_alone_by_the_pass_retry_now_and_host_removed() {
+    use crate::orchestrator::testutil::{config, step};
+    let steps = vec![
+        step(1, Done, Some("s-1")),
+        step(2, Active, Some("s-2")),
+        step(3, Queued, None),
+        step(4, Failed, Some("s-4")),
+    ];
+    let fl = PersistedFleet {
+        config: config(),
+        paused: false,
+        steps,
+    };
+    assert!(fl.config.epic.is_none() && fl.steps.iter().all(|s| s.step.ticket.is_none()));
+    let f = Fake::new(World::default(), fl.clone());
+    let d = Driver::default();
+
+    d.pass(&f, O);
+    assert!(f.log().is_empty(), "pass: {:?}", f.log());
+    assert_eq!(f.fleet(), fl, "pass");
+
+    d.retry_now(O, &f.step(3).key);
+    d.pass(&f, O);
+    assert!(f.log().is_empty(), "retry_now + pass: {:?}", f.log());
+    assert_eq!(f.fleet(), fl, "retry_now + pass");
+
+    let mut after = f.fleet();
+    for s in ["s-1", "s-2", "s-4", "unknown"] {
+        assert!(!queue::host_removed(&mut after, s), "host_removed {s}");
+    }
+    assert_eq!(after, fl, "host_removed");
+}

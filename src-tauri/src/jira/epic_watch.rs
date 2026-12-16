@@ -6,12 +6,14 @@
 //!  * **Cadence**: one `gh` call per root at most every [`WATCH_MS`], ×[`HIDDEN_FACTOR`] with every
 //!    window hidden, ×2 on each failure up to [`BACKOFF_MAX_MS`]. A root whose last wait is over
 //!    is read as soon as one of its steps reaches `pr`.
-//!  * **Merged** (FR-47): `cohorte autopilot <id> --detach`, **once** per process. cohorte closes
+//!  * **Merged** (FR-47): `cohorte autopilot <id> --detach`, once per answer. cohorte closes
 //!    the feature and the projection makes the step `done`; nothing here moves a step's state. A
 //!    command that never reached cohorte (not started, no answer in time) is sent again at the
-//!    next reading; one cohorte answered is not: exit 4 (`cohorte ui` drives it, and watches PRs
-//!    itself) needs nothing, and another refusal would only be refused again. Paused fleet or cost limit reached: it is sent all the
-//!    same, closing is not a start.
+//!    next reading, and so is a refusal (exit 1 or any other failure), with the root's own backoff
+//!    (×2 up to 10 min) and the error on the step's `cohorte.hold_error` (no `hold`) until it is
+//!    sent or the step leaves `pr`. Final: success, exit 4 (`cohorte ui` drives it and watches PRs
+//!    itself) and exit 5 (the project's gate wants a person). Paused fleet or cost limit reached:
+//!    it is sent all the same, closing is not a start.
 //!  * **Closed without a merge** (FR-48): the step's `pr.state` says `CLOSED`, and nothing else
 //!    happens. The projection keeps that reading over the documents' `OPEN` (`projection.rs`).
 //!
@@ -101,26 +103,28 @@ impl Watch {
                 }
             }
             let read = io.pr_states(&items[0].root, &prs);
-            {
-                let mut roots = self.roots.lock().unwrap_or_else(|p| p.into_inner());
-                let r = roots.entry(key.clone()).or_default();
-                r.failures = if read.is_ok() {
-                    0
-                } else {
-                    r.failures.saturating_add(1)
-                };
-                r.due = now.saturating_add(interval_ms(hidden, r.failures));
-            }
-            let Ok(states) = read else { continue };
-            for w in items {
-                if let Some(state) = states.get(&w.pr.number) {
-                    self.seen(io, w, *state);
+            let mut failed = read.is_err();
+            if let Ok(states) = &read {
+                for w in items {
+                    if let Some(state) = states.get(&w.pr.number) {
+                        // FR-47: a close cohorte refused backs the root off like a failed read.
+                        failed |= !self.seen(io, w, *state);
+                    }
                 }
             }
+            let mut roots = self.roots.lock().unwrap_or_else(|p| p.into_inner());
+            let r = roots.entry(key.clone()).or_default();
+            r.failures = if failed {
+                r.failures.saturating_add(1)
+            } else {
+                0
+            };
+            r.due = now.saturating_add(interval_ms(hidden, r.failures));
         }
     }
 
-    fn seen(&self, io: &dyn EpicIo, w: &Watched, state: PullRequestState) {
+    /// `false` when the close went out and cohorte refused it in a way that is worth sending again.
+    fn seen(&self, io: &dyn EpicIo, w: &Watched, state: PullRequestState) -> bool {
         io.with_fleet(&w.orchestrator_id, &mut |f| {
             let Some(pr) = f
                 .steps
@@ -136,7 +140,7 @@ impl Watch {
             true
         });
         if state != PullRequestState::Merged {
-            return; // FR-48: Francois decides nothing.
+            return true; // FR-48: Francois decides nothing.
         }
         let once = format!("{}\u{0}{}", root_key(&w.root), w.cohorte_id);
         if !self
@@ -145,31 +149,55 @@ impl Watch {
             .unwrap_or_else(|p| p.into_inner())
             .insert(once.clone())
         {
-            return;
+            return true;
         }
-        match io.autopilot(&w.root, &w.cohorte_id) {
-            Ok(()) => {}
-            Err(e) if answered(&e) => {}
-            Err(_) => {
+        let error = match io.autopilot(&w.root, &w.cohorte_id) {
+            Ok(()) => None,
+            Err(e) if answered(&e) => None,
+            Err(e) => {
                 self.sent
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
                     .remove(&once);
+                Some(e)
             }
-        }
+        };
+        let retry = error.is_some();
+        record(io, w, error);
+        !retry
     }
 }
 
-/// cohorte ran and said no: exit 4 (`CohorteDrivenElsewhere`), 5 (`CohortePersonOnly`), or any
-/// other exit (`cli::failed_with` puts it in `detail.exitCode`).
+/// FR-47: cohorte answered and the answer is final: exit 4 (`CohorteDrivenElsewhere`, `cohorte ui`
+/// drives it) and exit 5 (`CohortePersonOnly`, the project's gate wants a person). Exit 1 and any
+/// other failure are sent again at a later reading.
 fn answered(e: &crate::ipc::AppError) -> bool {
     matches!(
         e.code,
         ErrorCode::CohorteDrivenElsewhere | ErrorCode::CohortePersonOnly
-    ) || e
-        .detail
-        .as_ref()
-        .is_some_and(|d| d.get("exitCode").is_some())
+    )
+}
+
+/// The refusal of the close on the step, for its card; `None` clears it. Never sets `hold`: holds
+/// are for queued steps.
+fn record(io: &dyn EpicIo, w: &Watched, error: Option<crate::ipc::AppError>) {
+    io.with_fleet(&w.orchestrator_id, &mut |f| {
+        let Some(c) = f
+            .steps
+            .iter_mut()
+            .find(|s| s.key == w.key)
+            .and_then(|s| s.cohorte.as_mut())
+            .filter(|c| {
+                c.hold.is_none()
+                    && c.hold_error.as_ref().map(|e| (&e.code, &e.message))
+                        != error.as_ref().map(|e| (&e.code, &e.message))
+            })
+        else {
+            return false;
+        };
+        c.hold_error = error.clone();
+        true
+    });
 }
 
 /// Every ticket step of a live fleet at phase `pr` with a PR cohorte named. A `done` one too: the
@@ -178,7 +206,15 @@ fn watched(io: &dyn EpicIo) -> Vec<Watched> {
     let mut out = Vec::new();
     for orchestrator_id in io.orchestrators() {
         io.with_fleet(&orchestrator_id, &mut |f| {
-            for s in &f.steps {
+            let mut changed = false;
+            for s in &mut f.steps {
+                // FR-47: the refusal of a close is for as long as the step is at `pr`.
+                if let Some(c) = s.cohorte.as_mut().filter(|c| {
+                    c.hold.is_none() && c.hold_error.is_some() && c.phase.as_deref() != Some("pr")
+                }) {
+                    c.hold_error = None;
+                    changed = true;
+                }
                 let (Some(t), Some(c)) = (s.step.ticket.as_ref(), s.cohorte.as_ref()) else {
                     continue;
                 };
@@ -196,7 +232,7 @@ fn watched(io: &dyn EpicIo) -> Vec<Watched> {
                     pr: pr.clone(),
                 });
             }
-            false
+            changed
         });
     }
     out

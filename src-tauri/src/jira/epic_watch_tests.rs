@@ -209,24 +209,31 @@ fn a_failed_spawn_is_sent_again_at_the_next_reading_and_exit_4_never() {
     }
     assert_eq!(f.world.lock().unwrap().count("autopilot"), 1);
 
-    // Any other answer from cohorte (an exit code): sent once, not every minute.
+    // Exit 5 (the project's gate wants a person): final, like exit 4. Exit 1 and any other failure
+    // are sent again after the root's backoff (FR-47, reversed by decision; see the tests below).
     let (f, _) = at_pr();
     merged(&f);
-    f.fails(
-        "autopilot",
-        // what `cohorte::cli::failed_with` makes of an exit 1
-        AppError::with_detail(
-            ErrorCode::CohorteCliFailed,
-            "nothing to drive",
-            json!({"exitCode": 1, "stderr": "error: nothing to drive"}),
-        ),
-    );
+    f.fails("autopilot", person_only());
     let watch = Watch::default();
     for _ in 0..3 {
         watch.tick(&f, false);
         f.later(WATCH_MS);
     }
     assert_eq!(f.world.lock().unwrap().count("autopilot"), 1);
+
+    let (f, _) = at_pr();
+    merged(&f);
+    f.fails("autopilot", exit_1());
+    let watch = Watch::default();
+    for _ in 0..3 {
+        watch.tick(&f, false);
+        f.later(WATCH_MS);
+    }
+    assert_eq!(
+        f.world.lock().unwrap().count("autopilot"),
+        2,
+        "after its 2 min"
+    );
 }
 
 /// "At most every 60 s" per root, even when the step read is not the one that comes next.
@@ -491,4 +498,101 @@ fn a_restart_reads_a_feature_still_at_pr_again() {
     *f.fleet.lock().unwrap() = Some(fl);
     Watch::default().tick(&f, false);
     assert_eq!(f.world.lock().unwrap().count("autopilot"), 2);
+}
+
+fn person_only() -> AppError {
+    AppError::with_detail(ErrorCode::CohortePersonOnly, "gate", json!({"exitCode": 5}))
+}
+
+fn exit_1() -> AppError {
+    // what `cohorte::cli::failed_with` makes of an exit 1
+    AppError::with_detail(
+        ErrorCode::CohorteCliFailed,
+        "nothing to drive",
+        json!({"exitCode": 1, "stderr": "error: nothing to drive"}),
+    )
+}
+
+fn autopilots(f: &Fake) -> usize {
+    f.world.lock().unwrap().count("autopilot")
+}
+
+/// FR-47 (reversed by decision): exit 1 is sent again, after the root's backoff and not before.
+#[test]
+fn a_refused_close_is_sent_again_after_its_backoff_and_not_before() {
+    let (f, _) = at_pr();
+    merged(&f);
+    f.fails("autopilot", exit_1());
+    let watch = Watch::default();
+    watch.tick(&f, false); // t: read, sent, refused -> one failure, 2 min
+    assert_eq!(autopilots(&f), 1);
+    f.later(WATCH_MS);
+    watch.tick(&f, false);
+    assert_eq!(autopilots(&f), 1, "t + 1 min: not yet");
+    f.later(WATCH_MS);
+    watch.tick(&f, false);
+    assert_eq!(autopilots(&f), 2, "t + 2 min: sent again");
+    // Refused again: ×4, then ×8, never past 10 min.
+    f.later(2 * WATCH_MS);
+    watch.tick(&f, false);
+    assert_eq!(autopilots(&f), 2, "t + 4 min: the wait is 4 min now");
+    f.later(2 * WATCH_MS);
+    watch.tick(&f, false);
+    assert_eq!(autopilots(&f), 3);
+    f.heals("autopilot");
+    f.later(10 * WATCH_MS);
+    watch.tick(&f, false);
+    assert_eq!(autopilots(&f), 4);
+    f.later(10 * WATCH_MS);
+    watch.tick(&f, false);
+    assert_eq!(autopilots(&f), 4, "sent: never again");
+}
+
+/// FR-47: exit 5 (the project's gate wants a person) is final, like exit 4.
+#[test]
+fn a_close_refused_with_exit_5_is_final() {
+    let (f, _) = at_pr();
+    merged(&f);
+    f.fails("autopilot", person_only());
+    let watch = Watch::default();
+    for _ in 0..4 {
+        watch.tick(&f, false);
+        f.later(10 * WATCH_MS);
+    }
+    assert_eq!(autopilots(&f), 1);
+    assert!(f.step(0).cohorte.unwrap().hold_error.is_none());
+}
+
+/// FR-47: the refusal is on the step (`hold_error`, never `hold`) until the close is sent.
+#[test]
+fn the_refusal_is_recorded_on_the_step_then_cleared_once_sent() {
+    let (f, _) = at_pr();
+    merged(&f);
+    f.fails("autopilot", exit_1());
+    let watch = Watch::default();
+    watch.tick(&f, false);
+    let c = f.step(0).cohorte.unwrap();
+    assert_eq!(c.hold_error.unwrap().message, "nothing to drive");
+    assert!(c.hold.is_none(), "holds are for queued steps");
+    f.heals("autopilot");
+    f.later(2 * WATCH_MS);
+    watch.tick(&f, false);
+    assert!(f.step(0).cohorte.unwrap().hold_error.is_none());
+}
+
+/// FR-47: the refusal does not outlive `pr`.
+#[test]
+fn the_refusal_is_cleared_when_the_step_leaves_pr() {
+    let (f, _) = at_pr();
+    merged(&f);
+    f.fails("autopilot", exit_1());
+    let watch = Watch::default();
+    watch.tick(&f, false);
+    assert!(f.step(0).cohorte.unwrap().hold_error.is_some());
+    let mut fl = f.fleet();
+    fl.steps[0].cohorte.as_mut().unwrap().phase = Some("closing".into());
+    *f.fleet.lock().unwrap() = Some(fl);
+    f.later(WATCH_MS);
+    watch.tick(&f, false);
+    assert!(f.step(0).cohorte.unwrap().hold_error.is_none());
 }
