@@ -576,7 +576,7 @@ first returns it.
 | `francois:jira:epic` | `jira_epic` | `JiraEpicInput` → `JiraEpicDetail` | `INVALID_INPUT { field: 'key' \| 'site' }`, `JIRA_NO_MAPPING`, `JIRA_PROJECT_NOT_MAPPED { projectKey, site }`, `JIRA_NOT_CONNECTED`, `JIRA_UNREACHABLE`, `JIRA_OUTPUT_INVALID`, `JIRA_TICKET_NOT_FOUND`, `INTERNAL` |
 | `francois:jira:epicStart` | `jira_epic_start` | `JiraEpicStartInput` → `SessionMeta` | the same, `JIRA_EPIC_CONDUCTED`, `JIRA_EPIC_CLI_UNSUPPORTED`, every `orchestrator_create` error |
 | `francois:jira:epicRefresh` | `jira_epic_refresh` | `JiraEpicRefreshInput` → `EpicSnapshot` | `SESSION_NOT_FOUND`, `ORCH_NOT_ORCHESTRATOR`, the Jira errors |
-| `francois:orchestrator:retryStep` | `orchestrator_retryStep` | `StepInput` → `FleetState` | `ORCH_STEP_NOT_FAILED`, `ORCH_LIMIT_REACHED { limit: 'parallel' \| 'cost' }` (FR-43a) |
+| `francois:orchestrator:retryStep` | `orchestrator_retry_step` | `StepInput` → `FleetState` | `ORCH_STEP_NOT_FAILED`, `ORCH_LIMIT_REACHED { limit: 'parallel' \| 'cost' }` (FR-43a) |
 
 No new event: fleet changes ride `fleet.update`. Checkpoints keep `cohorte_act` and `cohorte_confirm_*`.
 
@@ -656,33 +656,33 @@ merged, red failed.
 
 ## 9. Acceptance criteria
 
-- [ ] Both queries carry their fixed clauses and the 50-row cap; an invalid key never reaches a JQL string; no write is reachable from `epic.rs`. (FR-1, FR-2, FR-5) — EP-2
-- [ ] Each connection is asked for its own mapped keys only; an account that fails gives an error in its group and the others are whole; a project scope calls nothing else. (FR-1, FR-1a) — EP-2
-- [ ] An epic is read with the account of its site and project, and with no other; two sites without `site` are refused. (FR-1b) — EP-2
-- [ ] `blockedBy` holds the inward side of *Blocks* only, whatever its case. (FR-3) — EP-2
-- [ ] Each exclusion shows with its reason, the first that matches; a ticket already filed stays takeable. (FR-4) — EP-2
-- [ ] Every row of §4.3 has a test, from the fixtures where there is one, the unknown phase included. (FR-7) — EP-3
-- [ ] `status-closing-back-to-cp2` never moves a done step (FR-8, row 1). A merged PR at `cp2` projects to done (row 2): no real document shows it, so it needs a `*.synthetic.json`. — EP-3
-- [ ] Three open PRs let a fourth ticket start; a dependent stays queued until the merge. (FR-10, FR-11) — EP-3
-- [ ] Reloading a fleet with two running tickets fails nothing. Existing session-step tests pass unchanged. (FR-6, FR-14) — EP-3
-- [ ] Cost reached: nothing starts, *Start now* included, and running drives go on. (FR-13) — EP-3, EP-9
-- [ ] The commands run in the exact order fetch, take, host; no `take` after a failed fetch. (FR-19) — EP-4
-- [ ] A stop simulated between any two commands, then a resume, makes no duplicate ticket or session. (FR-17, FR-18) — EP-4
-- [ ] In a temporary repository, after a remote merge, the next ticket's base contains it. (FR-19) — EP-4
-- [ ] An abandoned ticket, back in `backlog`, is not taken again by itself. (§4.3, FR-19) — EP-4
-- [ ] `npm run quality` reports no new cycle. (FR-15) — EP-4
-- [ ] Each `why` refuses the whole plan; a ticket whose text asks for a command or a foreign ticket changes nothing. (FR-27 to FR-29) — EP-5
-- [ ] 32 long tickets fit in 32 KiB and all appear. (FR-26) — EP-5
-- [ ] The plan an epic's prompt teaches has ticket steps only, is accepted by the server and by the `ticket` check, and names no field that a ticket step refuses. (FR-26a) — EP-5
-- [ ] An epic orchestrator runs in `auto` with #280's `hard_deny` and git `ask` rules, saved and reloaded included; a `git push` asks. (FR-30) — EP-5
-- [ ] A rule, a hook and a `defaultMode` in the user's settings change nothing for an epic orchestrator, and still apply to an ordinary one; a CLI that cannot do it is refused. (FR-30) — EP-5
-- [ ] Without cohorte the modal is unchanged; excluded tickets cannot be ticked. (FR-34, FR-35) — EP-6
-- [ ] `Esc` on the third CP0 keeps the first two; no path sends `yes` without a keystroke. (FR-38) — EP-7
-- [ ] *Start now* on an unmerged dependency names it, needs the second click, and the card keeps saying so. (FR-43) — EP-8
-- [ ] *Retry* on a failed feature sends one `autopilot --detach`, respects slots and cost, and the card is active again; an abandoned or rejected ticket has none. (FR-43a) — EP-8
-- [ ] A host appears once in the tree, and also in NEEDS YOU when it waits. (FR-45) — EP-8
-- [ ] A PR merged on GitHub with `cohorte ui` closed starts the dependent ticket; the command is sent once; no `gh` call without a step at `pr`. (FR-46, FR-47) — EP-9
-- [ ] Stop all sends one `--pause` per owned drive and reports the ones it cannot pause. (FR-50) — EP-9
+- [x] Both queries carry their fixed clauses and the 50-row cap; an invalid key never reaches a JQL string; no write is reachable from `epic.rs`. (FR-1, FR-2, FR-5) — EP-2 — `epic_reads_tests.rs`: `each_connection_is_asked_for_its_own_epics`, `an_invalid_key_never_reaches_jira`, `a_mapped_key_that_is_no_key_is_never_asked`, `the_module_only_reads`
+- [x] Each connection is asked for its own mapped keys only; an account that fails gives an error in its group and the others are whole; a project scope calls nothing else. (FR-1, FR-1a) — EP-2 — `one_account_down_leaves_the_other_whole`, `an_account_without_a_token_is_not_asked`, `the_scope_asks_nothing_else`
+- [x] An epic is read with the account of its site and project, and with no other; two sites without `site` are refused. (FR-1b) — EP-2 — `an_epic_is_read_with_the_account_of_its_site_only`, `the_site_is_asked_for_only_when_two_are_mapped`
+- [x] `blockedBy` holds the inward side of *Blocks* only, whatever its case. (FR-3) — EP-2 — `blocked_by_is_the_inward_side_of_blocks`
+- [x] Each exclusion shows with its reason, the first that matches; a ticket already filed stays takeable. (FR-4) — EP-2 — `epic_reads_tests.rs` (one test per exclusion), `a_ticket_already_filed_stays_takeable`
+- [x] Every row of §4.3 has a test, from the fixtures where there is one, the unknown phase included. (FR-7) — EP-3 — `projection_tests.rs` `row_1_…` to `row_11_…`, `row_7_an_unknown_phase_keeps_the_last_state_and_slot`
+- [x] `status-closing-back-to-cp2` never moves a done step (FR-8, row 1). A merged PR at `cp2` projects to done (row 2): no real document shows it, so it needs a `*.synthetic.json`. — EP-3 — `row_1_a_done_step_never_moves_whatever_the_feature_does_next`, `row_2_a_merged_pr_is_done_whatever_the_phase` (`status-merged-back-to-cp2.synthetic.json`)
+- [x] Three open PRs let a fourth ticket start; a dependent stays queued until the merge. (FR-10, FR-11) — EP-3 — `three_open_prs_let_a_fourth_ticket_start`, `a_dependent_ticket_waits_for_the_merge`
+- [x] Reloading a fleet with two running tickets fails nothing. Existing session-step tests pass unchanged. (FR-6, FR-14) — EP-3 — `persist.rs` `reloading_a_fleet_with_two_running_tickets_fails_nothing`, `a_fleet_saved_before_ticket_steps_loads_and_saves_unchanged` (literal v0.105.0 JSON)
+- [x] Cost reached: nothing starts, *Start now* included, and running drives go on. (FR-13) — EP-3, EP-9 — `the_cost_limit_stops_every_start_and_nothing_that_runs`, `the_cost_limit_stops_a_start_before_take_and_start_now`, `the_cost_limit_reached_before_the_retry_job_sends_no_autopilot`
+- [x] The commands run in the exact order fetch, take, host; no `take` after a failed fetch. (FR-19) — EP-4 — `the_commands_run_in_the_exact_order_fetch_take_host`, `no_take_after_a_failed_fetch_and_the_fetch_is_tried_again_by_itself`
+- [x] A stop simulated between any two commands, then a resume, makes no duplicate ticket or session. (FR-17, FR-18) — EP-4 — `a_stop_between_any_two_commands_makes_no_duplicate_ticket_or_session`
+- [x] In a temporary repository, after a remote merge, the next ticket's base contains it. (FR-19) — EP-4 — `epic_drive_git.rs` `after_a_remote_merge_the_next_tickets_base_contains_it` (real `git`)
+- [x] An abandoned ticket, back in `backlog`, is not taken again by itself. (§4.3, FR-19) — EP-4 — `an_abandoned_ticket_back_in_backlog_is_not_taken_again_by_itself`
+- [x] `npm run quality` reports no new cycle. (FR-15) — EP-4 — `domain-cycle`: 5 warnings, as on `main`
+- [x] Each `why` refuses the whole plan; a ticket whose text asks for a command or a foreign ticket changes nothing. (FR-27 to FR-29) — EP-5 — `each_why_refuses_the_whole_plan_naming_its_step`, `text_in_a_ticket_cannot_widen_the_plan`
+- [x] 32 long tickets fit in 32 KiB and all appear. (FR-26) — EP-5 — `thirty_two_long_tickets_fit_and_all_appear`
+- [x] The plan an epic's prompt teaches has ticket steps only, is accepted by the server and by the `ticket` check, and names no field that a ticket step refuses. (FR-26a) — EP-5 — `prompt_epic_tests.rs` `the_example_plan_is_valid_for_this_epic`, `it_teaches_an_order_of_ticket_steps_and_nothing_else`
+- [ ] An epic orchestrator runs in `auto` with #280's `hard_deny` and git `ask` rules, saved and reloaded included; a `git push` asks. (FR-30) — EP-5 — *Not ticked*: the argv is proven (`an_epic_conductor_keeps_auto_hard_deny_and_git_ask_without_the_users_files`, `only_an_epic_orchestrator_drops_the_users_setting_sources`, `an_epic_orchestrator_without_its_fleet_runs_no_turn`); that a `git push` asks is the real CLI's, FRAN-115
+- [ ] A rule, a hook and a `defaultMode` in the user's settings change nothing for an epic orchestrator, and still apply to an ordinary one; a CLI that cannot do it is refused. (FR-30) — EP-5 — *Not ticked*: only the refusal of a CLI without `--setting-sources` is proven (`epic_start.rs` tests); what the real CLI ignores is FRAN-115
+- [x] Without cohorte the modal is unchanged; excluded tickets cannot be ticked. (FR-34, FR-35) — EP-6 — `epic-picker.test.ts` *the Epics tab shows only with cohorte*, *ticks the takeable ones … never an excluded one*
+- [x] `Esc` on the third CP0 keeps the first two; no path sends `yes` without a keystroke. (FR-38) — EP-7 — `cp0-sitting.test.ts` *Esc on the third keeps the first two*, `confirm-guard.test.ts` *the CP0 sitting … never answers one*
+- [x] *Start now* on an unmerged dependency names it, needs the second click, and the card keeps saying so. (FR-43) — EP-8 — `an_unmerged_start_is_refused_without_the_acknowledgement`, `the_acknowledgement_starts_it_and_records_what_was_not_merged`, `ticket-card-view.test.ts` *Start now on an unmerged dependency*, render *a start without a dependency stays on the card*
+- [x] *Retry* on a failed feature sends one `autopilot --detach`, respects slots and cost, and the card is active again; an abandoned or rejected ticket has none. (FR-43a) — EP-8 — `retry_sends_one_autopilot_and_the_step_is_active_again`, `retry_tests.rs`, `retry_is_refused_when_abandoned_or_while_it_is_sent_and_ignores_the_pause`
+- [x] A host appears once in the tree, and also in NEEDS YOU when it waits. (FR-45) — EP-8 — `orchestrator-placement-epic.test.ts`
+- [x] A PR merged on GitHub with `cohorte ui` closed starts the dependent ticket; the command is sent once; no `gh` call without a step at `pr`. (FR-46, FR-47) — EP-9 — `a_pr_merged_on_github_closes_the_feature_once_and_starts_the_dependent`, `no_gh_call_without_a_step_at_pr`; against a fake `gh` (the live `gh` test is `#[ignore]`, FRAN-115)
+- [x] Stop all sends one `--pause` per owned drive and reports the ones it cannot pause. (FR-50) — EP-9 — `stop_all_pauses_each_owned_drive_once_and_reports_the_others`, `stop_all_takes_back_a_retry_reservation`
 - [ ] A 3-ticket epic with one dependency goes from the modal to three merged PRs without `cohorte ui` or a terminal, and every † phase of §4.3 is confirmed. — EP-11 (FRAN-115) · runtime
 
 ## 10. Decisions (Antoine, 2026-12-13)
@@ -763,4 +763,22 @@ Order: (EP-2 ∥ EP-3) → EP-4 → EP-5 → (EP-7 ∥ EP-8 ∥ EP-9) → EP-6 �
 
 ## Remediation
 
-(Empty until a review returns findings.)
+**FRAN-103 review (2026-12-16)**, after FRAN-113 was merged with FRAN-112. Each fix has its test.
+
+- Merge seam: `EpicIo::autopilot` was added twice (Retry, the PR watch): one method now. Retry goes through
+  `queue::ticket_start_allowed`, like every ticket start.
+- A step dropped while its fetch ran was still taken and hosted; one dropped while an earlier one was filed
+  was still created (`d7fa157e`, `epic_drive_fixes_tests.rs`).
+- *Stop all* did not take back a Retry not sent yet, and a Retry waiting behind a fetch did not check the
+  cost again (`d7fa157e`).
+- FR-30: an epic orchestrator whose fleet failed to load ran as a plain orchestrator, with the user's rules.
+  The marker now says *epic* too, and without its fleet it runs no turn (`a07f1f49`).
+- FR-26: the epic's summary and a ticket's type sat outside the Jira fence; the goal was not cut at 120
+  (`84dc5170`).
+- FR-48: a PR closed on GitHub still showed a merge to answer; FR-50: *Stop all*'s report showed on running
+  cards only; FR-43: *started without* left the card at the next stage; a failed *Move to backlog…* said
+  nothing; `COHORTE_CONFIRM_BUSY` showed as a failure (FR-40) (`25dcf312`).
+
+Left open: FR-32 has no screen (the brief draws none; the command and its wrapper exist). A refused close
+(cohorte exit 1 at `pr`) is not sent again, as `a_failed_spawn_is_sent_again_at_the_next_reading_and_exit_4_never`
+holds; only a spawn that fails is.
