@@ -20,9 +20,14 @@ export function childWorktreeOf(res: Result<WorktreeStatusData>): ChildWorktree 
   return res.error.code === 'WORKTREE_NOT_FOUND' ? 'gone' : 'unknown';
 }
 
-/** The sessions an orchestrator spawned. One level deep: a child never spawns (FR-6). */
+/**
+ * The sessions an orchestrator spawned. One level deep: a child never spawns (FR-6). An epic's
+ * orchestrator offers none: its children are the hosts of cohorte's features, which stay and go on
+ * as plain cohorte tickets when it is removed (jira-epic-cohorte §7).
+ */
 export function fleetChildren(sessions: readonly SessionMeta[], orchestratorId: SessionId): SessionMeta[] {
-  if (!sessions.some((s) => s.id === orchestratorId && s.orchestrator)) return [];
+  const orchestrator = sessions.find((s) => s.id === orchestratorId)?.orchestrator;
+  if (!orchestrator || orchestrator.epic) return [];
   return childrenOf(sessions, orchestratorId);
 }
 

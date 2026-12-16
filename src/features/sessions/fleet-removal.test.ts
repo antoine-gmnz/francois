@@ -24,6 +24,12 @@ describe('fleetChildren', () => {
   it('is empty for an ordinary session', () => {
     expect(fleetChildren([session('o'), child('a')], 'o')).toEqual([]);
   });
+
+  it('is empty for an epic’s orchestrator: its hosts stay and go on as plain cohorte tickets (jira-epic-cohorte §7)', () => {
+    const epic = session('o', { orchestrator: { scope: ['p1'], epic: { id: '10400', key: 'ORB-400', site: 'acme.atlassian.net', url: '', summary: '', type: 'Epic' } } });
+    const host = child('h', { worktree: undefined, ticket: { id: '10401', key: 'ORB-401', site: 'acme.atlassian.net', url: '', summary: '', type: 'Story' } } as Partial<SessionMeta>);
+    expect(fleetChildren([epic, host], 'o')).toEqual([]);
+  });
 });
 
 describe('fleetRemovalView', () => {

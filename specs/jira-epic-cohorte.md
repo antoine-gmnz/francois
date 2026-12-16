@@ -793,6 +793,10 @@ its message is on the card; exit 4 and exit 5 stay final. The third case of FRAN
 (`f931ec77`, `beeb903e`). Session fleets are left alone by the driver:
 `a_session_fleet_is_left_alone_by_the_pass_retry_now_and_host_removed`.
 
+Merged with #283 (remove an orchestrator with its fleet, ticked by default): an epic's orchestrator offers
+no children to remove, so its hosts stay as §7 says (`fleet-removal.test.ts`). Hosts have no worktree of
+their own, so cohorte's worktrees were never in reach.
+
 Left open, each for a later ticket or FRAN-115:
 
 - FR-32 has no screen: the brief draws none; the command and its wrapper exist.
