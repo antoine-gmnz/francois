@@ -347,7 +347,18 @@ fn start_step(
     // Recorded BEFORE the task is sent: a first turn that fails at once must
     // find its step to settle.
     if !engine.attach_child(orchestrator_id, &step.key, &child_id) {
-        return Ok(()); // the step went away; the child is an ordinary session now
+        // The step went away: the child is an ordinary session now — unless the
+        // orchestrator itself is gone. Then it is a step that never started
+        // (FR-25): no task was sent, so nothing is lost with its fresh worktree.
+        if engine.with_session(orchestrator_id, |_| ()).is_none() {
+            ipc_result(super::session_remove(
+                app.clone(),
+                app.state::<Engine>(),
+                child_id,
+                Some(true),
+            ))?;
+        }
+        return Ok(());
     }
     changed(app, orchestrator_id);
     // `Typed`, like a user's own first message: `Skill` would also demand the

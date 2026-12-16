@@ -109,8 +109,15 @@ export interface SessionCreateInput {
 
 export interface SessionRemoveInput {
   sessionId: SessionId;
+  /** Also remove the session's worktree once its turn and shells are stopped: uncommitted files are
+   *  lost, the branch is kept. Ignored for a session without one. */
+  removeWorktree?: boolean;
 }
-// invoke('session_remove', req: SessionRemoveInput): Promise<Result<null>>
+export interface SessionRemoveData {
+  /** Why the worktree is still there. The session is removed either way. */
+  worktreeError: AppError | null;
+}
+// invoke('session_remove', req: SessionRemoveInput): Promise<Result<SessionRemoveData>>
 
 // ---------- francois:session:send (amended, transcript-perf FR-20) ----------
 

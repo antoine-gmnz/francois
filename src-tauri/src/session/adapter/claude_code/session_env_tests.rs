@@ -109,6 +109,7 @@ fn with_hameau_detected_every_turn_is_marked_observed() {
         vec![
             set("CLAUDE_CONFIG_DIR", "/homes/work"),
             set("HAMEAU_CONTROL", "observed"),
+            set("HAMEAU_HOST", "francois"),
             // FRAN-117: a plain session names its mission (its name, "n").
             set("HAMEAU_MISSION", "n"),
         ]
@@ -131,6 +132,7 @@ fn the_session_env_rides_the_turn_and_an_explicit_control_wins() {
             set("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "1"),
             set("CLAUDE_CONFIG_DIR", "/homes/work"),
             set("HAMEAU_CONTROL", "answer"),
+            set("HAMEAU_HOST", "francois"),
             set("HAMEAU_MISSION", "m-1"),
         ]
     );
@@ -182,6 +184,7 @@ fn a_wsl_turn_forwards_the_session_keys_through_one_wslenv() {
     for expected in [
         "CLAUDE_CONFIG_DIR/up",
         "HAMEAU_CONTROL/u",
+        "HAMEAU_HOST/u",
         "HAMEAU_MISSION/u",
     ] {
         assert!(entries.contains(&expected), "{expected} in {entries:?}");
@@ -203,6 +206,7 @@ fn every_runtime_resolved_through_the_bridge_gets_the_same_env() {
         vec![
             ("CODEX_HOME".to_string(), "/homes/work".to_string()),
             ("HAMEAU_CONTROL".to_string(), "observed".to_string()),
+            ("HAMEAU_HOST".to_string(), "francois".to_string()),
             ("HAMEAU_MISSION".to_string(), "m".to_string()),
         ]
     );
@@ -247,6 +251,7 @@ fn the_compact_side_run_carries_the_same_session_env() {
         ),
         vec![
             ("HAMEAU_CONTROL".to_string(), "observed".to_string()),
+            ("HAMEAU_HOST".to_string(), "francois".to_string()),
             ("HAMEAU_MISSION".to_string(), "m".to_string()),
             (
                 "CLAUDE_CODE_DISABLE_ADVISOR_TOOL".to_string(),
@@ -339,6 +344,7 @@ fn an_orchestrator_declares_its_role_team_and_mission() {
         hameau_vars(&ctx),
         vec![
             set("HAMEAU_CONTROL", "observed"),
+            set("HAMEAU_HOST", "francois"),
             set("HAMEAU_MISSION", "Release 2.0"),
             set("HAMEAU_ROLE", "orchestrator"),
             set("HAMEAU_TEAM", &format!("fr-{ORCH}")),
@@ -359,6 +365,7 @@ fn a_child_joins_its_orchestrators_team_observed_never_piloted() {
         hameau_vars(&ctx),
         vec![
             set("HAMEAU_CONTROL", "observed"),
+            set("HAMEAU_HOST", "francois"),
             set("HAMEAU_MISSION", "fix-login"),
             set("HAMEAU_TEAM", &format!("fr-{ORCH}")),
         ]
@@ -403,6 +410,7 @@ fn a_session_on_a_ticket_names_the_ticket_key() {
         hameau_vars(&ctx),
         vec![
             set("HAMEAU_CONTROL", "observed"),
+            set("HAMEAU_HOST", "francois"),
             set("HAMEAU_MISSION", "FRAN-117"),
         ]
     );
@@ -486,6 +494,7 @@ fn an_explicit_session_value_wins_per_variable() {
         hameau_vars(&ctx),
         vec![
             set("HAMEAU_CONTROL", "observed"),
+            set("HAMEAU_HOST", "francois"),
             set("HAMEAU_MISSION", ""),
             set("HAMEAU_ROLE", "orchestrator"),
             set("HAMEAU_TEAM", "acme"),

@@ -8,6 +8,7 @@
 //
 // What a row leaves out (cwd, branch, model, context) is in its hover title (rowTitle).
 
+import { pickModeOf } from './bulk-removal';
 import type { SessionMeta } from '../../../contract/common';
 import { formatElapsed } from '../../../contract/conversation-view';
 import { formatRelativeTime } from '../../../contract/fleet-board';
@@ -64,7 +65,7 @@ export function RosterRow({ session, state, ctx }: { session: SessionMeta; state
       <div
         className={rowClassNames(session, ctx, tone, motion)}
         title={rowTitle(session, ctx.home)}
-        onClick={() => ctx.onSelect(session.id)}
+        onClick={(e) => ctx.onSelect(session.id, pickModeOf(e))}
         onContextMenu={(e) => {
           e.preventDefault();
           ctx.onContext(session.id, e.clientX, e.clientY);

@@ -324,6 +324,11 @@
 .context-menu__worktree-opt--warn {
   color: var(--warn);
 }
+/* Their worktrees, under the checkbox for the sessions an orchestrator spawned. */
+.context-menu__worktree-nested {
+  margin-top: var(--space-6);
+  padding-left: var(--space-16);
+}
 .context-menu__worktree-opt input {
   margin-top: 2px;
 }
@@ -358,6 +363,52 @@
   border-color: transparent;
 }
 .context-menu__action--danger:hover {
+  color: var(--error-bright);
+  border-color: var(--error-dim);
+}
+
+/* Several picked rows (Ctrl/Cmd-click, Shift-click): the count, Remove… and its confirm in place. */
+.bulk-remove {
+  padding: var(--space-8) var(--space-16);
+  border-top: 1px solid var(--line-subtle);
+  background: var(--bg-card);
+  flex-shrink: 0;
+  font-size: var(--font-size-12);
+}
+.bulk-remove__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.bulk-remove__count {
+  flex: 1;
+  color: var(--text-primary);
+}
+.bulk-remove__title {
+  color: var(--text-primary);
+  margin-bottom: var(--space-6);
+}
+.bulk-remove__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-8);
+  font-family: inherit;
+  font-size: var(--font-size-12);
+  color: var(--text-dim);
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+}
+.bulk-remove__btn:hover {
+  color: var(--text-bright);
+  border-color: var(--border-emphasis);
+}
+.bulk-remove__btn--danger {
+  color: var(--error);
+}
+.bulk-remove__btn--danger:hover {
   color: var(--error-bright);
   border-color: var(--error-dim);
 }

@@ -2,10 +2,12 @@ import { Check, CircleAlert, Columns2, Copy, ExternalLink, Settings, Trash2, Tri
 import type { RefObject } from 'react';
 import { useDelayedFlag } from '../../lib/hooks/useDelayedFlag';
 import { Caret } from '../../ui/Loaders';
-import type { AppError, SessionId, SessionWorktree } from '../../../contract/common';
+import type { AppError, SessionId, SessionMeta, SessionWorktree } from '../../../contract/common';
 import type { EditorId, EditorInfo } from '../../../contract/open-in-vscode';
 import { editorMenuLabel } from '../../../contract/open-in-vscode';
 import type { WorktreeStatusData } from '../../../contract/session-worktree';
+import { fleetRemovalView, type FleetCheck } from './fleet-removal';
+import { FleetRemovalOptions } from './FleetRemovalOptions';
 import './sidebar.css';
 import { worktreeRemovalBlockReason } from './worktree';
 
@@ -29,8 +31,15 @@ export interface MenuState {
   // failure must never block removing the session itself.
   worktreeStatusFailed?: boolean;
   removeWorktree?: boolean;
-  /** Remove clicked and still in flight — the confirm step is locked and shows a loader. */
-  removing?: boolean;
+  // orchestrator FR-25: the orchestrator's children, and their worktrees, go with it.
+  fleetCheck?: FleetCheck;
+  removeFleet?: boolean;
+  removeFleetWorktrees?: boolean;
+  /**
+   * Remove clicked and still in flight — the confirm step is locked and shows a loader. It holds
+   * what the menu was describing, since those sessions leave the store while it is open.
+   */
+  removing?: { session: SessionMeta; children: SessionMeta[] };
   /** Flips to the "copied" glyph+label for a beat after Copy path succeeds. */
   copied?: boolean;
 }
@@ -43,6 +52,8 @@ export interface SessionContextMenuProps {
   sessionPath: string;
   /** session-worktree FR-17: the target session's worktree, when it has one. */
   worktree: SessionWorktree | null;
+  /** orchestrator FR-25: the sessions the target orchestrator spawned; [] for anything else. */
+  fleet: readonly SessionMeta[];
   containerRef: RefObject<HTMLDivElement>;
   onStartConfirm: () => void;
   /**
@@ -59,7 +70,9 @@ export interface SessionContextMenuProps {
   onCopyPath: () => void;
   onCancel: () => void;
   onToggleRemoveWorktree: () => void;
-  onRemove: (removeWorktree: boolean) => void;
+  onToggleRemoveFleet: () => void;
+  onToggleRemoveFleetWorktrees: () => void;
+  onRemove: () => void;
   /** open-in-vscode FR-11: spawn `editorId` at the session's cwd. */
   onOpenInEditor: (editorId: EditorId) => void;
 }
@@ -81,6 +94,7 @@ export function SessionContextMenu({
   sessionName,
   sessionPath,
   worktree,
+  fleet,
   containerRef,
   onStartConfirm,
   onOpenInNewPane,
@@ -89,6 +103,8 @@ export function SessionContextMenu({
   onCopyPath,
   onCancel,
   onToggleRemoveWorktree,
+  onToggleRemoveFleet,
+  onToggleRemoveFleetWorktrees,
   onRemove,
   onOpenInEditor,
 }: SessionContextMenuProps): JSX.Element {
@@ -102,7 +118,8 @@ export function SessionContextMenu({
       ? worktreeRemovalBlockReason(menu.worktreeStatus)
       : null;
   const removeWorktree = menu.removeWorktree ?? false;
-  const removing = menu.removing ?? false;
+  const fleetView = fleetRemovalView(fleet, menu.fleetCheck);
+  const removing = menu.removing !== undefined;
   const showRemovingCaret = useDelayedFlag(removing, 300);
   return (
     // stopPropagation keeps a click inside the menu (e.g. "Remove session" →
@@ -209,6 +226,17 @@ export function SessionContextMenu({
               )}
             </div>
           )}
+          {fleetView && (
+            <FleetRemovalOptions
+              view={fleetView}
+              checking={menu.fleetCheck?.checking ?? false}
+              disabled={removing}
+              withSessions={menu.removeFleet ?? false}
+              withWorktrees={menu.removeFleetWorktrees ?? false}
+              onToggleSessions={onToggleRemoveFleet}
+              onToggleWorktrees={onToggleRemoveFleetWorktrees}
+            />
+          )}
           <div className="context-menu__actions">
             <button type="button" className="context-menu__action" disabled={removing} onClick={onCancel}>
               Cancel
@@ -216,9 +244,10 @@ export function SessionContextMenu({
             <button
               type="button"
               className="context-menu__action context-menu__action--danger"
-              disabled={removing}
+              // The fleet's worktrees start ticked: nothing goes before their probe has said what is lost.
+              disabled={removing || (menu.fleetCheck?.checking ?? false)}
               aria-busy={removing}
-              onClick={() => onRemove(removeWorktree)}
+              onClick={onRemove}
             >
               {showRemovingCaret ? <Caret>Removing</Caret> : 'Remove'}
             </button>
