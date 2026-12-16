@@ -343,6 +343,17 @@ composer) and the **Fleet** (one card per step, in plan order, with live state, 
   its step (FR-14).
   *(Amended 2026-12-13, FRAN-104, `jira-epic-cohorte`, EP-4.)* Removing the host of a ticket step
   does not fail the step: cohorte goes on without it.
+  *(Amended 2026-12-14.)* The remove confirm of an orchestrator with children also offers **Also
+  remove the N sessions it spawned**, and under it **And their N worktrees**. *(2026-12-16)* Both
+  start **ticked**: removing an orchestrator takes its fleet and their worktrees unless the user
+  unticks them, in which case the rule above holds. The same applies when an orchestrator is part of
+  a multi-row removal (sessions-sidebar, bulk removal). The confirm says how many children
+  are still working, how many worktrees have uncommitted changes (they are lost) and how many could
+  not be checked; branches are always kept. The orchestrator goes first, so that no freed slot
+  starts a queued step; then each child, its processes stopped before its worktree is removed. One
+  failure does not stop the rest, and a single toast reports them. A worktree another session
+  works in is kept. A step caught mid-start when its orchestrator goes, whose task was never sent, is
+  removed with its new worktree, whatever was ticked.
 - **FR-26 Header & pane.** For an orchestrator the session header shows the *Orchestrator* tag,
   the pill (FR-21), and **Pause fleet / Resume** plus **Stop all** in place of `Stop`. The
   SESSION tab renders Conductor + Fleet (§8), and the right-hand session panel defaults to

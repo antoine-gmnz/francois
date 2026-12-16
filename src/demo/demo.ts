@@ -332,8 +332,9 @@ function route(cmd: string, a: Args): unknown {
     case 'session_interrupt':
     case 'session_compact':
     case 'session_clear':
-    case 'session_remove':
       return ok(null);
+    case 'session_remove':
+      return ok({ worktreeError: null });
     case 'session_switch_model': {
       const s = find(sid(a));
       const model = MODELS.find((m) => m.id === a?.modelId);

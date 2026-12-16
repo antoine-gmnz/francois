@@ -2,6 +2,7 @@
 
 use crate::ipc::{err, err_detail, ok, IpcResult};
 use crate::ipc::{AppError, ErrorCode};
+use crate::session::worktree::removal::{remove_after_teardown, RemovalTarget};
 use crate::session::*;
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
@@ -803,12 +804,23 @@ pub(crate) fn create_session_impl(
     )
 }
 
+/// contract/session-engine.ts `SessionRemoveData`.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionRemoveData {
+    /// The session is removed whatever happens to its worktree.
+    worktree_error: Option<AppError>,
+}
+
+/// `remove_worktree` also removes the session's worktree, uncommitted files
+/// included and the branch kept — after the teardown, see `worktree::removal`.
 #[tauri::command(async)]
 pub fn session_remove(
     app: AppHandle,
     engine: State<'_, Engine>,
     session_id: String,
-) -> IpcResult<Option<()>> {
+    remove_worktree: Option<bool>,
+) -> IpcResult<SessionRemoveData> {
     if let Err(e) = engine.ensure_available(&session_id) {
         return e.into();
     }
@@ -823,6 +835,10 @@ pub fn session_remove(
     match removed {
         None => err(ErrorCode::SessionNotFound, "no such session"),
         Some(session) => {
+            let worktree = remove_worktree
+                .unwrap_or(false)
+                .then(|| RemovalTarget::of(&session))
+                .flatten();
             // cli-companion FR-11: its token dies with it, immediately.
             crate::caller_identity::registry().revoke(&session_id);
             if let Some(turn) = session.current {
@@ -885,7 +901,9 @@ pub fn session_remove(
             // re-export that only moved the import path.
             crate::session::dispose_session_resources(&app, &session_id);
             emit(&app, SessionEvent::Removed { session_id });
-            ok(None)
+            let worktree_error =
+                worktree.and_then(|target| remove_after_teardown(&engine, &target).err());
+            ok(SessionRemoveData { worktree_error })
         }
     }
 }

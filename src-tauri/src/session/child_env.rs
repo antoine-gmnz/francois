@@ -9,12 +9,17 @@
 //! variable the core sets itself (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
 //! `GROK_HOME`, `CLAUDE_CODE_DISABLE_ADVISOR_TOOL`, `WSLENV`, `TERM`).
 //!
-//! The one automatic entry: when a `hameau` executable resolves on the
-//! login-shell PATH, every session gets `HAMEAU_CONTROL=observed`, so Hameau
-//! lists Francois's sessions without ever offering to answer them — Francois
-//! answers. An explicit `HAMEAU_CONTROL` in the session's own env wins. With
-//! no `hameau` and an empty map, nothing is added: the spawn is byte-identical
-//! to the pre-feature one.
+//! The automatic entries: when a `hameau` executable resolves on the
+//! login-shell PATH, every session gets `HAMEAU_CONTROL=observed` and
+//! `HAMEAU_HOST=francois`. `HAMEAU_HOST` (Hameau protocol 1.1, forwarded by its
+//! hook as `x-hameau-host`) is what tells Hameau the session belongs to a host
+//! application: it keeps the session visible between two turns (Francois runs
+//! one `claude -p` per turn) and does not notify a second time — Francois
+//! already does. `observed` is a declaration of the session's control mode;
+//! on its own it does not stop Hameau's notifications. Each one is set only when the session's own env
+//! does not carry that key (explicit wins, per key). With no `hameau` and an
+//! empty map, nothing is added: the spawn is byte-identical to the
+//! pre-feature one.
 //!
 //! `hameau` is only LOOKED UP on PATH (`process_util::resolve_program`); it is
 //! never executed.
@@ -40,6 +45,14 @@ pub const MAX_SESSION_ENV_VALUE_LENGTH: usize = 4096;
 pub const HAMEAU_BIN: &str = "hameau";
 pub const HAMEAU_CONTROL_VAR: &str = "HAMEAU_CONTROL";
 pub const HAMEAU_CONTROL_OBSERVED: &str = "observed";
+/// Hameau protocol 1.1: the host application a session belongs to.
+pub const HAMEAU_HOST_VAR: &str = "HAMEAU_HOST";
+pub const HAMEAU_HOST_FRANCOIS: &str = "francois";
+/// What a detected Hameau adds, each only when the session did not set it.
+const HAMEAU_AUTOMATIC: &[(&str, &str)] = &[
+    (HAMEAU_CONTROL_VAR, HAMEAU_CONTROL_OBSERVED),
+    (HAMEAU_HOST_VAR, HAMEAU_HOST_FRANCOIS),
+];
 
 /// Why one entry was refused — the `reason` of `SESSION_ENV_DENIED`'s detail
 /// (contract/session-env.ts `SessionEnvDenialReason`).
@@ -166,8 +179,9 @@ pub fn sanitize_persisted(raw: Option<&serde_json::Value>) -> SessionEnvVars {
 }
 
 /// The entries a session ADDS to its children: its own map, plus
-/// `HAMEAU_CONTROL=observed` when Hameau is installed and the session did not
-/// set `HAMEAU_CONTROL` itself (explicit wins). Re-checked against the
+/// `HAMEAU_CONTROL=observed` and `HAMEAU_HOST=francois` when Hameau is
+/// installed — each only if the session did not set that key itself
+/// (explicit wins, key by key). Re-checked against the
 /// allow-list here too, so no construction path can bypass it.
 pub fn effective_session_env(env: &SessionEnvVars, hameau_detected: bool) -> SessionEnvVars {
     let mut out: SessionEnvVars = env
@@ -175,11 +189,11 @@ pub fn effective_session_env(env: &SessionEnvVars, hameau_detected: bool) -> Ses
         .filter(|(k, v)| check_entry(k, v).is_ok())
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
-    if hameau_detected && !out.contains_key(HAMEAU_CONTROL_VAR) {
-        out.insert(
-            HAMEAU_CONTROL_VAR.to_string(),
-            HAMEAU_CONTROL_OBSERVED.to_string(),
-        );
+    if hameau_detected {
+        for (key, value) in HAMEAU_AUTOMATIC {
+            out.entry((*key).to_string())
+                .or_insert_with(|| (*value).to_string());
+        }
     }
     out
 }
@@ -421,7 +435,10 @@ mod tests {
     fn hameau_detected_adds_observed_control() {
         assert_eq!(
             with_session_env(Vec::new(), &SessionEnvVars::new(), true, "native"),
-            vec![("HAMEAU_CONTROL".to_string(), "observed".to_string())]
+            vec![
+                ("HAMEAU_CONTROL".to_string(), "observed".to_string()),
+                ("HAMEAU_HOST".to_string(), "francois".to_string()),
+            ]
         );
     }
 
@@ -435,8 +452,53 @@ mod tests {
         );
         assert_eq!(
             out,
-            vec![("HAMEAU_CONTROL".to_string(), "answer".to_string())]
+            vec![
+                ("HAMEAU_CONTROL".to_string(), "answer".to_string()),
+                ("HAMEAU_HOST".to_string(), "francois".to_string()),
+            ]
         );
+    }
+
+    #[test]
+    fn an_explicit_hameau_host_wins_over_the_automatic_one() {
+        let out = with_session_env(
+            Vec::new(),
+            &env(&[("HAMEAU_HOST", "other")]),
+            true,
+            "native",
+        );
+        assert_eq!(
+            out,
+            vec![
+                ("HAMEAU_CONTROL".to_string(), "observed".to_string()),
+                ("HAMEAU_HOST".to_string(), "other".to_string()),
+            ]
+        );
+        // Both explicit: nothing automatic survives.
+        let both = env(&[("HAMEAU_CONTROL", "answer"), ("HAMEAU_HOST", "other")]);
+        assert_eq!(effective_session_env(&both, true), both);
+        // Under WSL the explicit value is what crosses, once.
+        let wsl = with_session_env(Vec::new(), &env(&[("HAMEAU_HOST", "other")]), true, "wsl");
+        let map: BTreeMap<&str, &str> = wsl.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(map["HAMEAU_HOST"], "other");
+        assert_eq!(wsl.iter().filter(|(k, _)| k == "HAMEAU_HOST").count(), 1);
+    }
+
+    #[test]
+    fn a_session_reloaded_after_a_restart_gets_both_markers_again() {
+        // The markers are never persisted: they are recomputed at every spawn
+        // from the persisted map, so a reopened session carries them too.
+        let reloaded = sanitize_persisted(Some(&serde_json::json!({ "HAMEAU_MISSION": "m" })));
+        assert_eq!(
+            with_session_env(Vec::new(), &reloaded, true, "native"),
+            vec![
+                ("HAMEAU_CONTROL".to_string(), "observed".to_string()),
+                ("HAMEAU_HOST".to_string(), "francois".to_string()),
+                ("HAMEAU_MISSION".to_string(), "m".to_string()),
+            ]
+        );
+        assert!(sanitize_persisted(None).is_empty());
+        assert!(with_session_env(Vec::new(), &sanitize_persisted(None), false, "wsl").is_empty());
     }
 
     #[test]
@@ -472,11 +534,14 @@ mod tests {
             with_session_env(base.clone(), &smuggled, false, "native"),
             base
         );
-        let base = vec![("HAMEAU_CONTROL".to_string(), "core".to_string())];
+        let base = vec![
+            ("HAMEAU_CONTROL".to_string(), "core".to_string()),
+            ("HAMEAU_HOST".to_string(), "core".to_string()),
+        ];
         assert_eq!(
             with_session_env(
                 base.clone(),
-                &env(&[("HAMEAU_CONTROL", "x")]),
+                &env(&[("HAMEAU_CONTROL", "x"), ("HAMEAU_HOST", "y")]),
                 true,
                 "native"
             ),
@@ -496,6 +561,7 @@ mod tests {
         let entries: Vec<&str> = wslenv[0].1.split(':').collect();
         assert!(entries.contains(&"CLAUDE_CONFIG_DIR/up"), "{entries:?}");
         assert!(entries.contains(&"HAMEAU_CONTROL/u"), "{entries:?}");
+        assert!(entries.contains(&"HAMEAU_HOST/u"), "{entries:?}");
         assert!(entries.contains(&"HAMEAU_X/u"), "{entries:?}");
         // Native never touches WSLENV.
         let native = with_session_env(Vec::new(), &env(&[("HAMEAU_X", "1")]), false, "native");
@@ -507,7 +573,9 @@ mod tests {
         let out = with_session_env(Vec::new(), &SessionEnvVars::new(), true, "wsl");
         let map: BTreeMap<&str, &str> = out.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
         assert_eq!(map["HAMEAU_CONTROL"], "observed");
+        assert_eq!(map["HAMEAU_HOST"], "francois");
         assert!(map["WSLENV"].split(':').any(|e| e == "HAMEAU_CONTROL/u"));
+        assert!(map["WSLENV"].split(':').any(|e| e == "HAMEAU_HOST/u"));
     }
 
     #[test]
@@ -519,6 +587,70 @@ mod tests {
         }));
         assert_eq!(*asked.borrow(), vec!["hameau".to_string()]);
         assert!(!detect_hameau(|_| None));
+    }
+
+    /// FRAN-116: Hameau installs a `hameau.cmd` shim on Windows (no `.exe`).
+    /// Detection must find it through the real resolver — and the shim, which
+    /// would fail loudly if run, proves it is only looked at.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_hameau_cmd_shim_is_detected_without_being_run() {
+        let dir =
+            std::env::temp_dir().join(format!("francois-hameau-cmd-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ran = dir.join("ran");
+        std::fs::write(
+            dir.join("hameau.cmd"),
+            format!(
+                "@echo off\r\necho ran> \"{}\"\r\nexit /b 1\r\n",
+                ran.display()
+            ),
+        )
+        .unwrap();
+        let path = std::env::join_paths([dir.clone()]).unwrap();
+        let found = detect_hameau(|bin| crate::process_util::resolve_program_in(&path, bin));
+        let resolved = crate::process_util::resolve_program_in(&path, HAMEAU_BIN);
+        let ran_exists = ran.exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(found, "hameau.cmd must count as installed");
+        assert_eq!(resolved, Some(dir.join("hameau.cmd")));
+        assert!(!ran_exists, "hameau is looked up, never executed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_unix_hameau_is_detected_only_when_executable_and_never_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("francois-hameau-sh-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ran = dir.join("ran");
+        let bin = dir.join("hameau");
+        std::fs::write(
+            &bin,
+            format!("#!/bin/sh\ntouch '{}'\nexit 1\n", ran.display()),
+        )
+        .unwrap();
+        let path = std::env::join_paths([dir.clone()]).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let without_x = detect_hameau(|b| crate::process_util::resolve_program_in(&path, b));
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let with_x = detect_hameau(|b| crate::process_util::resolve_program_in(&path, b));
+        let ran_exists = ran.exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!without_x, "a non-executable file is not an install");
+        assert!(with_x);
+        assert!(!ran_exists, "hameau is looked up, never executed");
+    }
+
+    #[test]
+    fn an_empty_path_detects_no_hameau() {
+        let dir =
+            std::env::temp_dir().join(format!("francois-hameau-none-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = std::env::join_paths([dir.clone()]).unwrap();
+        let found = detect_hameau(|b| crate::process_util::resolve_program_in(&path, b));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!found);
     }
 
     #[test]
