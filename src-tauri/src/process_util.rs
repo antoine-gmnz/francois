@@ -45,7 +45,14 @@ pub fn resolve_program(bin: &str) -> Option<PathBuf> {
     let path = login_shell_path_env()
         .map(std::ffi::OsString::from)
         .or_else(|| std::env::var_os("PATH"))?;
-    std::env::split_paths(&path).find_map(|dir| {
+    resolve_program_in(&path, bin)
+}
+
+/// `resolve_program` against an explicit PATH value — the pure half, so a test
+/// can point it at a temp dir instead of the machine's PATH. Only stats files;
+/// never runs anything.
+pub fn resolve_program_in(path: &std::ffi::OsStr, bin: &str) -> Option<PathBuf> {
+    std::env::split_paths(path).find_map(|dir| {
         program_candidates(&dir, bin)
             .into_iter()
             .find(|c| is_executable(c))

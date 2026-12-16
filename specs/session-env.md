@@ -1,7 +1,7 @@
 ---
 id: session-env
 feature_id: session-env
-title: Per-session environment variables (and the Hameau "observed" marker)
+title: Per-session environment variables (and the Hameau markers)
 status: draft
 branch: feat/session-env
 created: 2026-12-07
@@ -11,7 +11,7 @@ reviewed_digest:
 design_files: []
 ---
 
-# Per-session environment variables (and the Hameau "observed" marker)
+# Per-session environment variables (and the Hameau markers)
 
 > **Status: draft, for Antoine's review.** The implementation already exists on
 > branch `feat/session-env` (local commits, not pushed), so the decisions below
@@ -26,10 +26,15 @@ spawns. That gives a caller a narrow, typed way to tell a tool that watches
 Claude Code processes something about *this* session.
 
 It is needed now for one case: **Hameau**. When a `hameau` executable resolves
-on the login-shell PATH, the core adds `HAMEAU_CONTROL=observed` to every
-session it spawns. Hameau then lists Francois's sessions but never offers to
-answer their questions or approvals, because Francois already does. If `hameau`
-is not installed, nothing changes, and the spawned command's environment stays
+on the login-shell PATH, the core adds `HAMEAU_CONTROL=observed` and
+`HAMEAU_HOST=francois` to every turn it spawns. `HAMEAU_HOST` (Hameau protocol
+1.1, forwarded by Hameau's hook as the `x-hameau-host` header) tells Hameau the
+session belongs to a host application: Hameau keeps it visible between two
+turns, although Francois runs one `claude -p` per turn, and does not notify a
+second time, because Francois already does. `HAMEAU_CONTROL=observed` declares
+the session's control mode (Hameau's `control` key); it does **not** stop
+Hameau's notifications — `HAMEAU_HOST` does (amended FRAN-116, §7.7). If `hameau` is not
+installed, nothing changes, and the spawned command's environment stays
 byte-identical to what it was before this feature.
 
 ## 2. Goals & non-goals
@@ -39,7 +44,7 @@ byte-identical to what it was before this feature.
   - A prefix allow-list defined once in the core (`child_env::SESSION_ENV_KEY_PREFIXES`) and mirrored as a const in the contract.
   - The env persists with the session, so resumed turns (`--resume`, after a restart) run with the same variables. Older records load without it.
   - Applied to every turn child of every runtime that spawns one: Claude Code turns and their `/compact` side-run, the Codex app-server, and Grok turns.
-  - Automatic `HAMEAU_CONTROL=observed` when Hameau is installed. Detection is cached and can be injected in tests. Hameau is never executed.
+  - Automatic `HAMEAU_CONTROL=observed` and `HAMEAU_HOST=francois` when Hameau is installed. Detection is cached and can be injected in tests. Hameau is never executed.
 - **Non-goals**
   - **No UI.** No form field, palette command or settings row. The only frontend change is the field on the `sessionCreate` wrapper type in `src/lib/api.ts`. A UI, if ever wanted, is its own spec.
   - Arbitrary environment variables. See §7.1. Widening the allow-list is a spec change, not a config option.
@@ -50,10 +55,10 @@ byte-identical to what it was before this feature.
 
 ## 3. User stories / flows
 
-1. **Hameau installed, nothing else.** The user has `hameau` on their shell PATH and creates sessions as usual. Every turn child sees `HAMEAU_CONTROL=observed`. Hameau shows the sessions as observed-only. In Francois, approvals and questions behave as before.
+1. **Hameau installed, nothing else.** The user has `hameau` on their shell PATH and creates sessions as usual. Every turn child sees `HAMEAU_CONTROL=observed` and `HAMEAU_HOST=francois`. Hameau shows the sessions as belonging to Francois, keeps them listed between turns and leaves the notifying to Francois. In Francois, approvals and questions behave as before.
 2. **Hameau absent.** Nothing changes, byte for byte. No variable is added and no `WSLENV` entry is invented.
-3. **A caller sets env explicitly.** For example, a future integration calls `sessionCreate({ …, env: { HAMEAU_MISSION: 'm-42' } })`. Every turn of that session, including turns resumed after an app restart, carries `HAMEAU_MISSION=m-42` (plus `HAMEAU_CONTROL=observed` if Hameau is installed).
-4. **A caller sets an explicit `HAMEAU_CONTROL`.** For example, `env: { HAMEAU_CONTROL: 'answer' }`. That value wins over the automatic `observed` for that session only.
+3. **A caller sets env explicitly.** For example, a future integration calls `sessionCreate({ …, env: { HAMEAU_MISSION: 'm-42' } })`. Every turn of that session, including turns resumed after an app restart, carries `HAMEAU_MISSION=m-42` (plus `HAMEAU_CONTROL=observed` and `HAMEAU_HOST=francois` if Hameau is installed).
+4. **A caller sets an explicit `HAMEAU_CONTROL` or `HAMEAU_HOST`.** For example, `env: { HAMEAU_CONTROL: 'answer' }`. That value wins over the automatic one for that session only; the other automatic variable is still added (precedence is per key).
 5. **A caller sends a disallowed key.** For example, `env: { PATH: '/tmp' }`. `session_create` resolves `Err(SESSION_ENV_DENIED)` with `detail: { key: 'PATH', reason: 'prefix' }`, and no session, worktree or spawn happens.
 
 ## 4. Functional requirements
@@ -66,10 +71,10 @@ byte-identical to what it was before this feature.
 - **FR-6 Snapshot.** `TurnContext.session_env` is copied from the session when the turn context is built, alongside `systemPrompt`/`extraArgs`. No adapter re-reads the session mid-turn.
 - **FR-7 Every runtime's turn child.** `runtime_bridge::resolve_execution` builds `execution.environment` as account env, then session env, then the Hameau marker. That is the environment the Claude turn and the Codex app-server spawn with. The legacy Grok runner and the Claude `/compact` side-run apply the same composition (`child_env::with_session_env`). The OpenAI-compatible runtime runs in-process and spawns no child, so the env is stored but has no effect there.
 - **FR-8 Core variables win.** Session entries are appended after the core's own entries and never override them: a key already present in the base environment is skipped, whatever the allow-list says. The allow-list is also re-applied at composition time, so no construction path can bypass it. The advisor switch (`CLAUDE_CODE_DISABLE_ADVISOR_TOOL`) is applied after the session env, as before.
-- **FR-9 Hameau detection.** "Hameau is installed" means `process_util::resolve_program("hameau")` finds an executable on the login-shell PATH (or the process PATH when that does not resolve). It is resolved at most once per app run (`OnceLock`), so installing or removing Hameau takes effect at the next launch. `hameau` is never executed. Detection is injected: the pure `detect_hameau(resolve)` and `resolve_execution_with(…, hameau_detected)`. Under `cfg(test)` the production detector returns `false`, so no test depends on the machine.
-- **FR-10 The marker.** If Hameau is detected and the session's own env has no `HAMEAU_CONTROL`, the session's children get `HAMEAU_CONTROL=observed`. An explicit `HAMEAU_CONTROL` in the session's env wins (§7.3).
+- **FR-9 Hameau detection.** "Hameau is installed" means `process_util::resolve_program("hameau")` finds an executable on the login-shell PATH (or the process PATH when that does not resolve). On Windows that includes the `hameau.cmd` shim Hameau installs (candidates `.exe`, `.cmd`, `.bat`); a test pins it against a temp-dir PATH through `process_util::resolve_program_in`. It is resolved at most once per app run (`OnceLock`), so installing or removing Hameau takes effect at the next launch. `hameau` is never executed. Detection is injected: the pure `detect_hameau(resolve)` and `resolve_execution_with(…, hameau_detected)`. Under `cfg(test)` the production detector returns `false`, so no test depends on the machine.
+- **FR-10 The markers.** If Hameau is detected, the session's children get `HAMEAU_CONTROL=observed` and `HAMEAU_HOST=francois`, each one only when the session's own env does not carry that key. An explicit value in the session's env wins, key by key (§7.3). Both are added at the same place and to the same processes (turns and `/compact`, every runtime of FR-7), and they are recomputed at every spawn rather than persisted, so a session reopened after an app restart carries them too. *(`HAMEAU_HOST` added by FRAN-116.)*
 - **FR-11 Byte-identical when inert.** If Hameau is not detected and the env is empty, the composed environment equals the pre-feature one exactly: same entries, same order, and no `WSLENV` entry added.
-- **FR-12 WSL.** Under `runtime: 'wsl'`, each added key is forwarded into the distro as `KEY/u`, merged into the existing `WSLENV` entry rather than added as a second one (the same merge `advisor_env` and `account_env` use).
+- **FR-12 WSL.** Under `runtime: 'wsl'`, each added key is forwarded into the distro as `KEY/u` — the automatic `HAMEAU_CONTROL` and `HAMEAU_HOST` included — merged into the existing `WSLENV` entry rather than added as a second one (the same merge `advisor_env` and `account_env` use).
 
 ## 5. API contract
 
@@ -114,7 +119,7 @@ The IPC caller is the webview today, but `session_create` is a stable channel th
 
 Dropping a variable on the floor would create a session that behaves differently from what the caller asked for, with no signal. The caller would find out turns later, as an unexplained difference in Hameau. A disallowed key is a programming error in the caller, and the cheapest place to surface it is the create call, before a worktree exists. `PROFILE_ARG_DENIED` follows the same precedent for `extraArgs`. The load path is the exception and drops entries one by one (FR-5): by the time a record is reloaded there is no caller left to tell, and refusing the whole session would cost the user their transcript over one tampered key.
 
-### 7.3 Precedence: explicit `HAMEAU_CONTROL` wins
+### 7.3 Precedence: an explicit `HAMEAU_CONTROL` / `HAMEAU_HOST` wins
 
 The automatic marker is a machine-wide default, inferred from "Hameau is installed". An explicit value is a per-session statement of intent from whoever created it, for example an integration that does want Hameau to answer one session. The explicit value can only ever name a `HAMEAU_*` variable, so letting it win widens nothing.
 
@@ -143,6 +148,11 @@ Applying the env to every runtime is the simplest uniform rule, and it is the on
 | WSL session | Keys forwarded via the merged `WSLENV` (`KEY/u`) |
 | OpenAI-compatible session | Env accepted and persisted, but has no effect (no child process) |
 
+
+### 7.7 What `observed` does and does not do (FRAN-116)
+
+The first version of this spec presented `HAMEAU_CONTROL=observed` as the marker that keeps Hameau from acting on Francois's sessions. In Hameau as shipped (plica-app/hameau #6–#13, protocol 1.1), `HAMEAU_CONTROL` is a declaration (the `control` key, sent as `x-hameau-control`); `observed` does not stop Hameau's notifications. What does is `HAMEAU_HOST`, which names "the application that starts the session and answers it": Hameau's hook forwards it as the `x-hameau-host` header, the daemon cleans it and cuts it to 40 characters, clients don't notify for such a session, and the daemon follows it turn by turn, so the end of one `claude -p` process leaves it visible in its resting state instead of hiding it (Hameau `docs/spec/declarations.md`, "Sessions with a host application"). Each event says the host again, which is why it is set on every turn and not once. Francois therefore sends both. No code is shared with Hameau: the link is these environment variables and Claude Code's hooks, nothing else.
+
 ## 8. Design brief
 
 No UI. Not applicable.
@@ -154,7 +164,8 @@ No UI. Not applicable.
 - [ ] Malformed names, over-long or NUL-bearing values, and more than 32 entries are each refused with their own `reason` (FR-3).
 - [ ] After quit and reopen, a resumed turn carries the same env. A pre-feature `sessions.json` loads, and its sessions carry no env and write no `env` key (FR-5, FR-6).
 - [ ] With Hameau absent and no env, the turn command's environment equals the pre-feature one exactly, for both native and WSL (FR-11).
-- [ ] With Hameau detected, every turn child (Claude turn, `/compact`, Codex, Grok) gets `HAMEAU_CONTROL=observed`. An explicit `HAMEAU_CONTROL` wins (FR-9, FR-10).
+- [ ] With Hameau detected, every turn child (Claude turn, `/compact`, Codex, Grok) gets `HAMEAU_CONTROL=observed` and `HAMEAU_HOST=francois`, including after an app restart. An explicit `HAMEAU_CONTROL` or `HAMEAU_HOST` wins, key by key (FR-9, FR-10).
+- [ ] On Windows, a `hameau.cmd` shim alone on PATH counts as Hameau installed (FR-9).
 - [ ] A session env can never override a variable the core set (FR-8).
 - [ ] Under WSL, added keys ride a single merged `WSLENV` (FR-12).
 - [ ] `hameau` is looked up and never executed, and the test suite passes on machines with and without it (FR-9).
