@@ -87,6 +87,24 @@ fn remember_rule(
     crate::permissions::write_rule(&path, &tier, effect, &pattern)
 }
 
+/// jira-epic-cohorte FR-30: an epic orchestrator ignores the user's rules, so *Always allow* /
+/// *Always deny* would write a rule it never reads. The card does not offer them; the core refuses
+/// them too, before anything is written.
+fn refuse_remembered_on_an_epic(
+    engine: &Engine,
+    session_id: &str,
+    remember: bool,
+) -> Result<(), AppError> {
+    let epic = engine.with_session(session_id, |s| s.is_epic_orchestrator()) == Some(true);
+    if remember && epic {
+        return Err(AppError::new(
+            ErrorCode::InvalidInput,
+            "an epic's orchestrator runs without saved rules: allow or deny this once",
+        ));
+    }
+    Ok(())
+}
+
 /// francois:permissions:decide (permission-guardrails FR-6..FR-9, §5.4).
 ///
 /// Ordering matters and is spec'd (FR-7): an `*Always` decision writes the RULE
@@ -123,6 +141,9 @@ pub fn permissions_decide(
     } else {
         return err(ErrorCode::InvalidInput, "unknown decision");
     };
+    if let Err(e) = refuse_remembered_on_an_epic(&engine, &session_id, remember) {
+        return e.into();
+    }
     application::decide_permission(
         &runtime_bridge::EngineState(&engine),
         &runtime_bridge::AppEffects {
@@ -159,6 +180,27 @@ mod tests {
         let mut s = test_session();
         s.cwd = cwd.to_string_lossy().into_owned();
         test_engine_with(s)
+    }
+
+    #[test]
+    fn an_epic_orchestrator_refuses_a_remembered_decision_and_takes_a_once() {
+        let mut s = test_session();
+        s.orchestrator = Some(crate::orchestrator::OrchestratorMarker {
+            scope: vec!["p1".into()],
+            epic: None,
+        });
+        s.fleet = Some(crate::orchestrator::persist::PersistedFleet {
+            config: crate::orchestrator::ticket::testutil::epic_config(),
+            paused: false,
+            steps: Vec::new(),
+        });
+        let engine = test_engine_with(s);
+        let e = refuse_remembered_on_an_epic(&engine, "s1", true).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput);
+        assert!(refuse_remembered_on_an_epic(&engine, "s1", false).is_ok());
+        // An ordinary orchestrator, and a plain session, keep *Always allow*.
+        let plain = test_engine_with(test_session());
+        assert!(refuse_remembered_on_an_epic(&plain, "s1", true).is_ok());
     }
 
     #[test]

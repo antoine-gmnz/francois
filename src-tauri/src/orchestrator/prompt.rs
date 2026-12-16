@@ -10,7 +10,7 @@ use super::{ChildDefaults, OrchestratorConfig};
 /// reads of Francois' own sources. Keep it in step with
 /// `packaging/npm/lib/{companion,spawn}.js` and `cli/spawn.rs`
 /// (`the_example_plan_is_valid` and the packaging drift test hold it there).
-const CLI_REFERENCE: &str = r#"
+pub(super) const CLI_REFERENCE: &str = r#"
 You drive the fleet through the `francois` CLI, in Bash. This is the whole reference: do not call `--help`, do not look for it in the sources.
 - `francois sessions [--parent <id>] [--json]` lists every session; `--parent "$FRANCOIS_SESSION_ID"` lists yours.
 - `francois session status <id> [--json]` gives one session: status, and whether it waits on the user.
@@ -19,9 +19,12 @@ You drive the fleet through the `francois` CLI, in Bash. This is the whole refer
 - `francois session wait --request <requestId> [--timeout <s>]` returns when a plan is decided.
 - `francois session spawn --plan -` submits a plan on stdin.
 Session arguments are ids, never names; `--json` gives ids. A wait lasts 110 s by default and 540 s at most: give the Bash call a longer timeout than the wait, or run it in the background, and wait again after `timed out`. Never poll with `sleep`. Exit codes: 0 ok (a timed-out wait included), 1 Francois is not running, 2 error, 3 plan denied.
-
-A plan is a JSON ARRAY of 1 to 16 steps, not an object, in a quoted heredoc:
 "#;
+
+/// The plan part, common to both versions (jira-epic-cohorte FR-26a: 32, with the cap of
+/// cli-companion FR-22).
+pub(super) const PLAN_INTRO: &str =
+    "\nA plan is a JSON ARRAY of 1 to 32 steps, not an object, in a quoted heredoc:\n";
 
 const EXAMPLE_PLAN: &str = r#"[
   {"name": "api", "project": "<project>", "task": "<full brief>", "branch": "feat/api", "baseRef": "main"},
@@ -77,8 +80,8 @@ fn defaults_line(d: &ChildDefaults) -> String {
     )
 }
 
-pub(crate) fn build(config: &OrchestratorConfig, scope: &[ScopeProject]) -> String {
-    let mut out = String::new();
+/// The opening every orchestrator shares: who it is, its goal and its scope.
+pub(super) fn head(config: &OrchestratorConfig, scope: &[ScopeProject], out: &mut String) {
     out.push_str(
         "You are the Orchestrator of a Francois fleet. You plan and conduct work; \
 you never do it yourself. You have no file-editing tool: propose a plan, wait for it \
@@ -89,6 +92,14 @@ to be decided, then report. Never edit.\n\n",
     for p in scope {
         out.push_str(&format!("- {} — {}\n", p.name, p.root));
     }
+}
+
+pub(crate) fn build(config: &OrchestratorConfig, scope: &[ScopeProject]) -> String {
+    if let Some(epic) = &config.epic {
+        return super::prompt_epic::build(config, epic, scope);
+    }
+    let mut out = String::new();
+    head(config, scope, &mut out);
     let l = &config.limits;
     out.push_str(&format!(
         "\nLimits: at most {} sessions running at once, {} sessions in total, and a budget \
@@ -96,6 +107,7 @@ of {} tokens across the fleet. A plan that exceeds them is refused whole.\n",
         l.max_parallel, l.max_sessions, l.token_budget
     ));
     out.push_str(CLI_REFERENCE);
+    out.push_str(PLAN_INTRO);
     out.push_str(&format!(
         "francois session spawn --plan - <<'PLAN'\n{EXAMPLE_PLAN}\nPLAN\n"
     ));
@@ -145,6 +157,14 @@ mod tests {
         }
         assert!(text.contains("propose a plan, wait") && text.contains("Never edit"));
         assert!(text.contains("permission mode acceptEdits, its own git worktree"));
+        assert!(
+            text.contains("1 to 32 steps"),
+            "the cap of cli-companion FR-22"
+        );
+        assert!(
+            !text.contains("ticket"),
+            "an ordinary conductor is taught session steps"
+        );
     }
 
     /// The plan the prompt teaches is one the server accepts, and the call that
@@ -163,7 +183,8 @@ mod tests {
     /// It rides every turn's argv: measured, so growth is a decision.
     #[test]
     fn the_cli_reference_stays_small() {
-        let fixed = CLI_REFERENCE.len() + EXAMPLE_PLAN.len() + STEP_REFERENCE.len();
+        let fixed =
+            CLI_REFERENCE.len() + PLAN_INTRO.len() + EXAMPLE_PLAN.len() + STEP_REFERENCE.len();
         assert!(fixed < 3_400, "{fixed}");
     }
 

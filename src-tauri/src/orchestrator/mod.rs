@@ -33,6 +33,7 @@ pub(crate) mod plan_ticket;
 pub(crate) mod policy;
 pub(crate) mod projection;
 pub(crate) mod prompt;
+pub(crate) mod prompt_epic;
 pub(crate) mod queue;
 pub(crate) mod ticket;
 pub(crate) mod turn;

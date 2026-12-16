@@ -1112,6 +1112,11 @@ impl Session {
         self.orchestrator.is_some()
     }
 
+    /// jira-epic-cohorte FR-30: it conducts a Jira epic, and so runs without the user's rules.
+    pub(crate) fn is_epic_orchestrator(&self) -> bool {
+        self.orchestrator_config().is_some_and(|c| c.epic.is_some())
+    }
+
     /// The persisted config of an orchestrator; `None` for a plain session.
     pub(crate) fn orchestrator_config(&self) -> Option<&crate::orchestrator::OrchestratorConfig> {
         self.fleet.as_ref().map(|f| &f.config)

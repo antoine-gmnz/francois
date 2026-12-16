@@ -154,6 +154,33 @@ mod tests {
         assert!(s["permissions"]["ask"].is_array());
     }
 
+    /// jira-epic-cohorte FR-30: an epic orchestrator's own argv leaves the user's settings out and
+    /// still runs in `auto`, with the conductor's `hard_deny` and the git `ask` rules (a `git push`
+    /// asks). An ordinary orchestrator keeps the same `--settings` and the user's files.
+    #[test]
+    fn an_epic_conductor_keeps_auto_hard_deny_and_git_ask_without_the_users_files() {
+        use crate::orchestrator::prompt::ScopeProject;
+        use crate::orchestrator::ticket::testutil::epic_config;
+        use crate::orchestrator::turn::{extra_args, NO_SETTING_SOURCES};
+        let scope = [ScopeProject {
+            name: "orbit".into(),
+            root: "/w/orbit".into(),
+        }];
+        let epic = extra_args(&epic_config(), &scope);
+        assert!(epic.iter().any(|a| a == NO_SETTING_SOURCES));
+        let mode = effective_mode(crate::orchestrator::PERMISSION_MODE, false, "native", &epic);
+        assert_eq!(mode, "auto", "the flag is not a profile's --settings");
+        let s = parsed(&settings_args(mode, false, true));
+        assert!(s["autoMode"]["hard_deny"][1]
+            .as_str()
+            .unwrap()
+            .contains("never does the work"));
+        let ask = s["permissions"]["ask"].as_array().unwrap();
+        assert!(ask.iter().any(|r| r == "Bash(git push:*)"));
+        let plain = extra_args(&crate::orchestrator::testutil::config(), &scope);
+        assert!(!plain.iter().any(|a| a.starts_with("--setting-sources")));
+    }
+
     #[test]
     fn auto_falls_back_to_a_mode_that_asks_when_the_rules_cannot_travel() {
         let none: [String; 0] = [];

@@ -282,4 +282,21 @@ mod tests {
         ));
         assert!(!is_auto_allowed("francois session spawn --plan - <<'EOF'"));
     }
+
+    /// jira-epic-cohorte FR-5 amended: no `cohorte` command enters the auto-allow, in any shape.
+    #[test]
+    fn no_cohorte_command_is_auto_allowed() {
+        for c in [
+            "cohorte take ORB-412 --detach",
+            "cohorte autopilot orb-412 --detach",
+            "cohorte ticket create --status validate",
+            "cohorte checkpoint orb-412 yes",
+            "francois cohorte take ORB-412",
+            "francois session status s1; cohorte take ORB-1",
+            "francois session status s1 && cohorte take ORB-1",
+            "cohorte ui",
+        ] {
+            assert!(!is_auto_allowed(c), "{c}");
+        }
+    }
 }
