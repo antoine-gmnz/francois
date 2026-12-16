@@ -43,7 +43,9 @@ pub(crate) fn set_limits_in_engine(
 }
 
 /// FR-18: pause FIRST (so a braked child settling cannot start a queued step),
-/// then brake the orchestrator's turn and every busy child's — session-brake's
+/// take back the reservations (a ticket start whose `take` was not sent
+/// included, jira-epic-cohorte FR-50), then brake the orchestrator's turn and
+/// every busy child's and host's — session-brake's
 /// own entry point. Best-effort per session: one that will not stop does not
 /// keep the others running. Returns the ids braked.
 pub(crate) fn stop_all_in_engine(engine: &Engine, id: &str) -> Result<Vec<String>, AppError> {
@@ -148,6 +150,9 @@ pub fn orchestrator_stop_all(
         // Paused is visible before the brakes land, which can take a moment.
         stop_all_in_engine(&engine, &orchestrator_id)?;
         pump::changed(&app, &orchestrator_id);
+        // jira-epic-cohorte FR-50, last: `autopilot --pause` to every drive Francois owns, on the
+        // driver's worker. Each answer reaches the card through `fleet.update`.
+        crate::jira::epic_drive_app::stop_all(&app, &orchestrator_id);
         fleet_value(&app, &engine, &orchestrator_id)
     })
 }
