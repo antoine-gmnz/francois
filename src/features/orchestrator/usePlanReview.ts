@@ -17,6 +17,9 @@ import type { AppError, SessionId } from '../../../contract/common';
 import type { EpicSnapshotChild } from '../../../contract/jira-epic-cohorte';
 import type { FleetMeters, FleetStep, OrchestratorConfig, PlanStep, SpawnPlan } from '../../../contract/orchestrator';
 import { orchestratorDecide, orchestratorEditPlan } from '../../lib/api';
+import { sitsAfterApproval } from '../../lib/cp0-sitting';
+import { useCp0SittingStore } from '../../lib/cp0SittingStore';
+import { useJiraStore } from '../../lib/jiraStore';
 import { useMounted } from '../../lib/hooks/useMounted';
 import { useOrchestratorStore } from '../../lib/orchestratorStore';
 import { useStore } from '../../lib/store';
@@ -141,8 +144,12 @@ export function usePlanReview(orchestratorId: SessionId): PlanReview {
     // On success the store drops the request (markDecided), which unmounts the card.
     void orchestratorDecide(input).then(
       (r) => {
-        if (r.ok) decided();
-        else fail(r.error);
+        if (!r.ok) return fail(r.error);
+        decided();
+        // jira-epic-cohorte FR-38/FR-39: an epic's order approved here starts its CP0 sitting.
+        if (decision === 'approve' && sitsAfterApproval(pending.steps, useJiraStore.getState().cohorte)) {
+          useCp0SittingStore.getState().begin(orchestratorId, input.requestId);
+        }
       },
       () => fail(null),
     );
