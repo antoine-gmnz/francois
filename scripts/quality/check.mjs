@@ -92,13 +92,26 @@ function readText(file) {
   }
 }
 
+/** MP-6: the provider-literal rule's names. A contract that exists but no
+ *  longer declares `VendorCliRuntime` would switch the rule off silently —
+ *  that is a failure of the check, not an empty list. */
+function loadVendorClis() {
+  const common = readText(join(ROOT, 'contract', 'common.ts'));
+  const ids = vendorCliIds(common);
+  if (common !== '' && ids.length === 0) {
+    console.error('provider-literal: contract/common.ts declares no VendorCliRuntime union — fix the rule\'s source before linting.');
+    process.exit(1);
+  }
+  return ids;
+}
+
 function loadBaselines() {
   return {
     oversized: readJson(BASELINE, {}).oversized ?? [],
     bareSpawn: readJson(SPAWN_BASELINE, {}).allowed ?? {},
     domainCycle: readJson(CYCLE_BASELINE, {}).cycles ?? [],
     // MP-6: the provider-literal rule's names, off the contract's own union.
-    vendorClis: vendorCliIds(readText(join(ROOT, 'contract', 'common.ts'))),
+    vendorClis: loadVendorClis(),
   };
 }
 

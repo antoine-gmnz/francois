@@ -24,11 +24,13 @@ impl Record {
     fn new() -> Self {
         Record(std::env::temp_dir().join(format!("fake-acp-{}.ndjson", crate::ids::uuid())))
     }
+    /// Whole lines only: the child may be mid-append (its first line is its
+    /// whole environment), and a half-written line is not yet a record.
     fn lines(&self) -> Vec<Value> {
         std::fs::read_to_string(&self.0)
             .unwrap_or_default()
             .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
+            .filter_map(|line| serde_json::from_str(line).ok())
             .collect()
     }
     fn stdin(&self) -> Vec<Value> {

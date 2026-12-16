@@ -131,7 +131,7 @@ impl SessionAdapter for GrokAdapter {
     /// derived, never persisted. MP-6: the plain ACP agent's check, read off
     /// the `vendor_cli::GROK` row.
     fn preflight(&self, app: &tauri::AppHandle, ctx: &TurnContext) -> Result<(), AppError> {
-        super::acp_session::AcpAdapter(&GROK_ACP).preflight(app, ctx)
+        super::acp_session::AcpAdapter(&GROK_ACP).check_signed_in(app, ctx, true)
     }
 
     /// FR-25: `$GROK_HOME/config.toml`'s `[models]`/`[model."<id>"]` catalog,

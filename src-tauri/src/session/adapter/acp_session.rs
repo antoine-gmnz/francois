@@ -48,20 +48,41 @@ pub(crate) fn not_signed_in(profile: &AcpProfile) -> AppError {
     )
 }
 
+impl AcpAdapter {
+    /// Refuse a turn whose account home lacks the CLI's sign-in marker.
+    ///
+    /// `home_optional`: whether an account with NO home of its own (the
+    /// built-in row a removed account's sessions fall back to) may run on the
+    /// CLI's default home. A plain ACP agent may not — its `authenticate`
+    /// would then act on the user's own `~/.<cli>` (Gemini's even clears a
+    /// cached credential of another auth type). Grok keeps the allowance it
+    /// always had.
+    pub(crate) fn check_signed_in(
+        &self,
+        app: &AppHandle,
+        ctx: &TurnContext,
+        home_optional: bool,
+    ) -> Result<(), AppError> {
+        let config_dir = crate::account::config_dir_of(app, &ctx.account_id);
+        let signed_in = match config_dir.as_deref() {
+            Some(dir) => self.0.cli.signed_in(dir),
+            None => home_optional,
+        };
+        if !signed_in {
+            crate::account::mark_auth_failed(app, &ctx.account_id);
+            return Err(not_signed_in(self.0));
+        }
+        Ok(())
+    }
+}
+
 impl SessionAdapter for AcpAdapter {
     fn agent_runtime(&self) -> AgentRuntime {
         self.0.runtime
     }
 
     fn preflight(&self, app: &AppHandle, ctx: &TurnContext) -> Result<(), AppError> {
-        let config_dir = crate::account::config_dir_of(app, &ctx.account_id);
-        if let Some(dir) = config_dir.as_deref() {
-            if !self.0.cli.signed_in(dir) {
-                crate::account::mark_auth_failed(app, &ctx.account_id);
-                return Err(not_signed_in(self.0));
-            }
-        }
-        Ok(())
+        self.check_signed_in(app, ctx, false)
     }
 
     fn models(&self, _app: &AppHandle, _account_id: &str) -> Vec<ModelInfo> {

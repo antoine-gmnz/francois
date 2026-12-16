@@ -921,7 +921,7 @@ pub fn account_add_cli(
 
 /// francois:account:cliLogin (FR-21, generalized by MP-6): the account's own
 /// CLI login, as its `vendor_cli` row describes it; shares Codex's in-flight
-/// flag (`cli_login_in_flight`). FR-6: same rationale as account_codex_login.
+/// reservation (FR-16). FR-6: same rationale as account_codex_login.
 #[tauri::command(async)]
 pub fn account_cli_login(app: AppHandle, account_id: String) -> IpcResult<()> {
     if let Err(e) = crate::account::resolve_new_session_account(&app, Some(&account_id)) {
@@ -929,15 +929,27 @@ pub fn account_cli_login(app: AppHandle, account_id: String) -> IpcResult<()> {
     }
 
     let state = app.state::<AccountState>();
-    if cli_login_in_flight(&state) {
-        return err(ErrorCode::InvalidInput, MSG_IN_FLIGHT);
-    }
+    // FR-16: one interactive login at a time, held until the poller is done
+    // (a stdin-driven login never exits on its own, so a second click would
+    // otherwise start a second browser flow on the same home).
+    let reservation = match CodexLoginReservation::acquire(&app) {
+        Ok(reservation) => reservation,
+        Err(error) => return error.into(),
+    };
 
     let (cli, config_dir) = {
         let Ok(inner) = state.0.lock() else {
             return err(ErrorCode::Internal, "account state is unavailable");
         };
         match inner.records.iter().find(|r| r.id == account_id) {
+            // Codex signs in through `account_codex_login`, whose events the
+            // modal waits on; this path would leave it waiting.
+            Some(r) if r.kind == AccountKind::CodexCli => {
+                return err(
+                    ErrorCode::InvalidInput,
+                    "a Codex account signs in through its own login",
+                )
+            }
             Some(r) => match r.kind.vendor_cli() {
                 Some(cli) => (cli, r.config_dir.clone()),
                 None => {
@@ -962,6 +974,6 @@ pub fn account_cli_login(app: AppHandle, account_id: String) -> IpcResult<()> {
         Ok(login) => login,
         Err(e) => return e.into(),
     };
-    start_cli_login_poller(&app, cli, config_dir, login);
+    start_cli_login_poller(&app, cli, config_dir, login, reservation);
     ok(())
 }

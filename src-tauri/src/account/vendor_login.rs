@@ -14,10 +14,12 @@ use crate::account::Account;
 use crate::ipc::{AppError, ErrorCode};
 use crate::vendor_cli::VendorCli;
 
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
 use std::process::{Child, ChildStdin, Stdio};
-use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 use tauri::{AppHandle, Manager};
 
 /// How long to wait for the browser round-trip before giving up on the poll.
@@ -25,9 +27,8 @@ use tauri::{AppHandle, Manager};
 /// whichever vendor's OAuth page it opens.
 const LOGIN_TIMEOUT_SECS: u64 = 300;
 const POLL: Duration = Duration::from_millis(500);
-/// Once the marker lands, how long a login that keeps running (one driven
-/// over stdin, which does not exit by itself) gets to finish writing before
-/// it is stopped.
+/// A login driven over stdin never exits by itself: once it has answered, how
+/// long it gets to exit after its stdin closes before it is stopped.
 const SETTLE: Duration = Duration::from_secs(3);
 
 /// FR-20: append a freshly-minted vendor-CLI row of `kind`. The caller has
@@ -60,12 +61,64 @@ pub fn apply_add_cli(
         .expect("just inserted")
 }
 
-/// A running login: the process, and its stdin when the row writes to it
-/// (kept open for the whole login — closing it would end an agent that reads
-/// requests from it).
+/// A running login: the process, the marker as it was before (a re-login
+/// on a signed-in home must wait for a NEW credential, not the old one), and,
+/// for a login driven over stdin, that stdin and the CLI's answer to it.
 pub struct CliLogin {
     child: Child,
+    marker_before: Option<SystemTime>,
+    /// Kept open until the login is over: an agent ends on stdin EOF.
     stdin: Option<ChildStdin>,
+    /// `ANSWER_*`: how the CLI answered the last request it was sent.
+    answer: Option<Arc<AtomicU8>>,
+}
+
+const ANSWER_PENDING: u8 = 0;
+const ANSWER_OK: u8 = 1;
+const ANSWER_ERROR: u8 = 2;
+
+fn marker_mtime(cli: &VendorCli, home: &str) -> Option<SystemTime> {
+    std::fs::metadata(Path::new(home).join(cli.signed_in_marker))
+        .and_then(|m| m.modified())
+        .ok()
+}
+
+/// The JSON-RPC id of the last line written to a stdin-driven login — the
+/// request whose answer ends it.
+fn last_request_id(cli: &VendorCli) -> Option<serde_json::Value> {
+    let last = cli.login_input.last()?;
+    serde_json::from_str::<serde_json::Value>(last)
+        .ok()?
+        .get("id")
+        .cloned()
+}
+
+/// Read a stdin-driven login's stdout to its end, recording the answer to
+/// request `id` (anything else — notifications, earlier responses — is
+/// drained and dropped, so the CLI never blocks on a full pipe).
+fn watch_answer(
+    stdout: impl std::io::Read + Send + 'static,
+    id: serde_json::Value,
+) -> Arc<AtomicU8> {
+    let answer = Arc::new(AtomicU8::new(ANSWER_PENDING));
+    let seen = answer.clone();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            let Ok(msg) = serde_json::from_str::<serde_json::Value>(&line) else {
+                continue;
+            };
+            if msg.get("method").is_none() && msg.get("id") == Some(&id) {
+                let state = if msg.get("error").is_some() {
+                    ANSWER_ERROR
+                } else {
+                    ANSWER_OK
+                };
+                seen.store(state, Ordering::SeqCst);
+            }
+        }
+    });
+    answer
 }
 
 /// FR-21: run `cli`'s own login against one account's home.
@@ -75,20 +128,23 @@ pub struct CliLogin {
 /// marker lands (which is what flips the row's `signedIn`, FR-22).
 pub fn spawn_cli_login(cli: &'static VendorCli, config_dir: &str) -> Result<CliLogin, AppError> {
     // Same reasoning as `spawn_codex_login` for the login-shell PATH, and the
-    // facade's null stdout/stderr are the same trap that function documents:
-    // nothing here reads the CLI's output, and a piped stream with no reader
-    // can turn an early status line into a broken pipe that kills the login
-    // before the browser round-trip finishes.
+    // facade's null stdout/stderr are the same trap that function documents
+    // for a plain login: nothing reads its output, and a piped stream with no
+    // reader can turn an early status line into a broken pipe that kills the
+    // login before the browser round-trip finishes. A stdin-driven login's
+    // stdout IS read, to its end (`watch_answer`).
+    let driven = last_request_id(cli);
     let mut cmd = crate::process_util::spawn(cli.program())
         .args(cli.login_argv.iter().copied())
         .envs(cli.env.iter().copied())
         .env(cli.home_env, config_dir);
-    if !cli.login_input.is_empty() {
-        cmd = cmd.stdin(Stdio::piped());
+    if driven.is_some() {
+        cmd = cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
     }
     if let Some(home) = dirs::home_dir() {
         cmd = cmd.current_dir(home);
     }
+    let marker_before = marker_mtime(cli, config_dir);
     let mut child = cmd.start().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             AppError::new(ErrorCode::SpawnFailed, cli.install_hint.to_string())
@@ -99,6 +155,10 @@ pub fn spawn_cli_login(cli: &'static VendorCli, config_dir: &str) -> Result<CliL
             )
         }
     })?;
+    let answer = match (driven, child.stdout.take()) {
+        (Some(id), Some(stdout)) => Some(watch_answer(stdout, id)),
+        _ => None,
+    };
     let mut stdin = child.stdin.take();
     if let Some(pipe) = stdin.as_mut() {
         for line in cli.login_input {
@@ -112,57 +172,82 @@ pub fn spawn_cli_login(cli: &'static VendorCli, config_dir: &str) -> Result<CliL
             }
         }
     }
-    Ok(CliLogin { child, stdin })
+    Ok(CliLogin {
+        child,
+        marker_before,
+        stdin,
+        answer,
+    })
 }
 
-/// Watch for the row's sign-in marker and republish the account list when it
-/// appears — identical shape and reasoning to `start_codex_login_poller`.
+/// Watch for a NEW sign-in marker (and, for a stdin-driven login, the CLI's
+/// answer) and republish the account list when the login lands — identical
+/// shape and reasoning to `start_codex_login_poller`. `reservation` is the
+/// one-interactive-login-at-a-time flag, released before any unbounded wait.
 pub fn start_cli_login_poller(
     app: &AppHandle,
     cli: &'static VendorCli,
     config_dir: String,
     login: CliLogin,
+    reservation: super::CodexLoginReservation,
 ) {
     let app = app.clone();
     std::thread::spawn(move || {
-        let CliLogin { mut child, stdin } = login;
+        let CliLogin {
+            mut child,
+            marker_before,
+            stdin,
+            answer,
+        } = login;
         let deadline = crate::ids::now_ms() + LOGIN_TIMEOUT_SECS * 1_000;
         loop {
             std::thread::sleep(POLL);
-            let signed_in = cli.signed_in(&config_dir);
-            let exited = matches!(child.try_wait(), Ok(Some(_)) | Err(_));
+            let answered = answer.as_ref().map(|a| a.load(Ordering::SeqCst));
+            let marker = marker_mtime(cli, &config_dir);
+            let fresh = marker.is_some() && marker != marker_before;
+            // A driven login is in once it answered; a plain one, once its
+            // marker is new. A driven login that answered an error is over.
+            let signed_in = match answered {
+                Some(state) => state == ANSWER_OK && marker.is_some(),
+                None => fresh,
+            };
+            let exited =
+                matches!(child.try_wait(), Ok(Some(_)) | Err(_)) || answered == Some(ANSWER_ERROR);
             let expired = crate::ids::now_ms() >= deadline;
-            match poll_step(signed_in, exited, expired) {
-                PollStep::Continue => continue,
-                PollStep::Publish => {
-                    publish(&app);
-                    finish(&mut child, stdin, SETTLE);
-                    return;
-                }
-                PollStep::Stop => {
-                    finish(&mut child, stdin, Duration::ZERO);
-                    return;
+            let step = poll_step(signed_in, exited, expired);
+            if step == PollStep::Continue {
+                continue;
+            }
+            if step == PollStep::Publish {
+                publish(&app);
+            }
+            drop(reservation);
+            match stdin {
+                // A driven login only ends when told to: close its stdin, let
+                // it exit, stop it if it does not.
+                Some(stdin) => stop(&mut child, stdin),
+                // A plain login is reaped as it always was.
+                None => {
+                    let _ = child.wait();
                 }
             }
+            return;
         }
     });
 }
 
-/// End a login: close its stdin, give it `grace` to exit on its own, then
-/// stop it. A CLI whose login exits by itself (`grok login`) is reaped the
-/// same way it always was.
-fn finish(child: &mut Child, stdin: Option<ChildStdin>, grace: Duration) {
+/// End a stdin-driven login: close its stdin, give it `SETTLE` to exit, then
+/// stop it.
+fn stop(child: &mut Child, stdin: ChildStdin) {
     drop(stdin);
-    let deadline = std::time::Instant::now() + grace;
+    let deadline = std::time::Instant::now() + SETTLE;
     while std::time::Instant::now() < deadline {
         if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
             return;
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    if matches!(child.try_wait(), Ok(None)) {
-        let _ = child.kill();
-    }
+    let _ = child.kill();
     let _ = child.wait();
 }
 
@@ -199,15 +284,6 @@ fn publish(app: &AppHandle) {
     let accounts = build_list(&inner);
     drop(inner);
     emit(app, AccountEvent::List { accounts });
-}
-
-/// FR-21: a re-login must not race a still-running one. Shares the SAME
-/// in-flight flag as the Codex path (`AccountState.1`) — two browser tabs for
-/// two different vendor logins is exactly as confusing a UI as two for the
-/// same one, and one reservation flag covers every interactive login this
-/// module drives.
-pub fn cli_login_in_flight(state: &AccountState) -> bool {
-    state.1.load(Ordering::SeqCst)
 }
 
 #[cfg(test)]
@@ -349,5 +425,58 @@ mod tests {
             .find(|a| a.id == id)
             .expect("row exists")
             .clone()
+    }
+
+    fn settled(answer: &AtomicU8) -> u8 {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while answer.load(Ordering::SeqCst) == ANSWER_PENDING
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        answer.load(Ordering::SeqCst)
+    }
+
+    /// MP-6: a stdin-driven login is over when the CLI answers the LAST
+    /// request — not an earlier response, not a notification.
+    #[test]
+    fn the_answer_to_the_last_request_is_what_settles_a_driven_login() {
+        let out = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n\
+                   {\"jsonrpc\":\"2.0\",\"method\":\"note\",\"params\":{}}\n\
+                   not json\n\
+                   {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":null}\n";
+        let answer = watch_answer(std::io::Cursor::new(out), serde_json::json!(2));
+        assert_eq!(settled(&answer), ANSWER_OK);
+
+        let out = "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32000,\"message\":\"no\"}}\n";
+        let answer = watch_answer(std::io::Cursor::new(out), serde_json::json!(2));
+        assert_eq!(settled(&answer), ANSWER_ERROR);
+
+        let out = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n";
+        let answer = watch_answer(std::io::Cursor::new(out), serde_json::json!(2));
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(answer.load(Ordering::SeqCst), ANSWER_PENDING);
+    }
+
+    #[test]
+    fn a_plain_login_has_no_request_to_wait_for() {
+        assert_eq!(last_request_id(&crate::vendor_cli::GROK), None);
+        assert_eq!(last_request_id(&crate::vendor_cli::CODEX), None);
+    }
+
+    /// A re-login on a signed-in home waits for a NEW credential: the marker's
+    /// mtime before the spawn is what "new" is measured against.
+    #[test]
+    fn the_marker_s_mtime_tells_a_new_credential_from_the_old_one() {
+        let dir = std::env::temp_dir().join(format!("francois-relogin-{}", crate::ids::uuid()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let home = dir.to_string_lossy().into_owned();
+        let cli = &crate::vendor_cli::GROK;
+        assert_eq!(marker_mtime(cli, &home), None);
+        std::fs::write(dir.join(cli.signed_in_marker), "{}").unwrap();
+        let before = marker_mtime(cli, &home);
+        assert!(before.is_some());
+        assert_eq!(marker_mtime(cli, &home), before);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
