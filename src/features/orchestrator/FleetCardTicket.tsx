@@ -9,12 +9,11 @@ import type { FleetState, FleetStep } from '../../../contract/orchestrator';
 import { deepEqual } from '../../lib/deep-equal';
 import { useStore } from '../../lib/store';
 import { useCohorteStore } from '../../lib/cohorteStore';
-import type { FleetCard } from '../../lib/fleet-cards';
 import { Button } from '../../ui/Button';
 import { Caret } from '../../ui/Loaders';
 import { Icon } from '../../ui/Icon';
 import { StateIcon } from '../../ui/StateIcon';
-import { openFeature, openTickets, startConfirm } from '../cohorte/actions';
+import { openFeature, startConfirm } from '../cohorte/actions';
 import { requestCohorteSettings } from '../cohorte/settings-request';
 import { useCohorteRun } from '../cohorte/useCohorteRun';
 import { confirmLock, confirmLockLine } from '../../lib/confirm-lock';
@@ -23,7 +22,7 @@ import { sameCardProps, type FleetCardProps, type FleetDep } from './fleet-card-
 import { FleetCardFrame } from './FleetCardFrame';
 import { FleetCardHead } from './FleetCardHead';
 import { CardDiff } from './FleetCardWork';
-import { openChild } from './open-child';
+import { keyOf, openTicket } from './ticket-open';
 import {
   cohorteLine,
   mergedLine,
@@ -46,14 +45,6 @@ export interface TicketCardProps extends FleetCardProps {
 }
 
 const sameTicketProps = (a: TicketCardProps, b: TicketCardProps) => sameCardProps(a, b) && a.fleet === b.fleet;
-
-/** Its session if it has one, else cohorte's view of the ticket, else its Tickets list. */
-export function openTicket(card: FleetCard): void {
-  const t = card.step.step.ticket;
-  if (card.child) openChild(card.child.id);
-  else if (t?.cohorteId) openFeature(t.root, t.cohorteId);
-  else if (t) openTickets(t.root);
-}
 
 // ---------- under way ----------
 
@@ -281,11 +272,6 @@ export function Cp0Button({ step, fleet }: { step: FleetStep; fleet: FleetState 
   );
 }
 
-
-/** The Jira key of the fleet's ticket filed as `cohorteId`, else that id (FR-40's line). */
-export function keyOf(fleet: FleetState, cohorteId: string): string {
-  return fleet.steps.find((s) => s.step.ticket?.cohorteId === cohorteId)?.step.ticket?.ref.key ?? cohorteId;
-}
 
 /** The strip of this ticket's own confirmation, in its card (brief 74c: it replaces the footer's answers). */
 export function Cp0Strip({ step }: { step: FleetStep }): JSX.Element | null {
