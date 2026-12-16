@@ -77,7 +77,7 @@ mod epic_drive;
 pub mod epic_drive_app;
 mod epic_drive_git;
 pub mod epic_fleet;
-mod epic_retry;
+pub(crate) mod epic_retry;
 pub mod epic_start;
 #[cfg(test)]
 mod epic_tests;

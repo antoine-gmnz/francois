@@ -188,3 +188,10 @@ describe('the cost stepper of Limits', () => {
     expect(costLimitWords(40)).toBe('$40');
   });
 });
+
+describe('a PR closed without a merge (FR-48, shown only)', () => {
+  it('says so on the line', () => {
+    const step = ticketStep(1, 'active', { cohorte: { phase: 'pr', pr: { number: 9, url: 'u', state: 'CLOSED', checks: null } } });
+    expect(cohorteLine(step, undefined).text).toBe('cohorte · PR #9 closed without a merge');
+  });
+});

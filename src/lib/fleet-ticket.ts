@@ -10,6 +10,7 @@
 
 import type { CohorteFeatureState, CohorteWaitingCode } from '../../contract/cohorte-native-v4';
 import type { FleetState, FleetStep } from '../../contract/orchestrator';
+import { pathKey } from './path';
 
 export type FleetAskKind = 'approval' | 'question';
 
@@ -24,7 +25,20 @@ export function isTicketStep(step: FleetStep): boolean {
 export function ticketFeature(step: FleetStep, roots: CohorteRoots | undefined): CohorteFeatureState | undefined {
   const t = step.step.ticket;
   if (!t?.cohorteId || !roots) return undefined;
-  return roots[t.root]?.features[t.cohorteId];
+  return rootOf(roots, t.root)?.features[t.cohorteId];
+}
+
+/**
+ * The store keys a root by the path detection returned; the core wrote the step's root itself. Same
+ * string first, then the same path by `pathKey` (separators, a Windows drive's case), as the core's
+ * `same_root` compares them.
+ */
+function rootOf(roots: CohorteRoots, root: string): CohorteRoots[string] {
+  const exact = roots[root];
+  if (exact) return exact;
+  const want = pathKey(root);
+  const key = Object.keys(roots).find((k) => pathKey(k) === want);
+  return key === undefined ? undefined : roots[key];
 }
 
 /** Which waits are the person's to answer, and how the glyph reads them. */

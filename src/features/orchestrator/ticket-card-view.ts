@@ -64,7 +64,8 @@ export function stageWords(c: FleetStepCohorte | undefined, feature: CohorteFeat
   const phase = f?.phase ?? c?.phase ?? null;
   if (phase) {
     if (phase === 'autopilot' && f && f.rounds > 0) return `autopilot · review round ${f.rounds}`;
-    if (phase === 'pr' && c?.pr) return `PR #${c.pr.number} open`;
+    // FR-48: a PR closed without a merge is said; Francois decides nothing about it.
+    if (phase === 'pr' && c?.pr) return c.pr.state === 'CLOSED' ? `PR #${c.pr.number} closed without a merge` : `PR #${c.pr.number} open`;
     return isKnown(phase) ? PHASE_WORDS[phase] : phase;
   }
   return c?.status ?? null;
@@ -256,7 +257,7 @@ export function ticketRefusal(error: AppError, meters: FleetMeters): TicketRefus
   if (error.code === 'ORCH_STEP_HELD' && d.hold === 'unmergedDependency') return { kind: 'unmerged' };
   if (error.code === 'ORCH_LIMIT_REACHED' && d.limit === 'parallel') return { kind: 'line', text: 'Waits for a free slot' };
   if (error.code === 'ORCH_LIMIT_REACHED' && d.limit === 'cost') return { kind: 'line', text: costHeldLine(meters) ?? 'Held: cost limit reached' };
-  if (error.code === 'ORCH_STEP_NOT_FAILED') return { kind: 'line', text: 'Nothing to retry: cohorte no longer says it failed.' };
+  if (error.code === 'ORCH_STEP_NOT_FAILED') return { kind: 'line', text: 'Nothing to retry now: a Retry was just sent, or cohorte no longer says it failed.' };
   return { kind: 'line', text: error.message };
 }
 

@@ -13,6 +13,7 @@ import type { FleetState, FleetStep } from '../../../contract/orchestrator';
 import { useCohorteStore } from '../../lib/cohorteStore';
 import { confirmLock, confirmLockLine } from '../../lib/confirm-lock';
 import type { FleetCard } from '../../lib/fleet-cards';
+import { WAITING_ASK } from '../../lib/fleet-ticket';
 import { Button } from '../../ui/Button';
 import { focusStrip, openTickets } from '../cohorte/actions';
 import WaitingCard from '../cohorte/WaitingCard';
@@ -33,7 +34,7 @@ export const FleetCardTicketAsk = memo(
     const feature = useTicketFeature(card.step);
     if (card.step.state === 'queued') return <Cp0Ask card={card} motion={motion} fleet={fleet} />;
     // The host's own approval or question, cohorte waiting on nothing: the session card answers it.
-    if (!feature || feature.waiting.code === 'none') return <FleetCardNeedsYou card={card} motion={motion} />;
+    if (!feature || WAITING_ASK[feature.waiting.code] === null) return <FleetCardNeedsYou card={card} motion={motion} />;
     return <FeatureAsk card={card} motion={motion} fleet={fleet} feature={feature} />;
   },
   (a, b) => sameCardProps(a, b) && a.fleet === b.fleet,

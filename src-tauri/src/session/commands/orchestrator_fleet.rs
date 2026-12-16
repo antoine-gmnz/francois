@@ -121,6 +121,14 @@ pub fn orchestrator_retry_step(
 ) -> IpcResult<Value> {
     run(|| {
         check(&engine, &orchestrator_id)?;
+        // A Retry already sent: the step reads `failed` until cohorte's next document (FR-43a).
+        if crate::jira::epic_retry::recently_sent(&orchestrator_id, &step_key, crate::ids::now_ms())
+        {
+            return Err(AppError::new(
+                crate::ipc::ErrorCode::OrchStepNotFailed,
+                "a Retry of this ticket was just sent",
+            ));
+        }
         let step = engine.reserve_retry(&orchestrator_id, &step_key)?;
         crate::jira::epic_drive_app::retry_reserved(&app, &orchestrator_id, &step.key);
         pump::changed(&app, &orchestrator_id);

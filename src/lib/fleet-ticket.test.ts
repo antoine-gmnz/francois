@@ -84,3 +84,13 @@ describe('an epic orchestrator needs you for its CP0s (FR-45)', () => {
     expect(orchestratorPhase(epicFleet([ticketStep(1, 'active')]), [])).toMatchObject({ kind: 'conducting', tickets: true });
   });
 });
+
+describe('ticketFeature', () => {
+  it('finds the root by its path when the store wrote it another way', async () => {
+    const { ticketFeature } = await import('./fleet-ticket');
+    const state = waitingOn('lead');
+    const step = ticketStep(1, 'active', { ticket: { root: 'C:\\code\\orbit' } });
+    expect(ticketFeature(step, { 'c:/code/orbit': { features: { 'orb-401-x': state } } })).toBe(state);
+    expect(ticketFeature(step, { '/elsewhere': { features: { 'orb-401-x': state } } })).toBeUndefined();
+  });
+});
