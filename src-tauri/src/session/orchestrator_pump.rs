@@ -95,9 +95,12 @@ impl Engine {
         &self,
         orchestrator_id: &str,
         step_key: &str,
+        acknowledge_unmerged: bool,
     ) -> Result<FleetStep, AppError> {
         let used = self.orchestrator_tokens(orchestrator_id).0;
-        self.fleet_op(orchestrator_id, |f| queue::reserve_now(f, step_key, used))?
+        self.fleet_op(orchestrator_id, |f| {
+            queue::reserve_now(f, step_key, used, acknowledge_unmerged)
+        })?
     }
 
     pub(crate) fn drop_fleet_step(

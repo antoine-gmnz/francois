@@ -60,7 +60,7 @@ fn started(f: &mut PersistedFleet) -> Vec<u32> {
 
 fn refused(f: &mut PersistedFleet, key: &str) -> (ErrorCode, serde_json::Value) {
     let before = f.clone();
-    let e = reserve_now(f, key, 0).unwrap_err();
+    let e = reserve_now(f, key, 0, false).unwrap_err();
     assert_eq!(*f, before, "a refusal changes nothing");
     (e.code, e.detail.unwrap_or_default())
 }
@@ -132,7 +132,7 @@ fn a_ticket_starts_only_from_a_backlog_without_a_feature() {
     for hold in [TicketHold::FetchFailed, TicketHold::TakeFailed] {
         let mut f = fleet(4, vec![held_by(1, hold)]);
         assert!(started(&mut f).is_empty());
-        assert!(reserve_now(&mut f, "r1:1", 0).unwrap().starting);
+        assert!(reserve_now(&mut f, "r1:1", 0, false).unwrap().starting);
     }
 }
 
@@ -175,7 +175,11 @@ fn the_token_budget_does_not_hold_an_epics_queue() {
     f.config.limits.token_budget = 0;
     assert_eq!(started(&mut f), [1]);
     release_start(&mut f, "r1:1");
-    assert!(reserve_now(&mut f, "r1:1", u64::MAX).unwrap().starting);
+    assert!(
+        reserve_now(&mut f, "r1:1", u64::MAX, false)
+            .unwrap()
+            .starting
+    );
 }
 
 #[test]
@@ -183,7 +187,7 @@ fn a_paused_fleet_starts_no_ticket_but_start_now_does() {
     let mut f = fleet(4, vec![ready(1)]);
     f.paused = true;
     assert!(started(&mut f).is_empty());
-    assert!(reserve_now(&mut f, "r1:1", 0).unwrap().starting);
+    assert!(reserve_now(&mut f, "r1:1", 0, false).unwrap().starting);
     assert_eq!(refused(&mut f, "r1:1").0, ErrorCode::OrchStepNotQueued);
 }
 
@@ -256,4 +260,94 @@ fn only_a_ready_ticket_is_startable() {
     let mut unfiled = ready(1);
     unfiled.step.ticket.as_mut().unwrap().cohorte_id = None;
     assert!(!startable(&unfiled));
+}
+
+fn unmerged() -> PersistedFleet {
+    fleet(
+        3,
+        vec![
+            at(1, "cp2", true),
+            at(3, "pr", false),
+            after(ready(2), &["r1:1", "r1:3"]),
+        ],
+    )
+}
+
+fn without(f: &PersistedFleet) -> Option<Vec<String>> {
+    f.steps[2]
+        .step
+        .ticket
+        .as_ref()
+        .unwrap()
+        .started_without
+        .clone()
+}
+
+#[test]
+fn an_unmerged_start_is_refused_without_the_acknowledgement() {
+    let mut f = unmerged();
+    assert_eq!(refused(&mut f, "r1:2").1["hold"], "unmergedDependency");
+    assert_eq!(without(&f), None);
+}
+
+#[test]
+fn the_acknowledgement_starts_it_and_records_what_was_not_merged() {
+    let mut f = unmerged();
+    f.steps[1].state = Done; // r1:3 is merged: only r1:1 is recorded
+    let s = reserve_now(&mut f, "r1:2", 0, true).unwrap();
+    assert!(s.starting);
+    assert_eq!(without(&f), Some(vec!["r1:1".to_string()]));
+    // The step handed back carries it too.
+    assert_eq!(
+        s.step.ticket.unwrap().started_without,
+        Some(vec!["r1:1".to_string()])
+    );
+}
+
+#[test]
+fn the_acknowledgement_merges_with_an_earlier_record_without_duplicates() {
+    let mut f = unmerged();
+    f.steps[2].step.ticket.as_mut().unwrap().started_without = Some(vec!["r1:1".into()]);
+    reserve_now(&mut f, "r1:2", 0, true).unwrap();
+    assert_eq!(
+        without(&f),
+        Some(vec!["r1:1".to_string(), "r1:3".to_string()])
+    );
+}
+
+#[test]
+fn the_acknowledgement_does_not_lift_slots_cost_or_holds() {
+    let mut f = unmerged();
+    f.config.limits.max_parallel = 1;
+    let before = f.clone();
+    assert_eq!(
+        reserve_now(&mut f, "r1:2", 0, true)
+            .unwrap_err()
+            .detail
+            .unwrap()["limit"],
+        "parallel"
+    );
+    f.config.limits.max_parallel = 3;
+    f.config.limits.cost_budget_usd = Some(1.0);
+    assert_eq!(
+        reserve_now(&mut f, "r1:2", 0, true)
+            .unwrap_err()
+            .detail
+            .unwrap()["limit"],
+        "cost"
+    );
+    f.config.limits.cost_budget_usd = None;
+    f.steps[2].cohorte.as_mut().unwrap().hold = Some(TicketHold::Cp0);
+    assert_eq!(
+        reserve_now(&mut f, "r1:2", 0, true).unwrap_err().code,
+        ErrorCode::OrchStepHeld
+    );
+    assert_eq!(without(&f), None);
+    assert_eq!(f.steps[0], before.steps[0]);
+}
+
+#[test]
+fn a_session_step_ignores_the_acknowledgement() {
+    let mut f = fleet(2, vec![step(1, Queued, None)]);
+    assert!(reserve_now(&mut f, "r1:1", 0, true).is_ok());
 }

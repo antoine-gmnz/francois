@@ -85,6 +85,7 @@ pub fn orchestrator_start_now(
     engine: State<'_, Engine>,
     orchestrator_id: String,
     step_key: String,
+    acknowledge_unmerged: Option<bool>,
 ) -> IpcResult<Value> {
     run(|| {
         check(&engine, &orchestrator_id)?;
@@ -92,7 +93,11 @@ pub fn orchestrator_start_now(
         // once. An unfiled one is still refused here (`notFiled`): the driver files it meanwhile.
         crate::jira::epic_drive_app::retry_now(&app, &orchestrator_id, &step_key);
         let step = engine
-            .reserve_start_now(&orchestrator_id, &step_key)
+            .reserve_start_now(
+                &orchestrator_id,
+                &step_key,
+                acknowledge_unmerged.unwrap_or(false),
+            )
             .inspect_err(|e| {
                 let unfiled = e.detail.as_ref().is_some_and(|d| d["hold"] == "notFiled");
                 if e.code == crate::ipc::ErrorCode::OrchStepHeld && unfiled {

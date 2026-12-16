@@ -499,7 +499,7 @@ fn a_failed_take_is_not_retried_by_itself_only_by_start_now() {
     f.heals("take");
     let key = f.step(0).key;
     let mut fl = f.fleet();
-    queue::reserve_now(&mut fl, &key, 0).unwrap();
+    queue::reserve_now(&mut fl, &key, 0, false).unwrap();
     *f.fleet.lock().unwrap() = Some(fl);
     d.start_reserved(&f, O, &key);
     assert_eq!(f.step(0).state, Active);

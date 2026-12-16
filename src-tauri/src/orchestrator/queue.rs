@@ -191,9 +191,13 @@ fn hold_error(hold: TicketHold) -> AppError {
 
 /// FR-16 on a ticket step: the parallel limit, then the cost, then what holds
 /// it. A failed fetch or take is what *Start now* retries (jira-epic-cohorte
-/// FR-19). Starting without an unmerged dependency is FRAN-112's second click:
-/// until then it is always refused.
-fn reserve_ticket_now(fleet: &mut PersistedFleet, i: usize) -> Result<FleetStep, AppError> {
+/// FR-19). An unmerged dependency refuses it unless the user acknowledged it
+/// (FR-43), and what was not merged is then recorded on the step.
+fn reserve_ticket_now(
+    fleet: &mut PersistedFleet,
+    i: usize,
+    acknowledge: bool,
+) -> Result<FleetStep, AppError> {
     if slots_free(fleet) == 0 {
         return Err(no_slot());
     }
@@ -205,11 +209,27 @@ fn reserve_ticket_now(fleet: &mut PersistedFleet, i: usize) -> Result<FleetStep,
         None | Some(TicketHold::FetchFailed | TicketHold::TakeFailed) => {}
         Some(hold) => return Err(hold_error(hold)),
     }
-    if !step.after_keys.iter().all(|k| is_done(fleet, k)) {
-        return Err(step_held(
-            "unmergedDependency",
-            "a ticket it depends on is not merged",
-        ));
+    let unmerged: Vec<String> = step
+        .after_keys
+        .iter()
+        .filter(|k| !is_done(fleet, k))
+        .cloned()
+        .collect();
+    if !unmerged.is_empty() {
+        if !acknowledge {
+            return Err(step_held(
+                "unmergedDependency",
+                "a ticket it depends on is not merged",
+            ));
+        }
+        if let Some(t) = fleet.steps[i].step.ticket.as_mut() {
+            let all = t.started_without.get_or_insert_with(Vec::new);
+            for k in unmerged {
+                if !all.contains(&k) {
+                    all.push(k);
+                }
+            }
+        }
     }
     fleet.steps[i].starting = true;
     Ok(fleet.steps[i].clone())
@@ -246,15 +266,17 @@ fn queued_index(fleet: &PersistedFleet, key: &str) -> Result<usize, AppError> {
 }
 
 /// FR-16: start one queued step now. `after` and `paused` are ignored; the
-/// parallel limit is checked first, then the budget.
+/// parallel limit is checked first, then the budget. `acknowledge_unmerged`
+/// is a ticket step's second click (jira-epic-cohorte FR-43).
 pub(crate) fn reserve_now(
     fleet: &mut PersistedFleet,
     key: &str,
     tokens_used: u64,
+    acknowledge_unmerged: bool,
 ) -> Result<FleetStep, AppError> {
     let i = queued_index(fleet, key)?;
     if fleet.steps[i].is_ticket() {
-        return reserve_ticket_now(fleet, i);
+        return reserve_ticket_now(fleet, i, acknowledge_unmerged);
     }
     if slots_free(fleet) == 0 {
         return Err(no_slot());

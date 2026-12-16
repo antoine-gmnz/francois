@@ -129,13 +129,13 @@ fn start_now_ignores_after_but_not_the_parallel_limit() {
         step(1, Active, Some("c1")),
         after(step(2, Queued, None), &["r1:1"]),
     ]);
-    let s = reserve_now(&mut f, "r1:2", 0).unwrap();
+    let s = reserve_now(&mut f, "r1:2", 0, false).unwrap();
     assert_eq!((s.index, s.state), (2, Active));
     assert_eq!(f.steps[1].state, Active);
 
     let mut f = fleet(vec![step(1, Active, Some("c1")), step(2, Queued, None)]);
     f.config.limits.max_parallel = 1;
-    let e = reserve_now(&mut f, "r1:2", 0).unwrap_err();
+    let e = reserve_now(&mut f, "r1:2", 0, false).unwrap_err();
     assert_eq!(limit_of(&e), "parallel");
     assert_eq!(f.steps[1].state, Queued, "the step stays queued");
 }
@@ -144,13 +144,13 @@ fn start_now_ignores_after_but_not_the_parallel_limit() {
 fn start_now_is_refused_at_the_budget_and_parallel_is_named_first() {
     let mut f = fleet(vec![step(1, Queued, None)]);
     let budget = f.config.limits.token_budget;
-    let e = reserve_now(&mut f, "r1:1", budget).unwrap_err();
+    let e = reserve_now(&mut f, "r1:1", budget, false).unwrap_err();
     assert_eq!(limit_of(&e), "budget");
     assert_eq!(f.steps[0].state, Queued);
 
     let mut f = fleet(vec![step(1, Active, Some("c")), step(2, Queued, None)]);
     f.config.limits.max_parallel = 1;
-    let e = reserve_now(&mut f, "r1:2", budget).unwrap_err();
+    let e = reserve_now(&mut f, "r1:2", budget, false).unwrap_err();
     assert_eq!(limit_of(&e), "parallel");
 }
 
@@ -158,7 +158,7 @@ fn start_now_is_refused_at_the_budget_and_parallel_is_named_first() {
 fn start_now_works_while_paused() {
     let mut f = fleet(vec![step(1, Queued, None)]);
     f.paused = true;
-    assert!(reserve_now(&mut f, "r1:1", 0).is_ok());
+    assert!(reserve_now(&mut f, "r1:1", 0, false).is_ok());
     assert!(f.paused, "starting one step never resumes the fleet");
 }
 
@@ -166,7 +166,7 @@ fn start_now_works_while_paused() {
 fn start_now_and_drop_refuse_a_step_that_is_not_queued() {
     for state in [Active, Done, Failed, Dropped] {
         let mut f = fleet(vec![step(1, state, Some("c"))]);
-        let e = reserve_now(&mut f, "r1:1", 0).unwrap_err();
+        let e = reserve_now(&mut f, "r1:1", 0, false).unwrap_err();
         assert_eq!(e.code, ErrorCode::OrchStepNotQueued, "{state:?}");
         if state == Failed {
             continue; // a failed step may be dropped (§10.11)
@@ -177,7 +177,7 @@ fn start_now_and_drop_refuse_a_step_that_is_not_queued() {
     }
     let mut f = fleet(vec![]);
     assert_eq!(
-        reserve_now(&mut f, "nope", 0).unwrap_err().code,
+        reserve_now(&mut f, "nope", 0, false).unwrap_err().code,
         ErrorCode::OrchStepNotQueued
     );
     assert_eq!(

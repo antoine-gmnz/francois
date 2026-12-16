@@ -121,13 +121,13 @@ fn reserving_refuses_a_plain_or_unknown_session() {
 #[test]
 fn start_now_reserves_one_step_or_names_the_limit() {
     let e = engine(vec![step(1, Queued, None), step(2, Queued, None)], vec![]);
-    let s = e.reserve_start_now("o", "r1:2").unwrap();
+    let s = e.reserve_start_now("o", "r1:2", false).unwrap();
     assert_eq!(s.index, 2);
     assert_eq!(states(&e), [Queued, Active]);
     e.with_session_mut("o", |s| {
         s.fleet.as_mut().unwrap().config.limits.max_parallel = 1
     });
-    let err = e.reserve_start_now("o", "r1:1").unwrap_err();
+    let err = e.reserve_start_now("o", "r1:1", false).unwrap_err();
     assert_eq!(err.code, ErrorCode::OrchLimitReached);
     assert_eq!(err.detail.unwrap()["limit"], "parallel");
 }
