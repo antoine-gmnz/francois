@@ -287,9 +287,18 @@ fn a_full_page_says_there_are_more() {
 // ---------- jira_epic ----------
 
 /// The epic `ORB-400` and these tickets, as one account's Jira answers.
-fn epic_of(children: Vec<Issue>) -> FakeClient {
-    let mut e = issue("ORB-400");
+/// An issue at Jira's epic level, whatever its type is called on this site.
+fn as_epic(mut e: Issue) -> Issue {
     e.type_name = "Épopée".into();
+    e.fields.insert(
+        "issuetype".into(),
+        json!({ "name": "Épopée", "hierarchyLevel": 1 }),
+    );
+    e
+}
+
+fn epic_of(children: Vec<Issue>) -> FakeClient {
+    let mut e = as_epic(issue("ORB-400"));
     e.description = json!("Sign-in that survives a retry.");
     e.priority = Some("High".into());
     e.reporter = Some(UserRef {
@@ -479,12 +488,43 @@ fn the_site_is_asked_for_only_when_two_are_mapped() {
 #[test]
 fn an_epic_that_moved_is_read_under_its_new_key() {
     let a = Arc::new(FakeClient {
-        issues: [("ORB-400".to_string(), issue("WEB-9"))].into(),
+        issues: [("ORB-400".to_string(), as_epic(issue("WEB-9")))].into(),
         ..FakeClient::default()
     });
     let d = read_400(&orb(&a), &[]).unwrap();
     assert_eq!(d.ticket.key, "WEB-9");
     assert_eq!(a.calls()[1], "search 50 parent = \"WEB-9\" ORDER BY rank");
+}
+
+/// A story would answer its sub-tasks to `parent = …`: only Jira's epic level (1) is read as an
+/// epic, and nothing else is asked.
+#[test]
+fn a_key_that_is_not_an_epic_is_refused_before_its_tickets_are_asked() {
+    for level in [json!(0), json!(-1), json!(2), Value::Null] {
+        let mut story = issue("ORB-400");
+        story.fields.insert(
+            "issuetype".into(),
+            json!({ "name": "Story", "hierarchyLevel": level }),
+        );
+        let a = Arc::new(FakeClient {
+            search: Some(Ok(page(vec![issue("ORB-401")]))),
+            issues: [("ORB-400".to_string(), story)].into(),
+            ..FakeClient::default()
+        });
+        let e = read_400(&orb(&a), &[]).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput, "{level}");
+        assert_eq!(e.detail.unwrap()["field"], "key");
+        assert_eq!(a.calls().len(), 1, "no search after the issue: {level}");
+    }
+    // No issuetype at all is no epic either.
+    let a = Arc::new(FakeClient {
+        issues: [("ORB-400".to_string(), issue("ORB-400"))].into(),
+        ..FakeClient::default()
+    });
+    assert_eq!(
+        read_400(&orb(&a), &[]).unwrap_err().code,
+        ErrorCode::InvalidInput
+    );
 }
 
 #[test]

@@ -342,6 +342,9 @@ pub fn read(
     let epic = client.issue(&at.key)?;
     // Moved to another project: its tickets are found under the key it has now.
     check_key(&epic.key).map_err(|_| super::json::invalid("key"))?;
+    if !is_epic_level(&epic) {
+        return Err(invalid("key", &format!("{} is not an epic.", at.key)));
+    }
     let query = format!("parent = \"{}\" ORDER BY rank", epic.key);
     let page = client.search(&query, LIST_MAX)?;
     let goal = super::adf::to_text(&epic.description);
@@ -359,6 +362,13 @@ pub fn read(
             .collect(),
         truncated: page.truncated(),
     })
+}
+
+/// Jira's hierarchy level 1, the one FR-1's list asks for. A story (0) would answer its sub-tasks
+/// to `parent = …`; the type's name is never tested, since it depends on the site's language.
+fn is_epic_level(issue: &Issue) -> bool {
+    let level = issue.fields.get("issuetype").map(|t| &t["hierarchyLevel"]);
+    level.and_then(Value::as_i64) == Some(1)
 }
 
 fn child(routes: &Routes, roots: &[CohorteRoot], site: &str, issue: &Issue) -> EpicChild {
