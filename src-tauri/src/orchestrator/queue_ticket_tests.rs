@@ -232,6 +232,29 @@ fn stop_all_does_not_queue_again_a_ticket_at_work_without_a_host() {
     assert_eq!((f.steps[0].state, f.steps[1].state), (Active, Queued));
 }
 
+/// jira-epic-cohorte FR-50, second step: a start whose `take` was not sent is taken back.
+#[test]
+fn stop_all_takes_back_a_ticket_start_whose_take_was_not_sent() {
+    let mut f = fleet(4, vec![ready(1), ready(2)]);
+    assert_eq!(started(&mut f), [1, 2]);
+    assert_eq!(revert_reserved(&mut f), 2);
+    assert!(f.steps.iter().all(|s| !s.starting && s.state == Queued));
+    assert_eq!(slots_used(&f), 0, "no slot is held by a start given up");
+}
+
+/// FR-13: the one guard every start of a ticket step goes through.
+#[test]
+fn a_ticket_may_start_only_below_the_cost_limit() {
+    let mut f = fleet(4, vec![at(1, "pr", false), ready(2)]);
+    assert!(ticket_start_allowed(&f).is_ok(), "no limit");
+    f.config.limits.cost_budget_usd = Some(2.0);
+    let e = ticket_start_allowed(&f).unwrap_err();
+    assert_eq!(e.code, ErrorCode::OrchLimitReached);
+    assert_eq!(e.detail.unwrap()["limit"], "cost");
+    f.config.limits.cost_budget_usd = Some(2.5);
+    assert!(ticket_start_allowed(&f).is_ok());
+}
+
 #[test]
 fn removing_a_host_never_fails_its_step_and_marks_it_removed() {
     let mut hosted = at(1, "autopilot", true);

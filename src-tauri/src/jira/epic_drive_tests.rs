@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::cohorte::{parse_feature, parse_ticket};
+use crate::jira::epic_stop::DriveFacts;
 use crate::orchestrator::persist::{normalize_on_load, parse_record, write_record};
 use crate::orchestrator::ticket::testutil::{epic_config, ticket_step, ROOT};
 use serde_json::{json, Value};
@@ -18,6 +19,10 @@ struct World {
     /// (key, session id, parent)
     hosts: Vec<(String, String, String)>,
     log: Vec<String>,
+    /// What the fake `gh` says of each PR number (FRAN-113).
+    github: HashMap<u64, PullRequestState>,
+    /// What cohorte's kept documents say of each feature's drive (FRAN-113).
+    drives: HashMap<String, DriveFacts>,
 }
 
 impl World {
@@ -71,6 +76,8 @@ struct Fake {
     behind: Mutex<Option<u32>>,
     /// The app has not read the root yet (just started).
     unread: Mutex<bool>,
+    /// What happens to the fleet while `git fetch` runs (a *Stop all*, a limit change).
+    during_fetch: Mutex<Option<fn(&mut PersistedFleet)>>,
 }
 
 impl Fake {
@@ -85,6 +92,7 @@ impl Fake {
             create_id: Mutex::new(None),
             behind: Mutex::new(Some(2)),
             unread: Mutex::new(false),
+            during_fetch: Mutex::new(None),
         }
     }
     fn alive(&self) -> bool {
@@ -170,7 +178,11 @@ impl EpicIo for Fake {
         Ok(answered.unwrap_or(Some(id)))
     }
     fn fetch(&self, _root: &str) -> Result<(), AppError> {
-        self.command("fetch", "fetch".into())
+        self.command("fetch", "fetch".into())?;
+        if let Some(meanwhile) = *self.during_fetch.lock().unwrap() {
+            meanwhile(self.fleet.lock().unwrap().as_mut().unwrap());
+        }
+        Ok(())
     }
     fn behind(&self, dir: &str, branch: &str) -> Option<u32> {
         self.world
@@ -190,12 +202,18 @@ impl EpicIo for Fake {
         }));
         Ok(())
     }
+    /// Retry relaunches a failed feature's drive (FR-43a); at `pr`, after a merge, cohorte
+    /// closes it (FR-47).
     fn autopilot(&self, _root: &str, id: &str) -> Result<(), AppError> {
         self.command("autopilot", format!("autopilot {id}"))?;
         let mut w = self.world.lock().unwrap();
         for f in w.features.iter_mut().filter(|f| f["id"] == id) {
-            f["phase"] = json!("autopilot");
-            f["updatedAt"] = json!(RECENT);
+            if f["phase"] == "pr" {
+                f["phase"] = json!("closing");
+            } else {
+                f["phase"] = json!("autopilot");
+                f["updatedAt"] = json!(RECENT);
+            }
         }
         Ok(())
     }
@@ -241,6 +259,26 @@ impl EpicIo for Fake {
         let host = (r.ticket.key.clone(), id.clone(), r.orchestrator_id.clone());
         self.world.lock().unwrap().hosts.push(host);
         Ok(id)
+    }
+    fn pr_states(
+        &self,
+        _root: &str,
+        prs: &[PullRequest],
+    ) -> Result<HashMap<u64, PullRequestState>, AppError> {
+        let numbers: Vec<String> = prs.iter().map(|p| p.number.to_string()).collect();
+        self.command("gh", format!("gh {}", numbers.join(",")))?;
+        let w = self.world.lock().unwrap();
+        Ok(prs
+            .iter()
+            .filter_map(|p| Some((p.number, *w.github.get(&p.number)?)))
+            .collect())
+    }
+    /// cohorte closes the feature: `closing`, then the projection's row 3.
+    fn drive(&self, _root: &str, id: &str) -> Option<DriveFacts> {
+        self.world.lock().unwrap().drives.get(id).cloned()
+    }
+    fn pause(&self, _root: &str, id: &str) -> Result<(), AppError> {
+        self.command("pause", format!("pause {id}"))
     }
     fn now(&self) -> u64 {
         *self.now.lock().unwrap()
@@ -851,3 +889,7 @@ fn a_retry_nobody_holds_any_more_sends_nothing() {
     crate::jira::epic_retry::retry(&f, O, &key);
     assert!(f.log().is_empty());
 }
+
+// FRAN-113 (EP-9): the PR watch and *Stop all*, over the same fake world.
+#[path = "epic_watch_tests.rs"]
+mod watch;

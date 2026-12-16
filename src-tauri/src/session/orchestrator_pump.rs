@@ -190,11 +190,26 @@ impl Engine {
 
     /// FR-18: the children of `orchestrator_id` with a turn in flight — found
     /// by `parentId`, not by step, so a user-continued child is braked too.
+    /// jira-epic-cohorte FR-50: plus the hosts of its ticket steps, since an
+    /// adopted host keeps no `parentId` (FR-21).
     pub(crate) fn busy_children(&self, orchestrator_id: &str) -> Vec<String> {
-        self.sessions_guard()
-            .values()
+        let map = self.sessions_guard();
+        let hosts: Vec<&str> = map
+            .get(orchestrator_id)
+            .and_then(|o| o.fleet.as_ref())
+            .map(|f| {
+                f.steps
+                    .iter()
+                    .filter(|s| s.is_ticket())
+                    .filter_map(|s| s.session_id.as_deref())
+                    .collect()
+            })
+            .unwrap_or_default();
+        map.values()
             .filter(|s| {
-                s.parent_id.as_deref() == Some(orchestrator_id) && status::is_busy(&s.status)
+                let mine = s.parent_id.as_deref() == Some(orchestrator_id)
+                    || hosts.contains(&s.id.as_str());
+                mine && s.id != orchestrator_id && status::is_busy(&s.status)
             })
             .map(|s| s.id.clone())
             .collect()

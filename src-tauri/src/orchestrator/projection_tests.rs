@@ -495,3 +495,60 @@ fn a_missing_ticket_names_the_account_it_was_filed_with() {
     step.step.ticket.as_mut().unwrap().account_id = None;
     assert_eq!(after(step, PHASES).cohorte.unwrap().hold_error, None);
 }
+
+/// FR-48: with `cohorte ui` closed, cohorte's documents keep saying `OPEN`. What the PR watch read
+/// on GitHub for the same PR stays, so the card can say it was closed without a merge.
+#[test]
+fn github_s_reading_of_a_pr_outlives_the_documents_open() {
+    let number = view(&[PR_OPEN]).features["adopt-43"]
+        .pull_request
+        .clone()
+        .unwrap()
+        .number;
+    let read = |state, number| {
+        let mut s = with_slot(ticket_step(1, Active, "adopt-43"), false);
+        let c = s.cohorte.as_mut().unwrap();
+        c.phase = Some("pr".into());
+        c.pr = Some(crate::cohorte::PullRequest {
+            number,
+            url: "https://github.com/acme/orbit/pull/2".into(),
+            state,
+            checks: None,
+        });
+        s
+    };
+    let pr_state = |s: FleetStep| s.cohorte.unwrap().pr.unwrap().state;
+    use crate::cohorte::PullRequestState::*;
+    let s = after(read(Closed, number), PR_OPEN);
+    assert_eq!((s.state, pr_state(s.clone())), (Active, Closed));
+    assert!(
+        !slot(&s),
+        "closed without a merge: no slot, nothing decided"
+    );
+    // Another PR, or a reading that said open: the documents' own.
+    assert_eq!(pr_state(after(read(Closed, number + 1), PR_OPEN)), Open);
+    assert_eq!(pr_state(after(read(Open, number), PR_OPEN)), Open);
+    // The watch never makes a step done: GitHub's MERGED alone moves nothing.
+    assert_eq!(after(read(Merged, number), PR_OPEN).state, Active);
+}
+
+/// FR-50: what *Stop all* got from a drive holds while the drive is where it was.
+#[test]
+fn a_pause_is_forgotten_once_the_phase_moves() {
+    let paused = |phase: &str| {
+        let mut s = with_slot(ticket_step(1, Active, "cp3"), true);
+        let c = s.cohorte.as_mut().unwrap();
+        c.phase = Some(phase.into());
+        c.pause = Some(StepPause::Requested);
+        s
+    };
+    assert_eq!(
+        after(paused("cp3"), PHASES).cohorte.unwrap().pause,
+        Some(StepPause::Requested)
+    );
+    assert_eq!(
+        after(paused("autopilot"), PHASES).cohorte.unwrap().pause,
+        None,
+        "it reached a checkpoint"
+    );
+}

@@ -4,7 +4,7 @@
 //! (`starting`) while the driver sends `autopilot`. The pause does not matter.
 
 use super::persist::PersistedFleet;
-use super::queue::{cost_reached, limit_reached, no_slot, slots_free};
+use super::queue::{no_slot, slots_free, ticket_start_allowed};
 use super::{FleetStep, FleetStepState};
 use crate::ipc::{AppError, ErrorCode};
 
@@ -42,9 +42,7 @@ pub(crate) fn reserve_retry(fleet: &mut PersistedFleet, key: &str) -> Result<Fle
     if slots_free(fleet) == 0 {
         return Err(no_slot());
     }
-    if cost_reached(fleet) {
-        return Err(limit_reached("cost", "the epic's cost limit is reached"));
-    }
+    ticket_start_allowed(fleet)?;
     fleet.steps[i].starting = true;
     Ok(fleet.steps[i].clone())
 }

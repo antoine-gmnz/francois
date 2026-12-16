@@ -261,6 +261,27 @@ fn busy_children_are_found_by_parent_and_status_not_by_step() {
     assert_eq!(busy, ["a", "b"]);
 }
 
+/// jira-epic-cohorte FR-50: the hosts' turns are braked too, and an adopted host has no `parentId`.
+#[test]
+fn an_adopted_host_of_a_ticket_step_is_a_busy_child_too() {
+    use crate::orchestrator::ticket::testutil::ticket_step;
+    let mut hosted = ticket_step(1, FleetStepState::Active, "orb-1");
+    hosted.session_id = Some("adopted".into());
+    let mut adopted = child("adopted", "running");
+    adopted.parent_id = None;
+    let mut calm = child("calm-host", "idle");
+    calm.parent_id = None;
+    let mut idle_hosted = ticket_step(2, FleetStepState::Active, "orb-2");
+    idle_hosted.session_id = Some("calm-host".into());
+    let e = engine(
+        vec![hosted, idle_hosted],
+        vec![adopted, calm, child("a", "running")],
+    );
+    let mut busy = e.busy_children("o");
+    busy.sort();
+    assert_eq!(busy, ["a", "adopted"]);
+}
+
 #[test]
 fn the_meters_emit_only_when_the_figure_moved() {
     let mut seen = std::collections::HashMap::new();

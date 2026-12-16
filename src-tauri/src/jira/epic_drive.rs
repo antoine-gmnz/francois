@@ -12,11 +12,13 @@
 //! `orchestrator`, never `session`: the engine is reached through `FleetHost`, which `session`
 //! implements and the crate root installs (`epic_drive_app.rs`).
 //!
-//! Not here: watching PRs and *Stop all* (FRAN-113).
+//! Watching PRs is `epic_watch.rs`, and *Stop all*'s pauses `epic_stop.rs` (FRAN-113): both go
+//! through the same [`EpicIo`].
 
 use super::bridge::{self, TicketCreateDraft};
+use super::epic_stop::DriveFacts;
 use super::link;
-use crate::cohorte::RootView;
+use crate::cohorte::{PullRequest, PullRequestState, RootView};
 use crate::ipc::{AppError, ErrorCode};
 use crate::orchestrator::persist::PersistedFleet;
 use crate::orchestrator::ticket::{HostRequest, StepCohorte, TicketHold, TicketStep};
@@ -47,8 +49,6 @@ pub(crate) trait EpicIo: Send + Sync {
     fn behind(&self, dir: &str, branch: &str) -> Option<u32>;
     /// `cohorte take <id> --detach`.
     fn take(&self, root: &str, cohorte_id: &str) -> Result<(), AppError>;
-    /// `cohorte autopilot <id> --detach` (FR-43a).
-    fn autopilot(&self, root: &str, cohorte_id: &str) -> Result<(), AppError>;
     /// The Claude account cohorte is driven with: the project's default (FR-22).
     fn account(&self, root: &str) -> Option<String>;
     /// `JIRA_COHORTE_AMBIGUOUS` when two sites share the ticket's key in its root (MA FR-49).
@@ -64,6 +64,18 @@ pub(crate) trait EpicIo: Send + Sync {
     fn live_host(&self, ticket: &TicketRef) -> Option<String>;
     /// Creates the host session; its id.
     fn host(&self, request: &HostRequest) -> Result<String, AppError>;
+    /// FR-46: the state GitHub gives each of `prs`, all of one root, in **one** `gh` call.
+    fn pr_states(
+        &self,
+        root: &str,
+        prs: &[PullRequest],
+    ) -> Result<HashMap<u64, PullRequestState>, AppError>;
+    /// `cohorte autopilot <id> --detach`: a failed step's Retry (FR-43a), a merged PR (FR-47).
+    fn autopilot(&self, root: &str, cohorte_id: &str) -> Result<(), AppError>;
+    /// FR-50: what cohorte's kept documents say of the feature's drive. No command.
+    fn drive(&self, root: &str, cohorte_id: &str) -> Option<DriveFacts>;
+    /// FR-50: `cohorte autopilot <id> --pause`.
+    fn pause(&self, root: &str, cohorte_id: &str) -> Result<(), AppError>;
     fn now(&self) -> u64;
 }
 
@@ -471,6 +483,18 @@ impl Driver {
         }
         self.succeeded(orchestrator_id, key);
         self.count_behind(io, &t.root, &view);
+        // FR-50, FR-13: the fetch can take a minute. A *Stop all* meanwhile took the start back,
+        // and a cost that reached its limit meanwhile stops it: `take` is the point of no return.
+        let mut go = false;
+        io.with_fleet(orchestrator_id, &mut |f| {
+            go = queue::ticket_start_allowed(f).is_ok()
+                && f.steps.iter().any(|s| s.key == key && s.starting);
+            false
+        });
+        if !go {
+            self.release(io, orchestrator_id, key);
+            return;
+        }
         // 2. `cohorte take <id> --detach`. Not tried again on its own.
         if let Err(e) = io.take(&t.root, &id) {
             return self.hold(

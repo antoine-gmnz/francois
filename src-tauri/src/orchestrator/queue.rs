@@ -73,6 +73,16 @@ pub(crate) fn cost_reached(fleet: &PersistedFleet) -> bool {
     limit.is_some_and(|max| cost_usd(fleet) >= max)
 }
 
+/// jira-epic-cohorte FR-13: the guard every start of a ticket step goes through —
+/// the queue, *Start now*, the driver just before `take`, and *Retry* (FR-43a).
+/// Closing a merged feature is not a start and never comes here (FR-47).
+pub(crate) fn ticket_start_allowed(fleet: &PersistedFleet) -> Result<(), AppError> {
+    if cost_reached(fleet) {
+        return Err(limit_reached("cost", "the epic's cost limit is reached"));
+    }
+    Ok(())
+}
+
 fn is_done(fleet: &PersistedFleet, key: &str) -> bool {
     fleet
         .steps
@@ -135,7 +145,7 @@ pub(crate) fn startable(step: &FleetStep) -> bool {
 /// start, in plan order, and return them. Each is marked `starting` and stays
 /// `queued` until cohorte has its feature. The token budget does not hold them.
 pub(crate) fn reserve_tickets(fleet: &mut PersistedFleet) -> Vec<FleetStep> {
-    if fleet.paused || cost_reached(fleet) {
+    if fleet.paused || ticket_start_allowed(fleet).is_err() {
         return Vec::new();
     }
     let mut free = slots_free(fleet);
@@ -203,9 +213,7 @@ fn reserve_ticket_now(
     if slots_free(fleet) == 0 {
         return Err(no_slot());
     }
-    if cost_reached(fleet) {
-        return Err(limit_reached("cost", "the epic's cost limit is reached"));
-    }
+    ticket_start_allowed(fleet)?;
     let step = &fleet.steps[i];
     match held(step) {
         None | Some(TicketHold::FetchFailed | TicketHold::TakeFailed) => {}
@@ -310,12 +318,17 @@ pub(crate) fn drop_step(fleet: &mut PersistedFleet, key: &str) -> Result<(), App
 /// FR-18: *Stop all* takes back every reservation whose child does not exist
 /// yet (`active`, no `sessionId`), so the pump that made it creates nothing
 /// afterwards. Steps with a child are the brakes' business. An active ticket
-/// step without a host is no reservation: cohorte is working on it.
+/// step without a host is no reservation: cohorte is working on it. A ticket
+/// step still `starting` is one (jira-epic-cohorte FR-50): its `take` was not
+/// sent, and the driver looks at `starting` again just before sending it.
 pub(crate) fn revert_reserved(fleet: &mut PersistedFleet) -> usize {
     let mut n = 0;
     for s in &mut fleet.steps {
         if s.state == FleetStepState::Active && s.session_id.is_none() && !s.is_ticket() {
             s.state = FleetStepState::Queued;
+            n += 1;
+        } else if s.is_ticket() && s.state == FleetStepState::Queued && s.starting {
+            s.starting = false;
             n += 1;
         }
     }
