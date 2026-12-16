@@ -38,7 +38,7 @@ pub fn release_api_url(latest: &str) -> String {
 
 /// FR-6: both calls are bounded — a hung registry cannot wedge the command.
 fn http_agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
+    crate::http_agent::builder()
         .timeout_connect(Duration::from_secs(HTTP_TIMEOUT_SECS))
         .timeout_read(Duration::from_secs(HTTP_TIMEOUT_SECS))
         .build()

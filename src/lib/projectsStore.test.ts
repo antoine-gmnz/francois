@@ -164,8 +164,8 @@ describe('projects store slice (FR-26)', () => {
 
 // switchProject is the scope change AS THE USER MAKES IT (FR-39): it lands
 // inside the project it selects, rather than only re-filtering the board. These
-// cover the three landings — a session, the new-session modal, the dashboard —
-// plus the rollback that cancelling that modal performs.
+// cover the landings — a session, a plain scope change for an empty project,
+// the dashboard.
 describe('switchProject (FR-39)', () => {
   beforeEach(() => {
     vi.unstubAllGlobals();
@@ -217,59 +217,29 @@ describe('switchProject (FR-39)', () => {
     expect(useStore.getState().mainTab).toBe('session');
   });
 
-  it('opens the new-session modal for a project with no sessions, and arms the rollback', async () => {
-    const useStore = await seeded();
-    useStore.getState().switchProject('p1'); // start somewhere real
-
-    useStore.getState().switchProject('empty');
-    expect(useStore.getState().activeProjectId).toBe('empty');
-    expect(useStore.getState().newSessionOpen).toBe(true);
-    expect(useStore.getState().projectSwitchRollback).toEqual({ to: 'p1' });
-    // the previous session stays active — nothing in the empty project to replace it
-    expect(useStore.getState().activeSessionId).toBe('a1');
-  });
-
-  it('rollbackProjectSwitch restores the previous scope — and persists it', async () => {
+  // projects FR-39 as amended (A-2026-12): an empty project is a plain scope
+  // change — no modal opens, nothing to roll back, and the choice persists.
+  it('switches to a project with no sessions without opening anything', async () => {
     const storage = mockStorage();
     const useStore = await freshStore();
     useStore.getState().setProjects([proj('p1'), proj('empty')]);
     useStore.getState().setSessions([sess('a1', 'p1')]);
-
     useStore.getState().switchProject('p1');
-    useStore.getState().switchProject('empty');
-    useStore.getState().rollbackProjectSwitch();
 
-    expect(useStore.getState().activeProjectId).toBe('p1');
-    expect(storage.store[ACTIVE_PROJECT_STORAGE_KEY]).toBe('p1');
+    useStore.getState().switchProject('empty');
+    expect(useStore.getState().activeProjectId).toBe('empty');
+    expect(useStore.getState().newSessionOpen).toBe(false);
     expect(useStore.getState().projectSwitchRollback).toBeNull();
-    // the rollback must NOT re-run the landing logic and re-open the modal
+    expect(storage.store[ACTIVE_PROJECT_STORAGE_KEY]).toBe('empty');
+    // nothing in the empty project replaces the previous session
     expect(useStore.getState().activeSessionId).toBe('a1');
   });
 
-  it('rolls back to All projects too — a pending rollback is not the same as none', async () => {
-    const storage = mockStorage();
-    const useStore = await freshStore();
-    useStore.getState().setProjects([proj('empty')]);
-
-    expect(useStore.getState().activeProjectId).toBeNull(); // All
-    useStore.getState().switchProject('empty');
-    expect(useStore.getState().projectSwitchRollback).toEqual({ to: null });
-
-    useStore.getState().rollbackProjectSwitch();
-    expect(useStore.getState().activeProjectId).toBeNull();
-    expect(storage.store[ACTIVE_PROJECT_STORAGE_KEY]).toBeUndefined();
-  });
-
-  it('keeps the OLDEST target when one empty project leads to another', async () => {
+  it('an empty project stays chosen when a modal opened later is cancelled', async () => {
     const useStore = await seeded();
-    useStore.getState().switchProject('p1');
-
     useStore.getState().switchProject('empty');
-    useStore.getState().switchProject('empty2');
-    expect(useStore.getState().projectSwitchRollback).toEqual({ to: 'p1' });
-
-    useStore.getState().rollbackProjectSwitch();
-    expect(useStore.getState().activeProjectId).toBe('p1');
+    useStore.getState().rollbackProjectSwitch(); // cancelling an `n`-opened modal
+    expect(useStore.getState().activeProjectId).toBe('empty');
   });
 
   it('rollbackProjectSwitch is a no-op with nothing pending — the modal\'s other entry points', async () => {
@@ -278,16 +248,6 @@ describe('switchProject (FR-39)', () => {
 
     useStore.getState().rollbackProjectSwitch(); // e.g. cancelling an `n`-opened modal
     expect(useStore.getState().activeProjectId).toBe('p1');
-  });
-
-  it('clearProjectSwitchRollback stands the rollback down — a session was created', async () => {
-    const useStore = await seeded();
-    useStore.getState().switchProject('empty');
-    expect(useStore.getState().projectSwitchRollback).not.toBeNull();
-
-    useStore.getState().clearProjectSwitchRollback();
-    useStore.getState().rollbackProjectSwitch();
-    expect(useStore.getState().activeProjectId).toBe('empty'); // the switch stands
   });
 
   it('switching to All projects picks no session and clears any pending rollback', async () => {

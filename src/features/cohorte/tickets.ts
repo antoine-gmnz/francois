@@ -2,9 +2,10 @@
 // cohorte-tickets-panel (FRAN-80, CL-5) — a "Waiting on you" group first, a second line per row
 // saying what is happening (and in which tone), and the keyboard selection. Pure.
 
-import type { CohorteAction, CohorteFeatureState, CohorteTicket, CohorteTicketStatus } from '../../../contract/cohorte-native-v4';
+import type { CohorteAction, CohorteFeatureState, CohorteTicket, CohorteTicketRun, CohorteTicketStatus } from '../../../contract/cohorte-native-v4';
 import { stageLabel } from './host-line';
 import { isWaitingOnYou } from './linkage';
+import { epicChildren, liveRunOf, runHeadline, runOfEpic, runTitle } from './runs';
 import { answeredAtTerminal, cardKind } from './waiting-card';
 
 export const TICKET_ORDER: readonly CohorteTicketStatus[] = [
@@ -41,8 +42,10 @@ export interface TicketRow {
   ticket: CohorteTicket;
   feature: CohorteFeatureState | null;
   waiting: boolean;
-  /** Only a backlog ticket can be taken. */
+  /** Only a backlog ticket can be taken: never an epic, nor a ticket a live run starts itself. */
   canTake: boolean;
+  /** The live run this ticket belongs to, by name. */
+  partOf: string | null;
   /** The row's second line after the id: what is happening to the ticket. */
   line: string;
   tone: TicketTone;
@@ -69,6 +72,8 @@ function waitingLine(state: CohorteFeatureState): string {
       return 'ready to merge';
     case 'failed':
       return 'failed';
+    case 'lost':
+      return 'the driver stopped';
     case 'elsewhere':
     case 'other':
     case 'none':
@@ -81,7 +86,18 @@ function waitingLine(state: CohorteFeatureState): string {
   }
 }
 
-function rowFacts(ticket: CohorteTicket, feature: CohorteFeatureState | null): Pick<TicketRow, 'waiting' | 'line' | 'tone'> {
+function epicFacts(epic: CohorteTicket, tickets: readonly CohorteTicket[], runs: readonly CohorteTicketRun[]): Pick<TicketRow, 'waiting' | 'line' | 'tone'> {
+  const run = runOfEpic(runs, epic.id);
+  if (run) {
+    const head = runHeadline(run);
+    return { waiting: false, line: `${head.label} · ${head.detail}`, tone: head.tone === 'attention' || head.tone === 'running' ? head.tone : 'idle' };
+  }
+  const n = epicChildren(tickets, epic.id).length;
+  return { waiting: false, line: n === 1 ? '1 ticket' : `${n} tickets`, tone: 'idle' };
+}
+
+function rowFacts(ticket: CohorteTicket, feature: CohorteFeatureState | null, partOf: string | null): Pick<TicketRow, 'waiting' | 'line' | 'tone'> {
+  if (!feature && partOf) return { waiting: false, line: `part of the run ${partOf}`, tone: 'idle' };
   if (!feature) {
     const line = ticket.status === 'validate' ? 'new — not taken yet' : ticket.status === 'backlog' ? 'not taken yet' : ticket.status;
     return { waiting: false, line, tone: 'idle' };
@@ -95,12 +111,16 @@ function rowFacts(ticket: CohorteTicket, feature: CohorteFeatureState | null): P
 const byPriority = (a: TicketRow, b: TicketRow) => PRIORITY[a.ticket.priority] - PRIORITY[b.ticket.priority] || a.ticket.id.localeCompare(b.ticket.id);
 
 /** Groups in display order: Waiting on you first, then the Cohorte statuses. A waiting ticket is listed once. */
-export function groupTickets(tickets: readonly CohorteTicket[], features: Readonly<Record<string, CohorteFeatureState>>): TicketGroup[] {
+export function groupTickets(tickets: readonly CohorteTicket[], features: Readonly<Record<string, CohorteFeatureState>>, runs: readonly CohorteTicketRun[] = []): TicketGroup[] {
   const waiting: TicketRow[] = [];
   const byStatus = new Map<CohorteTicketStatus, TicketRow[]>();
   for (const ticket of tickets) {
     const feature = features[ticket.id] ?? null;
-    const row: TicketRow = { ticket, feature, canTake: ticket.status === 'backlog', ...rowFacts(ticket, feature) };
+    const run = liveRunOf(runs, ticket.id);
+    const partOf = run && runTitle(run);
+    const epic = ticket.type === 'epic';
+    const facts = epic ? epicFacts(ticket, tickets, runs) : rowFacts(ticket, feature, partOf);
+    const row: TicketRow = { ticket, feature, canTake: !epic && !partOf && ticket.status === 'backlog', partOf, ...facts };
     if (row.waiting) {
       waiting.push(row);
       continue;
@@ -139,23 +159,26 @@ export function resolveSelection(ids: readonly string[], chosen: string | null):
 /**
  * What `cohorte ticket create --status validate` would refuse, in plain words; null when complete.
  * A feature or a bug goes to its requester with a need and at least one criterion; a tech ticket
- * needs only its title. Francois says so before sending, and never writes a criterion itself.
+ * needs only its title, an epic its context. Francois says so before sending, and never writes a criterion itself.
  */
 export function missingForValidation(t: { type?: string; need?: string; criteria?: readonly string[] }): string | null {
   if (t.type === 'tech') return null;
   const noNeed = !t.need?.trim();
-  const noCriteria = !t.criteria?.some((c) => c.trim() !== '');
+  const noCriteria = t.type !== 'epic' && !t.criteria?.some((c) => c.trim() !== '');
   if (!noNeed && !noCriteria) return null;
   const what = noNeed && noCriteria ? 'a need and at least one acceptance criterion' : noNeed ? 'a need' : 'at least one acceptance criterion';
-  return `Cohorte asks for ${what} on a ${t.type ?? 'feature'}.`;
+  return `Cohorte asks for ${what} on ${t.type === 'epic' ? 'an' : 'a'} ${t.type ?? 'feature'}.`;
 }
 
 /** FR-33: the `ticket create --status validate` action from the sheet's fields, or null without a title. */
-export function newTicketAction(f: { title: string; need: string; type: 'feature' | 'bug' | 'tech'; criteria: string }): CohorteAction | null {
+export function newTicketAction(f: { title: string; need: string; type: CohorteTicket['type']; criteria: string; parent?: string }): CohorteAction | null {
   const title = f.title.trim();
   if (!title) return null;
   const need = f.need.trim();
+  const base = { verb: 'ticket-create' as const, title, ...(need ? { need } : {}), type: f.type };
+  // an epic has neither criteria nor a parent: what the form still holds of them is not sent
+  if (f.type === 'epic') return base;
   const criteria = f.criteria.split('\n').map((l) => l.trim()).filter(Boolean);
-  return { verb: 'ticket-create', title, ...(need ? { need } : {}), type: f.type, ...(criteria.length ? { criteria } : {}) };
+  return { ...base, ...(criteria.length ? { criteria } : {}), ...(f.parent ? { parent: f.parent } : {}) };
 }
 

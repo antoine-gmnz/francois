@@ -6,13 +6,14 @@ import { useState } from 'react';
 import { useCohorteStore } from '../../lib/cohorteStore';
 import { Button } from '../../ui/Button';
 import { Modal } from '../../ui/Modal';
-import { MENU_ITEMS, pickableTickets, selectMenuTickets, type CohorteMenuItem } from './actions-menu';
+import { MENU_ITEMS, pickableTickets, selectMenuRuns, selectMenuTickets, type CohorteMenuItem } from './actions-menu';
 import { runItem } from './menu-run';
 import './cohorte.css';
 
 export default function CohorteActionsMenu(): JSX.Element | null {
   const menu = useCohorteStore((s) => s.menu);
   const tickets = useCohorteStore(selectMenuTickets);
+  const runs = useCohorteStore(selectMenuRuns);
   // Alt from the first click carries through the ticket pick (either click may hold it).
   const [picking, setPicking] = useState<{ item: CohorteMenuItem; alt: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -32,7 +33,7 @@ export default function CohorteActionsMenu(): JSX.Element | null {
   };
   const choose = (item: CohorteMenuItem, alt: boolean) => (item.needsTicket ? setPicking({ item, alt }) : go(item, alt));
 
-  const choices = picking ? pickableTickets(picking.item, tickets) : [];
+  const choices = picking ? pickableTickets(picking.item, tickets, runs) : [];
   return (
     <Modal onClose={close} width={380} closeOnBackdropClick closeOnEscape ariaLabel="Cohorte actions">
       <div className="cohorte-menu">

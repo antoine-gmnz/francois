@@ -76,15 +76,16 @@ itself. An action you take triggers an immediate poll of that ticket.
   branch is the feature's branch) moves under **WAITING ON YOU** with the ask, e.g. `T-42 · CP2
   question`. A waiting feature with no linked session gets a project-level row in the same group.
   Cohorte rows have no inline Allow/Deny: their answers need text or a typed confirmation.
-- **Notifications** — when a feature starts waiting on a checkpoint, the lead or a question, and
-  when it fails, following your [notification](/guide/notifications) settings.
+- **Notifications** — when a feature starts waiting on a checkpoint, the lead or a question, when
+  its driver stops, and when it fails, following your [notification](/guide/notifications) settings.
 - **Session panel · Cohorte tab** — for sessions in a detected project: the linked feature's phase
   strip, its waiting card, the last lines of the autopilot drive and the cost — or, unlinked, the
   project's waiting features.
 - **Tickets tab** (**⌘K → `Cohorte: Tickets`**) — tickets grouped by Cohorte status, with type,
   priority, phase and a waiting badge. **Take** a backlog ticket, **Open** a feature view, or **New
   ticket** (`n`), which creates it in `validate`. Cohorte asks a feature or a bug for a need and at
-  least one criterion; the form says so before sending.
+  least one criterion; the form says so before sending. A ticket shows its epic, the tickets it
+  depends on and its key on your team's tracker. An **epic** lists its tickets and is run, not taken.
 - **Feature view** — header (title, branch, worktree, PR, cost), phase strip, stages, waiting card
   and drive tail.
 - **Settings · Cohorte** (**⌘K → `Cohorte: Settings`**) — the detection line (root, CLI version,
@@ -106,7 +107,8 @@ line.
 - reply to the lead (`lead --note`)
 - CP1: approve, correct
 - CP2: continue, correct
-- start or retry the autopilot (`autopilot --detach`)
+- start, retry or recover the autopilot (`autopilot --detach`)
+- run an epic, and pause, cancel or resume its run
 - create a ticket in `validate`
 
 **Person-only** — CP0 (move a ticket to backlog or rejected), abandon at CP1/CP2/CP3, CP3 approve
@@ -124,6 +126,38 @@ prompt and an empty field, *"Type yes to confirm"*. You type the answer and pres
 
 If a feature is being driven by another terminal or app, its card turns read-only —
 *"Driven by … (pid N)"* — with only **Take over…**, itself a typed confirmation.
+
+If the process driving a feature dies, its card says **The driver stopped**. **Recover** hands the
+feature back to Cohorte, and the card then shows what it needs: usually **Continue** at CP2, sometimes a
+reply to the lead, or **Take it again** when nothing could be saved.
+
+When the PR is open, the card offers **Merge…**. If you merged on GitHub instead, click **I merged it
+on GitHub**: Cohorte reads the PR and closes the feature.
+
+## Run an epic
+
+Open an epic in the Tickets tab and click **Run this epic**. `cohorte run` then takes its tickets in
+the order of their dependencies, 1 to 4 at once (2 by default). It starts one Claude session per
+stage, on your account. The run goes on if you close Francois.
+
+- The Run box lists every ticket with what it is doing or waiting for. Click one to open its feature,
+  where you answer its checkpoints. A run that is not finished also has a line above the ticket list.
+- A ticket that depends on another is next in line: its row says what it starts after. From Cohorte 1.2,
+  that is once the other's pull request is merged.
+- From Cohorte 1.2, the run stays alive until every ticket has ended. It starts what becomes ready, and
+  closes a ticket within about a minute when you merge its pull request on GitHub.
+- Before 1.2, Cohorte leaves when nothing can move without you. After your answers, the box may say
+  **N tickets can start**: click **Continue the run**. Francois never restarts a run by itself.
+- **Pause** stops each running autopilot when its stage ends. With Cohorte 1.0 a live run may still
+  start its next ticket. **Cancel…** (two clicks) stops the stages in flight. **Resume** continues the tickets that
+  rest at CP2.
+- A ticket that belongs to a live run has no **Take**: Cohorte starts it when its turn comes.
+- A ticket must have passed CP0 before a run can start it.
+
+If the project keeps its tickets in Jira through Cohorte (`tickets.provider: jira`), Cohorte is the
+one that writes to Jira. *Through cohorte* then needs Cohorte 1.1 or later: the new ticket is linked to
+its issue, and nothing is created twice. The issue must belong to the Jira project (and the site, when
+one is set) named in the project's profile.
 
 ## The old plugin
 

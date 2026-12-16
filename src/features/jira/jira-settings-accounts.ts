@@ -116,7 +116,7 @@ export interface ConnectDraft {
 
 export const EMPTY_DRAFT: ConnectDraft = { label: '', site: '', email: '', token: '' };
 
-/** What a submit sends, and what the form keeps: everything but the token, whatever Jira answers. */
+/** What a submit sends, and what the form keeps once Jira accepted it: everything but the token. */
 export function submission(draft: ConnectDraft, connectionId: JiraConnectionId | null): { input: JiraConnectInput; cleared: ConnectDraft } {
   const label = draft.label.trim();
   return {
@@ -137,7 +137,8 @@ export function connectProblem(e: AppError, site: string): { field: ConnectField
   const named = connectErrorField(e);
   if (named) return { field: named, message: e.message };
   if (e.code === 'JIRA_NOT_CONNECTED') return { field: 'token', message: `${site} refused this email and token. Nothing was saved.` };
-  if (e.code === 'JIRA_UNREACHABLE') return { field: 'site', message: `Couldn't reach ${site}.` };
+  // The core's words carry the cause (HTTP status, rate limit, or the kind of transport failure).
+  if (e.code === 'JIRA_UNREACHABLE') return { field: 'site', message: e.message.trim() || `Couldn't reach ${site}.` };
   return { field: null, message: e.message };
 }
 

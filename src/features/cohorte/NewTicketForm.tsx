@@ -2,22 +2,28 @@
 // `ticket create --status validate` (one relayed call).
 
 import { useState } from 'react';
+import type { CohorteTicket } from '../../../contract/cohorte-native-v4';
+import { useCohorteStore } from '../../lib/cohorteStore';
 import { Button } from '../../ui/Button';
 import { SettingsField, SettingsSelect } from '../../ui/Settings';
 import { runRelay } from './actions';
 import { missingForValidation, newTicketAction } from './tickets';
 import './cohorte.css';
 
-type TicketType = 'feature' | 'bug' | 'tech';
+type TicketType = CohorteTicket['type'];
 
 export default function NewTicketForm({ root, onDone }: { root: string; onDone: () => void }): JSX.Element {
   const [title, setTitle] = useState('');
   const [need, setNeed] = useState('');
   const [type, setType] = useState<TicketType>('feature');
   const [criteria, setCriteria] = useState('');
+  const [parent, setParent] = useState('');
+  const tickets = useCohorteStore((s) => s.roots[root]?.tickets);
+  const epics = (tickets ?? []).filter((t) => t.type === 'epic' && t.status !== 'done' && t.status !== 'rejected');
+  const epic = type === 'epic';
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const action = newTicketAction({ title, need, type, criteria });
+  const action = newTicketAction({ title, need, type, criteria, parent });
   const missing = missingForValidation({ type, need, criteria: criteria.split('\n') });
   const ready = action !== null && missing === null;
 
@@ -44,11 +50,26 @@ export default function NewTicketForm({ root, onDone }: { root: string; onDone: 
           <option value="feature">feature</option>
           <option value="bug">bug</option>
           <option value="tech">tech</option>
+          <option value="epic">epic</option>
         </SettingsSelect>
       </SettingsField>
-      <SettingsField label="Criteria" hint="One per line.">
-        <textarea className="settings-input" rows={3} value={criteria} onChange={(e) => setCriteria(e.target.value)} />
-      </SettingsField>
+      {!epic && epics.length > 0 && (
+        <SettingsField label="Epic">
+          <SettingsSelect value={parent} onChange={(e) => setParent(e.target.value)}>
+            <option value="">none</option>
+            {epics.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.title}
+              </option>
+            ))}
+          </SettingsSelect>
+        </SettingsField>
+      )}
+      {!epic && (
+        <SettingsField label="Criteria" hint="One per line.">
+          <textarea className="settings-input" rows={3} value={criteria} onChange={(e) => setCriteria(e.target.value)} />
+        </SettingsField>
+      )}
       {error && <p className="cohorte-card__error" role="alert">{error}</p>}
       {action && missing && <p className="cohorte-card__hint">{missing}</p>}
       <div className="cohorte-card__actions">

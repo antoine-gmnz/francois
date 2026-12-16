@@ -17,6 +17,7 @@ import type {
   CohortePersonDecision,
   CohorteMetrics,
   CohorteTicket,
+  CohorteTicketRun,
   CohorteTicketsData,
 } from '../../contract/cohorte-native-v4';
 
@@ -41,6 +42,10 @@ export interface CohorteRootState {
   health: CohorteHealth | null;
   metrics: CohorteMetrics | null;
   pollError: CohortePollError | null;
+  /** `cohorte run`, newest first. */
+  runs: CohorteTicketRun[];
+  /** Where the project's tickets live; null until the core has read it. */
+  provider: CohorteTicketsData['provider'];
   /** true once a snapshot (event or hydrate) landed. */
   loaded: boolean;
 }
@@ -59,7 +64,7 @@ export interface CohorteConfirm {
   submitted: boolean;
 }
 
-const emptyRoot = (): CohorteRootState => ({ tickets: [], features: {}, health: null, metrics: null, pollError: null, loaded: false });
+const emptyRoot = (): CohorteRootState => ({ tickets: [], features: {}, health: null, metrics: null, pollError: null, runs: [], provider: null, loaded: false });
 
 export const draftKey = (root: string, ticket: string): string => `${root}\u0000${ticket}`;
 
@@ -196,9 +201,11 @@ export const useCohorteStore = create<CohorteStoreState>()((set) => ({
         }
         case 'snapshot':
           return {
-            ...withRoot(s, e.root, () => ({ tickets: e.tickets, features: e.features, pollError: null, loaded: true })),
+            ...withRoot(s, e.root, () => ({ tickets: e.tickets, features: e.features, provider: e.provider, pollError: null, loaded: true })),
             pausePending: prunePending(s.pausePending, e.root, (t) => e.features[t]?.feature.phase === 'autopilot'),
           };
+        case 'runs.changed':
+          return withRoot(s, e.root, () => ({ runs: e.runs }));
         case 'ticket.changed':
           return withRoot(s, e.root, (r) => ({ tickets: upsertTicket(r.tickets, e.ticket), pollError: null }));
         case 'ticket.removed':
@@ -246,10 +253,13 @@ export const useCohorteStore = create<CohorteStoreState>()((set) => ({
 
   setDetection: (startDir, d) => set((s) => ({ detections: { ...s.detections, [startDir]: d } })),
   hydrate: (root, data) =>
-    set((s) =>
-      // A snapshot event that already landed is newer than this read: keep it.
-      s.roots[root]?.loaded ? {} : withRoot(s, root, () => ({ tickets: data.tickets, features: data.features, loaded: true })),
-    ),
+    set((s) => {
+      // Events that already landed are newer than this read: keep them. A snapshot carries no runs.
+      const cur = s.roots[root];
+      const runs = cur && cur.runs.length > 0 ? cur.runs : data.runs;
+      if (cur?.loaded) return withRoot(s, root, () => ({ runs }));
+      return withRoot(s, root, () => ({ tickets: data.tickets, features: data.features, provider: data.provider, runs, loaded: true }));
+    }),
   setHealth: (root, health) => set((s) => withRoot(s, root, () => ({ health }))),
   setMetrics: (root, metrics) => set((s) => withRoot(s, root, () => ({ metrics }))),
   setDraft: (key, text) =>

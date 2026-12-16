@@ -5,6 +5,7 @@
 
 use super::documents::{self, is_terminal_phase};
 use super::drive_log;
+use super::run_poll::{poll_runs, seen_runs};
 use super::spec_path;
 use super::{
     cli, detect, emit, watch, CohorteState, Event, FeatureState, Health, Inner, PollError,
@@ -59,6 +60,7 @@ pub fn needs_status(s: &FeatureState) -> bool {
                 | WaitingCode::Checkpoint
                 | WaitingCode::Question
                 | WaitingCode::Elsewhere
+                | WaitingCode::Lost
         )
 }
 
@@ -98,8 +100,11 @@ pub fn apply_list(
         features.insert(id.clone(), from_list);
     }
 
+    // The project may be given another provider at any time: the window learns it like the first.
+    let moved = docs.snapshotted && docs.provider != list.provider;
     docs.provider = list.provider;
-    if !docs.snapshotted {
+    docs.jira = list.jira;
+    if !docs.snapshotted || moved {
         docs.snapshotted = true;
         docs.tickets = list.tickets;
         docs.features = features;
@@ -107,6 +112,7 @@ pub fn apply_list(
             root: root.to_string(),
             tickets: docs.tickets.clone(),
             features: docs.features.clone(),
+            provider: docs.provider.clone(),
         }];
     }
 
@@ -291,7 +297,11 @@ pub fn account_for(
 
 // ---------- the spawns the poller and the commands share ----------
 
-fn run_locked(state: &CohorteState, root: &str, plan: &cli::Plan) -> Result<cli::Output, AppError> {
+pub(super) fn run_locked(
+    state: &CohorteState,
+    root: &str,
+    plan: &cli::Plan,
+) -> Result<cli::Output, AppError> {
     let lock = state.spawn_lock(root);
     let _g = lock.lock().unwrap_or_else(|p| p.into_inner());
     cli::run(plan)
@@ -481,6 +491,7 @@ fn stop_unwatched(inner: &mut Inner) {
             h.stop();
         }
         inner.docs.remove(&r);
+        inner.run_reads.remove(&r);
     }
 }
 
@@ -529,11 +540,13 @@ fn tend_stream(
     }
     if stream.0.is_none() && sup.step(now) == watch::Step::Start {
         let kick = kick.clone();
+        let (seen_app, seen_root) = (app.clone(), root.to_string());
         let started = cli::program().ok().and_then(|program| {
             watch::start(
                 &program,
                 &watch::plan(root, config_dir.clone()),
-                move |_ticket| {
+                move |change| {
+                    seen_runs(&seen_app, &seen_root, change.runs);
                     let (m, cv) = &*kick;
                     *m.lock().unwrap_or_else(|p| p.into_inner()) = true;
                     cv.notify_all();
@@ -553,6 +566,7 @@ fn run(app: AppHandle, root: String, stop: Arc<AtomicBool>, kick: Arc<(Mutex<boo
     let mut statuses = StatusSchedule::default();
     let mut list_failures: u32 = 0;
     let mut next_reconcile = Instant::now();
+    let mut next_latest_run = Instant::now();
     // cohorte-watch-stream: the optional event stream and its supervisor.
     let probe_key = detect::probe_key(&root);
     let mut watch_sup = watch::Supervisor::new(
@@ -663,6 +677,18 @@ fn run(app: AppHandle, root: String, stop: Arc<AtomicBool>, kick: Arc<(Mutex<boo
             return;
         }
 
+        // cohorte-run: where the runs stand. With no stream to name them, the latest one is asked for.
+        if list_error.is_none() {
+            let latest = !live && Instant::now() >= next_latest_run;
+            if latest {
+                next_latest_run = Instant::now() + LIST_EVERY * hidden;
+            }
+            poll_runs(&app, &root, &config_dir, kicked, latest);
+        }
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+
         if list_error.is_none() && Instant::now() >= next_health {
             if let Ok(h) = fetch_health(&app, &root, config_dir.clone()) {
                 let ev = {
@@ -738,6 +764,16 @@ mod tests {
         assert!(matches!(&ev[0], Event::Snapshot { tickets, features, .. }
             if tickets.len() == 2 && features.len() == 1));
         assert!(apply_list(&mut docs, "/r", list(), Some("a"), 2).is_empty());
+    }
+
+    #[test]
+    fn another_provider_is_a_new_snapshot() {
+        let mut docs = RootDocs::default();
+        apply_list(&mut docs, "/r", list(), None, 1);
+        let mut next = list();
+        next.provider = Some("jira".into());
+        let ev = apply_list(&mut docs, "/r", next, None, 2);
+        assert!(matches!(&ev[..], [Event::Snapshot { provider: Some(p), .. }] if p == "jira"));
     }
 
     #[test]

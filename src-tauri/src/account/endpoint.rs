@@ -163,6 +163,7 @@ pub fn apply_add_endpoint(
             model_ids,
         }),
         pi: None,
+        existing_dir: false,
     });
     build_list(inner)
         .into_iter()
@@ -314,7 +315,7 @@ pub struct EndpointProbe {
 }
 
 fn http_agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
+    crate::http_agent::builder()
         .timeout_connect(PROBE_TIMEOUT)
         .timeout(PROBE_TIMEOUT)
         .build()

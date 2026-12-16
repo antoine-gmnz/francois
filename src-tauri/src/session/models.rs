@@ -161,7 +161,7 @@ fn parse_access_token(json: &str) -> Option<String> {
 
 pub fn fetch_live_models() -> Option<Vec<ModelInfo>> {
     let token = read_oauth_token()?;
-    let agent = ureq::AgentBuilder::new()
+    let agent = crate::http_agent::builder()
         .timeout_connect(std::time::Duration::from_secs(5))
         .timeout_read(std::time::Duration::from_secs(10))
         .build();

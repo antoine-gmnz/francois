@@ -24,6 +24,8 @@ const t = (id: string, title: string, status: CohorteTicket['status'] = 'backlog
   need: '',
   criteria: [],
   parent: null,
+  dependsOn: [],
+  key: null,
   pr: null,
   updated,
 });
@@ -99,5 +101,19 @@ describe('cohorte-jira-link (jira-cohorte-bridge FR-2/FR-3)', () => {
     expect(isActiveLink('done', null)).toBe(false);
     expect(isActiveLink('rejected', null)).toBe(false);
     expect(isActiveLink('building', 'abandoned')).toBe(false);
+  });
+});
+
+describe('the tracker key (FR-5)', () => {
+  it('a ticket with a Jira key is linked by it alone, both ways', () => {
+    const pulled = { ...t('send-invoices', 'Send invoices'), key: 'ORB-412' };
+    expect(linksToKey('orb-412', pulled)).toBe(true);
+    expect(linksToKey('ORB-41', pulled)).toBe(false);
+    // the key wins over a title that names another ticket
+    expect(linksToKey('ORB-9', { ...t('orb-9-x', 'ORB-9 x'), key: 'ORB-412' })).toBe(false);
+    expect(findCohorteTicket('ORB-412', [pulled])?.ticket.id).toBe('send-invoices');
+  });
+  it('a key that is not a Jira one changes nothing', () => {
+    expect(linksToKey('ORB-9', { ...t('orb-9-x', 'ORB-9 x'), key: 'orb-9-x' })).toBe(true);
   });
 });

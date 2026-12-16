@@ -335,7 +335,7 @@ impl Fetch for UreqFetch {
     fn get(&self, url: &str, timeout: Duration) -> Result<Box<dyn Read + Send>, FetchError> {
         // `timeout` is the OVERALL deadline in ureq 2 — connect, redirects and
         // reading the body — so a stalled download cannot hold a worker forever.
-        let agent = ureq::AgentBuilder::new().timeout(timeout).build();
+        let agent = crate::http_agent::builder().timeout(timeout).build();
         match agent
             .get(url)
             .set(

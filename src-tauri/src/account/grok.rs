@@ -47,6 +47,7 @@ pub fn apply_add_grok(
         kind: AccountKind::GrokCli,
         endpoint: None,
         pi: None,
+        existing_dir: false,
     });
     build_list(inner)
         .into_iter()

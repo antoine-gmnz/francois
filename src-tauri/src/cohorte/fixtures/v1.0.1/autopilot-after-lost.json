@@ -1,0 +1,125 @@
+{
+  "schema": "cohorte.detached/1",
+  "detached": null,
+  "exitCode": 2,
+  "log": "/sandbox/.claude/cohorte-ui/drives/320ab76b08/lost.log",
+  "feature": {
+    "v": 1,
+    "id": "lost",
+    "projectId": "320ab76b08",
+    "ticketId": "lost",
+    "title": "Lost",
+    "worktree": "/sandbox/app-lost",
+    "branch": "feature/lost",
+    "phase": "cp2",
+    "checkpoint": {
+      "kind": "cp2",
+      "reason": "cohorte restarted while this feature was running — continue to resume",
+      "openedAt": "2026-12-14T14:27:45.265Z"
+    },
+    "leadRunId": "9b21af5c",
+    "currentRunId": null,
+    "stages": [
+      {
+        "stage": "build",
+        "runId": "a9bbb99c",
+        "model": "sonnet",
+        "status": "done",
+        "costUsd": 0.5,
+        "startedAt": "2026-12-14T14:27:42.516Z",
+        "endedAt": "2026-12-14T14:27:44.601Z"
+      },
+      {
+        "stage": "review",
+        "runId": "767727d2",
+        "model": "sonnet",
+        "status": "stopped",
+        "costUsd": null,
+        "startedAt": "2026-12-14T14:27:44.602Z",
+        "endedAt": null
+      }
+    ],
+    "rounds": 0,
+    "decisions": [
+      {
+        "runId": "",
+        "stage": "cp1",
+        "question": "CP1 · the plan is ready",
+        "header": "checkpoint",
+        "options": [],
+        "chosen": "approve",
+        "by": "remote",
+        "agreement": null,
+        "category": null,
+        "source": null,
+        "rationale": "relayed from a Claude Code session — the developer said: \"go\"",
+        "id": "6c1c15",
+        "at": "2026-12-14T14:27:40.476Z",
+        "contested": null,
+        "confirmed": false
+      },
+      {
+        "runId": "a9bbb99c",
+        "stage": "build",
+        "question": "Which validation library?",
+        "header": "visible",
+        "options": [
+          "zod (Recommended)",
+          "yup"
+        ],
+        "chosen": "zod (Recommended)",
+        "by": "decider",
+        "agreement": 1,
+        "category": "visible",
+        "source": {
+          "kind": "spec",
+          "ref": "§5",
+          "quote": "zod everywhere"
+        },
+        "rationale": "the spec says zod (haiku, 3/3)",
+        "id": "8c74d9",
+        "at": "2026-12-14T14:27:42.596Z",
+        "contested": null,
+        "confirmed": false
+      }
+    ],
+    "corrections": [],
+    "pr": null,
+    "plan": {
+      "summary": "An export endpoint and a button.",
+      "criteria": [
+        {
+          "id": "C1",
+          "text": "export works"
+        }
+      ],
+      "contract": "GET /export.csv",
+      "surfaces": [
+        {
+          "key": "api",
+          "tasks": [
+            "endpoint"
+          ]
+        }
+      ],
+      "risks": [],
+      "assumptions": [
+        "UTF-8"
+      ],
+      "questions": [],
+      "size": "M"
+    },
+    "error": null,
+    "warning": null,
+    "createdAt": "2026-12-14T14:27:38.008Z",
+    "updatedAt": "2026-12-14T14:27:45.265Z",
+    "costUsd": 0.5,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {
+      "build": 0
+    },
+    "sessionLead": false,
+    "driver": null
+  }
+}

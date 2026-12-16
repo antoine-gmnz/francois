@@ -309,6 +309,12 @@ Francois machinery at all.
   that project and applies its defaults (FR-21) — "inside a project, a new session belongs to
   it". A project whose `rootExists` is `false` is **not** pre-selected, or the modal would open
   already blocked by FR-23. With no active project the field starts at `— none —`.
+- **FR-39 amendment (2026-12-15)**: a project with **no sessions** is a plain scope change. The
+  switcher no longer opens the new-session modal for it and arms no rollback: the board shows
+  FR-29's empty state (`n` starts a session), and the choice persists like any other. Picking a
+  project with sessions still lands on its first one. (Opening New task on an empty project
+  surprised the user, who only wanted to change project, e.g. to reach its Cohorte tickets; and
+  cancelling that modal rolled the scope back, so the project seemed forgotten.)
 - **FR-39**: Selecting a scope in the switcher is a **navigation**, not only a filter — it
   lands the user inside what it selected. `switchProject(id)` is the single entry point
   (`setActiveProjectId` remains the plain field write for every non-navigating path):

@@ -1,0 +1,137 @@
+/* cohorte-run — the Run box of an epic, and the line of a run above the Tickets list. */
+
+.ticket-run {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding-top: var(--space-14);
+  border-top: 1px solid var(--line-subtle);
+}
+.ticket-run__line {
+  margin: 0;
+  font: var(--type-small);
+  color: var(--text-muted);
+}
+.ticket-run__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin: 0;
+}
+.ticket-run__label {
+  flex-shrink: 0;
+  color: var(--text-primary);
+}
+.ticket-run__head--attention .ticket-run__label {
+  color: var(--state-attention-text);
+}
+.ticket-run__head--running .ticket-run__label {
+  color: var(--state-running);
+}
+.ticket-run__detail {
+  flex-shrink: 0;
+  margin-left: auto;
+  font: var(--type-small);
+  color: var(--text-faint);
+}
+.ticket-run__rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ticket-run__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  padding: var(--space-6) var(--space-8);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font: var(--type-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.ticket-run__row:hover {
+  background: var(--bg-raised);
+}
+.ticket-run__text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.ticket-run__what {
+  font: var(--type-small);
+  color: var(--text-faint);
+}
+.ticket-run__row--waits .ticket-run__what {
+  color: var(--state-attention-text);
+}
+.ticket-run__warn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin: 0;
+  font: var(--type-small);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.ticket-run__warn svg {
+  flex-shrink: 0;
+  color: var(--warn);
+}
+.ticket-run__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+}
+.ticket-run__parallel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin-right: auto;
+  font: var(--type-small);
+  color: var(--text-muted);
+}
+
+.ticket-run-line__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  padding: var(--space-8);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: var(--type-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.ticket-run-line__head:hover {
+  background: var(--bg-raised);
+}
+.ticket-run-line__title {
+  flex: 1;
+  min-width: 0;
+}
+.ticket-run-line .ticket-run__detail {
+  margin-left: 0;
+}
+.ticket-run-line .ticket-run {
+  padding: var(--space-8);
+  border-top: 0;
+}
+
+.ticket-children {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

@@ -21,6 +21,10 @@ describe('noticeFor', () => {
     expect(noticeFor(ev('error', 'none'))).toMatchObject({ body: 'Cohorte — T-42 failed', class: 'turnDone', cue: false });
   });
 
+  it('a dead driver asks for you, with the cue', () => {
+    expect(noticeFor(ev('lost', 'none', 'lost'))).toEqual({ body: 'Cohorte — the driver of T-42 stopped', class: 'attention', ticket: 'T-42', cue: true });
+  });
+
   it('stays quiet when nothing changed or the feature is not blocked on you', () => {
     expect(noticeFor(ev('question', 'question'))).toBeNull();
     expect(noticeFor(ev('none', 'question'))).toBeNull();

@@ -10,6 +10,7 @@ import type {
   CohorteMetrics,
   CohorteRun,
   CohorteTicket,
+  CohorteTicketRun,
   CohorteTicketsData,
   CohorteWaiting,
 } from '../../contract/cohorte-native-v4';
@@ -27,7 +28,7 @@ export function demoCohorteDetection(startDir: string): CohorteDetection {
 }
 
 function ticket(id: string, title: string, status: CohorteTicket['status'], over: Partial<CohorteTicket> = {}): CohorteTicket {
-  return { id, title, type: 'feature', status, priority: 'medium', size: 'M', requester: 'ana', need: title, criteria: [], parent: null, pr: null, updated: iso(5), ...over };
+  return { id, title, type: 'feature', status, priority: 'medium', size: 'M', requester: 'ana', need: title, criteria: [], parent: null, dependsOn: [], key: null, pr: null, updated: iso(5), ...over };
 }
 
 function feature(id: string, title: string, phase: string, waiting: Partial<CohorteWaiting>, over: Partial<CohorteFeatureState['feature']> = {}): CohorteFeatureState {
@@ -41,6 +42,29 @@ function feature(id: string, title: string, phase: string, waiting: Partial<Coho
 }
 
 const cp = (kind: 'cp0' | 'cp1' | 'cp2' | 'cp3', reason: string) => ({ kind, reason, openedAt: iso(3) });
+
+function demoRun(): CohorteTicketRun {
+  const row = (id: string, title: string, over: Partial<CohorteTicketRun['tickets'][number]>) => ({ id, title, state: 'waiting', phase: null, dependsOn: [], waitingOn: [], pr: null, error: null, ...over });
+  return {
+    key: 'billing',
+    epic: { id: 'billing', title: 'Billing' },
+    state: 'waiting',
+    running: false,
+    parallel: 2,
+    order: ['invoice-model', 'customer-emails', 'send-invoices'],
+    startedAt: iso(40),
+    updatedAt: iso(2),
+    tickets: [
+      row('invoice-model', 'Invoice model', { state: 'you', phase: 'autopilot' }),
+      row('customer-emails', 'Customer emails', { state: 'you', phase: 'cp1' }),
+      row('send-invoices', 'Send invoices', { dependsOn: ['invoice-model'], waitingOn: ['invoice-model'] }),
+    ],
+    waiting: [
+      { kind: 'lost', ticket: 'invoice-model', reason: 'the process driving it died' },
+      { kind: 'cp1', ticket: 'customer-emails', reason: 'the plan is ready' },
+    ],
+  };
+}
 
 export function demoCohorteData(): CohorteTicketsData {
   const features: Record<string, CohorteFeatureState> = {
@@ -125,6 +149,8 @@ export function demoCohorteData(): CohorteTicketsData {
     'T-44': feature('T-44', 'Dark mode for the dashboard', 'cp3', { code: 'person', word: 'cp3', reason: 'Reviewed and verified — ready to ship.' }, { checkpoint: cp('cp3', 'Reviewed and verified — ready to ship.'), pr: 'https://github.com/acme/orbit/pull/812' }),
     'T-45': feature('T-45', 'Migrate sessions to Postgres', 'autopilot', { code: 'elsewhere', word: 'elsewhere', reason: null, driver: { by: 'ui', pid: 812 } }),
     'T-46': feature('T-46', 'SSO login', 'failed', { code: 'error', word: 'failed', reason: 'Verification failed: 3 tests red.' }, { error: 'Verification failed: 3 tests red.' }),
+    'invoice-model': feature('invoice-model', 'Invoice model', 'autopilot', { code: 'lost', word: 'lost', reason: 'the process driving it (pid 5654) died — cohorte autopilot invoice-model resumes it' }),
+    'customer-emails': feature('customer-emails', 'Customer emails', 'cp1', { code: 'checkpoint', word: 'cp1', reason: 'the plan is ready' }, { checkpoint: cp('cp1', 'the plan is ready') }),
     'T-48': feature('T-48', 'Billing page', 'done', { code: 'none', word: 'done' }),
     'T-49': feature('T-49', 'Webhook signing', 'merging', { code: 'person', word: 'merge', reason: 'CI is green.' }),
   };
@@ -140,9 +166,13 @@ export function demoCohorteData(): CohorteTicketsData {
     ticket('T-48', 'Billing page', 'done'),
     ticket('T-49', 'Webhook signing', 'pr'),
     ticket('T-50', 'Fix the command menu', 'framing', { type: 'bug', need: 'Clicking a command sends it at once — there is no way to type its arguments first.', criteria: ['A click inserts the command and lets me type'] }),
+    ticket('billing', 'Billing', 'backlog', { type: 'epic', need: 'The office sends every invoice by hand.' }),
+    ticket('invoice-model', 'Invoice model', 'building', { type: 'tech', parent: 'billing', key: 'ORB-412' }),
+    ticket('customer-emails', 'Customer emails', 'framing', { parent: 'billing', key: 'ORB-413', criteria: ['An invoice is e-mailed once'] }),
+    ticket('send-invoices', 'Send invoices', 'backlog', { parent: 'billing', key: 'ORB-414', dependsOn: ['invoice-model'], criteria: ['Every open invoice is sent on the 1st'] }),
     ticket('T-30', 'Healthcheck endpoint', 'done'),
   ];
-  return { tickets, features };
+  return { tickets, features, runs: [demoRun()], provider: 'markdown' };
 }
 
 const at = (minutesAgo: number) => T - minutesAgo * 60_000;

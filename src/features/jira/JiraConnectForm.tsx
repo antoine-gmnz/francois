@@ -1,7 +1,7 @@
 // Settings › Jira — the connect form (Figma 75c `468:57348`, 75d `468:57371`, 75e `468:57420`;
 // jira-multi-account FR-3, FR-36): the first account, another one, or a new token for one that is
 // there, whose site and email are then its identity and only read. The token lives in this input
-// only: it is cleared at each submit, refused or not.
+// only: it is cleared once Jira accepts it, and kept after a refusal so it can be retried.
 
 import { useState } from 'react';
 import type { JiraConnection } from '../../../contract/jira-tickets';
@@ -30,13 +30,14 @@ export default function JiraConnectForm({ title, account, withName = false, subm
 
   async function submit(): Promise<void> {
     const { input, cleared } = submission(draft, account?.id ?? null);
-    setDraft(cleared);
     setBusy(true);
     setError(null);
     try {
       const r = await connectAccount(input);
-      if (r.ok) onDone?.();
-      else setError(connectProblem(r.error, input.site));
+      if (r.ok) {
+        setDraft(cleared);
+        onDone?.();
+      } else setError(connectProblem(r.error, input.site));
     } catch {
       setError({ field: null, message: 'Could not reach the core.' });
     } finally {

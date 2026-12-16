@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ticket } from './cohorte.testutil';
-import { INIT_ITEM, isActionsCombo, MENU_ITEMS, pickableTickets, slashCommand, targetMode } from './actions-menu';
+import { runRow, ticket, ticketRun } from './cohorte.testutil';
+import { INIT_ITEM, isActionsCombo, NO_PROJECT_FOR_ACTIONS, MENU_ITEMS, pickableTickets, slashCommand, targetMode } from './actions-menu';
 
 const item = (id: string) => MENU_ITEMS.find((i) => i.id === id)!;
 
@@ -29,6 +29,14 @@ describe('pickableTickets', () => {
     expect(pickableTickets(item('plan'), ts).map((t) => t.id)).toEqual(['a']);
     expect(pickableTickets(item('ticket'), ts)).toEqual([]);
   });
+
+  it('never offers an epic, nor a ticket a live run will start itself', () => {
+    const more = [...ts, ticket({ id: 'e', type: 'epic', status: 'backlog' })];
+    expect(pickableTickets(item('plan'), more).map((t) => t.id)).toEqual(['a']);
+    const run = ticketRun({ tickets: [runRow({ id: 'a' })] });
+    expect(pickableTickets(item('plan'), more, [run])).toEqual([]);
+    expect(pickableTickets(item('plan'), more, [{ ...run, running: false }]).map((t) => t.id)).toEqual(['a']);
+  });
 });
 
 describe('keys and target', () => {
@@ -44,5 +52,11 @@ describe('keys and target', () => {
     expect(targetMode({ alt: true, focusedIdleSession: true })).toBe('focused');
     expect(targetMode({ alt: true, focusedIdleSession: false })).toBe('new');
     expect(targetMode({ alt: false, focusedIdleSession: true })).toBe('new');
+  });
+});
+
+describe('⌘⇧C with no project in scope', () => {
+  it('says what it needs instead of doing nothing', () => {
+    expect(NO_PROJECT_FOR_ACTIONS).toMatch(/choose one in the project menu/);
   });
 });

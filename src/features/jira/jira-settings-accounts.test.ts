@@ -96,7 +96,10 @@ describe('the connect form (FR-36)', () => {
   it('says which field was wrong', () => {
     const at = (code: 'JIRA_NOT_CONNECTED' | 'JIRA_UNREACHABLE' | 'INVALID_INPUT' | 'INTERNAL', detail?: object) => connectProblem({ code, message: 'm', detail }, 'acme');
     expect(at('JIRA_NOT_CONNECTED')).toEqual({ field: 'token', message: 'acme refused this email and token. Nothing was saved.' });
-    expect(at('JIRA_UNREACHABLE')).toEqual({ field: 'site', message: "Couldn't reach acme." });
+    // The core's cause is shown, not swallowed: a status, a rate limit, a transport kind.
+    expect(at('JIRA_UNREACHABLE')).toEqual({ field: 'site', message: 'm' });
+    expect(connectProblem({ code: 'JIRA_UNREACHABLE', message: 'acme answered HTTP 503.' }, 'acme').message).toBe('acme answered HTTP 503.');
+    expect(connectProblem({ code: 'JIRA_UNREACHABLE', message: ' ' }, 'acme').message).toBe("Couldn't reach acme.");
     expect(at('INVALID_INPUT', { field: 'label' })).toEqual({ field: 'label', message: 'm' });
     expect(at('INTERNAL')).toEqual({ field: null, message: 'm' });
   });

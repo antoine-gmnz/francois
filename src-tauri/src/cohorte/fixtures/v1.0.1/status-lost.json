@@ -1,0 +1,178 @@
+{
+  "schema": "cohorte.autopilot-status/1",
+  "ticket": {
+    "id": "lost-driver",
+    "title": "Lost driver",
+    "type": "tech",
+    "status": "building",
+    "requester": "",
+    "priority": "medium",
+    "size": "?",
+    "created": "2026-12-14",
+    "updated": "2026-12-14T14:17:40.558Z",
+    "parent": null,
+    "pr": null,
+    "dependsOn": [],
+    "conversation": null,
+    "need": "",
+    "value": "",
+    "criteria": [],
+    "outOfScope": [],
+    "notes": "",
+    "feedback": []
+  },
+  "feature": {
+    "v": 1,
+    "id": "lost-driver",
+    "projectId": "70b7536f1f",
+    "ticketId": "lost-driver",
+    "title": "Lost driver",
+    "worktree": "/sandbox/app-lost-driver",
+    "branch": "feature/lost-driver",
+    "phase": "autopilot",
+    "checkpoint": null,
+    "leadRunId": "da248d33",
+    "currentRunId": "46ae9e2b",
+    "stages": [
+      {
+        "stage": "build",
+        "runId": "6ec555ec",
+        "model": "sonnet",
+        "status": "done",
+        "costUsd": 0.5,
+        "startedAt": "2026-12-14T14:17:40.563Z",
+        "endedAt": "2026-12-14T14:17:42.630Z"
+      },
+      {
+        "stage": "review",
+        "runId": "46ae9e2b",
+        "model": "sonnet",
+        "status": "running",
+        "costUsd": null,
+        "startedAt": "2026-12-14T14:17:42.631Z",
+        "endedAt": null
+      }
+    ],
+    "rounds": 0,
+    "decisions": [
+      {
+        "runId": "",
+        "stage": "cp1",
+        "question": "CP1 · the plan is ready",
+        "header": "checkpoint",
+        "options": [],
+        "chosen": "approve",
+        "by": "remote",
+        "agreement": null,
+        "category": null,
+        "source": null,
+        "rationale": "relayed from a Claude Code session — the developer said: \"go\"",
+        "id": "6ace28",
+        "at": "2026-12-14T14:17:38.515Z",
+        "contested": null,
+        "confirmed": false
+      },
+      {
+        "runId": "6ec555ec",
+        "stage": "build",
+        "question": "Which validation library?",
+        "header": "visible",
+        "options": [
+          "zod (Recommended)",
+          "yup"
+        ],
+        "chosen": "zod (Recommended)",
+        "by": "decider",
+        "agreement": 1,
+        "category": "visible",
+        "source": {
+          "kind": "spec",
+          "ref": "§5",
+          "quote": "zod everywhere"
+        },
+        "rationale": "the spec says zod (haiku, 3/3)",
+        "id": "9d11b0",
+        "at": "2026-12-14T14:17:40.625Z",
+        "contested": null,
+        "confirmed": false
+      }
+    ],
+    "corrections": [],
+    "pr": null,
+    "plan": {
+      "summary": "An export endpoint and a button.",
+      "criteria": [
+        {
+          "id": "C1",
+          "text": "export works"
+        }
+      ],
+      "contract": "GET /export.csv",
+      "surfaces": [
+        {
+          "key": "api",
+          "tasks": [
+            "endpoint"
+          ]
+        }
+      ],
+      "risks": [],
+      "assumptions": [
+        "UTF-8"
+      ],
+      "questions": [],
+      "size": "M"
+    },
+    "error": null,
+    "warning": null,
+    "createdAt": "2026-12-14T14:17:36.206Z",
+    "updatedAt": "2026-12-14T14:17:42.632Z",
+    "costUsd": 0.5,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {
+      "build": 0
+    },
+    "sessionLead": false,
+    "driver": {
+      "pid": 5654,
+      "start": 1797257858,
+      "by": "cli",
+      "at": "2026-12-14T14:17:42.632Z"
+    }
+  },
+  "waiting": [],
+  "drive": {
+    "pid": 5654,
+    "start": 1797257858,
+    "log": "/sandbox/.claude/cohorte-ui/drives/70b7536f1f/lost-driver.log",
+    "args": [
+      "checkpoint",
+      "lost-driver",
+      "approve",
+      "--note=go",
+      "--no-interactive",
+      "--project",
+      "/sandbox/app"
+    ],
+    "startedAt": "2026-12-14T14:17:38.455Z",
+    "running": false,
+    "tail": [
+      "# cohorte checkpoint lost-driver approve --note=go --no-interactive --project /sandbox/app — 2026-12-14T14:17:38.451Z",
+      "CP1 · approve — the lead freezes the spec, then the autopilot runs",
+      "",
+      "lead: Frozen.",
+      "",
+      "▶ build · sonnet",
+      "  decider: Which validation library? → zod (Recommended) (spec §5)",
+      "✓ build · done · $0.50",
+      "▶ review · sonnet"
+    ]
+  },
+  "rest": {
+    "code": 2,
+    "waiting": "lost",
+    "reason": "the process driving it (pid 5654) died — cohorte autopilot lost-driver resumes it"
+  },
+  "control": null
+}

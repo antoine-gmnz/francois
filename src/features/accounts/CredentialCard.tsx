@@ -23,6 +23,7 @@ import {
   middleTruncate,
 } from './accounts';
 import { credentialMeterViews } from './credential-meters';
+import { existingDirNote } from './existing-dir';
 import { accountWantsAttention, credentialSessionLine } from './providers';
 import './accounts.css';
 import './accounts-page.css';
@@ -127,7 +128,9 @@ export function CredentialCard(p: CredentialCardProps): JSX.Element {
   const email = accountSecondaryEmail(account);
   const sessionsLine = credentialSessionLine(sessionNames);
   if (sessionsLine) footerParts.push(sessionsLine);
-  if (account.configDir !== null) footerParts.push('own config dir');
+  const ownFolder = existingDirNote(account);
+  if (ownFolder) footerParts.push(ownFolder);
+  else if (account.configDir !== null) footerParts.push('own config dir');
   const footer = footerParts.join(' · ');
 
   const attentionText =

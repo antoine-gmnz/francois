@@ -7,7 +7,7 @@
 
 use francois::{
     account, caller_identity, cli, cohorte, diagnostics, diff, dnd, editor, extensions, github,
-    lsp, permissions, profiles, project, session, shell, update, usage, vsx, window,
+    launch_env, lsp, permissions, profiles, project, session, shell, update, usage, vsx, window,
 };
 
 use tauri::RunEvent;
@@ -24,6 +24,10 @@ fn main() {
     // (`npm run dev:app` in a turn) must not hand that session's identity to
     // its own SHELL PTYs and probes. Still single-threaded here.
     caller_identity::scrub_inherited();
+    // An app started by npm (`npm run dev:app`) must not hand npm's own
+    // configuration (npm_config_allow_scripts…) and its node_modules/.bin PATH
+    // to cohorte, claude, shells or hooks. Still single-threaded here.
+    launch_env::scrub_inherited();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -335,6 +339,9 @@ fn main() {
             account::account_add_codex,
             account::account_codex_login,
             account::account_add_grok,
+            account::account_add_existing,
+            account::account_find_existing,
+            account::account_pick_existing,
             account::account_grok_login,
             account::account_update_endpoint,
             account::account_test_endpoint,

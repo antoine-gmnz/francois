@@ -14,6 +14,7 @@ import type { JiraTicketDetail } from '../../../contract/jira-tickets';
 import { findCohorteTicket, idMatchesKey, isActiveLink, isFileableKey, titleMatchesKey } from '../../lib/cohorte-jira-link';
 import type { TicketLink } from '../../lib/cohorte-jira-root';
 import type { CohorteRootState } from '../../lib/cohorteStore';
+import { isWaitingOnYou } from '../cohorte/linkage';
 import { missingForValidation } from '../cohorte/tickets';
 import type { JiraSegmentState, WorkedLine } from './ticket-picker';
 
@@ -66,10 +67,10 @@ export type LineTone = 'attention' | 'running' | 'neutral';
  */
 export function cohorteLine(ticket: CohorteTicket, state: CohorteFeatureState | undefined): { text: string; tone: LineTone } {
   const w = state?.waiting.code ?? 'none';
-  const onYou = w === 'lead' || w === 'checkpoint' || w === 'question' || w === 'person' || w === 'error';
+  const onYou = isWaitingOnYou(w);
   const cp = state?.feature.checkpoint?.kind;
   if (onYou) {
-    const what = w === 'lead' ? 'lead asks' : w === 'error' ? 'failed' : cp ? cp.toUpperCase() : w;
+    const what = w === 'lead' ? 'lead asks' : w === 'error' ? 'failed' : w === 'lost' ? 'driver stopped' : cp ? cp.toUpperCase() : w;
     return { text: `cohorte · ${what} · waiting on you`, tone: 'attention' };
   }
   const phase = state?.feature.phase;
@@ -134,6 +135,7 @@ export function previewRows(draft: CohorteDraftData, detail: Pick<JiraTicketDeta
       ? { field: 'requester', value: `${a.requester} ← reporter` }
       : { field: 'requester', value: 'none — the ticket has no reporter', muted: true },
   ];
+  if (a.key) rows.push({ field: 'key', value: `${a.key} — linked to this issue, no second one is created` });
   if (a.priority) rows.push({ field: 'priority', value: `${a.priority} ← Jira ${detail.priority ?? ''}`.trimEnd() });
   rows.push({ field: 'value · out of scope', value: 'left empty — the lead asks you at CP1', muted: true });
   rows.push(
@@ -149,6 +151,22 @@ export function previewRows(draft: CohorteDraftData, detail: Pick<JiraTicketDeta
 export function filingBlocker(draft: CohorteDraftData): string | null {
   const missing = missingForValidation(draft.action);
   return missing && `${missing} Add it in Jira, then pick the ticket again — or work it in a session.`;
+}
+
+/** `ticket create --key` came with Cohorte 1.1.0. */
+const takesKey = (version: string | null): boolean => {
+  const [major, minor] = (version ?? '').split('.').map(Number);
+  return major > 1 || (major === 1 && minor >= 1);
+};
+
+/**
+ * A project whose tickets Cohorte itself keeps in Jira (`tickets.provider: jira`) sends every ticket
+ * it creates to Jira. Before 1.1.0 it cannot be told that this one is there already: filing it would
+ * make a second issue. The core then checks that the key is of the project Cohorte writes to.
+ */
+export function pullInstead(provider: string | null | undefined, version: string | null, key: string): string | null {
+  if (provider !== 'jira' || takesKey(version)) return null;
+  return `Cohorte keeps this project's tickets in Jira itself. To file ${key} from here, update it: npm i -g @plica/cohorte@latest.`;
 }
 
 export function filingFooter(title: string): string {

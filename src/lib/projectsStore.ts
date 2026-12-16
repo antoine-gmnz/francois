@@ -69,7 +69,6 @@ export const createProjectsSlice: StateCreator<AppState, [], [], ProjectsState> 
   switchProject: (id) => {
     const s = get();
     if (id === s.activeProjectId) return;
-    const previous = s.activeProjectId;
     s.setActiveProjectId(id);
 
     // "All projects" has no first session — the shell zooms back out to the
@@ -92,15 +91,10 @@ export const createProjectsSlice: StateCreator<AppState, [], [], ProjectsState> 
       return;
     }
 
-    // An empty project: offer to start its first session. Cancelling that modal
-    // is what undoes the switch (rollbackProjectSwitch).
-    set((st) => ({
-      newSessionOpen: true,
-      // Keep the OLDEST pending target: switching on from one empty project to
-      // another is one excursion, and cancelling it must return to where the
-      // user actually was — not to the empty project they passed through.
-      projectSwitchRollback: st.projectSwitchRollback ?? { to: previous },
-    }));
+    // An empty project (projects FR-39, amended 2026-12): a plain scope change.
+    // Nothing opens — the board shows its empty state (FR-29, `n` to start one),
+    // and the choice persists like any other.
+    set({ projectSwitchRollback: null });
   },
   projectSwitchRollback: null,
   rollbackProjectSwitch: () => {

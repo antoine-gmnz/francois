@@ -1,0 +1,141 @@
+{
+  "schema": "cohorte.run/1",
+  "run": {
+    "key": "billing",
+    "project": {
+      "id": "70b7536f1f",
+      "root": "/sandbox/app"
+    },
+    "epic": {
+      "id": "billing",
+      "title": "Billing"
+    },
+    "order": [
+      "customer-emails",
+      "invoice-model",
+      "send-invoices"
+    ],
+    "parallel": 2,
+    "startedAt": "2026-12-14T14:17:43.055Z",
+    "updatedAt": "2026-12-14T14:17:45.789Z",
+    "pid": null,
+    "running": false,
+    "state": "waiting",
+    "counts": {
+      "you": 2,
+      "waiting": 1
+    },
+    "tickets": [
+      {
+        "id": "customer-emails",
+        "title": "Customer emails",
+        "dependsOn": [],
+        "status": "framing",
+        "phase": "cp1",
+        "checkpoint": {
+          "kind": "cp1",
+          "reason": "the plan is ready"
+        },
+        "pr": null,
+        "worktree": "/sandbox/app-customer-emails",
+        "drive": null,
+        "startedAt": "2026-12-14T14:17:43.056Z",
+        "startedTick": 1,
+        "waitingOn": [],
+        "state": "you",
+        "error": null
+      },
+      {
+        "id": "invoice-model",
+        "title": "Invoice model",
+        "dependsOn": [],
+        "status": "framing",
+        "phase": "cp1",
+        "checkpoint": {
+          "kind": "cp1",
+          "reason": "the plan is ready"
+        },
+        "pr": null,
+        "worktree": "/sandbox/app-invoice-model",
+        "drive": null,
+        "startedAt": "2026-12-14T14:17:43.160Z",
+        "startedTick": 1,
+        "waitingOn": [],
+        "state": "you",
+        "error": null
+      },
+      {
+        "id": "send-invoices",
+        "title": "Send invoices",
+        "dependsOn": [
+          "invoice-model"
+        ],
+        "status": "backlog",
+        "phase": null,
+        "checkpoint": null,
+        "pr": null,
+        "worktree": null,
+        "drive": null,
+        "startedAt": null,
+        "startedTick": null,
+        "waitingOn": [
+          "invoice-model"
+        ],
+        "state": "waiting",
+        "error": null
+      }
+    ],
+    "waiting": [
+      {
+        "kind": "cp1",
+        "ticket": "customer-emails",
+        "reason": "the plan is ready"
+      },
+      {
+        "kind": "cp1",
+        "ticket": "invoice-model",
+        "reason": "the plan is ready"
+      }
+    ],
+    "events": [
+      {
+        "at": "2026-12-14T14:17:43.055Z",
+        "ticket": null,
+        "what": "started — 3 ticket(s), in this order: customer-emails, invoice-model, send-invoices · parallel 2"
+      },
+      {
+        "at": "2026-12-14T14:17:43.056Z",
+        "ticket": "customer-emails",
+        "what": "take — worktree, then the lead frames it (CP1 waits for you)"
+      },
+      {
+        "at": "2026-12-14T14:17:43.160Z",
+        "ticket": "invoice-model",
+        "what": "take — worktree, then the lead frames it (CP1 waits for you)"
+      },
+      {
+        "at": "2026-12-14T14:17:43.768Z",
+        "ticket": "invoice-model",
+        "what": "running · framing"
+      },
+      {
+        "at": "2026-12-14T14:17:45.789Z",
+        "ticket": "customer-emails",
+        "what": "you · cp1 · CP1"
+      },
+      {
+        "at": "2026-12-14T14:17:45.789Z",
+        "ticket": "invoice-model",
+        "what": "you · cp1 · CP1"
+      }
+    ],
+    "tracker": {
+      "remote": false,
+      "pushed": {
+        "customer-emails": "framing",
+        "invoice-model": "framing",
+        "send-invoices": "backlog"
+      }
+    }
+  }
+}

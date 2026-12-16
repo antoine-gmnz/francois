@@ -447,6 +447,7 @@ fn view(tickets: Vec<crate::cohorte::Ticket>, features: Vec<Value>) -> crate::co
         root: "/orbit".into(),
         version: Some("1.0.1".into()),
         provider: None,
+        jira: None,
         phases: features
             .iter()
             .map(|(k, f)| (k.clone(), f.phase.clone()))

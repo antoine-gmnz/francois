@@ -12,9 +12,9 @@ import { hostActive, hostRosterLine } from './host-line';
 import { askLine } from './waiting-card';
 import { linksSession } from './ticket-link';
 
-/** Blocked on the person: a failure counts (it needs a decision); `elsewhere` does not (someone else holds it). */
+/** Blocked on the person: a failure or a dead driver counts (it needs a decision); `elsewhere` does not (someone else holds it). */
 export function isWaitingOnYou(code: CohorteWaitingCode): boolean {
-  return code === 'lead' || code === 'checkpoint' || code === 'question' || code === 'person' || code === 'error';
+  return code === 'lead' || code === 'checkpoint' || code === 'question' || code === 'person' || code === 'error' || code === 'lost';
 }
 
 /** The detected Cohorte root for a session, from the detection of its cwd (a worktree resolves to the main checkout). */

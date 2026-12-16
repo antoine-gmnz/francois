@@ -341,8 +341,12 @@ pub struct Line {
     pub links: Vec<Linked>,
 }
 
-/// What each account has to mirror of one root (jira-multi-account FR-51).
+/// What each account has to mirror of one root (jira-multi-account FR-51). Nothing where cohorte
+/// mirrors its tickets to Jira itself (cohorte-run FR-5): a ticket has one writer.
 pub fn lines(routes: &Routes, root: &CohorteRoot, bridge: &JiraCohorteSettings) -> Vec<Line> {
+    if root.view.provider.as_deref() == Some("jira") {
+        return Vec::new();
+    }
     let links = linked_tickets(&root.view, &root.linkable());
     routes
         .each()

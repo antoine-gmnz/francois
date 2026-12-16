@@ -52,6 +52,7 @@ pub fn apply_add_codex(
         kind: AccountKind::CodexCli,
         endpoint: None,
         pi: None,
+        existing_dir: false,
     });
     build_list(inner)
         .into_iter()
@@ -365,6 +366,7 @@ mod tests {
             kind: AccountKind::ClaudeCodeOauth,
             endpoint: None,
             pi: None,
+            existing_dir: false,
         });
         apply_add_codex(
             &mut inner,

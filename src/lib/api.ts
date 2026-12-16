@@ -89,7 +89,11 @@ import type {
     AccountAddCodexResponse,
     AccountAddEndpointPayload,
     AccountAddEndpointResponse,
-    AccountAddGrokPayload,
+  AccountAddExistingPayload,
+  AccountAddExistingResponse,
+  AccountFindExistingResponse,
+  AccountPickExistingResponse,
+  AccountAddGrokPayload,
     AccountAddGrokResponse,
     AccountAddPayload,
     AccountAddResponse,
@@ -649,7 +653,7 @@ export function onDiffEvent(cb: (e: DiffEvent) => void): Promise<UnlistenFn> {
 
 // usage-bar (app domain, app-scoped plan limits). getUsage NEVER triggers a probe
 // (FR-22); refreshUsage only acks — the result always arrives as a usage.state event.
-// multi-account FR-27: both take an optional accountId; omitted means the payload
+// multi-account A2: both take an optional accountId; omitted means the payload
 // itself is omitted (undefined), which the core reads as "the isDefault account".
 export const appGetUsage = (accountId?: AccountId) =>
   ipc<Result<UsageSnapshot>>('app_get_usage', accountId ? { accountId } : undefined);
@@ -702,6 +706,11 @@ export const accountCodexLogin = (payload: AccountCodexLoginPayload) =>
 // multi-provider-grok FR-20/FR-21. Same shape as the Codex pair above:
 // `addGrok` resolves the fresh list, `grokLogin` resolves as soon as the
 // browser round-trip starts and `signedIn` arrives later on account.list.
+// multi-account A2: register a Claude Code account on a folder the user already has.
+export const accountAddExisting = (payload: AccountAddExistingPayload) =>
+  ipc<AccountAddExistingResponse>('account_add_existing', payload);
+export const accountFindExisting = () => ipc<AccountFindExistingResponse>('account_find_existing');
+export const accountPickExisting = () => ipc<AccountPickExistingResponse>('account_pick_existing');
 export const accountAddGrok = (payload: AccountAddGrokPayload) =>
   ipc<AccountAddGrokResponse>('account_add_grok', payload);
 export const accountGrokLogin = (payload: AccountGrokLoginPayload) =>

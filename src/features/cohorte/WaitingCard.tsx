@@ -41,6 +41,7 @@ import {
   noteRule,
   orderActions,
   permissionCommand,
+  RECOVER_LINE,
   splitReason,
   takesNote,
   waitedFor,
@@ -132,8 +133,8 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
   // Cohorte's generic "waits for your reply" says nothing once the agent's own questions show.
   const reason = cardReason(state);
   const shownReason = (asked || permission) && reason && GENERIC_WAIT.test(reason) ? null : reason;
-  // a failure is not an ask: its message stays plain text rather than a title
-  const { title: reasonTitle, context } = kind === 'failed' ? { title: '', context: shownReason } : splitReason(shownReason);
+  // a failure (or a dead driver) is not an ask: its message stays plain text rather than a title
+  const { title: reasonTitle, context } = kind === 'failed' || kind === 'lost' ? { title: '', context: shownReason } : splitReason(shownReason);
   // CL-2: a choice repeats the reason's question as its own title — say it once.
   const title = choices.some((q) => q.question.trim() === reasonTitle) ? '' : reasonTitle;
   const failure = kind === 'failed' && f.error && f.error !== reason ? f.error : null;
@@ -161,6 +162,7 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
     <section className={cls} tabIndex={0} aria-label={`Cohorte · ${ticket}`} aria-busy={busy} onKeyDown={onKeyDown}>
       <WaitingCardHead kind={kind} phase={f.phase} age={age} ticket={compact ? undefined : ticket} title={title} context={context} clampMore={clampMore}>
         {kind === 'elsewhere' && <p className="cohorte-card__driven">{drivenByLine(state.waiting)}</p>}
+        {kind === 'lost' && <p className="cohorte-card__hint">{RECOVER_LINE}</p>}
         {failure && (clampMore ? <ClampedText text={failure} className="cohorte-card__context" more={clampMore} /> : <p className="cohorte-card__context">{failure}</p>)}
       </WaitingCardHead>
       {choices.length > 0 && (
@@ -181,7 +183,7 @@ export default function WaitingCard({ root, state, sessionId, compact = false }:
         </div>
       )}
       {atTerminal && <TerminalAnswer root={root} ticket={ticket} />}
-      {kind === 'cp3' && state.feature.pr && (
+      {(kind === 'cp3' || kind === 'merge') && state.feature.pr && (
         <button type="button" className="cohorte-card__pr" title="Open the pull request" onClick={() => void githubOpenUrl({ cwd: root, url: state.feature.pr as string })}>
           {state.feature.pr}
         </button>

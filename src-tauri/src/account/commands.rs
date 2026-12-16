@@ -147,7 +147,7 @@ pub fn account_add(
     // clear the reservation (on failure) or to register the handle (on success);
     // no finisher can race a login the state does not know about yet, because
     // `start_login_threads` runs after that final registration.
-    let (id, config_dir, existing) = {
+    let (id, config_dir, existing, user_dir) = {
         let Ok(inner) = state.0.lock() else {
             return err(ErrorCode::Internal, "account state is unavailable");
         };
@@ -161,11 +161,13 @@ pub fn account_add(
 
         // FR-17: re-login reuses the row AND its directory; a fresh login mints
         // a uuid-v4 id and owns `<app_data>/accounts/<accountId>` (FR-6).
-        let (id, config_dir, existing) = match account_id.as_deref() {
+        let (id, config_dir, existing, user_dir) = match account_id.as_deref() {
             Some(id) => match inner.records.iter().find(|r| r.id == id) {
                 // PR #142 §5: this starts the CLAUDE login PTY against the
                 // row's directory — never a kind that does not log in there.
-                Some(r) if r.kind.uses_claude_login() => (r.id.clone(), r.config_dir.clone(), true),
+                Some(r) if r.kind.uses_claude_login() => {
+                    (r.id.clone(), r.config_dir.clone(), true, r.existing_dir)
+                }
                 Some(_) => return err(ErrorCode::InvalidInput, MSG_NOT_CLAUDE_KIND),
                 None => return err(ErrorCode::InvalidInput, NOT_FOUND_MSG),
             },
@@ -181,11 +183,12 @@ pub fn account_add(
                     id.clone(),
                     dir.join(&id).to_string_lossy().into_owned(),
                     false,
+                    false,
                 )
             }
         };
         state.1.store(true, Ordering::SeqCst);
-        (id, config_dir, existing)
+        (id, config_dir, existing, user_dir)
     };
 
     if let Err(e) = std::fs::create_dir_all(&config_dir) {
@@ -195,11 +198,12 @@ pub fn account_add(
             format!("could not create {config_dir}: {e}"),
         );
     }
-    // Seed the fresh dir from `~/.claude` BEFORE the login PTY starts, so the
-    // `claude` process this account first meets already sees the user's
-    // commands, agents, skills and hooks (mirror.rs). Best-effort by design —
-    // an un-mirrored account still logs in fine.
-    crate::account::mirror_global(std::path::Path::new(&config_dir));
+    // Seed the dir from `~/.claude` BEFORE the login PTY starts, so `claude` sees the
+    // user's commands, agents, skills and hooks (mirror.rs); best-effort. Never the
+    // user's own dir (A2).
+    if !user_dir {
+        crate::account::mirror_global(std::path::Path::new(&config_dir));
+    }
 
     let spawn = match spawn_login(&id, &config_dir, label, existing) {
         Ok(spawn) => spawn,
@@ -212,6 +216,7 @@ pub fn account_add(
         }
     };
     let (login_id, mut handle, threads) = spawn.split();
+    handle.existing_dir = user_dir; // A2: an abandoned re-login keeps it
     {
         let Ok(mut inner) = state.0.lock() else {
             // The mutex is poisoned: nothing can ever observe this handle again,
@@ -356,7 +361,7 @@ pub fn account_remove(
     state: State<'_, AccountState>,
     account_id: String,
 ) -> IpcResult<AccountRemoveData> {
-    let (accounts, config_dir, removed_kind) = {
+    let (accounts, config_dir, owned) = {
         let Ok(mut inner) = state.0.lock() else {
             return err(ErrorCode::Internal, "account state is unavailable");
         };
@@ -368,8 +373,8 @@ pub fn account_remove(
         if let Err(e) = commit(&app, &mut inner, previous.clone()) {
             return e.into();
         }
-        let config_dir = removed.config_dir.clone();
-        (build_list(&inner), config_dir, removed.kind)
+        let owned = francois_owns_dir(removed.kind, removed.existing_dir);
+        (build_list(&inner), removed.config_dir, owned)
     };
 
     // Only NOW is the removal final, so only now may an in-flight login for
@@ -384,10 +389,8 @@ pub fn account_remove(
         cancel_login_for_account(&mut inner, &account_id);
     }
 
-    // FR-8: the directory goes with the row — credentials included — for
-    // every OTHER kind. A `Pi` account's directory is the user's own
-    // pre-existing one; Francois never created it and never deletes it.
-    if removed_kind != AccountKind::Pi {
+    // FR-8: the directory goes with the row, credentials included, unless it is the user's (A2).
+    if owned {
         // A delete failure is never fatal to the removal itself (the row is
         // already gone from the registry), but it is logged rather than
         // silently discarded, so a leftover credential directory is at least

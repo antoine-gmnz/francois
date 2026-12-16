@@ -3,7 +3,7 @@ import type { CohorteActData, CohorteDetection } from '../../../contract/cohorte
 import type { Result, SessionMeta } from '../../../contract/common';
 import type { CohorteDraftData, JiraCohorteSettings } from '../../../contract/jira-cohorte-bridge';
 import { featureState, ticket } from '../cohorte/cohorte.testutil';
-import { bridgeOffer, cohorteLine, cohorteReading, cohorteRowLine, filingView, defaultWorkMode, drivesTicket, fileThroughCohorte, filingBlocker, previewRows, type FilingDeps } from './through-cohorte';
+import { bridgeOffer, cohorteLine, cohorteReading, cohorteRowLine, filingView, defaultWorkMode, drivesTicket, fileThroughCohorte, filingBlocker, previewRows, pullInstead, type FilingDeps } from './through-cohorte';
 
 const bridge: JiraCohorteSettings = { enabled: true, tables: [], todoCountsAsValidated: true, offerCohorteFirst: true };
 const detected: CohorteDetection = { state: 'detected', root: '/orbit', cli: { version: '1.0.1', path: '/bin/cohorte' }, supportedRange: '>=1.0.0 <2.0.0' };
@@ -79,7 +79,7 @@ describe('cohorteLine (FR-7, Figma 67)', () => {
 
 describe('cohorteRowLine (Figma 67)', () => {
   const t = ticket({ id: 'orb-405-cap', title: 'ORB-405 Cap the backoff', status: 'pr', requester: 'Léa M.' });
-  const roots = { '/orbit': { tickets: [t], features: {}, health: null, metrics: null, pollError: null, loaded: true } };
+  const roots = { '/orbit': { tickets: [t], features: {}, health: null, metrics: null, pollError: null, runs: [], provider: null, loaded: true } };
   it("replaces the session status with the linked ticket's cohorte line", () => {
     const on = (key: string) => ({ site: 'acme.atlassian.net', key });
     const link = (_root: string, t: { site?: string }) => t.site === 'acme.atlassian.net';
@@ -89,6 +89,15 @@ describe('cohorteRowLine (Figma 67)', () => {
     // The same key on another site is another ticket; with the bridge off there is no link at all.
     expect(cohorteRowLine({ site: 'client-b.atlassian.net', key: 'ORB-405' }, '/orbit', roots, link)).toBeNull();
     expect(cohorteRowLine(on('ORB-405'), '/orbit', roots, null)).toBeNull();
+  });
+});
+
+describe('pullInstead (cohorte-run)', () => {
+  it('a project Cohorte keeps in Jira is filed into from 1.1.0 only', () => {
+    for (const old of ['1.0.1', '1.0.9', null, 'unknown']) expect(pullInstead('jira', old, 'ORB-412')).toMatch(/ORB-412.*@plica\/cohorte@latest/);
+    for (const ok of ['1.1.0', '1.12.3']) expect(pullInstead('jira', ok, 'ORB-412')).toBeNull();
+    expect(pullInstead('markdown', '1.0.1', 'ORB-412')).toBeNull();
+    expect(pullInstead(null, null, 'ORB-412')).toBeNull();
   });
 });
 

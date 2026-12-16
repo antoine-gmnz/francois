@@ -39,8 +39,8 @@ impl KeyLink {
     }
 }
 
-/// The candidates of a root's kept tickets. `jira_ref` stays `None` until a cohorte schema
-/// exposes a `ref` field (FR-5 / JI-13): the documents parser is where it would be read.
+/// The candidates of a root's kept tickets. `jira_ref` is the ticket's own `key` (FR-5): cohorte
+/// 1.0 keeps there the issue it pulled, or made.
 pub fn candidates(tickets: &[crate::cohorte::Ticket]) -> Vec<Candidate<'_>> {
     tickets
         .iter()
@@ -49,7 +49,7 @@ pub fn candidates(tickets: &[crate::cohorte::Ticket]) -> Vec<Candidate<'_>> {
             title: &t.title,
             status: &t.status,
             updated: &t.updated,
-            jira_ref: None,
+            jira_ref: t.key.as_deref(),
         })
         .collect()
 }
@@ -125,6 +125,9 @@ pub struct TicketCreateDraft {
     pub requester: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub priority: Option<String>,
+    /// cohorte-run FR-5: [`tracker_key`]'s.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 /// contract `CohorteDraftData`.
@@ -212,6 +215,7 @@ pub fn draft(src: &DraftSource, name: &str) -> Result<CohorteDraftData, AppError
                 .filter(|r| !r.is_empty())
                 .map(str::to_string),
             priority: map_priority(src.priority.as_deref()).map(str::to_string),
+            key: None,
         },
         folded: Vec::new(),
     })
@@ -226,18 +230,64 @@ pub fn already_filed(link: &KeyLink) -> AppError {
     )
 }
 
-/// A cohorte project whose `tickets.provider` is `jira` sends every ticket it creates to Jira, with
-/// no way to say that this one is already there: filing it would make a second issue.
-pub fn check_provider(view: &crate::cohorte::RootView) -> Result<(), AppError> {
+/// The first cohorte that takes the key of an existing issue (`ticket create --key`).
+const KEY_SINCE: (u64, u64, u64) = (1, 1, 0);
+
+/// cohorte-run FR-5: the `--key` to file `key` with. `None` in a project whose tickets stay local.
+///
+/// A project whose `tickets.provider` is `jira` sends every ticket it creates to Jira: without the
+/// key, filing this one would make a second issue. cohorte takes any key as it is, and later updates
+/// that issue: one of another project, or of another site, is refused here.
+pub fn tracker_key(
+    view: &crate::cohorte::RootView,
+    tracker: Option<&crate::cohorte::JiraTracker>,
+    site: &str,
+    key: &str,
+) -> Result<Option<String>, AppError> {
     if view.provider.as_deref() != Some("jira") {
-        return Ok(());
+        return Ok(None);
     }
-    Err(AppError::with_detail(
-        ErrorCode::InvalidInput,
-        "cohorte syncs this project's tickets with Jira itself: filing this one from here would \
-         create it a second time in Jira. Run `cohorte ticket pull` in the project instead.",
-        serde_json::json!({ "field": "root", "provider": "jira" }),
-    ))
+    let refused = |message: String| {
+        AppError::with_detail(
+            ErrorCode::InvalidInput,
+            message,
+            serde_json::json!({ "field": "root", "provider": "jira" }),
+        )
+    };
+    let version = view.version.as_deref();
+    if version
+        .and_then(crate::cohorte::parse_version)
+        .is_none_or(|v| v < KEY_SINCE)
+    {
+        return Err(refused(
+            "cohorte syncs this project's tickets with Jira itself, and before 1.1.0 filing this one \
+             would create it a second time there. Update cohorte (npm i -g @plica/cohorte@latest)."
+                .into(),
+        ));
+    }
+    let Some(tracker) = tracker else {
+        return Err(refused(
+            "cohorte syncs this project's tickets with Jira, but its profile names no Jira project. \
+             Run /cohorte-setup."
+                .into(),
+        ));
+    };
+    if tracker.project != project_of(key) {
+        return Err(refused(format!(
+            "cohorte syncs this project's tickets with the Jira project {}: {key} is not one of them.",
+            tracker.project
+        )));
+    }
+    if let Some(other) = tracker
+        .site
+        .as_deref()
+        .filter(|s| !s.eq_ignore_ascii_case(site))
+    {
+        return Err(refused(format!(
+            "cohorte syncs this project's tickets with {other}, and {key} is on {site}."
+        )));
+    }
+    Ok(Some(key.to_string()))
 }
 
 // ---------- FR-9b: the host session ----------
@@ -414,16 +464,51 @@ mod tests {
         }
     }
 
+    /// cohorte-run FR-5.
     #[test]
-    fn a_project_cohorte_mirrors_to_jira_itself_is_not_filed_into() {
+    fn a_ticket_cohorte_syncs_with_jira_is_filed_with_its_key_or_not_at_all() {
         let mut v = view(vec![], &[]);
-        assert!(check_provider(&v).is_ok());
-        v.provider = Some("markdown".into());
-        assert!(check_provider(&v).is_ok());
+        let t = |project: &str, site: Option<&str>| crate::cohorte::JiraTracker {
+            project: project.into(),
+            site: site.map(str::to_string),
+        };
+        let acme = "acme.atlassian.net";
+        let ok = t("ORB", Some(acme));
+        for local in [None, Some("markdown")] {
+            v.provider = local.map(str::to_string);
+            assert_eq!(tracker_key(&v, None, acme, "ORB-412").unwrap(), None);
+        }
         v.provider = Some("jira".into());
-        let e = check_provider(&v).unwrap_err();
-        assert_eq!(e.code, ErrorCode::InvalidInput);
-        assert!(e.message.contains("cohorte ticket pull"), "{}", e.message);
+        let e = tracker_key(&v, Some(&ok), acme, "ORB-412").unwrap_err();
+        assert!(e.message.contains("1.1.0"), "{}", e.message);
+        v.version = Some("1.1.0".into());
+        let key = |t: Option<&crate::cohorte::JiraTracker>| tracker_key(&v, t, acme, "ORB-412");
+        assert_eq!(key(Some(&ok)).unwrap().as_deref(), Some("ORB-412"));
+        assert!(key(Some(&t("ORB", None))).unwrap().is_some());
+        for bad in [
+            None,
+            Some(t("WEB", None)),
+            Some(t("ORB", Some("b.atlassian.net"))),
+        ] {
+            let e = key(bad.as_ref()).unwrap_err();
+            assert_eq!(e.code, ErrorCode::InvalidInput, "{bad:?}");
+        }
+    }
+
+    /// cohorte-run FR-5: a ticket cohorte pulled from Jira has an id made of its title, and the
+    /// issue's key in `key`.
+    #[test]
+    fn a_pulled_ticket_is_linked_by_its_own_key() {
+        let mut t = ticket("send-invoices", "Send invoices", "building");
+        assert!(link_in("ORB-412", &view(vec![t.clone()], &[])).is_none());
+        t.key = Some("ORB-412".into());
+        let l = link_in("ORB-412", &view(vec![t], &[])).unwrap();
+        assert_eq!(l.found.id, "send-invoices");
+        assert_eq!(l.found.via, link::Via::Ref);
+        // … and a key that says otherwise wins over the prefix
+        let mut t = ticket("orb-412-x", "ORB-412 x", "building");
+        t.key = Some("ORB-9".into());
+        assert!(link_in("ORB-412", &view(vec![t], &[])).is_none());
     }
 
     #[test]
@@ -470,6 +555,8 @@ mod tests {
             need: String::new(),
             criteria: vec![],
             parent: None,
+            depends_on: vec![],
+            key: None,
             pr: None,
             updated: "2026-12-10T00:00:00Z".into(),
         }
@@ -480,6 +567,7 @@ mod tests {
             root: "/orbit".into(),
             version: Some("1.0.1".into()),
             provider: None,
+            jira: None,
             tickets,
             phases: phases
                 .iter()

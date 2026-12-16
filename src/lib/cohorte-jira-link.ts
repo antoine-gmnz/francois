@@ -4,8 +4,7 @@
 // the cohorte store live, without a round-trip per render. Both are tested on the same vectors.
 // Shared by `features/jira` and `features/cohorte`, hence `src/lib`.
 //
-// FR-5 hook (JI-13): a cohorte `ref` field, once a version exposes one, would win over the prefix;
-// `CohorteTicket` has none, so `refOf` returns null and the prefix decides.
+// FR-5 (JI-13): a ticket's tracker `key`, when it is a Jira one, decides alone; else the prefix does.
 
 import type { CohorteTicket, CohorteTicketStatus } from '../../contract/cohorte-native-v4';
 
@@ -66,9 +65,11 @@ export function titleMatchesKey(key: string, title: string): boolean {
   return t.length === k.length || t[k.length] === ' ';
 }
 
-/** FR-5 hook: cohorte exposes no `ref`; a later schema would be read here. */
-function refOf(_t: CohorteTicket): string | null {
-  return null;
+const JIRA_KEY = /^[A-Z][A-Z0-9_]*-[1-9]\d*$/;
+
+/** FR-5: the Jira key Cohorte keeps on the ticket (pulled from Jira, or pushed to it). */
+function refOf(t: CohorteTicket): string | null {
+  return t.key && JIRA_KEY.test(t.key) ? t.key : null;
 }
 
 export function linksToKey(key: string, t: CohorteTicket): boolean {

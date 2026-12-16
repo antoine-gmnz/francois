@@ -43,6 +43,15 @@ export function ThroughCohorte({ tc, ticket, projectName, onOpen }: { tc: State;
     );
   }
 
+  if (tc.pull) {
+    return (
+      <div className="through-cohorte">
+        <span className="ticket-task__eyebrow">Through cohorte</span>
+        <p className="ticket-task__hint">{tc.pull}</p>
+      </div>
+    );
+  }
+
   const version = offer.version ? `cohorte ${offer.version}` : 'cohorte';
   const busy = tc.step !== null;
   const card = (mode: 'session' | 'cohorte', title: string, body: string) => (

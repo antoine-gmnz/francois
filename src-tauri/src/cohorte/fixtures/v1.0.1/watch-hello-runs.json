@@ -1,0 +1,378 @@
+{
+  "schema": "cohorte.watch-event/1",
+  "type": "hello",
+  "at": "2026-12-14T14:17:46.650Z",
+  "projects": [
+    {
+      "id": "70b7536f1f",
+      "root": "/sandbox/app"
+    }
+  ],
+  "features": [
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "invoice-model",
+      "ticketId": "invoice-model",
+      "title": "Invoice model",
+      "phase": "cp1",
+      "checkpoint": {
+        "kind": "cp1",
+        "reason": "the plan is ready",
+        "openedAt": "2026-12-14T14:17:45.301Z"
+      },
+      "stage": null,
+      "pr": null,
+      "driver": null,
+      "lost": false,
+      "control": null
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "customer-emails",
+      "ticketId": "customer-emails",
+      "title": "Customer emails",
+      "phase": "cp1",
+      "checkpoint": {
+        "kind": "cp1",
+        "reason": "the plan is ready",
+        "openedAt": "2026-12-14T14:17:45.298Z"
+      },
+      "stage": null,
+      "pr": null,
+      "driver": null,
+      "lost": false,
+      "control": null
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "lost-driver",
+      "ticketId": "lost-driver",
+      "title": "Lost driver",
+      "phase": "cp2",
+      "checkpoint": {
+        "kind": "cp2",
+        "reason": "cohorte restarted while this feature was running — continue to resume",
+        "openedAt": "2026-12-14T14:17:43.018Z"
+      },
+      "stage": null,
+      "pr": null,
+      "driver": null,
+      "lost": false,
+      "control": null
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "remind-patients",
+      "ticketId": "remind-patients",
+      "title": "Remind patients",
+      "phase": "cp2",
+      "checkpoint": {
+        "kind": "cp2",
+        "reason": "cancelled from a terminal: the stage in flight was stopped — continue to run it again",
+        "openedAt": "2026-12-14T14:17:35.913Z"
+      },
+      "stage": null,
+      "pr": null,
+      "driver": null,
+      "lost": false,
+      "control": null
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "export-csv",
+      "ticketId": "export-csv",
+      "title": "Export CSV",
+      "phase": "cp2",
+      "checkpoint": {
+        "kind": "cp2",
+        "reason": "fix asks: Should the export require the admin role? — a security question is answered only at the terminal that runs it: run `cohorte autopilot export-csv` in a terminal",
+        "openedAt": "2026-12-14T14:17:27.933Z",
+        "answerAt": "terminal"
+      },
+      "stage": null,
+      "pr": null,
+      "driver": null,
+      "lost": false,
+      "control": null
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "add-login",
+      "ticketId": "add-login",
+      "title": "Add login",
+      "phase": "framing",
+      "checkpoint": null,
+      "stage": null,
+      "pr": null,
+      "driver": null,
+      "lost": false,
+      "control": null
+    }
+  ],
+  "tickets": [
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "invoice-model",
+      "title": "Invoice model",
+      "type": "tech",
+      "status": "framing"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "customer-emails",
+      "title": "Customer emails",
+      "type": "tech",
+      "status": "framing"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "send-invoices",
+      "title": "Send invoices",
+      "type": "tech",
+      "status": "backlog"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "billing",
+      "title": "Billing",
+      "type": "epic",
+      "status": "backlog"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "lost-driver",
+      "title": "Lost driver",
+      "type": "tech",
+      "status": "building"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "remind-patients",
+      "title": "Remind patients",
+      "type": "tech",
+      "status": "building"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "export-csv",
+      "title": "Export CSV",
+      "type": "tech",
+      "status": "building"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "orb-412-oauth-state-retry-2",
+      "title": "ORB-412 OAuth state retry",
+      "type": "bug",
+      "status": "validate"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "orb-412-oauth-state-retry",
+      "title": "ORB-412 OAuth state retry",
+      "type": "bug",
+      "status": "validate"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "add-login",
+      "title": "Add login",
+      "type": "feature",
+      "status": "framing"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "id": "reset-password",
+      "title": "Reset password",
+      "type": "feature",
+      "status": "validate"
+    }
+  ],
+  "waiting": [
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "kind": "cp1",
+      "ref": "invoice-model",
+      "feature": "invoice-model",
+      "title": "Invoice model",
+      "detail": "the plan is ready",
+      "at": "2026-12-14T14:17:45.301Z"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "kind": "cp1",
+      "ref": "customer-emails",
+      "feature": "customer-emails",
+      "title": "Customer emails",
+      "detail": "the plan is ready",
+      "at": "2026-12-14T14:17:45.298Z"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "kind": "cp2",
+      "ref": "lost-driver",
+      "feature": "lost-driver",
+      "title": "Lost driver",
+      "detail": "cohorte restarted while this feature was running — continue to resume",
+      "at": "2026-12-14T14:17:43.018Z"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "kind": "cp2",
+      "ref": "remind-patients",
+      "feature": "remind-patients",
+      "title": "Remind patients",
+      "detail": "cancelled from a terminal: the stage in flight was stopped — continue to run it again",
+      "at": "2026-12-14T14:17:35.913Z"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "kind": "cp2",
+      "ref": "export-csv",
+      "feature": "export-csv",
+      "title": "Export CSV",
+      "detail": "fix asks: Should the export require the admin role? — a security question is answered only at the terminal that runs it: run `cohorte autopilot export-csv` in a terminal",
+      "at": "2026-12-14T14:17:27.933Z"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "kind": "cp0",
+      "ref": "orb-412-oauth-state-retry-2",
+      "feature": null,
+      "title": "ORB-412 OAuth state retry",
+      "detail": "ticket to validate · Léa M.",
+      "at": "2026-12-14T14:17:18.851Z"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "kind": "cp0",
+      "ref": "orb-412-oauth-state-retry",
+      "feature": null,
+      "title": "ORB-412 OAuth state retry",
+      "detail": "ticket to validate · Léa M.",
+      "at": "2026-12-14T14:17:18.773Z"
+    },
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "kind": "cp0",
+      "ref": "reset-password",
+      "feature": null,
+      "title": "Reset password",
+      "detail": "ticket to validate",
+      "at": "2026-12-14T14:17:18.461Z"
+    }
+  ],
+  "runs": [
+    {
+      "project": {
+        "id": "70b7536f1f",
+        "root": "/sandbox/app"
+      },
+      "key": "billing",
+      "epic": {
+        "id": "billing",
+        "title": "Billing"
+      },
+      "state": "waiting",
+      "running": false,
+      "order": [
+        "customer-emails",
+        "invoice-model",
+        "send-invoices"
+      ],
+      "tickets": [
+        {
+          "id": "customer-emails",
+          "state": "you",
+          "phase": "cp1"
+        },
+        {
+          "id": "invoice-model",
+          "state": "you",
+          "phase": "cp1"
+        },
+        {
+          "id": "send-invoices",
+          "state": "waiting",
+          "phase": null
+        }
+      ]
+    }
+  ],
+  "interval": 1000
+}

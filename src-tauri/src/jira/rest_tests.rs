@@ -390,14 +390,32 @@ fn statuses_map_to_the_contract_codes() {
 
 #[test]
 fn offline_is_unreachable_and_names_the_site_only() {
-    let (c, _) = client(vec![Err(TransportFailure)]);
+    let (c, _) = client(vec![Err(TransportFailure("the connection failed"))]);
     let e = c.whoami().unwrap_err();
     assert_eq!(e.code, ErrorCode::JiraUnreachable);
     assert_eq!(
         e.message,
-        "Couldn't reach thebidouilleagency.atlassian.net."
+        "Couldn't reach thebidouilleagency.atlassian.net: the connection failed."
     );
-    assert!(e.detail.is_none());
+    // Only the fixed phrase crosses IPC — no URL, no header, no ureq text.
+    assert_eq!(
+        e.detail,
+        Some(serde_json::json!({ "transport": "the connection failed" }))
+    );
+}
+
+#[test]
+fn each_transport_kind_has_a_plain_phrase() {
+    use crate::jira::rest::transport_kind;
+    assert_eq!(
+        transport_kind(ureq::ErrorKind::Dns),
+        "the name did not resolve (DNS)"
+    );
+    assert!(transport_kind(ureq::ErrorKind::Io).contains("TLS"));
+    assert_eq!(
+        transport_kind(ureq::ErrorKind::TooManyRedirects),
+        "it redirected"
+    );
 }
 
 #[test]

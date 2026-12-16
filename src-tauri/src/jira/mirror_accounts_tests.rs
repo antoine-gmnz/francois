@@ -121,6 +121,19 @@ fn two_roots_two_sites_one_key() {
     assert_eq!(of(B).as_deref(), Some("Blocked"));
 }
 
+/// cohorte-run FR-5: where cohorte sends its tickets to Jira itself, it is their one writer.
+#[test]
+fn a_project_cohorte_mirrors_itself_is_not_mirrored_twice() {
+    let (a, b) = (Arc::new(web(&[12])), Arc::new(web(&[12])));
+    let (routes, bridge) = two_accounts(&a, &b);
+    let mut roots = roots_of(&routes, false, &[("web-12-login", "WEB-12 login", "pr")]);
+    for root in &mut roots {
+        assert_eq!(lines(&routes, root, &bridge).len(), 1);
+        root.view.provider = Some("jira".into());
+        assert!(lines(&routes, root, &bridge).is_empty());
+    }
+}
+
 #[test]
 fn an_ambiguous_key_links_and_writes_nothing() {
     let (a, b) = (Arc::new(web(&[12])), Arc::new(web(&[12])));

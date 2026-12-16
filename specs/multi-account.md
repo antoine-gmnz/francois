@@ -26,6 +26,39 @@ session-profiles sweep, including its boot-time reconcile and the empty-registry
 `known_ids` always contains the built-in `default` id, so its presence alone proves nothing about
 whether accounts.json was read.
 
+### A2 — 2026-12-15 · an account on a config folder the user already has
+
+A Claude Code account can be registered on an existing `CLAUDE_CONFIG_DIR` (e.g. `~/.claude-perso`)
+instead of a directory Francois mints under `<app_data>/accounts/`. Accounts › Anthropic › **Use
+existing folder** opens a folder picker; `francois:account:addExisting` (`{ configDir, label? }` →
+`Result<Account[]>`) registers it. No login PTY is opened.
+
+- **Check.** The folder must exist, be absolute and hold a `.claude.json` whose
+  `oauthAccount.emailAddress` is non-empty; that email (and organization) become the row's identity
+  and, without a label, its label. Refused with `INVALID_INPUT`: a missing folder, no signed-in
+  identity, the Default account's `~/.claude`, and a folder another account already uses (paths are
+  compared canonicalized).
+- **Ownership.** The row carries `existingDir: true` (persisted in `accounts.json`, absent on older
+  records). Like a Pi account's directory, the folder is the user's: it is never seeded from
+  `~/.claude` (neither at registration, nor at Re-login, nor by the load-time backfill), never copied,
+  and never deleted — not by `account_remove`, not by an abandoned or failed Re-login. A Re-login runs
+  `claude` in that same folder (FR-17).
+- **Use.** Nothing else differs from a minted account: every session and every `cohorte` spawn on it
+  gets `CLAUDE_CONFIG_DIR=<folder>` through `config_dir_of` (FR-21), and it can be a project's
+  default account (FR-20). The card's footer reads `Your folder <path> — never seeded nor deleted`.
+- **Finding the folder.** The form offers three ways in, because the OS dialog hides dot-folders: the
+  signed-in `~/.claude*` folders found automatically (`francois:account:findExisting` →
+  `ExistingDirFound[]`: `~/.claude` and registered folders excluded, each with its email); a text
+  field (`~` expanded by the core); and Browse… (`francois:account:pickExisting`, parented to the
+  calling window and opened on the home folder).
+- **Label.** Without one, the row is labelled `<email> · <folder name>`.
+- **FR-14 superseded.** One Anthropic identity may back several accounts on distinct folders, for this
+  route and for Add login alike: Claude Code keeps one credential per `CLAUDE_CONFIG_DIR` (macOS: a
+  keychain entry `Claude Code-credentials-<hash of the dir>`; elsewhere the dir's
+  `.credentials.json`), so there is no shared store to isolate from. Add login no longer fails with
+  `ACCOUNT_DUPLICATE`; an unlabelled duplicate is labelled `<email> · <n>`. Uniqueness is on the
+  folder, not on the email.
+
 ## 1. Summary
 
 Francois can register several Anthropic accounts and run each session under the one the user picks.
@@ -340,7 +373,7 @@ compact badge shown only for non-default accounts.
 
 - [ ] A fresh install shows exactly one account, `Default`, and every session behaves as before (FR-2, FR-26)
 - [ ] `[+ Add account]` runs the real `claude` login TUI in-app and registers the account with its email (FR-11..FR-13)
-- [ ] Logging in twice with the same Anthropic account is refused with `ACCOUNT_DUPLICATE` (FR-14)
+- [ ] ~~Logging in twice with the same Anthropic account is refused with `ACCOUNT_DUPLICATE` (FR-14)~~ superseded by A2: allowed, labelled apart
 - [ ] Cancelling or timing out a login leaves no registry row and no directory on disk (FR-15, FR-16)
 - [ ] A session created on account B runs its turns, its `/usage` probe, its remote-control PTY and its SHELL tab under B's config dir (FR-21)
 - [ ] A `wsl`-runtime session on account B reaches B's config dir inside the distro via `WSLENV` (FR-24)

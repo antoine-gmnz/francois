@@ -357,7 +357,10 @@ pub fn jira_cohorte_draft(
         if let Some(link) = bridge::drive_in(key, &cohorte.view)? {
             return Err(bridge::already_filed(&link));
         }
-        bridge::check_provider(&cohorte.view)?;
+        // cohorte-run FR-5: the list says it from 1.2.0; the project's profile before
+        let named = cohorte.view.jira.clone();
+        let tracker = named.or_else(|| crate::cohorte::jira_tracker(&cohorte.view.root));
+        let tracker_key = bridge::tracker_key(&cohorte.view, tracker.as_ref(), &site, key)?;
         let issue = route.client.issue(key)?;
         let mut src = bridge::DraftSource::from_issue(&issue, &route.settings.criteria_source);
         src.key = key.to_string();
@@ -366,7 +369,9 @@ pub fn jira_cohorte_draft(
             .map(str::trim)
             .filter(|n| !n.is_empty())
             .unwrap_or(issue.summary.as_str());
-        bridge::draft(&src, name)
+        let mut draft = bridge::draft(&src, name)?;
+        draft.action.key = tracker_key;
+        Ok(draft)
     };
     let result = run();
     if let Err(e) = &result {

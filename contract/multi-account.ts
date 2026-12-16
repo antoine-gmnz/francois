@@ -79,6 +79,12 @@ export interface Account {
    * same absolute path is never stored twice.
    */
   pi?: Omit<PiAccountConfig, 'configDir'>;
+  /**
+   * multi-account A2. true ⇔ configDir is the user's own pre-existing
+   * Claude Code directory (e.g. ~/.claude-perso), registered as is: never
+   * seeded from ~/.claude, never deleted on remove or on an abandoned re-login.
+   */
+  existingDir?: boolean;
 }
 
 // francois:account:list — no payload
@@ -156,6 +162,24 @@ export interface AccountCodexLoginPayload {
 }
 export type AccountCodexLoginResponse = Result<void>;
 // errors: 'INVALID_INPUT', 'SPAWN_FAILED', 'INTERNAL'
+
+// francois:account:addExisting → invoke('account_add_existing')
+// multi-account A2. No login PTY: configDir must already hold a
+// .claude.json with a signed-in identity, which becomes the row's email.
+export interface AccountAddExistingPayload {
+  configDir: string; // absolute path of an existing directory
+  label?: string; // omit → the email read from the directory
+}
+export type AccountAddExistingResponse = Result<Account[]>;
+// francois:account:findExisting → invoke('account_find_existing'), no payload.
+// The signed-in ~/.claude* folders not yet registered (~/.claude excluded).
+export interface ExistingDirFound { configDir: string; email: string; organization?: string }
+export type AccountFindExistingResponse = Result<ExistingDirFound[]>;
+// francois:account:pickExisting → invoke('account_pick_existing'), no payload.
+// The folder dialog, opened on the home folder; null = cancelled.
+export type AccountPickExistingResponse = Result<string | null>;
+// errors: 'INVALID_INPUT' (missing folder | no signed-in identity | the Default
+//         account's ~/.claude | already used by another account), 'INTERNAL'
 
 // francois:account:addGrok → invoke('account_add_grok')
 // multi-provider-grok FR-20. Label only: a Grok account has no URL and no key,

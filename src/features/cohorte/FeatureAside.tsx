@@ -55,6 +55,21 @@ export function TicketCard({ ticket, now }: { ticket: CohorteTicket; now: number
             <dd>{c.requester}</dd>
           </div>
         )}
+        {(
+          [
+            ['Key', c.key],
+            ['Epic', c.epic],
+            ['Depends on', c.dependsOn],
+          ] as const
+        ).map(
+          ([label, value]) =>
+            value && (
+              <div key={label} className="cohorte-box__fact">
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ),
+        )}
         {c.updated && (
           <div className="cohorte-box__fact">
             <dt>Updated</dt>

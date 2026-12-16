@@ -10,6 +10,8 @@
 //!  * `schema`    — the versioned documents (drive-control capability,
 //!    pending control, control reply, error document).
 //!  * `actions`   — `CohorteAction` → argv (FR-11, FR-12).
+//!  * `ticket_run` — `cohorte run`: an epic's tickets, read and started (cohorte-run).
+//!  * `tracker`   — the Jira project Cohorte mirrors tickets to (cohorte-run FR-5).
 //!  * `confirm`   — the confirmation PTY and its single write path (FR-14…16).
 //!  * `commands`  — the Tauri command surface (contract/cohorte-native-v4.ts).
 //!
@@ -33,14 +35,19 @@ mod open;
 pub use open::*;
 mod poller;
 mod run_log;
+mod run_poll;
 mod schema;
 mod spec_path;
+mod ticket_run;
+mod tracker;
+pub use tracker::{jira_tracker, JiraTracker};
 mod watch;
 
 pub use actions::{
     argv as action_argv, check_ticket as check_ticket_id, Action, CRITERIA_MAX, NOTE_MAX_BYTES,
 };
 pub use commands::*;
+pub(crate) use detect::parse_version;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -96,6 +103,9 @@ pub struct Ticket {
     pub need: String,
     pub criteria: Vec<String>,
     pub parent: Option<String>,
+    pub depends_on: Vec<String>,
+    /// Its key on the team's tracker (`COH-12`).
+    pub key: Option<String>,
     pub pr: Option<String>,
     pub updated: String,
 }
@@ -220,6 +230,8 @@ pub enum WaitingCode {
     Elsewhere,
     Person,
     Error,
+    /// cohorte-run FR-1: the process that drove the feature died mid-run.
+    Lost,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -375,6 +387,12 @@ pub enum Event {
         root: String,
         tickets: Vec<Ticket>,
         features: HashMap<String, FeatureState>,
+        provider: Option<String>,
+    },
+    #[serde(rename = "runs.changed")]
+    RunsChanged {
+        root: String,
+        runs: Vec<ticket_run::TicketRun>,
     },
     #[serde(rename = "ticket.changed")]
     TicketChanged { root: String, ticket: Ticket },
@@ -412,6 +430,9 @@ pub fn emit(app: &AppHandle, ev: Event) {
 pub(crate) struct RootDocs {
     /// The project's `tickets.provider`, as the last list said it.
     pub provider: Option<String>,
+    pub jira: Option<JiraTracker>,
+    /// cohorte-run: newest first.
+    pub runs: Vec<ticket_run::TicketRun>,
     pub tickets: Vec<Ticket>,
     pub features: HashMap<String, FeatureState>,
     pub health: Option<Health>,
@@ -435,6 +456,8 @@ pub(crate) struct Inner {
     pub watch_unsupported: std::collections::HashSet<String>,
     /// FR-2 "at most one spawn at a time per root".
     pub spawn_locks: HashMap<String, Arc<Mutex<()>>>,
+    /// cohorte-run: when each root's runs are read next.
+    pub run_reads: HashMap<String, ticket_run::Runs>,
 }
 
 #[derive(Default)]
@@ -472,6 +495,8 @@ pub struct RootView {
     /// `tickets.provider` of the project (`markdown`, `jira`): where cohorte itself mirrors the
     /// tickets. `None` until the list was read.
     pub provider: Option<String>,
+    /// The Jira project and site they go to, when the list says it (cohorte ≥ 1.2.0).
+    pub jira: Option<JiraTracker>,
     pub tickets: Vec<Ticket>,
     /// ticket id → its feature's phase, for the features the poller has seen.
     pub phases: HashMap<String, String>,
@@ -513,6 +538,7 @@ pub(crate) fn detected_view(inner: &Inner, dir: &str) -> Option<RootView> {
     Some(RootView {
         version: d.cli.as_ref().map(|c| c.version.clone()),
         provider: docs.and_then(|d| d.provider.clone()),
+        jira: docs.and_then(|d| d.jira.clone()),
         tickets: docs.map(|d| d.tickets.clone()).unwrap_or_default(),
         phases: docs
             .map(|d| {
@@ -641,8 +667,16 @@ mod tests {
                     root: root.clone(),
                     tickets: vec![],
                     features: HashMap::new(),
+                    provider: None,
                 },
-                json!({"type": "snapshot", "root": "/r", "tickets": [], "features": {}}),
+                json!({"type": "snapshot", "root": "/r", "tickets": [], "features": {}, "provider": null}),
+            ),
+            (
+                Event::RunsChanged {
+                    root: root.clone(),
+                    runs: vec![],
+                },
+                json!({"type": "runs.changed", "root": "/r", "runs": []}),
             ),
             (
                 Event::TicketRemoved {

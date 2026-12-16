@@ -37,16 +37,6 @@ pub const MSG_EXITED: &str = "The login ended before an account was authenticate
 pub const MSG_IN_FLIGHT: &str = "a login is already in progress";
 pub const MSG_NO_LOGIN: &str = "no login is in progress";
 
-/// FR-14: the duplicate identity is the feature's isolation check — it must fail
-/// LOUDLY and say WHY, rather than silently bill the wrong account.
-pub fn duplicate_message(email: &str) -> String {
-    format!(
-        "{email} is already registered in Francois. This platform's Claude Code credential \
-         store may be shared between configuration directories, so this account cannot be \
-         isolated from the one already using it."
-    )
-}
-
 // ---------- spawning the login PTY (FR-11) ----------
 
 /// A freshly spawned login, before its handle reaches the state. The reader and
@@ -156,6 +146,7 @@ pub fn spawn_login(
             killer,
             settled: settled.clone(),
             kind: AccountKind::ClaudeCodeOauth,
+            existing_dir: false,
         },
         threads: LoginThreads {
             login_id,
@@ -327,7 +318,7 @@ fn claim(app: &AppHandle, login_id: &str) -> Option<LoginHandle> {
 /// anything on disk.
 pub(crate) fn discard(handle: &mut LoginHandle) {
     let _ = handle.killer.kill();
-    if handle.kind != AccountKind::Pi {
+    if crate::account::francois_owns_dir(handle.kind, handle.existing_dir) {
         let _ = std::fs::remove_dir_all(&handle.config_dir);
     }
 }
@@ -365,20 +356,19 @@ fn settle_success(app: &AppHandle, login_id: &str, email: String, organization: 
         return;
     };
     let outcome = {
-        // FR-14: the isolation check. A re-login into an existing row is
-        // expected to report that row's own identity, so it skips itself.
+        // multi-account A2 (supersedes FR-14): each CLAUDE_CONFIG_DIR keeps its own
+        // credential (macOS: a keychain entry per dir; elsewhere its
+        // `.credentials.json`), so one Anthropic identity on two dirs is allowed.
+        // Unlabelled, the newcomer gets a label that tells the two rows apart.
         let skip = handle.existing.then(|| handle.account_id.clone());
-        if duplicate_email(&inner, &email, skip.as_deref()) {
-            Err(AppError::new(
-                ErrorCode::AccountDuplicate,
-                duplicate_message(&email),
-            ))
-        } else {
+        let twin = (handle.label.is_none() && duplicate_email(&inner, &email, skip.as_deref()))
+            .then(|| format!("{email} · {}", inner.records.len() + 1));
+        {
             match register(
                 &mut inner,
                 &handle.account_id,
                 &handle.config_dir,
-                handle.label.as_deref(),
+                handle.label.as_deref().or(twin.as_deref()),
                 email,
                 organization,
                 handle.existing,
@@ -508,6 +498,7 @@ fn register(
                 kind: AccountKind::ClaudeCodeOauth,
                 endpoint: None,
                 pi: None,
+                existing_dir: false,
             });
         }
     }
@@ -714,15 +705,6 @@ mod tests {
             Some(("dev@acme.io".to_string(), None))
         );
         std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn the_duplicate_message_names_the_shared_credential_store() {
-        // FR-14: it must say WHY — a silent second row would bill the wrong account.
-        let msg = duplicate_message("dev@acme.io");
-        assert!(msg.contains("dev@acme.io"));
-        assert!(msg.contains("credential"));
-        assert!(msg.to_lowercase().contains("shared"));
     }
 
     #[test]
