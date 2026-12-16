@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { PermissionAsk } from '../../contract/common';
-import { askReasonLine, inlineDecisionActions } from './permission-actions';
+import { askReasonLine, cardDecisionActions, inlineDecisionActions } from './permission-actions';
 
 const base: PermissionAsk = {
   toolName: 'Bash',
@@ -54,5 +54,18 @@ describe('inlineDecisionActions', () => {
   it('respects the offered subset', () => {
     expect(inlineDecisionActions(['denyOnce', 'allowAlways']).map((a) => a.decision)).toEqual(['denyOnce']);
     expect(inlineDecisionActions(['allowOnce', 'cancel']).map((a) => a.decision)).toEqual(['allowOnce', 'cancel']);
+  });
+});
+
+describe('cardDecisionActions (jira-epic-cohorte FR-30)', () => {
+  const decisions = (actions: { decision: string }[]) => actions.map((a) => a.decision);
+
+  it('an epic orchestrator ignores saved rules, so its card offers no Always allow nor Always deny', () => {
+    expect(decisions(cardDecisionActions(undefined, true))).toEqual(['allowOnce', 'denyOnce']);
+    expect(decisions(cardDecisionActions(['allowOnce', 'allowAlways', 'denyOnce', 'denyAlways', 'cancel'], true))).toEqual(['allowOnce', 'denyOnce', 'cancel']);
+  });
+
+  it('any other session keeps every action it is offered', () => {
+    expect(decisions(cardDecisionActions(undefined, false))).toEqual(['allowOnce', 'allowAlways', 'denyOnce', 'denyAlways']);
   });
 });

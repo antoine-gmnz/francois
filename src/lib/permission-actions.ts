@@ -44,6 +44,16 @@ export function writesRule(decision: PermissionDecision): boolean {
   return decision === 'allowAlways' || decision === 'denyAlways';
 }
 
+/**
+ * The transcript card's actions. An epic's orchestrator runs without the user's saved rules
+ * (jira-epic-cohorte FR-30), so *Always allow* / *Always deny* would write a rule it never reads:
+ * its card offers neither, and the core refuses them too.
+ */
+export function cardDecisionActions(allowed: PermissionDecision[] | undefined, epicOrchestrator: boolean): PermissionAction[] {
+  const actions = permissionActions(allowed);
+  return epicOrchestrator ? actions.filter((a) => !writesRule(a.decision)) : actions;
+}
+
 /** The once-only subset of what an ask offers — an inline card (roster, Overview, Fleet) never
  *  writes a rule: that trust decision belongs beside the full tool input in the transcript. */
 export function inlineDecisionActions(allowed?: PermissionDecision[]): PermissionAction[] {
