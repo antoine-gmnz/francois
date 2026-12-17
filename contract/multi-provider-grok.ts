@@ -1,6 +1,6 @@
 // contract/multi-provider-grok.ts — xAI / Grok, the fourth agent runtime, on
 // the generic ACP transport (MP-5, FRAN-7). Holds ONLY the Grok wire — the
-// account verbs (`addGrok`, `grokLogin`) live in contract/multi-account.ts.
+// account verbs (`addCli`, `cliLogin` since MP-6) live in contract/multi-account.ts.
 //
 // AgentRuntime has 'grok' in common.ts; AccountKind has 'grok-cli' in
 // multi-account.ts; the capability row and `runtimeDescriptor('grok')` (with

@@ -13,10 +13,103 @@
 //! native-boundary.mjs` (rule `runtime-dispatch`) keeps it that way. Adding a
 //! provider is adding a variant and a row: the compiler points at this file,
 //! and the tests below point at `capability-matrix.json`.
+//!
+//! MP-6 (FRAN-8): the variant is declared HERE too (`AgentRuntime`, and the
+//! wire axis `ProviderProtocol`), and the row names the runtime's
+//! `SessionAdapter` — `adapter_for` reads it. A plain ACP agent's adapter is
+//! the generic `acp_session::AcpAdapter` over its profile, so such a provider is this
+//! file plus its `vendor_cli` row (`docs/adding-a-provider.md`).
 
-use super::{AgentRuntime, ProviderProtocol};
 use crate::account::AccountKind;
 use crate::vendor_cli;
+use serde::{Deserialize, Serialize};
+
+/// Mirrors contract/common.ts `AgentRuntime` (multi-provider-seam FR-11a;
+/// renames `SessionProvider` — same two members, honest name). Answers "who
+/// owns the agent loop", NOT "which vendor's API": `ClaudeCode` is the Claude
+/// Code CLI harness driving its own loop, `Francois` is our own loop in this
+/// Rust core (added by `multi-provider-openai`). Which wire dialect the
+/// endpoint speaks is the orthogonal `ProviderProtocol` below — see the
+/// contract doc comment for the full reasoning (a future
+/// Anthropic-API-through-our-own-loop cell is what a single collapsed enum
+/// could not express).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum AgentRuntime {
+    #[default]
+    #[serde(rename = "claude-code")]
+    ClaudeCode,
+    #[serde(rename = "francois")]
+    Francois,
+    /// multi-provider-codex FR-1: OpenAI's `codex` CLI driving its own loop.
+    /// Pairs with `ProviderProtocol::Openai` exactly as `Francois` does — the
+    /// two differ ONLY in who owns the loop, which is the cell a single
+    /// collapsed enum could not name and the whole reason FR-11a split the axes.
+    #[serde(rename = "codex")]
+    Codex,
+    /// multi-provider-grok FR-1: xAI's `grok` CLI driving its own loop —
+    /// structurally the same cell as `Codex` (a vendor CLI, `ProviderProtocol::
+    /// Openai` because the wire dialect underneath is an OpenAI-compatible one).
+    #[serde(rename = "grok")]
+    Grok,
+    /// MP-6 (FRAN-8): Google's `gemini` CLI driving its own loop over ACP
+    /// (`gemini --acp`), paired with `ProviderProtocol::Google`.
+    #[serde(rename = "gemini")]
+    Gemini,
+    /// A session-scoped Pi child. Pi owns its RPC transport, so it has no
+    /// provider API protocol value.
+    #[serde(rename = "pi")]
+    Pi,
+}
+
+/// Mirrors contract/common.ts `ProviderProtocol` (multi-provider-seam
+/// FR-11a). Which wire dialect a session's endpoint speaks — orthogonal to
+/// `AgentRuntime`: the Claude Code CLI honours `ANTHROPIC_BASE_URL`, so
+/// `(ClaudeCode, Anthropic)` against a third-party endpoint is a real cell a
+/// single collapsed enum could not name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ProviderProtocol {
+    #[default]
+    Anthropic,
+    Openai,
+    /// MP-6: Google's Gemini API — neither of the other two dialects.
+    Google,
+    /// Explicit JSON null for Pi. This must remain distinct from a missing
+    /// legacy field, which is migrated to `Anthropic` by persistence.
+    Pi,
+}
+
+impl Serialize for ProviderProtocol {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Anthropic => serializer.serialize_str("anthropic"),
+            Self::Openai => serializer.serialize_str("openai"),
+            Self::Google => serializer.serialize_str("google"),
+            Self::Pi => serializer.serialize_none(),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ProviderProtocol {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = Option::<String>::deserialize(deserializer)?;
+        match value.as_deref() {
+            Some("anthropic") => Ok(Self::Anthropic),
+            Some("openai") => Ok(Self::Openai),
+            Some("google") => Ok(Self::Google),
+            None => Ok(Self::Pi),
+            Some(other) => Err(serde::de::Error::unknown_variant(
+                other,
+                &["anthropic", "openai", "google"],
+            )),
+        }
+    }
+}
 
 /// How Francois talks to the runtime's agent loop (MP-5).
 #[derive(Debug)]
@@ -33,10 +126,11 @@ pub(crate) enum Transport {
     Retired,
 }
 
-#[derive(Debug)]
 pub(crate) struct ProviderDescriptor {
     pub runtime: AgentRuntime,
     pub transport: Transport,
+    /// The runtime's outer face — what `adapter_for` dispatches to.
+    pub adapter: &'static dyn super::SessionAdapter,
     /// The one account kind whose sessions this runtime drives (the pair is a
     /// bijection — `from_account_kind` reads it backwards).
     pub account_kind: AccountKind,
@@ -63,6 +157,16 @@ pub(crate) struct ProviderDescriptor {
     pub retired: bool,
 }
 
+impl std::fmt::Debug for ProviderDescriptor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProviderDescriptor")
+            .field("runtime", &self.runtime)
+            .field("transport", &self.transport)
+            .field("account_kind", &self.account_kind)
+            .finish_non_exhaustive()
+    }
+}
+
 fn no_marker(_home: &str) -> bool {
     true
 }
@@ -70,6 +174,7 @@ fn no_marker(_home: &str) -> bool {
 static CLAUDE_CODE: ProviderDescriptor = ProviderDescriptor {
     runtime: AgentRuntime::ClaudeCode,
     transport: Transport::ClaudeStreamJson,
+    adapter: &super::CLAUDE_CODE_ADAPTER,
     account_kind: AccountKind::ClaudeCodeOauth,
     protocol: ProviderProtocol::Anthropic,
     home_env: Some("CLAUDE_CONFIG_DIR"),
@@ -98,6 +203,7 @@ static CLAUDE_CODE: ProviderDescriptor = ProviderDescriptor {
 static FRANCOIS: ProviderDescriptor = ProviderDescriptor {
     runtime: AgentRuntime::Francois,
     transport: Transport::FrancoisLoop,
+    adapter: &super::OPENAI_ADAPTER,
     account_kind: AccountKind::OpenAiCompatible,
     protocol: ProviderProtocol::Openai,
     // The credential is a sidecar key file, not a config dir.
@@ -113,6 +219,7 @@ static FRANCOIS: ProviderDescriptor = ProviderDescriptor {
 static CODEX: ProviderDescriptor = ProviderDescriptor {
     runtime: AgentRuntime::Codex,
     transport: Transport::CodexAppServer,
+    adapter: &super::CODEX_ADAPTER,
     account_kind: AccountKind::CodexCli,
     // Same protocol as Francois, a different runtime — the pair that makes
     // the axis split load-bearing.
@@ -141,6 +248,7 @@ static CODEX: ProviderDescriptor = ProviderDescriptor {
 static GROK: ProviderDescriptor = ProviderDescriptor {
     runtime: AgentRuntime::Grok,
     transport: Transport::Acp(&super::grok::GROK_ACP),
+    adapter: &super::GROK_ADAPTER,
     account_kind: AccountKind::GrokCli,
     // xAI's API is an OpenAI `/chat/completions` dialect.
     protocol: ProviderProtocol::Openai,
@@ -157,9 +265,92 @@ static GROK: ProviderDescriptor = ProviderDescriptor {
     retired: false,
 };
 
+/// `gemini --acp -m <model> --approval-mode <mode>` (MP-6, FRAN-8). The CLI's
+/// own approval modes stand in for a sandbox; with no client `fs`/`terminal`,
+/// every edit and command the agent runs asks first unless the mode says not.
+/// Fails closed: an unknown mode is `plan` (read-only). `auto` asks rather
+/// than approving on a classifier Gemini does not have. NOT verified against
+/// an authenticated turn (no Gemini account was available).
+fn gemini_args(settings: &super::acp::LaunchSettings) -> Vec<String> {
+    let mode = match settings.permission_mode.as_str() {
+        "default" | "auto" => "default",
+        "acceptEdits" => "auto_edit",
+        "bypassPermissions" => "yolo",
+        _ => "plan",
+    };
+    vec![
+        "--acp".into(),
+        "-m".into(),
+        settings.model.clone(),
+        "--approval-mode".into(),
+        mode.into(),
+    ]
+}
+
+const GEMINI_WINDOW: Option<u64> = Some(1_048_576);
+
+/// `gemini models list` (0.73.0): `auto` is the CLI's own default.
+static GEMINI_ACP: super::acp::AcpProfile = super::acp::AcpProfile {
+    runtime: AgentRuntime::Gemini,
+    agent: "Gemini",
+    cli: &vendor_cli::GEMINI,
+    args: gemini_args,
+    // Loads the login `account_cli_login` cached; never used to start one —
+    // the preflight refuses a home without `oauth_creds.json` first. The CLI
+    // clears a cached credential here only when the home's selected auth type
+    // differs (0.73.0 bundle), and the login selected this one. NOT verified
+    // with a real turn — an expired, unrefreshable token would make the agent
+    // start a browser login inside the handshake (bounded by its timeout).
+    auth_method: Some("oauth-personal"),
+    // Plan mode rides `--approval-mode plan`; no ACP mode id is known.
+    plan_mode: None,
+    extensions: &super::acp::Extensions::NONE,
+    models: &[
+        super::acp::AcpModel {
+            id: "auto",
+            label: "Auto",
+            context_tokens: GEMINI_WINDOW,
+        },
+        super::acp::AcpModel {
+            id: "gemini-2.5-pro",
+            label: "gemini-2.5-pro",
+            context_tokens: GEMINI_WINDOW,
+        },
+        super::acp::AcpModel {
+            id: "gemini-3.5-flash",
+            label: "gemini-3.5-flash",
+            context_tokens: GEMINI_WINDOW,
+        },
+        super::acp::AcpModel {
+            id: "gemini-3.1-flash-lite",
+            label: "gemini-3.1-flash-lite",
+            context_tokens: GEMINI_WINDOW,
+        },
+    ],
+};
+
+static GEMINI_ADAPTER: super::acp_session::AcpAdapter = super::acp_session::AcpAdapter(&GEMINI_ACP);
+
+static GEMINI: ProviderDescriptor = ProviderDescriptor {
+    runtime: AgentRuntime::Gemini,
+    transport: Transport::Acp(&GEMINI_ACP),
+    adapter: &GEMINI_ADAPTER,
+    account_kind: AccountKind::GeminiCli,
+    protocol: ProviderProtocol::Google,
+    home_env: Some(vendor_cli::GEMINI.home_env),
+    signed_in: |home| vendor_cli::GEMINI.signed_in(home),
+    capability_baseline: &["modelSwitching", "images"],
+    // Approvals ride the live ACP connection, as Grok's do.
+    live_only_keys: &["permissions"],
+    native_continuity: false,
+    cancel_via_permission: false,
+    retired: false,
+};
+
 static PI: ProviderDescriptor = ProviderDescriptor {
     runtime: AgentRuntime::Pi,
     transport: Transport::Retired,
+    adapter: &super::PI_ADAPTER,
     account_kind: AccountKind::Pi,
     // Pi owns its RPC transport: an explicit null protocol.
     protocol: ProviderProtocol::Pi,
@@ -179,6 +370,7 @@ pub(crate) fn descriptor(runtime: AgentRuntime) -> &'static ProviderDescriptor {
         AgentRuntime::Francois => &FRANCOIS,
         AgentRuntime::Codex => &CODEX,
         AgentRuntime::Grok => &GROK,
+        AgentRuntime::Gemini => &GEMINI,
         AgentRuntime::Pi => &PI,
     }
 }
@@ -192,24 +384,28 @@ pub(crate) fn descriptor_for_kind(kind: AccountKind) -> &'static ProviderDescrip
         AccountKind::OpenAiCompatible => &FRANCOIS,
         AccountKind::CodexCli => &CODEX,
         AccountKind::GrokCli => &GROK,
+        AccountKind::GeminiCli => &GEMINI,
         AccountKind::Pi => &PI,
     }
 }
+
+/// Every runtime, in contract order; the tests' `index_of` keeps it complete.
+/// Test-only: the ACP suite walks it to run every ACP profile (fake_agent_tests).
+#[cfg(test)]
+pub(crate) const ALL_RUNTIMES: [AgentRuntime; 6] = [
+    AgentRuntime::ClaudeCode,
+    AgentRuntime::Francois,
+    AgentRuntime::Codex,
+    AgentRuntime::Grok,
+    AgentRuntime::Gemini,
+    AgentRuntime::Pi,
+];
 
 #[cfg(test)]
 mod tests {
     use super::super::RUNTIME_CAPABILITIES;
     use super::*;
     use std::collections::BTreeMap;
-
-    /// Every runtime, in contract order; `index_of` keeps it complete.
-    const ALL_RUNTIMES: [AgentRuntime; 5] = [
-        AgentRuntime::ClaudeCode,
-        AgentRuntime::Francois,
-        AgentRuntime::Codex,
-        AgentRuntime::Grok,
-        AgentRuntime::Pi,
-    ];
 
     /// Fails to compile when a runtime is added without a row in ALL_RUNTIMES.
     fn index_of(runtime: AgentRuntime) -> usize {
@@ -218,18 +414,20 @@ mod tests {
             AgentRuntime::Francois => 1,
             AgentRuntime::Codex => 2,
             AgentRuntime::Grok => 3,
-            AgentRuntime::Pi => 4,
+            AgentRuntime::Gemini => 4,
+            AgentRuntime::Pi => 5,
         }
     }
 
     /// Kept complete by `descriptor_for_kind`'s exhaustive match: every kind
     /// it names must appear here, which `every_account_kind_…` checks via the
     /// runtimes (each runtime's kind is listed, and the map is a bijection).
-    const ALL_KINDS: [AccountKind; 5] = [
+    const ALL_KINDS: [AccountKind; 6] = [
         AccountKind::ClaudeCodeOauth,
         AccountKind::OpenAiCompatible,
         AccountKind::CodexCli,
         AccountKind::GrokCli,
+        AccountKind::GeminiCli,
         AccountKind::Pi,
     ];
 

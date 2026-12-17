@@ -247,11 +247,28 @@ export function domainCycleFindings(files, baseline = []) {
 /** The one file in src/ allowed to spell a vendor CLI's id or account kind. */
 export const PROVIDER_CATALOG = 'src/features/accounts/providers.ts';
 
-const PROVIDER_LITERAL = /(['"`])(codex|grok|codex-cli|grok-cli)\1/g;
+/**
+ * MP-6 (FRAN-8): the vendor CLIs are read off `VendorCliRuntime` in
+ * contract/common.ts — the one union a CLI provider is added to — so a new
+ * provider is covered by this rule with no edit here. check.mjs reads the file
+ * and hands the ids in (`baselines.vendorClis`); each id is forbidden bare and
+ * as its `-cli` account kind.
+ */
+export function vendorCliIds(commonTs) {
+  const union = /export type VendorCliRuntime\s*=([^;]+);/.exec(commonTs)?.[1] ?? '';
+  return [...union.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+}
+
+function providerLiteral(vendorClis) {
+  const names = vendorClis.flatMap((id) => [id, `${id}-cli`]).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`(['"\`])(${names.join('|')})\\1`, 'g');
+}
 const PROVIDER_LITERAL_EXEMPT = [/\.test\.tsx?$/, /(^|\/)testutil\.ts$/, /^src\/demo\//];
 
-export function providerLiteralFindings(files) {
+export function providerLiteralFindings(files, vendorClis = []) {
   const out = [];
+  if (vendorClis.length === 0) return out;
+  const PROVIDER_LITERAL = providerLiteral(vendorClis);
   for (const { path, source } of files) {
     if (typeof source !== 'string' || !/^src\/.+\.tsx?$/.test(path)) continue;
     if (path === PROVIDER_CATALOG || PROVIDER_LITERAL_EXEMPT.some((re) => re.test(path))) continue;
@@ -283,7 +300,7 @@ export function allFindings(files, baselines = {}) {
     ...bareSpawnFindings(files, b.bareSpawn ?? {}),
     ...domainCycleFindings(files, b.domainCycle ?? []),
     ...nativeBoundaryFindings(files),
-    ...providerLiteralFindings(files),
+    ...providerLiteralFindings(files, b.vendorClis ?? []),
   ];
 }
 

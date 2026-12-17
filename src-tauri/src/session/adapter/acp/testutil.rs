@@ -35,6 +35,7 @@ pub(super) static PROFILE: AcpProfile = AcpProfile {
     auth_method: Some("grok.com"),
     plan_mode: Some("plan"),
     extensions: &xai::EXTENSIONS,
+    models: &[],
 };
 
 // ---------- the fake agent ----------

@@ -131,6 +131,23 @@
         "images"
       ]
     },
+    "gemini": {
+      "none": [
+        "modelSwitching",
+        "images"
+      ],
+      "live-all": [
+        "modelSwitching",
+        "images",
+        "permissions"
+      ],
+      "live-none": [],
+      "invalid": [],
+      "stale-all": [
+        "modelSwitching",
+        "images"
+      ]
+    },
     "pi": {
       "none": [],
       "live-all": [],

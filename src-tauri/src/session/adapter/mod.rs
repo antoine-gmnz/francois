@@ -15,6 +15,8 @@
 
 /// MP-5: the generic Agent Client Protocol transport (Grok runs on it).
 mod acp;
+/// MP-6: the outer face of a plain ACP agent — `AcpAdapter` over its profile.
+mod acp_session;
 pub(crate) mod capabilities;
 mod claude_auto;
 mod claude_code;
@@ -58,84 +60,9 @@ pub(crate) use crate::session::application::{
 use std::collections::BTreeMap;
 use tauri::AppHandle;
 
-/// Mirrors contract/common.ts `AgentRuntime` (multi-provider-seam FR-11a;
-/// renames `SessionProvider` — same two members, honest name). Answers "who
-/// owns the agent loop", NOT "which vendor's API": `ClaudeCode` is the Claude
-/// Code CLI harness driving its own loop, `Francois` is our own loop in this
-/// Rust core (added by `multi-provider-openai`). Which wire dialect the
-/// endpoint speaks is the orthogonal `ProviderProtocol` below — see the
-/// contract doc comment for the full reasoning (a future
-/// Anthropic-API-through-our-own-loop cell is what a single collapsed enum
-/// could not express).
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum AgentRuntime {
-    #[default]
-    #[serde(rename = "claude-code")]
-    ClaudeCode,
-    #[serde(rename = "francois")]
-    Francois,
-    /// multi-provider-codex FR-1: OpenAI's `codex` CLI driving its own loop.
-    /// Pairs with `ProviderProtocol::Openai` exactly as `Francois` does — the
-    /// two differ ONLY in who owns the loop, which is the cell a single
-    /// collapsed enum could not name and the whole reason FR-11a split the axes.
-    #[serde(rename = "codex")]
-    Codex,
-    /// multi-provider-grok FR-1: xAI's `grok` CLI driving its own loop —
-    /// structurally the same cell as `Codex` (a vendor CLI, `ProviderProtocol::
-    /// Openai` because the wire dialect underneath is an OpenAI-compatible one).
-    #[serde(rename = "grok")]
-    Grok,
-    /// A session-scoped Pi child. Pi owns its RPC transport, so it has no
-    /// provider API protocol value.
-    #[serde(rename = "pi")]
-    Pi,
-}
-
-/// Mirrors contract/common.ts `ProviderProtocol` (multi-provider-seam
-/// FR-11a). Which wire dialect a session's endpoint speaks — orthogonal to
-/// `AgentRuntime`: the Claude Code CLI honours `ANTHROPIC_BASE_URL`, so
-/// `(ClaudeCode, Anthropic)` against a third-party endpoint is a real cell a
-/// single collapsed enum could not name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum ProviderProtocol {
-    #[default]
-    Anthropic,
-    Openai,
-    /// Explicit JSON null for Pi. This must remain distinct from a missing
-    /// legacy field, which is migrated to `Anthropic` by persistence.
-    Pi,
-}
-
-impl Serialize for ProviderProtocol {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        match self {
-            Self::Anthropic => serializer.serialize_str("anthropic"),
-            Self::Openai => serializer.serialize_str("openai"),
-            Self::Pi => serializer.serialize_none(),
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for ProviderProtocol {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = Option::<String>::deserialize(deserializer)?;
-        match value.as_deref() {
-            Some("anthropic") => Ok(Self::Anthropic),
-            Some("openai") => Ok(Self::Openai),
-            None => Ok(Self::Pi),
-            Some(other) => Err(serde::de::Error::unknown_variant(
-                other,
-                &["anthropic", "openai"],
-            )),
-        }
-    }
-}
+/// MP-6 (FRAN-8): the identity enums live beside the descriptor rows that
+/// give each variant its meaning — adding a provider is one file there.
+pub use descriptor::{AgentRuntime, ProviderProtocol};
 
 impl AgentRuntime {
     /// multi-provider-seam FR-13a: both axes are DERIVED from the account's
@@ -360,15 +287,9 @@ static PI_ADAPTER: PiAdapter = PiAdapter;
 
 /// FR-4/FR-14a: dispatch a session's `agentRuntime` ALONE to its adapter —
 /// `protocol` is read inside the `francois` runtime to pick the wire codec,
-/// never here.
+/// never here. MP-6: the adapter is a field of the runtime's descriptor row.
 pub fn adapter_for(runtime: AgentRuntime) -> &'static dyn SessionAdapter {
-    match runtime {
-        AgentRuntime::ClaudeCode => &CLAUDE_CODE_ADAPTER,
-        AgentRuntime::Francois => &OPENAI_ADAPTER,
-        AgentRuntime::Codex => &CODEX_ADAPTER,
-        AgentRuntime::Grok => &GROK_ADAPTER,
-        AgentRuntime::Pi => &PI_ADAPTER,
-    }
+    descriptor::descriptor(runtime).adapter
 }
 
 #[cfg(test)]

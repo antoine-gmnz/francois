@@ -102,6 +102,19 @@ pub(super) static GROK_ACP: AcpProfile = AcpProfile {
     auth_method: Some("grok.com"),
     plan_mode: Some("plan"),
     extensions: &acp::xai::EXTENSIONS,
+    // The fallback catalog: Grok's adapter reads `config.toml` first (models.rs).
+    models: &[
+        acp::AcpModel {
+            id: "grok-4.6",
+            label: "grok-4.6",
+            context_tokens: None,
+        },
+        acp::AcpModel {
+            id: "grok-4.5",
+            label: "grok-4.5",
+            context_tokens: None,
+        },
+    ],
 };
 
 const SANDBOX_UNAVAILABLE_NOTICE: &str =
@@ -115,22 +128,10 @@ impl SessionAdapter for GrokAdapter {
     }
 
     /// FR-23: signed in iff the account's `GROK_HOME` holds an `auth.json` —
-    /// derived, never persisted.
+    /// derived, never persisted. MP-6: the plain ACP agent's check, read off
+    /// the `vendor_cli::GROK` row.
     fn preflight(&self, app: &tauri::AppHandle, ctx: &TurnContext) -> Result<(), AppError> {
-        let config_dir = crate::account::config_dir_of(app, &ctx.account_id);
-        if let Some(dir) = config_dir.as_deref() {
-            if !crate::account::grok_auth_file_exists(dir) {
-                crate::account::mark_auth_failed(app, &ctx.account_id);
-                return Err(AppError {
-                    code: ErrorCode::AccountNotAuthenticated,
-                    message: "this session's account is not signed in to Grok — use Sign in in the Accounts modal"
-                        .into(),
-                    detail: None,
-                    runtime_failure: None,
-                });
-            }
-        }
-        Ok(())
+        super::acp_session::AcpAdapter(&GROK_ACP).check_signed_in(app, ctx, true)
     }
 
     /// FR-25: `$GROK_HOME/config.toml`'s `[models]`/`[model."<id>"]` catalog,
