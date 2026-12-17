@@ -1,8 +1,14 @@
 import type { AccountId, AppError } from '../../../contract/common';
-import { accountCodexLogin, onAccountEvent } from '../../lib/api';
+import { onAccountEvent } from '../../lib/api';
+import type { CliAccountRoute } from './providers';
 
-/** Codex browser login reports its terminal result using the account's id. */
-export function startCodexLogin(
+/**
+ * A CLI login whose route `awaitsLoginEvents` (the Codex browser round-trip)
+ * reports its terminal result on the account event stream, keyed by the
+ * account's id. Subscribes BEFORE starting, so a fast exit cannot be missed.
+ */
+export function startEventLogin(
+  login: CliAccountRoute['login'],
   accountId: AccountId,
   handlers: { onError: (error: AppError) => void; onSettled: () => void },
 ): () => void {
@@ -27,7 +33,7 @@ export function startCodexLogin(
       });
       if (!live) { unsubscribe(); return; }
       unlisten = unsubscribe;
-      const result = await accountCodexLogin({ accountId });
+      const result = await login({ accountId });
       if (!result.ok) settle(result.error);
     } catch {
       settle({ code: 'INTERNAL', message: 'Could not reach the core' });

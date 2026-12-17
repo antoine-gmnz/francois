@@ -17,7 +17,7 @@ import {
   sessionIsRetired,
   permissionRulesCapability,
   accountSupportsClaudeTools,
-  accountUsesCodex,
+  nativeProfileRuntimeName,
   sessionUsesNativeMcpAuth,
   sessionSupportsContextBreakdown,
 } from './runtimeCapability';
@@ -177,7 +177,10 @@ it('distinguishes native approval requests from persistent Claude rules and Git 
   expect(accountSupportsClaudeTools({ kind: 'claude-code-oauth' })).toBe(true);
   expect(accountSupportsClaudeTools({ kind: 'codex-cli' })).toBe(false);
   expect(accountSupportsClaudeTools(null)).toBe(false);
-  expect(accountUsesCodex({ kind: 'codex-cli' })).toBe(true);
+  expect(nativeProfileRuntimeName({ kind: 'codex-cli' })).toBe('Codex');
+  expect(nativeProfileRuntimeName({ kind: 'grok-cli' })).toBeNull();
+  expect(nativeProfileRuntimeName({ kind: 'claude-code-oauth' })).toBeNull();
+  expect(nativeProfileRuntimeName(null)).toBeNull();
   expect(sessionUsesNativeMcpAuth(codex)).toBe(true);
   expect(sessionUsesNativeMcpAuth(meta({ agentRuntime: 'claude-code' }))).toBe(false);
 });

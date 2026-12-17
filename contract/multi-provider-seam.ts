@@ -15,7 +15,8 @@
 // belongs to the model-level flag set (streaming, vision, reasoning,
 // parallel_tool_calls, structured_output) a later feature will need.
 
-import type { AgentRuntime, RuntimeCapabilities } from './common';
+import type { AgentRuntime, RuntimeCapabilities, RuntimeCapability } from './common';
+import type { AccountKind } from './multi-account';
 
 export type { CapabilityState, RuntimeCapability, RuntimeCapabilities } from './common';
 
@@ -171,4 +172,78 @@ const CAPABILITIES: Record<AgentRuntime, RuntimeCapabilities> = {
 
 export function runtimeCapabilities(runtime: AgentRuntime): RuntimeCapabilities {
   return CAPABILITIES[runtime];
+}
+
+// ------------------------------------------------------- runtime descriptor
+//
+// MP-4 (FRAN-6): the frontend mirror of the core's `ProviderDescriptor`
+// (src-tauri/src/session/adapter/descriptor.rs) — the per-runtime facts that
+// are NOT capability states. Helpers in src/ read a field here instead of
+// comparing a runtime or an account kind to a provider's name.
+// multi-provider-seam.test.ts parses descriptor.rs and holds the two to the
+// same account kind and live-only keys.
+
+export interface RuntimeDescriptor {
+  /** The one account kind whose sessions this runtime drives (`account_kind`). */
+  accountKind: AccountKind;
+  /** Keys supported only while the negotiated live transport exists (`live_only_keys`). */
+  liveOnlyKeys: readonly RuntimeCapability[];
+  /** The runtime's own name, in copy that is about the runtime rather than the vendor. */
+  name: string;
+  /** MCP servers authenticate through the runtime's own native flow, not Claude's. */
+  nativeMcpAuth: boolean;
+  /** A profile's system prompt and argv configure the runtime's own config, not Claude's. */
+  nativeProfileConfig: boolean;
+}
+
+const DESCRIPTORS: Record<AgentRuntime, RuntimeDescriptor> = {
+  'claude-code': {
+    accountKind: 'claude-code-oauth',
+    liveOnlyKeys: [],
+    name: 'Claude Code',
+    nativeMcpAuth: false,
+    nativeProfileConfig: false,
+  },
+  francois: {
+    accountKind: 'openai-compatible',
+    liveOnlyKeys: [],
+    name: 'Francois',
+    nativeMcpAuth: false,
+    nativeProfileConfig: false,
+  },
+  codex: {
+    accountKind: 'codex-cli',
+    liveOnlyKeys: ['permissions', 'remoteControl'],
+    name: 'Codex',
+    nativeMcpAuth: true,
+    nativeProfileConfig: true,
+  },
+  grok: {
+    accountKind: 'grok-cli',
+    liveOnlyKeys: [],
+    name: 'Grok',
+    nativeMcpAuth: false,
+    nativeProfileConfig: false,
+  },
+  pi: {
+    accountKind: 'pi',
+    liveOnlyKeys: [],
+    name: 'Pi',
+    nativeMcpAuth: false,
+    nativeProfileConfig: false,
+  },
+};
+
+export function runtimeDescriptor(runtime: AgentRuntime): RuntimeDescriptor {
+  return DESCRIPTORS[runtime];
+}
+
+/**
+ * The runtime whose sessions an account kind drives — the core's
+ * `descriptor_for_kind`, read backwards off `accountKind` (a bijection).
+ */
+export function runtimeForAccountKind(kind: AccountKind): AgentRuntime {
+  const runtimes = Object.keys(DESCRIPTORS) as AgentRuntime[];
+  // Total by construction: every AccountKind is some row's accountKind (tested).
+  return runtimes.find((r) => DESCRIPTORS[r].accountKind === kind) ?? 'claude-code';
 }

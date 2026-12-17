@@ -203,7 +203,8 @@ export function RemoteControlBadge({ sessionId, capability }: { sessionId: Sessi
 
           {state.phase === 'starting' && (
             <div className="rc-popover-note">
-              {state.provider === 'codex' ? 'Connecting Codex remote control…' : 'Registering with claude.ai — the URL appears here in a moment'}
+              {/* `provider` is set only by Codex's native remote control (contract/remote-control.ts); claude.ai's never sets it */}
+              {state.provider !== undefined ? 'Connecting Codex remote control…' : 'Registering with claude.ai — the URL appears here in a moment'}
             </div>
           )}
 

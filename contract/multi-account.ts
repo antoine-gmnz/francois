@@ -267,6 +267,24 @@ export interface CliToolStatus {
   /** What `npm i -g` would install — also what the UI shows as the manual command. */
   npmPackage: string;
   docsUrl: string;
+  // MP-4 (FRAN-6): the displayable half of the provider's descriptor, so the
+  // Accounts modal renders a CLI from data rather than from its name.
+  /** The product name a sentence uses — `Claude Code`, `Codex`, `Grok`. */
+  name: string;
+  /** What to tell a user whose CLI is missing — for `codex`/`grok`, the exact text of the core's spawn error. */
+  installHint: string;
+  /**
+   * An account on this CLI is created signed-out and needs a first sign-in
+   * (`Account.signedIn` is present and starts `false`). False for `claude`,
+   * whose accounts are minted BY the login.
+   */
+  needsFirstLogin: boolean;
+  /**
+   * The card's login action on an account of this CLI that has never signed in
+   * (`Sign in`). For a CLI with `needsFirstLogin: false` it is the only label
+   * its cards ever show (`Re-login`).
+   */
+  loginActionLabel: string;
 }
 
 // francois:account:cliTools → invoke('account_cli_tools')

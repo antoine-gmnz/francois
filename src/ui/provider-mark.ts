@@ -14,18 +14,36 @@
 import type { AgentRuntime, SessionMeta } from '../../contract/common';
 import type { Account } from '../../contract/multi-account';
 
-export const PROVIDER_KINDS = ['claude', 'openai', 'codex', 'grok', 'gemini', 'generic'] as const;
-export type ProviderKind = (typeof PROVIDER_KINDS)[number];
+/**
+ * The vendor's name, for the mark's accessible label and tooltip. Its keys ARE
+ * the mark kinds (and their CSS modifier, `provider-mark--<kind>`), in rail
+ * order — the one list a new mark is added to.
+ */
+const LABELS = {
+  claude: 'Claude',
+  openai: 'OpenAI',
+  codex: 'Codex',
+  grok: 'Grok',
+  gemini: 'Gemini',
+  generic: 'Custom endpoint',
+} as const;
+
+export type ProviderKind = keyof typeof LABELS;
+export const PROVIDER_KINDS = Object.keys(LABELS) as readonly ProviderKind[];
+
+function isProviderKind(value: string): value is ProviderKind {
+  return Object.prototype.hasOwnProperty.call(LABELS, value);
+}
 
 /** Providers whose official brand-kit SVG ships in src/assets/providers/<provider>.svg. */
 export const OFFICIAL_MARKS: readonly ProviderKind[] = ['openai'];
 
-/** Endpoint hosts (exact, lowercased) whose vendor is known. Anything else is `generic`. */
-const ENDPOINT_HOSTS: Readonly<Record<string, ProviderKind>> = {
-  'api.anthropic.com': 'claude',
-  'api.openai.com': 'openai',
-  'generativelanguage.googleapis.com': 'gemini',
-  'api.x.ai': 'grok',
+/** Endpoint hosts (exact, lowercased) per vendor mark. Anything else is `generic`. */
+const ENDPOINT_HOSTS: Readonly<Partial<Record<ProviderKind, readonly string[]>>> = {
+  claude: ['api.anthropic.com'],
+  openai: ['api.openai.com'],
+  gemini: ['generativelanguage.googleapis.com'],
+  grok: ['api.x.ai'],
 };
 
 /** Host of a base URL, lowercased, without port — tolerant of a missing scheme. */
@@ -43,32 +61,32 @@ function hostOf(baseUrl: string): string {
 function endpointProvider(account: Account | null | undefined): ProviderKind | null {
   const baseUrl = account?.endpoint?.baseUrl;
   if (baseUrl === undefined) return null;
-  return ENDPOINT_HOSTS[hostOf(baseUrl)] ?? 'generic';
+  const host = hostOf(baseUrl);
+  const hit = PROVIDER_KINDS.find((kind) => ENDPOINT_HOSTS[kind]?.includes(host));
+  return hit ?? 'generic';
 }
 
 /**
- * The provider a session's mark names. Exhaustive over `AgentRuntime` with no
- * default arm, so a sixth runtime fails to typecheck here.
+ * The provider a session's mark names.
  *
  * - `claude-code` is Claude — unless its account is an endpoint (the CLI honours
  *   ANTHROPIC_BASE_URL), in which case the endpoint host decides.
- * - `codex` / `grok` name their own CLI.
  * - `francois` (the in-app OpenAI-compatible loop) reads the vendor off the
  *   account's endpoint base URL, `generic` for an unknown host.
  * - `pi` is retired, read-only data: `generic`.
+ * - every other runtime is a vendor CLI, marked by its own name when a mark of
+ *   that name exists (MP-4: no runtime is named here), else `generic`.
  */
 export function providerOf(agentRuntime: AgentRuntime, account: Account | null | undefined): ProviderKind {
   switch (agentRuntime) {
     case 'claude-code':
       return endpointProvider(account) ?? 'claude';
-    case 'codex':
-      return 'codex';
-    case 'grok':
-      return 'grok';
     case 'francois':
       return endpointProvider(account) ?? 'generic';
     case 'pi':
       return 'generic';
+    default:
+      return isProviderKind(agentRuntime) ? agentRuntime : 'generic';
   }
 }
 
@@ -84,16 +102,6 @@ export function sessionProvider(
   return providerOf(session.agentRuntime, accounts.find((a) => a.id === session.accountId));
 }
 
-const LABELS: Readonly<Record<ProviderKind, string>> = {
-  claude: 'Claude',
-  openai: 'OpenAI',
-  codex: 'Codex',
-  grok: 'Grok',
-  gemini: 'Gemini',
-  generic: 'Custom endpoint',
-};
-
-/** The vendor's name, for the mark's accessible label and tooltip. */
 export function providerMarkLabel(provider: ProviderKind): string {
   return LABELS[provider];
 }

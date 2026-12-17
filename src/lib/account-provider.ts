@@ -5,6 +5,7 @@
 
 import type { AccountId, AgentRuntime, ProjectDefaults } from '../../contract/common';
 import { DEFAULT_ACCOUNT_ID, type Account } from '../../contract/multi-account';
+import { runtimeForAccountKind } from '../../contract/multi-provider-seam';
 import { providerOf, type ProviderKind } from '../ui/provider-mark';
 
 /**
@@ -27,22 +28,11 @@ export function defaultAccount(accounts: readonly Account[]): Account | null {
  *
  * The one place in `src/` allowed to map a kind to a runtime, for the same
  * reason `runtimeCapability.ts` is the one place allowed to read the table: FR-23
- * forbids components branching on the runtime, not helpers deriving it. Total
- * over `AccountKind`, so a fifth kind fails to typecheck here.
+ * forbids components branching on the runtime, not helpers deriving it. MP-4:
+ * the mapping itself is the runtime descriptor's `accountKind`, read backwards.
  */
 export function accountRuntime(account: Account): AgentRuntime {
-  switch (account.kind) {
-    case 'claude-code-oauth':
-      return 'claude-code';
-    case 'openai-compatible':
-      return 'francois';
-    case 'codex-cli':
-      return 'codex';
-    case 'grok-cli':
-      return 'grok';
-    case 'pi':
-      return 'pi';
-  }
+  return runtimeForAccountKind(account.kind);
 }
 
 /**

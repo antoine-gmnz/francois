@@ -43,19 +43,17 @@ import {
     rosterProviderMark,
     accountDisplayLabel,
     accountFieldOptions,
-    accountIsCodex,
     accountIsEndpoint,
-    accountIsGrok,
+    accountLoginActionLabel,
+    accountNeedsFirstLogin,
+    cliAccountAddPayload,
+    cliAccountSaveDisabled,
     accountMetersView,
     accountNeedsLogin,
     accountSecondaryEmail,
     accountSessionCounts,
     accountUsageProbeable,
     clampCursor,
-    codexAddPayload,
-    codexLoginActionLabel,
-    codexNeedsFirstLogin,
-    codexSaveDisabled,
     defaultAccount,
     endpointAddPayload,
     endpointBaseUrlHasError,
@@ -67,10 +65,6 @@ import {
     endpointUpdatePayload,
     findAccount,
     formatModelIds,
-    grokAddPayload,
-    grokLoginActionLabel,
-    grokNeedsFirstLogin,
-    grokSaveDisabled,
     loginErrorMessage,
     middleTruncate,
     modelIdsForAdd,
@@ -87,6 +81,7 @@ import {
     statusChipMaxChars,
     usageAccountId,
 } from './accounts';
+import { cliAccountRoute, providerSpec } from './providers';
 
 // ---------------------------------------------------------------- fixtures
 
@@ -979,39 +974,46 @@ describe('codex accounts', () => {
   const codex = (over: Partial<Account> = {}) =>
     account({ id: 'cx', kind: 'codex-cli', signedIn: false, ...over });
 
-  it('recognises a codex account and does not confuse it with an endpoint one', () => {
-    expect(accountIsCodex(codex())).toBe(true);
+  it('routes a codex account through the OpenAI catalog row, never an endpoint or Claude one', () => {
+    expect(cliAccountRoute(codex())).toBe(providerSpec('openai').cliAccount);
+    expect(cliAccountRoute(codex())?.awaitsLoginEvents).toBe(true);
     expect(accountIsEndpoint(codex())).toBe(false);
-    expect(accountIsCodex(account({ id: 'a' }))).toBe(false);
-    expect(accountIsCodex(account({ id: 'e', kind: 'openai-compatible' }))).toBe(false);
+    expect(cliAccountRoute(account({ id: 'a' }))).toBeNull();
+    expect(cliAccountRoute(account({ id: 'e', kind: 'openai-compatible' }))).toBeNull();
   });
 
   // FR-21a: the whole reason `signedIn` exists — `authFailedAt` cannot answer
   // this, because it is only ever set BY a failed turn.
   it('says Sign in before there is any credential and Re-login after', () => {
-    expect(codexLoginActionLabel(codex({ signedIn: false }))).toBe('Sign in');
-    expect(codexLoginActionLabel(codex({ signedIn: true }))).toBe('Re-login');
+    expect(accountLoginActionLabel(codex({ signedIn: false }))).toBe('Sign in');
+    expect(accountLoginActionLabel(codex({ signedIn: true }))).toBe('Re-login');
   });
 
-  it('never claims a non-codex row needs a first sign-in', () => {
+  it('takes the first sign-in word from the CLI descriptor when the probe answered', () => {
+    expect(accountLoginActionLabel(codex({ signedIn: false }), { loginActionLabel: 'Connect' })).toBe('Connect');
+    expect(accountLoginActionLabel(codex({ signedIn: true }), { loginActionLabel: 'Connect' })).toBe('Re-login');
+    expect(accountLoginActionLabel(codex({ signedIn: false }), null)).toBe('Sign in');
+  });
+
+  it('never claims a row without signedIn needs a first sign-in', () => {
     // A Claude row has no `signedIn` at all; asking must not read `undefined`
     // as "not signed in" and offer a Codex login on the wrong runtime.
-    expect(codexNeedsFirstLogin(account({ id: 'a' }))).toBe(false);
-    expect(codexNeedsFirstLogin(account({ id: 'e', kind: 'openai-compatible' }))).toBe(false);
-    expect(codexNeedsFirstLogin(codex({ signedIn: true }))).toBe(false);
-    expect(codexNeedsFirstLogin(codex({ signedIn: false }))).toBe(true);
+    expect(accountNeedsFirstLogin(account({ id: 'a' }))).toBe(false);
+    expect(accountNeedsFirstLogin(account({ id: 'e', kind: 'openai-compatible' }))).toBe(false);
+    expect(accountNeedsFirstLogin(codex({ signedIn: true }))).toBe(false);
+    expect(accountNeedsFirstLogin(codex({ signedIn: false }))).toBe(true);
   });
 
   // FR-24: a Codex account is a label and nothing else.
   it('disables Save until the label has real content', () => {
-    expect(codexSaveDisabled('', false)).toBe(true);
-    expect(codexSaveDisabled('   ', false)).toBe(true);
-    expect(codexSaveDisabled('Work', true)).toBe(true); // busy
-    expect(codexSaveDisabled('Work', false)).toBe(false);
+    expect(cliAccountSaveDisabled('', false)).toBe(true);
+    expect(cliAccountSaveDisabled('   ', false)).toBe(true);
+    expect(cliAccountSaveDisabled('Work', true)).toBe(true); // busy
+    expect(cliAccountSaveDisabled('Work', false)).toBe(false);
   });
 
   it('trims the label into the add payload', () => {
-    expect(codexAddPayload('  Work ChatGPT  ')).toEqual({ label: 'Work ChatGPT' });
+    expect(cliAccountAddPayload('  Work ChatGPT  ')).toEqual({ label: 'Work ChatGPT' });
   });
 
   it('sends account_add_codex and account_codex_login on the right channels', async () => {
@@ -1066,37 +1068,36 @@ describe('grok accounts', () => {
   const grok = (over: Partial<Account> = {}) =>
     account({ id: 'gk', kind: 'grok-cli', signedIn: false, ...over });
 
-  it('recognises a grok account and does not confuse it with codex or an endpoint one', () => {
-    expect(accountIsGrok(grok())).toBe(true);
+  it('routes a grok account through the xAI catalog row, never codex, an endpoint or Claude', () => {
+    expect(cliAccountRoute(grok())).toBe(providerSpec('xai').cliAccount);
+    expect(cliAccountRoute(grok())?.awaitsLoginEvents).toBe(false);
     expect(accountIsEndpoint(grok())).toBe(false);
-    expect(accountIsCodex(grok())).toBe(false);
-    expect(accountIsGrok(account({ id: 'a' }))).toBe(false);
-    expect(accountIsGrok(account({ id: 'e', kind: 'openai-compatible' }))).toBe(false);
-    expect(accountIsGrok(account({ id: 'cx', kind: 'codex-cli' }))).toBe(false);
+    expect(cliAccountRoute(grok())).not.toBe(cliAccountRoute(account({ id: 'cx', kind: 'codex-cli' })));
+    expect(cliAccountRoute(account({ id: 'a' }))).toBeNull();
+    expect(cliAccountRoute(account({ id: 'e', kind: 'openai-compatible' }))).toBeNull();
   });
 
   it('says Sign in before there is any credential and Re-login after', () => {
-    expect(grokLoginActionLabel(grok({ signedIn: false }))).toBe('Sign in');
-    expect(grokLoginActionLabel(grok({ signedIn: true }))).toBe('Re-login');
+    expect(accountLoginActionLabel(grok({ signedIn: false }))).toBe('Sign in');
+    expect(accountLoginActionLabel(grok({ signedIn: true }))).toBe('Re-login');
   });
 
-  it('never claims a non-grok row needs a first sign-in', () => {
-    expect(grokNeedsFirstLogin(account({ id: 'a' }))).toBe(false);
-    expect(grokNeedsFirstLogin(account({ id: 'e', kind: 'openai-compatible' }))).toBe(false);
-    expect(grokNeedsFirstLogin(account({ id: 'cx', kind: 'codex-cli', signedIn: false }))).toBe(false);
-    expect(grokNeedsFirstLogin(grok({ signedIn: true }))).toBe(false);
-    expect(grokNeedsFirstLogin(grok({ signedIn: false }))).toBe(true);
+  it('reads a grok first sign-in off signedIn, like every CLI-login row', () => {
+    expect(accountNeedsFirstLogin(account({ id: 'a' }))).toBe(false);
+    expect(accountNeedsFirstLogin(account({ id: 'e', kind: 'openai-compatible' }))).toBe(false);
+    expect(accountNeedsFirstLogin(grok({ signedIn: true }))).toBe(false);
+    expect(accountNeedsFirstLogin(grok({ signedIn: false }))).toBe(true);
   });
 
   it('disables Save until the label has real content', () => {
-    expect(grokSaveDisabled('', false)).toBe(true);
-    expect(grokSaveDisabled('   ', false)).toBe(true);
-    expect(grokSaveDisabled('Work', true)).toBe(true); // busy
-    expect(grokSaveDisabled('Work', false)).toBe(false);
+    expect(cliAccountSaveDisabled('', false)).toBe(true);
+    expect(cliAccountSaveDisabled('   ', false)).toBe(true);
+    expect(cliAccountSaveDisabled('Work', true)).toBe(true); // busy
+    expect(cliAccountSaveDisabled('Work', false)).toBe(false);
   });
 
   it('trims the label into the add payload', () => {
-    expect(grokAddPayload('  SuperGrok  ')).toEqual({ label: 'SuperGrok' });
+    expect(cliAccountAddPayload('  SuperGrok  ')).toEqual({ label: 'SuperGrok' });
   });
 
   it('sends account_add_grok and account_grok_login on the right channels', async () => {

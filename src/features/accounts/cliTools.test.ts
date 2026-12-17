@@ -22,6 +22,10 @@ function tool(over: Partial<CliToolStatus> = {}): CliToolStatus {
     installed: false,
     npmPackage: '@xai-official/grok',
     docsUrl: 'https://docs.x.ai/build/overview',
+    name: 'Grok',
+    installHint: 'could not start grok — install it with `npm i -g @xai-official/grok`',
+    needsFirstLogin: true,
+    loginActionLabel: 'Sign in',
     ...over,
   };
 }
