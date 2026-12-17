@@ -18,9 +18,25 @@ use super::{AgentRuntime, ProviderProtocol};
 use crate::account::AccountKind;
 use crate::vendor_cli;
 
+/// How Francois talks to the runtime's agent loop (MP-5).
+#[derive(Debug)]
+pub(crate) enum Transport {
+    /// `claude -p --output-format stream-json` plus its stdio control channel.
+    ClaudeStreamJson,
+    /// Codex's own app-server JSON-RPC (`codex app-server`).
+    CodexAppServer,
+    /// Francois' own loop over `/chat/completions`.
+    FrancoisLoop,
+    /// The generic Agent Client Protocol client, driven by this profile.
+    Acp(&'static super::acp::AcpProfile),
+    /// Retired: nothing runs.
+    Retired,
+}
+
 #[derive(Debug)]
 pub(crate) struct ProviderDescriptor {
     pub runtime: AgentRuntime,
+    pub transport: Transport,
     /// The one account kind whose sessions this runtime drives (the pair is a
     /// bijection — `from_account_kind` reads it backwards).
     pub account_kind: AccountKind,
@@ -53,6 +69,7 @@ fn no_marker(_home: &str) -> bool {
 
 static CLAUDE_CODE: ProviderDescriptor = ProviderDescriptor {
     runtime: AgentRuntime::ClaudeCode,
+    transport: Transport::ClaudeStreamJson,
     account_kind: AccountKind::ClaudeCodeOauth,
     protocol: ProviderProtocol::Anthropic,
     home_env: Some("CLAUDE_CONFIG_DIR"),
@@ -80,6 +97,7 @@ static CLAUDE_CODE: ProviderDescriptor = ProviderDescriptor {
 /// Our own loop over `/chat/completions`.
 static FRANCOIS: ProviderDescriptor = ProviderDescriptor {
     runtime: AgentRuntime::Francois,
+    transport: Transport::FrancoisLoop,
     account_kind: AccountKind::OpenAiCompatible,
     protocol: ProviderProtocol::Openai,
     // The credential is a sidecar key file, not a config dir.
@@ -94,6 +112,7 @@ static FRANCOIS: ProviderDescriptor = ProviderDescriptor {
 
 static CODEX: ProviderDescriptor = ProviderDescriptor {
     runtime: AgentRuntime::Codex,
+    transport: Transport::CodexAppServer,
     account_kind: AccountKind::CodexCli,
     // Same protocol as Francois, a different runtime — the pair that makes
     // the axis split load-bearing.
@@ -121,6 +140,7 @@ static CODEX: ProviderDescriptor = ProviderDescriptor {
 
 static GROK: ProviderDescriptor = ProviderDescriptor {
     runtime: AgentRuntime::Grok,
+    transport: Transport::Acp(&super::grok::GROK_ACP),
     account_kind: AccountKind::GrokCli,
     // xAI's API is an OpenAI `/chat/completions` dialect.
     protocol: ProviderProtocol::Openai,
@@ -130,7 +150,8 @@ static GROK: ProviderDescriptor = ProviderDescriptor {
     // and MP-2 changes no behaviour.
     signed_in: no_marker,
     capability_baseline: &["modelSwitching", "images"],
-    live_only_keys: &[],
+    // MP-5: approvals ride the live ACP connection.
+    live_only_keys: &["permissions"],
     native_continuity: false,
     cancel_via_permission: false,
     retired: false,
@@ -138,6 +159,7 @@ static GROK: ProviderDescriptor = ProviderDescriptor {
 
 static PI: ProviderDescriptor = ProviderDescriptor {
     runtime: AgentRuntime::Pi,
+    transport: Transport::Retired,
     account_kind: AccountKind::Pi,
     // Pi owns its RPC transport: an explicit null protocol.
     protocol: ProviderProtocol::Pi,
@@ -263,6 +285,28 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn grok_runs_on_acp_and_every_acp_profile_names_its_own_runtime() {
+        assert!(matches!(
+            descriptor(AgentRuntime::Grok).transport,
+            Transport::Acp(_)
+        ));
+        for runtime in ALL_RUNTIMES {
+            if let Transport::Acp(profile) = descriptor(runtime).transport {
+                assert_eq!(profile.runtime, runtime);
+                assert_eq!(
+                    Some(profile.cli.home_env),
+                    descriptor(runtime).home_env,
+                    "the profile spawns the CLI whose home the descriptor names"
+                );
+            }
+        }
+        assert!(matches!(
+            descriptor(AgentRuntime::Pi).transport,
+            Transport::Retired
+        ));
     }
 
     #[test]

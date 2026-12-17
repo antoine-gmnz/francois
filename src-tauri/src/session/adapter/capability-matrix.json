@@ -121,7 +121,8 @@
       ],
       "live-all": [
         "modelSwitching",
-        "images"
+        "images",
+        "permissions"
       ],
       "live-none": [],
       "invalid": [],
