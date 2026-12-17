@@ -1,7 +1,8 @@
 ---
 id: provider-effective-capabilities
 title: "03 · Capacités effectives par action"
-status: draft
+status: superseded
+superseded_by: process-native-capabilities
 branch: feat/provider-effective-capabilities
 created: 2026-09-17
 depends_on: [codex-model-catalog]
@@ -11,6 +12,9 @@ design_files: []
 ---
 
 # 03 · Capacités effectives par action
+
+> **Décision MP-7 (FRAN-9), 2026-12-16 — fusionné dans `process-native-capabilities`.** La capacité d'un runtime est déjà une donnée de son descripteur (`ProviderDescriptor.capability_baseline` / `live_only_keys`), résolue contre un instantané live et vérifiée par une seule matrice côté core et front (`src-tauri/src/session/adapter/capability-matrix.json`). La granularité par action (observer, créer, envoyer, arrêter, installer, reconnecter) s'y ajoutera comme de nouvelles clés, pas comme un second mécanisme ni comme une méthode du trait.
+> Hors périmètre de l'epic FRAN-1 : la décision est prise, rien n'est implémenté ici.
 
 > Draft de découpage — non dispatchable. Les critères ci-dessous fixent la cible, pas un contrat gelé.
 > Programme : [provider-capability-parity](provider-capability-parity.md), phase 1.

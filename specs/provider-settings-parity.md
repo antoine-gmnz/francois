@@ -4,13 +4,16 @@ title: "12 · Réglages, profils et commandes effectifs"
 status: draft
 branch: feat/provider-settings-parity
 created: 2026-09-17
-depends_on: [provider-model-catalogs, codex-interactive-session, grok-interactive-session, capability-registry]
+depends_on: [provider-model-catalogs, codex-process-adapter, grok-interactive-session, session-profiles, response-mode]
 reviewed_base:
 reviewed_digest:
 design_files: []
 ---
 
 # 12 · Réglages, profils et commandes effectifs
+
+> **Décision MP-7 (FRAN-9), 2026-12-16 — garder : méthode par défaut + surcharge par runtime.** Défauts du trait : `apply_settings` → `None` (le chemin partagé applique le patch), `help_entries` et `own_slash_menu` ; Codex surcharge `apply_settings`. Reste à faire : prouver par runtime que profils, prompt système et `response-mode` atteignent vraiment le CLI, et ajouter la surcharge là où ce n'est pas le cas.
+> Hors périmètre de l'epic FRAN-1 : la décision est prise, rien n'est implémenté ici.
 
 > Draft de découpage — non dispatchable. Les critères ci-dessous fixent la cible, pas un contrat gelé.
 > Programme : [provider-capability-parity](provider-capability-parity.md), phase 4.

@@ -1,7 +1,7 @@
 ---
 id: codex-model-catalog
 title: Codex model catalogue and reasoning efforts
-status: in-review
+status: shipped
 branch: feat/codex-model-catalog
 created: 2026-09-17
 depends_on: [multi-provider-codex, session-settings-sheet]
@@ -11,6 +11,12 @@ design_files: []
 ---
 
 # Codex model catalogue and reasoning efforts
+
+> **Closed — MP-7 (FRAN-9), 2026-12-16.** Shipped in #136 after two review rounds (8 findings, all
+> fixed — see Remediation); `codex/catalog.rs` + `catalog-tests.rs`. One §9 box stays open on
+> purpose: the human comparison against an authenticated Codex account's `model/list` pages was never
+> run. Its runtime seam is `SessionAdapter::model_catalog` (default: unverified `models()` list;
+> Codex overrides it).
 
 ## 1. Summary
 

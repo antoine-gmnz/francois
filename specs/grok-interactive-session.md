@@ -1,10 +1,10 @@
 ---
 id: grok-interactive-session
 title: "05 · Sessions Grok interactives"
-status: in-review
+status: shipped
 branch: feat/FRAN-7-mp5-acp-adapter
 created: 2026-09-17
-depends_on: [provider-effective-capabilities, multi-provider-grok, session-questions, permission-guardrails]
+depends_on: [process-native-capabilities, multi-provider-grok, session-questions, permission-guardrails]
 reviewed_base:
 reviewed_digest:
 design_files: []
@@ -17,6 +17,15 @@ design_files: []
 > sur quelles preuves, et ce qui reste ouvert. Les preuves sont versionnées dans
 > `specs/research/acp-transport.md` et `specs/research/fixtures/acp/`.
 > Programme : [provider-capability-parity](provider-capability-parity.md), phase 2.
+>
+> **Statut — MP-7 (FRAN-9), 2026-12-16 : `shipped` via MP-5 (PR #288, empilée, pas encore sur `main`).**
+> Aucun repli headless n'a été gardé : le transport `grok -p --output-format streaming-json` est
+> supprimé (`src-tauri/src/session/adapter/grok/mod.rs`), puisque le schéma de
+> `_x.ai/ask_user_question` a été obtenu (FRAN-16, `specs/research/acp-transport.md`). Le seul
+> « repli » est celui de la **reprise** (FR-6) : une session enregistrée par l'ancien transport, que
+> Grok ne connaît pas, repart sur une nouvelle session Grok avec une notice (test
+> `a_session_saved_by_the_headless_transport_reanchors_on_a_fresh_grok_session`, commit `1a8d1645`).
+> Restent ouverts, et écrits : l'essai manuel dans l'application (§9, §10).
 
 ## 1. Summary
 

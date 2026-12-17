@@ -1,7 +1,7 @@
 ---
 id: provider-capability-parity
 title: Functional parity across integrated runtimes
-status: draft
+status: abandoned
 branch:
 created: 2026-09-17
 depends_on: []
@@ -11,6 +11,32 @@ design_files: []
 ---
 
 # Parité fonctionnelle entre moteurs intégrés
+
+> **Décision MP-7 (FRAN-9), 2026-12-16 — abandonné (programme dissous).** L'epic FRAN-1 a fixé la forme de toute
+> parité restante : une **méthode par défaut du trait `SessionAdapter`** (le comportement de Claude
+> Code) **+ une surcharge par runtime**, ou une donnée du `ProviderDescriptor`. Le découpage en seize
+> lots ordonnés ne pilote donc plus rien : chaque lot porte désormais sa propre décision, en tête de
+> sa spec, et ceux qui restent sont un backlog indépendant, **hors périmètre de l'epic** (décidé, pas
+> implémenté). La table du §4 est gardée comme trace du découpage du 2026-09-17.
+>
+> | Lot | Décision | Point d'extension / raison |
+> | --- | --- | --- |
+> | 01 [codex-model-catalog](codex-model-catalog.md) | livré (`shipped`, #136) | surcharge Codex de `model_catalog` |
+> | 02 [provider-model-catalogs](provider-model-catalogs.md) | garder — défaut + surcharge | `model_catalog` ; manquent Claude par compte et `/models` des endpoints |
+> | 03 [provider-effective-capabilities](provider-effective-capabilities.md) | fusionné → `process-native-capabilities` | capacités = données du descripteur + instantané live, une seule matrice |
+> | 04 [codex-interactive-session](codex-interactive-session.md) | non retrié par MP-7 | livré de fait par `codex-process-adapter` (App Server natif) |
+> | 05 [grok-interactive-session](grok-interactive-session.md) | livré (`shipped`, MP-5 / FRAN-7) | adaptateur ACP générique, sans repli headless |
+> | 06 [provider-agent-observation](provider-agent-observation.md) | fusionné → `provider-agent-control` | mêmes points d'extension que le contrôle |
+> | 07 [provider-agent-control](provider-agent-control.md) | garder — défaut + surcharge | `subagent_dispatch_prompt`, `owns_subagent_lifecycle` |
+> | 08 [capability-registry](capability-registry.md) | abandonné | chaque CLI possède ses capacités ; pas de second registre |
+> | 09 [provider-mcp-runtime](provider-mcp-runtime.md) | garder, réduit — défaut + surcharge | `resource`, `native_mcp_trust` ; client MCP de la boucle François abandonné |
+> | 10 [provider-workflow-runtime](provider-workflow-runtime.md) | fusionné → `orchestrator` | `workflows` est propre à Claude ; l'orchestration portable existe |
+> | 11 [provider-tool-parity](provider-tool-parity.md) | abandonné | ne concerne que la boucle François ; pas de nouveau harnais |
+> | 12 [provider-settings-parity](provider-settings-parity.md) | garder — défaut + surcharge | `apply_settings`, `help_entries`, `own_slash_menu` |
+> | 13 [provider-session-continuity](provider-session-continuity.md) | garder — défaut + surcharge | `compacts_as_turn` ; `native_continuity` du descripteur |
+> | 14 [provider-usage-metrics](provider-usage-metrics.md) | garder — défaut + surcharge | `usage_probe` |
+> | 15 [provider-input-parity](provider-input-parity.md) | garder — nouvelle méthode par défaut + surcharge | aucune méthode aujourd'hui ; défaut = chemin `session-attachments` |
+> | 16 [provider-remote-continuity](provider-remote-continuity.md) | garder, réduit — défaut + surcharge | `remote_control` ; adoption cloud propre à Claude |
 
 > Programme de suivi, non dispatchable comme une feature monolithique. Construire les specs enfants gelées, pas ce document.
 > Périmètre confirmé le 2026-09-17 ; découpage/ordre délégués par l'utilisateur avec exigence d'un ticket Obsidian par lot.

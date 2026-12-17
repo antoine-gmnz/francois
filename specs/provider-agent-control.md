@@ -4,13 +4,16 @@ title: "07 · Sous-agents : exécution, messages et arrêt réel"
 status: draft
 branch: feat/provider-agent-control
 created: 2026-09-17
-depends_on: [provider-agent-observation]
+depends_on: [multi-provider-seam, codex-process-adapter, codex-subagents, grok-interactive-session]
 reviewed_base:
 reviewed_digest:
 design_files: []
 ---
 
 # 07 · Sous-agents : exécution, messages et arrêt réel
+
+> **Décision MP-7 (FRAN-9), 2026-12-16 — garder : méthode par défaut + surcharge par runtime (absorbe `provider-agent-observation`).** Défauts du trait : `subagent_dispatch_prompt` → `None` (François met l'agent sur son roster) et `owns_subagent_lifecycle` → `false` ; Codex surcharge les deux (`codex_session.rs`). Reste à faire : la surcharge des runtimes ACP (Grok, Gemini) si leur protocole expose des enfants, l'observation (parenté, état, conversation) reprise de `provider-agent-observation`, et les mutations purement locales du panneau Claude. Le dispatcher de sous-agents de la boucle François (phase G de l'ancienne roadmap) est abandonné pour la même raison que son client MCP (`provider-mcp-runtime`) : pas de nouveau harnais maison.
+> Hors périmètre de l'epic FRAN-1 : la décision est prise, rien n'est implémenté ici.
 
 > Draft de découpage — non dispatchable. Les critères ci-dessous fixent la cible, pas un contrat gelé.
 > Programme : [provider-capability-parity](provider-capability-parity.md), phase 2.

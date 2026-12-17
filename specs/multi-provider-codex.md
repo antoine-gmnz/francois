@@ -1,7 +1,7 @@
 ---
 id: multi-provider-codex
 title: Codex CLI sessions
-status: in-review
+status: shipped
 branch: feat/multi-provider
 created: 2026-08-17
 depends_on: [multi-provider-seam, multi-account, durable-sessions, session-engine, conversation-view, projects]
@@ -11,6 +11,18 @@ design_files: []
 ---
 
 # Codex CLI sessions
+
+> **Closed — MP-7 (FRAN-9), 2026-12-16.** Landed on `main` in `c6f615e7` (third `AgentRuntime`), then
+> amended by #143 (rate limits, §0) and #144 (interactive commands). Two parts of this spec no longer
+> describe the code and are owned elsewhere: the `codex exec --json` turn transport and FR-9's
+> sandbox-only permission mapping were replaced by the native App Server adapter
+> (`codex-process-adapter`, `src-tauri/src/session/adapter/codex/native/`, #145), and
+> `CodexAdapter::models` reading `models_cache.json` with a hard-coded fallback was replaced by
+> `codex-model-catalog` (its FR-9 removes every Codex caller of the four-model fallback; `codex/models.rs`
+> opens on "No vendor-cache fallback"). §9 is left as it
+> was written: its boxes were never ticked at ship time, the "three members" criterion is now six
+> runtimes, and the manual end-to-end check against a real ChatGPT-authenticated `codex` is still
+> open — nothing in the pipeline runs the app against a real CLI.
 
 ## 0. Amendment — account rate limits in the usage bar
 

@@ -1,7 +1,7 @@
 ---
 id: provider-tool-parity
 title: Tool and question parity for the Francois loop
-status: draft
+status: abandoned
 branch: feat/provider-tool-parity
 created: 2026-09-17
 depends_on: [provider-effective-capabilities, capability-registry]
@@ -11,6 +11,9 @@ design_files: []
 ---
 
 # 11 · Outils et questions dans la boucle François
+
+> **Décision MP-7 (FRAN-9), 2026-12-16 — abandonné.** Ce draft ne concerne que la boucle François (les six outils de `multi-provider-openai`). Les CLIs exécutent leurs outils eux-mêmes, et leurs questions, permissions et réflexions arrivent déjà sur les cartes communes (Codex natif, ACP pour Grok et Gemini). Grossir la boucle maison va contre la direction de l'epic (un provider = un descripteur) et contre `legacy-runtime-scope` (pas de nouveau harnais). Seul résidu hors boucle : la restitution des plans. L'adaptateur ACP reconnaît les notifications `plan` mais ne les affiche pas (`src-tauri/src/session/adapter/acp/translate.rs`), et c'est une traduction d'adaptateur, pas un outil. Elle relève d'un ticket ACP futur, pas de ce draft.
+> Hors périmètre de l'epic FRAN-1 : la décision est prise, rien n'est implémenté ici.
 
 > Draft de découpage, non dispatchable ; programme [provider-capability-parity](provider-capability-parity.md), phase 3.
 
