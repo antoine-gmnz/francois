@@ -169,7 +169,7 @@ export function ProviderDetail({
                     onFocus={() => onFocusAccount(account.id)}
                     onSetDefault={() => onSetDefault(account)}
                     onStartRename={() => onStartRename(account)}
-                    loginLabel={credentialLoginLabel(account)}
+                    loginLabel={credentialLoginLabel(account, cliTool)}
                     onLogin={() => onLogin(account)}
                     // FR-8: the built-in row is not removable, so it gets no
                     // affordance rather than one that returns an error.

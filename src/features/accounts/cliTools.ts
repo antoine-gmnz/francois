@@ -1,4 +1,4 @@
-// The vendor-CLI half of the Accounts modal: is `claude` / `codex` / `grok`
+// The vendor-CLI half of the Accounts modal: is each catalog CLI (Claude Code, Codex, Grok)
 // installed on this machine, and the `npm i -g` that fixes it if not.
 //
 // Why this sits beside providers.ts rather than inside it: a provider is a

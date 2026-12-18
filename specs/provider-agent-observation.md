@@ -1,7 +1,8 @@
 ---
 id: provider-agent-observation
 title: "06 · Sous-agents : suivi et conversations"
-status: draft
+status: superseded
+superseded_by: provider-agent-control
 branch: feat/provider-agent-observation
 created: 2026-09-17
 depends_on: [codex-interactive-session, grok-interactive-session]
@@ -11,6 +12,9 @@ design_files: []
 ---
 
 # 06 · Sous-agents : suivi et conversations
+
+> **Décision MP-7 (FRAN-9), 2026-12-16 — fusionné dans `provider-agent-control`.** Suivre et piloter un sous-agent passent par les mêmes points d'extension (`subagent_dispatch_prompt`, `owns_subagent_lifecycle`) et par la traduction propre à chaque adapter, comme `codex-subagents` l'a fait pour Codex. Deux specs pour une seule surcharge par runtime, c'est une de trop.
+> Hors périmètre de l'epic FRAN-1 : la décision est prise, rien n'est implémenté ici.
 
 > Draft de découpage — non dispatchable. Les critères ci-dessous fixent la cible, pas un contrat gelé.
 > Programme : [provider-capability-parity](provider-capability-parity.md), phase 2.

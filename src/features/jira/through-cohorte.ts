@@ -14,6 +14,7 @@ import type { JiraTicketDetail } from '../../../contract/jira-tickets';
 import { findCohorteTicket, idMatchesKey, isActiveLink, isFileableKey, titleMatchesKey } from '../../lib/cohorte-jira-link';
 import type { TicketLink } from '../../lib/cohorte-jira-root';
 import type { CohorteRootState } from '../../lib/cohorteStore';
+import { missingForValidation } from '../cohorte/tickets';
 import type { JiraSegmentState, WorkedLine } from './ticket-picker';
 
 // ---------------------------------------------------------------- FR-1 / FR-7
@@ -27,7 +28,7 @@ export interface BridgeOffer {
 
 /**
  * FR-1: Jira connected and mapped (the segment is `ready`), the bridge switch on (FR-22), and the
- * ticket's project root has cohorte `detected` — which already means `>=4.2.0 <5.0.0`
+ * ticket's project root has cohorte `detected` — which already means `>=1.0.0 <2.0.0`
  * (cohorte-native-v4 FR-5). Anything else: no bridge surface, and JI-5 is unchanged.
  */
 export function bridgeOffer(segment: JiraSegmentState, bridge: JiraCohorteSettings | null, detection: CohorteDetection | undefined, key: string): BridgeOffer | null {
@@ -61,16 +62,12 @@ export type LineTone = 'attention' | 'running' | 'neutral';
 
 /**
  * FR-7 / Figma 67: a linked ticket shows its cohorte state instead of the How-to-work-it choice
- * and instead of a session's status in the list (*cohorte · autopilot · review round 1*,
- * *cohorte · CP4 · waiting on Léa M.*). Violet only when it waits on *you*.
+ * and instead of a session's status in the list (*cohorte · autopilot · review round 1*). Violet only when it waits on *you*.
  */
 export function cohorteLine(ticket: CohorteTicket, state: CohorteFeatureState | undefined): { text: string; tone: LineTone } {
   const w = state?.waiting.code ?? 'none';
   const onYou = w === 'lead' || w === 'checkpoint' || w === 'question' || w === 'person' || w === 'error';
   const cp = state?.feature.checkpoint?.kind;
-  if (ticket.status === 'acceptance') {
-    return { text: `cohorte · CP4 · waiting on ${ticket.requester || 'the requester'}`, tone: onYou ? 'attention' : 'neutral' };
-  }
   if (onYou) {
     const what = w === 'lead' ? 'lead asks' : w === 'error' ? 'failed' : cp ? cp.toUpperCase() : w;
     return { text: `cohorte · ${what} · waiting on you`, tone: 'attention' };
@@ -134,7 +131,7 @@ export function previewRows(draft: CohorteDraftData, detail: Pick<JiraTicketDeta
     { field: 'need', value: '← the Jira link, then the description' },
     { field: 'criteria', value: n === 0 ? 'none — the ticket has no acceptance criteria' : `← the ${n} acceptance ${n === 1 ? 'criterion' : 'criteria'}`, muted: n === 0 },
     a.requester
-      ? { field: 'requester', value: `${a.requester} ← reporter (accepts at CP4)` }
+      ? { field: 'requester', value: `${a.requester} ← reporter` }
       : { field: 'requester', value: 'none — the ticket has no reporter', muted: true },
   ];
   if (a.priority) rows.push({ field: 'priority', value: `${a.priority} ← Jira ${detail.priority ?? ''}`.trimEnd() });
@@ -146,6 +143,12 @@ export function previewRows(draft: CohorteDraftData, detail: Pick<JiraTicketDeta
   );
   if (draft.folded.length > 0) rows.push({ field: 'note', value: `${draft.folded.join(' and ')} sent inside need — this cohorte has no flag for it`, muted: true });
   return rows;
+}
+
+/** Why Cohorte would refuse this ticket as it is in Jira; null when it can be filed. */
+export function filingBlocker(draft: CohorteDraftData): string | null {
+  const missing = missingForValidation(draft.action);
+  return missing && `${missing} Add it in Jira, then pick the ticket again — or work it in a session.`;
 }
 
 export function filingFooter(title: string): string {

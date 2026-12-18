@@ -13,8 +13,6 @@ export const ABANDONABLE_PHASES: readonly string[] = [
   'freezing',
   'cp1',
   'autopilot',
-  'building',
-  'checkpoint',
   'cp2',
   'cp3',
   'pr',

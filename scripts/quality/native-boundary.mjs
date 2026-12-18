@@ -109,6 +109,7 @@ function scopeOf(path) {
   if (path.startsWith(`${PREFIX}application/`)) return 'application';
   const codex = `${PREFIX}adapter/codex/`;
   if (path.startsWith(codex) && !PROBES.has(path.slice(codex.length))) return 'codex';
+  if (path.startsWith(`${PREFIX}adapter/acp/`)) return 'acp';
   if (CLAUDE.some(prefix => (prefix.endsWith('/') ? path.startsWith(prefix) : path === prefix))) return 'claude';
   return null;
 }
@@ -127,6 +128,13 @@ const RULES = {
   codex: [
     FORBID_FRAMEWORK, FORBID_PUBLISH,
     [/\b(?:ClaudeCodeAdapter|GrokAdapter|OpenAiAdapter|adapter_for)\b|\b(?:claude_code|grok|openai|pi)\b\s*(?:::|[,}])/, SIBLING],
+    FORBID_SESSION_GLOB, FORBID_RAW_SPAWN,
+  ],
+  // MP-5: the generic ACP transport serves every ACP agent, so it may name
+  // none of them — a vendor's specifics arrive as an injected AcpProfile.
+  acp: [
+    FORBID_FRAMEWORK, FORBID_PUBLISH,
+    [/\b(?:ClaudeCodeAdapter|CodexAdapter|GrokAdapter|OpenAiAdapter|adapter_for)\b|\b(?:claude_code|codex|grok|openai|pi)\b\s*(?:::|[,}])/, SIBLING],
     FORBID_SESSION_GLOB, FORBID_RAW_SPAWN,
   ],
   claude: [
@@ -151,7 +159,7 @@ function scopedFindings(path, source, code, scope) {
   const application = scope === 'application';
   const rules = [...RULES[scope]];
   if (scope !== 'claude') {
-    const directory = `${PREFIX}${application ? 'application/' : 'adapter/codex/'}`;
+    const directory = `${PREFIX}${application ? 'application/' : `adapter/${scope}/`}`;
     const suffix = path.slice(directory.length);
     const depth = suffix.split('/').length - (suffix.endsWith('/mod.rs') || suffix === 'mod.rs' ? 1 : 0);
     const escapingGlob = [...code.matchAll(/\buse\s+((?:super\s*::\s*)+)\*\s*;/g)]
@@ -242,7 +250,9 @@ function runtimeDispatchFindings(path, code) {
  *  trait method implements) and the retired Pi are out of scope. */
 // Also catches a variant imported by name (`use …AgentRuntime::{Codex, …}` or
 // `AgentRuntime::*`), after which a bare `Codex` would slip past.
-const RUNTIME_NAME = /\bAgentRuntime\s*::\s*(?:(?:Codex|Grok|Francois)\b|\*|\{[^}]*\b(?:Codex|Grok|Francois)\b)/g;
+// MP-6: every vendor runtime, not a list of them — a variant other than the
+// two out of scope (ClaudeCode, Pi) is a vendor's name, whatever it is.
+const RUNTIME_NAME = /\bAgentRuntime\s*::\s*(?:(?!(?:ClaudeCode|Pi)\b)[A-Z]\w*|\*|\{[^}]*\b(?!(?:ClaudeCode|Pi)\b)[A-Z]\w*)/g;
 const RUNTIME_NAME_HOMES = [ADAPTERS, `${PREFIX}persistence.rs`, `${PREFIX}persistence/`];
 
 function runtimeNameFindings(path, code) {
@@ -260,8 +270,8 @@ const HOMES = [
   // The outer face — Tauri-aware dispatch for the migrated runtimes (Codex's
   // in adapter/codex_session.rs, MP-3), the Grok/Francois adapters and the
   // retired Pi stub — by file name.
-  [/\bimpl\s+(?:\w+\s*::\s*)*SessionAdapter\s+for\b/, [`${PREFIX}runtime_bridge.rs`, `${PREFIX}adapter/mod.rs`, `${PREFIX}adapter/codex_session.rs`, `${PREFIX}adapter/grok/mod.rs`, `${OPENAI}adapter.rs`], 'native adapters implement RuntimePort; only the named outer bridge implements SessionAdapter'],
-  [/\bimpl\s+(?:\w+\s*::\s*)*RuntimePort\s+for\b/, [`${PREFIX}adapter/claude_code.rs`, `${PREFIX}adapter/codex/mod.rs`, `${PREFIX}adapter/codex/native/runtime.rs`, `${PREFIX}adapter/grok/runner.rs`, `${OPENAI}runner.rs`], 'RuntimePort is implemented by the Claude, Codex, Grok and Francois runtimes only'],
+  [/\bimpl\s+(?:\w+\s*::\s*)*SessionAdapter\s+for\b/, [`${PREFIX}runtime_bridge.rs`, `${PREFIX}adapter/mod.rs`, `${PREFIX}adapter/codex_session.rs`, `${PREFIX}adapter/acp_session.rs`, `${PREFIX}adapter/grok/mod.rs`, `${OPENAI}adapter.rs`], 'native adapters implement RuntimePort; only the named outer bridge implements SessionAdapter'],
+  [/\bimpl\s+(?:\w+\s*::\s*)*RuntimePort\s+for\b/, [`${PREFIX}adapter/claude_code.rs`, `${PREFIX}adapter/codex/mod.rs`, `${PREFIX}adapter/codex/native/runtime.rs`, `${PREFIX}adapter/acp/runtime.rs`, `${OPENAI}runner.rs`], 'RuntimePort is implemented by the Claude, Codex, ACP and Francois runtimes only'],
   [/\bEventBus\b|\bbroadcast\s*::\s*channel\b/, [], 'no event bus: runtime events flow through RuntimeEventSink into the reducer'],
 ];
 

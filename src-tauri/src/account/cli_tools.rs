@@ -16,14 +16,15 @@
 //! a remote script into a shell, in three different forms across three
 //! platforms, to reach the same three packages.
 //!
-//! multi-provider-grok FR-28: `grok` now backs a real `grok-cli` `AccountKind`
-//! (`account/grok.rs`) — installing it here is the first half of the xAI
-//! route, `account_add_grok` + `account_grok_login` the rest. It reads
-//! `GROK_HOME` for its config tree, the same shape `CODEX_HOME` gives Codex.
+//! MP-6 (FRAN-8): the vendor rows are `vendor_cli::ALL`, read whole — a CLI
+//! added there is installable here with no edit. Installing one is the first
+//! half of its route; `account_add_cli` + `account_cli_login` the rest
+//! (`account_add_codex` + `account_codex_login` for Codex).
 
 use super::{emit, AccountEvent};
 use crate::ipc::AppError;
 use crate::ipc::ErrorCode;
+use crate::vendor_cli;
 use serde::Serialize;
 use serde_json::json;
 use std::collections::HashSet;
@@ -49,36 +50,58 @@ const FAILURE_TAIL_BYTES: usize = 2000;
 /// entry is a code change, which is the point: an arbitrary package name
 /// arriving over IPC and reaching `npm i -g` would be a command-injection
 /// surface with a user-facing button on it.
+#[derive(Clone, Copy)]
 struct CliToolSpec {
     id: &'static str,
     bin: &'static str,
     npm_package: &'static str,
     docs_url: &'static str,
+    /// MP-4 (FRAN-6): the descriptor fields the Accounts modal displays — see
+    /// the mirrored `CliToolStatus` fields in contract/multi-account.ts.
+    name: &'static str,
+    install_hint: &'static str,
+    needs_first_login: bool,
+    login_action_label: &'static str,
 }
 
-const TOOLS: &[CliToolSpec] = &[
-    CliToolSpec {
-        id: "claude",
-        bin: "claude",
-        npm_package: "@anthropic-ai/claude-code",
-        docs_url: "https://docs.claude.com/en/docs/claude-code/overview",
-    },
-    CliToolSpec {
-        id: "codex",
-        bin: "codex",
-        npm_package: "@openai/codex",
-        docs_url: "https://developers.openai.com/codex/cli",
-    },
-    CliToolSpec {
-        id: "grok",
-        bin: "grok",
-        npm_package: "@xai-official/grok",
-        docs_url: "https://docs.x.ai/build/overview",
-    },
-];
+const CLAUDE: CliToolSpec = CliToolSpec {
+    id: "claude",
+    bin: "claude",
+    npm_package: "@anthropic-ai/claude-code",
+    docs_url: "https://docs.claude.com/en/docs/claude-code/overview",
+    name: "Claude Code",
+    install_hint: "could not start claude — install it with `npm i -g @anthropic-ai/claude-code`, then sign in from the Accounts modal",
+    // A Claude account is minted by its own login, so it never exists
+    // signed-out; its cards only ever renew a credential.
+    needs_first_login: false,
+    login_action_label: "Re-login",
+};
 
-fn spec(id: &str) -> Option<&'static CliToolSpec> {
-    TOOLS.iter().find(|t| t.id == id)
+/// A vendor CLI's row, read whole off `vendor_cli` (MP-6): its id is its
+/// binary, and an account on it is created signed-out, so its first action
+/// is *Sign in*.
+const fn vendor_row(cli: &'static vendor_cli::VendorCli) -> CliToolSpec {
+    CliToolSpec {
+        id: cli.binary,
+        bin: cli.binary,
+        npm_package: cli.npm_package,
+        docs_url: cli.docs_url,
+        name: cli.name,
+        install_hint: cli.install_hint,
+        needs_first_login: true,
+        login_action_label: "Sign in",
+    }
+}
+
+/// The catalog: `claude`, then every vendor CLI in `vendor_cli::ALL` order.
+fn tools() -> Vec<CliToolSpec> {
+    std::iter::once(CLAUDE)
+        .chain(vendor_cli::ALL.iter().map(|cli| vendor_row(cli)))
+        .collect()
+}
+
+fn spec(id: &str) -> Option<CliToolSpec> {
+    tools().into_iter().find(|t| t.id == id)
 }
 
 /// Mirrors `CliToolStatus` in contract/multi-account.ts.
@@ -95,6 +118,13 @@ pub struct CliToolStatus {
     pub(crate) npm_package: String,
     #[serde(rename = "docsUrl")]
     pub(crate) docs_url: String,
+    pub(crate) name: String,
+    #[serde(rename = "installHint")]
+    pub(crate) install_hint: String,
+    #[serde(rename = "needsFirstLogin")]
+    pub(crate) needs_first_login: bool,
+    #[serde(rename = "loginActionLabel")]
+    pub(crate) login_action_label: String,
 }
 
 /// Which tools have an `npm i -g` running right now. Guards the button against
@@ -127,11 +157,11 @@ fn release_install(id: &str) {
     }
 }
 
-/// Probe all three. Sequential rather than threaded: the version probes are the
-/// only slow part and they are bounded, so three at 4s worst case beats the
-/// join machinery — and the common case is three sub-100ms answers.
+/// Probe every catalog row. Sequential rather than threaded: the version
+/// probes are the only slow part and they are bounded, so a few at 4s worst
+/// case beats the join machinery — and the common case is sub-100ms answers.
 pub fn probe_all() -> Vec<CliToolStatus> {
-    TOOLS.iter().map(probe).collect()
+    tools().iter().map(probe).collect()
 }
 
 fn probe(spec: &CliToolSpec) -> CliToolStatus {
@@ -145,6 +175,10 @@ fn probe(spec: &CliToolSpec) -> CliToolStatus {
         program: program.map(|p| p.to_string_lossy().into_owned()),
         npm_package: spec.npm_package.to_string(),
         docs_url: spec.docs_url.to_string(),
+        name: spec.name.to_string(),
+        install_hint: spec.install_hint.to_string(),
+        needs_first_login: spec.needs_first_login,
+        login_action_label: spec.login_action_label.to_string(),
     }
 }
 
@@ -370,11 +404,14 @@ mod tests {
 
     /// The catalog is the whole trust boundary: `start_install` will only ever
     /// pass one of THESE package names to npm, and an id off this list is
-    /// refused before a process exists.
+    /// refused before a process exists. MP-6: `claude`, then exactly the
+    /// vendor CLIs `vendor_cli::ALL` lists, in its order.
     #[test]
-    fn the_catalog_covers_the_three_documented_clis() {
-        let ids: Vec<&str> = TOOLS.iter().map(|t| t.id).collect();
-        assert_eq!(ids, vec!["claude", "codex", "grok"]);
+    fn the_catalog_is_claude_then_every_vendor_cli() {
+        let ids: Vec<&str> = tools().iter().map(|t| t.id).collect();
+        let mut expected = vec!["claude"];
+        expected.extend(vendor_cli::ALL.iter().map(|c| c.binary));
+        assert_eq!(ids, expected);
         assert_eq!(
             spec("claude").unwrap().npm_package,
             "@anthropic-ai/claude-code"
@@ -384,12 +421,41 @@ mod tests {
         assert!(spec("grok--; rm -rf /").is_none());
     }
 
+    /// MP-4 (FRAN-6): the displayable half of each descriptor. The vendor rows
+    /// are read whole off `vendor_cli`, so the Accounts modal and the spawn
+    /// error can never disagree about the binary or the install hint.
+    #[test]
+    fn the_catalog_carries_the_displayable_descriptor() {
+        for cli in vendor_cli::ALL {
+            let row = spec(cli.binary).unwrap();
+            assert_eq!(row.bin, cli.binary);
+            assert_eq!(row.install_hint, cli.install_hint);
+            assert_eq!(row.name, cli.name);
+            // A vendor-CLI account is created signed-out (`signedIn: false`).
+            assert_eq!(
+                (row.needs_first_login, row.login_action_label),
+                (true, "Sign in")
+            );
+        }
+        assert_eq!(spec("codex").unwrap().name, "Codex");
+        assert_eq!(spec("grok").unwrap().name, "Grok");
+        // A Claude account is minted by its own login, so it never is.
+        let claude = spec("claude").unwrap();
+        assert_eq!(
+            (claude.needs_first_login, claude.login_action_label),
+            (false, "Re-login")
+        );
+        for tool in tools() {
+            assert!(tool.install_hint.contains(tool.npm_package), "{}", tool.id);
+        }
+    }
+
     /// A probe answers for all three whether or not any is installed — the
     /// modal renders a row per tool and a missing entry would render nothing.
     #[test]
     fn a_probe_answers_for_every_tool_and_agrees_with_itself() {
         let tools = probe_all();
-        assert_eq!(tools.len(), TOOLS.len());
+        assert_eq!(tools.len(), super::tools().len());
         for tool in &tools {
             // `program` is present exactly when installed — the UI keys its
             // "where is it" line off that and must never show a path for a CLI
@@ -412,9 +478,17 @@ mod tests {
             program: None,
             npm_package: "@xai-official/grok".into(),
             docs_url: "https://docs.x.ai/build/overview".into(),
+            name: "Grok".into(),
+            install_hint: "install grok".into(),
+            needs_first_login: true,
+            login_action_label: "Sign in".into(),
         })
         .unwrap();
         assert_eq!(json["id"], "grok");
+        assert_eq!(json["name"], "Grok");
+        assert_eq!(json["installHint"], "install grok");
+        assert_eq!(json["needsFirstLogin"], true);
+        assert_eq!(json["loginActionLabel"], "Sign in");
         assert_eq!(json["installed"], false);
         assert_eq!(json["npmPackage"], "@xai-official/grok");
         // Absent, not null: `version?`/`program?` are optional in the contract,

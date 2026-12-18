@@ -1,3 +1,0 @@
-error: CP0 — validate "Add login" is a person's decision — type it yourself in a terminal:
-  cohorte ticket move add-login backlog --no-interactive --project .
-  (or make it in cohorte ui)

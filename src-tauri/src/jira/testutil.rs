@@ -289,7 +289,8 @@ pub fn cohorte_view(root: &str, tickets: &[(&str, &str, &str)]) -> crate::cohort
     };
     crate::cohorte::RootView {
         root: root.into(),
-        version: Some("4.2.0".into()),
+        version: Some("1.0.1".into()),
+        provider: None,
         tickets: tickets.iter().map(ticket).collect(),
         phases: Default::default(),
         snapshotted: true,

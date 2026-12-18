@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import noControl from '../../../src-tauri/src/cohorte/fixtures/v4.3.0/status-no-control.json';
+import noControl from '../../../src-tauri/src/cohorte/fixtures/v1.0.1/status-no-control.json';
 import type { CohorteStage } from '../../../contract/cohorte-native-v4';
 import { featureState } from './cohorte.testutil';
 import { parseDriveTail } from './drive-lines';
@@ -17,7 +17,7 @@ const stage = (name: string, at: string, over: Partial<CohorteStage> = {}): Coho
   ...over,
 });
 const lines = (tail: string[], stages?: CohorteStage[], startedAt: string | null = null) =>
-  stagedLines(parseDriveTail(tail), featureState({}, { stages, phase: 'building' }, { drive: { pid: 1, log: '', running: true, tail, startedAt } }), NOW);
+  stagedLines(parseDriveTail(tail), featureState({}, { stages, phase: 'autopilot' }, { drive: { pid: 1, log: '', running: true, tail, startedAt } }), NOW);
 const kinds = (l: ReturnType<typeof lines>) => l.map((x) => (x.kind === 'stage' ? `${x.row.name}:${x.row.state}` : x.kind));
 
 describe('stagedLines (CL-7 FR-9/FR-10)', () => {
@@ -58,7 +58,7 @@ describe('stagedLines (CL-7 FR-9/FR-10)', () => {
     expect(kinds(lines(['▶ build · s'], [stage('build', '17:00:01')], '2026-12-07T17:00:00Z'))).toEqual(['build:done']);
   });
 
-  it('reads the real 4.3 document', () => {
+  it('reads the real document', () => {
     const stages = noControl.feature.stages as unknown as CohorteStage[];
     const out = lines(noControl.drive.tail, stages, noControl.drive.startedAt);
     expect(drawsStage(out)).toBe(true);

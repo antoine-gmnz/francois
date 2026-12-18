@@ -1,34 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { ticket } from './cohorte.testutil';
-import { isActionsCombo, MENU_ITEMS, pickableTickets, slashCommand, targetMode } from './actions-menu';
+import { INIT_ITEM, isActionsCombo, MENU_ITEMS, pickableTickets, slashCommand, targetMode } from './actions-menu';
 
 const item = (id: string) => MENU_ITEMS.find((i) => i.id === id)!;
 
 describe('slashCommand', () => {
   it('sends the bare command for the ticketless items', () => {
-    expect(slashCommand(item('po'))).toBe('/cohorte-po');
-    expect(slashCommand(item('doctor'))).toBe('/cohorte-doctor');
+    expect(slashCommand(item('ticket'))).toBe('/cohorte-ticket');
+    expect(slashCommand(item('check'))).toBe('/cohorte-check');
   });
 
   it('appends a well-formed ticket id and refuses anything else', () => {
-    expect(slashCommand(item('lead'), 'T-42')).toBe('/cohorte-lead T-42');
-    expect(slashCommand(item('loop'), 'T-42')).toBe('/cohorte-loop T-42');
-    expect(slashCommand(item('lead'))).toBeNull();
-    expect(slashCommand(item('lead'), 'T-1; rm -rf')).toBeNull();
-    expect(slashCommand(item('lead'), '')).toBeNull();
+    expect(slashCommand(item('plan'), 'T-42')).toBe('/cohorte-plan T-42');
+    expect(slashCommand(item('plan'))).toBeNull();
+    expect(slashCommand(item('plan'), 'T-1; rm -rf')).toBeNull();
+    expect(slashCommand(item('plan'), '')).toBeNull();
   });
 
-  it('covers the seven items of FR-37', () => {
-    expect(MENU_ITEMS.map((i) => i.slash)).toEqual(['/cohorte-po', '/cohorte-lead', '/cohorte-brainstorm', '/cohorte-spec', '/cohorte-patch', '/cohorte-loop', '/cohorte-doctor']);
+  it('names the commands cohorte 1.x ships', () => {
+    expect(MENU_ITEMS.map((i) => i.slash)).toEqual(['/cohorte-ticket', '/cohorte-plan', '/cohorte-spec', '/cohorte-check']);
+    expect(INIT_ITEM.slash).toBe('/cohorte-setup');
   });
 });
 
 describe('pickableTickets', () => {
   const ts = [ticket({ id: 'a', status: 'backlog' }), ticket({ id: 'b', status: 'building' }), ticket({ id: 'c', status: 'done' })];
-  it('offers frameable tickets to lead and live ones to loop', () => {
-    expect(pickableTickets(item('lead'), ts).map((t) => t.id)).toEqual(['a']);
-    expect(pickableTickets(item('loop'), ts).map((t) => t.id)).toEqual(['a', 'b']);
-    expect(pickableTickets(item('po'), ts)).toEqual([]);
+  it('offers frameable tickets to the lead, and none to an item that takes no ticket', () => {
+    expect(pickableTickets(item('plan'), ts).map((t) => t.id)).toEqual(['a']);
+    expect(pickableTickets(item('ticket'), ts)).toEqual([]);
   });
 });
 

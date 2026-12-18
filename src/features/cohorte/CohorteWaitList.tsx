@@ -8,7 +8,6 @@ import type { SessionId } from '../../../contract/common';
 import { StateIcon } from '../../ui/StateIcon';
 import { isWaitingOnYou } from './linkage';
 import { toggleOpen, waitAsk, waitSince, waitTitle } from './panel-model';
-import { useHeldCp4 } from './useHeldCp4';
 import { cardHeading, cardKind } from './waiting-card';
 import WaitingCard from './WaitingCard';
 import './cohorte-panel.css';
@@ -44,7 +43,6 @@ interface WaitProps {
 
 function Wait({ root, sessionId, state, now, open, onToggle }: WaitProps): JSX.Element {
   const id = state.feature.ticketId;
-  const held = useHeldCp4(root, id);
   const kind = cardKind(state);
   const since = waitSince(state, now);
   const tone = kind === 'failed' ? 'failed' : isWaitingOnYou(state.waiting.code) ? 'attention' : 'idle';
@@ -57,7 +55,7 @@ function Wait({ root, sessionId, state, now, open, onToggle }: WaitProps): JSX.E
         <StateIcon kind={cardHeading(kind).icon} size={14} />
         <span className="cohorte-wait__what">
           <span className="cohorte-wait__id">{id}</span>
-          <span className="cohorte-wait__ask">{waitAsk(state, held)}</span>
+          <span className="cohorte-wait__ask">{waitAsk(state)}</span>
         </span>
         {since && <span className="cohorte-wait__since">{since}</span>}
       </button>

@@ -3,7 +3,7 @@
 import type { CohorteDrive } from '../../../contract/cohorte-native-v4';
 
 /** Cohorte's own phases in the order a feature moves through them. */
-export const PHASES = ['provisioning', 'framing', 'freezing', 'autopilot', 'building', 'checkpoint', 'pr', 'merging', 'closing', 'done'] as const;
+export const PHASES = ['provisioning', 'framing', 'cp1', 'freezing', 'autopilot', 'cp2', 'cp3', 'shipping', 'pr', 'merging', 'closing', 'done'] as const;
 
 export const DRIVE_TAIL_MAX = 20;
 

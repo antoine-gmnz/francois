@@ -4,7 +4,7 @@ import { featureState, ticket } from '../features/cohorte/cohorte.testutil';
 import { appendBounded, detectedRoots, DISMISSED_MAX, draftKey, MAX_CONFIRM_OUTPUT, PENDING_CONFIRM_MAX, PENDING_CONFIRM_TTL_MS, useCohorteStore } from './cohorteStore';
 
 const ROOT = '/repo/orbit';
-const detected: CohorteDetection = { state: 'detected', root: ROOT, cli: { version: '4.2.0', path: '/bin/cohorte' }, supportedRange: '>=4.2.0 <5.0.0' };
+const detected: CohorteDetection = { state: 'detected', root: ROOT, cli: { version: '1.0.1', path: '/bin/cohorte' }, supportedRange: '>=1.0.0 <2.0.0' };
 
 const get = () => useCohorteStore.getState();
 

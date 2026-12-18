@@ -37,8 +37,7 @@ pub struct Status {
 pub struct Comment {
     pub id: String,
     pub author: String,
-    /// The author's Jira account id (jira-cohorte-bridge FR-20: the reporter's comment is the
-    /// one a CP4 proposal carries). `None` when the payload had none.
+    /// The author's Jira account id. `None` when the payload had none.
     pub author_id: Option<String>,
     pub created_at: i64,
     /// ADF document or plain text.
@@ -68,7 +67,7 @@ pub struct Whoami {
     pub user: Option<UserRef>,
 }
 
-/// One changed field of one changelog history (jira-cohorte-bridge FR-20: who moved the status).
+/// One changed field of one changelog history.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChangelogEntry {
     pub at: i64,

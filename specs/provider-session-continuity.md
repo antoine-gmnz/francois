@@ -4,13 +4,16 @@ title: "13 · Compaction et continuité des sessions"
 status: draft
 branch: feat/provider-session-continuity
 created: 2026-09-17
-depends_on: [codex-interactive-session, grok-interactive-session, provider-agent-control]
+depends_on: [codex-process-adapter, grok-interactive-session, provider-agent-control]
 reviewed_base:
 reviewed_digest:
 design_files: []
 ---
 
 # 13 · Compaction et continuité des sessions
+
+> **Décision MP-7 (FRAN-9), 2026-12-16 — garder : méthode par défaut + surcharge par runtime.** Défaut du trait : `compacts_as_turn` → `false` (compaction en side-run Claude) ; Codex le surcharge. La reprise native est une donnée du descripteur (`native_continuity`). Reste à faire : la compaction des runtimes ACP et la reprise au-delà du repli de `grok-interactive-session` FR-6.
+> Hors périmètre de l'epic FRAN-1 : la décision est prise, rien n'est implémenté ici.
 
 > Draft de découpage — non dispatchable. Les critères ci-dessous fixent la cible, pas un contrat gelé.
 > Programme : [provider-capability-parity](provider-capability-parity.md), phase 4.

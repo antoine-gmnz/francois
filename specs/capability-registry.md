@@ -1,10 +1,10 @@
 ---
 id: capability-registry
 title: Capability registry & discovery
-status: draft
+status: abandoned
 branch:
 created: 2026-08-14
-depends_on: [multi-provider-seam, multi-provider-openai, skills-panel, mcp-panel, agents-panel, projects, session-engine, provider-effective-capabilities]
+depends_on: [multi-provider-seam, multi-provider-openai, skills-panel, mcp-panel, agents-panel, projects, session-engine, process-native-capabilities]
 loop_pass: 0
 loop_phase:
 reviewed_base:
@@ -13,6 +13,17 @@ design_files: []
 ---
 
 # Capability registry & discovery
+
+> **MP-7 decision (FRAN-9), 2026-12-16 — abandoned.** A Francois-owned registry that every runtime
+> reads and translates is the opposite of where the arc landed: each CLI owns its skills, MCP servers
+> and agents in its own configuration, Francois reads them through `SessionAdapter::resource` /
+> `native_mcp_trust` (default: the Claude-shaped inventory; Codex overrides both), and
+> `process-runtime-decisions` §6 already said "do not create a second registry". What the deleted
+> `_roadmap-multi-provider.md` (Phase G) recorded, so it is not lost: this was to be **three**
+> features — (1) registry + discovery normalization, now abandoned; (2) an MCP client for the
+> `francois` loop, abandoned in `provider-mcp-runtime`; (3) a subagent dispatcher for that loop, abandoned
+> too (`provider-agent-control` keeps only the CLI runtimes' overrides). §10 Q1 (session-scoped `enabled_*` vs ambient capabilities)
+> is moot with the registry. Out of the FRAN-1 epic: decided, not implemented.
 
 > **Programme scope update — 2026-09-17.** This existing draft is delivery 08 of
 > [provider-capability-parity](provider-capability-parity.md), with its own Obsidian ticket.

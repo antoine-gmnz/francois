@@ -1,0 +1,181 @@
+{
+  "schema": "cohorte.autopilot-status/1",
+  "ticket": {
+    "id": "remind-patients",
+    "title": "Remind patients",
+    "type": "tech",
+    "status": "building",
+    "requester": "",
+    "priority": "medium",
+    "size": "?",
+    "created": "2026-12-14",
+    "updated": "2026-12-14T14:17:33.165Z",
+    "parent": null,
+    "pr": null,
+    "dependsOn": [],
+    "conversation": null,
+    "need": "",
+    "value": "",
+    "criteria": [],
+    "outOfScope": [],
+    "notes": "",
+    "feedback": []
+  },
+  "feature": {
+    "v": 1,
+    "id": "remind-patients",
+    "projectId": "70b7536f1f",
+    "ticketId": "remind-patients",
+    "title": "Remind patients",
+    "worktree": "/sandbox/app-remind-patients",
+    "branch": "feature/remind-patients",
+    "phase": "autopilot",
+    "checkpoint": null,
+    "leadRunId": "4bf9b926",
+    "currentRunId": "d48494e4",
+    "stages": [
+      {
+        "stage": "build",
+        "runId": "a041345b",
+        "model": "sonnet",
+        "status": "done",
+        "costUsd": 0.5,
+        "startedAt": "2026-12-14T14:17:33.170Z",
+        "endedAt": "2026-12-14T14:17:35.235Z"
+      },
+      {
+        "stage": "review",
+        "runId": "d48494e4",
+        "model": "sonnet",
+        "status": "running",
+        "costUsd": null,
+        "startedAt": "2026-12-14T14:17:35.236Z",
+        "endedAt": null
+      }
+    ],
+    "rounds": 0,
+    "decisions": [
+      {
+        "runId": "",
+        "stage": "cp1",
+        "question": "CP1 · the plan is ready",
+        "header": "checkpoint",
+        "options": [],
+        "chosen": "approve",
+        "by": "remote",
+        "agreement": null,
+        "category": null,
+        "source": null,
+        "rationale": "relayed from a Claude Code session — the developer said: \"go\"",
+        "id": "045f6d",
+        "at": "2026-12-14T14:17:31.126Z",
+        "contested": null,
+        "confirmed": false
+      },
+      {
+        "runId": "a041345b",
+        "stage": "build",
+        "question": "Which validation library?",
+        "header": "visible",
+        "options": [
+          "zod (Recommended)",
+          "yup"
+        ],
+        "chosen": "zod (Recommended)",
+        "by": "decider",
+        "agreement": 1,
+        "category": "visible",
+        "source": {
+          "kind": "spec",
+          "ref": "§5",
+          "quote": "zod everywhere"
+        },
+        "rationale": "the spec says zod (haiku, 3/3)",
+        "id": "8f639d",
+        "at": "2026-12-14T14:17:33.231Z",
+        "contested": null,
+        "confirmed": false
+      }
+    ],
+    "corrections": [],
+    "pr": null,
+    "plan": {
+      "summary": "An export endpoint and a button.",
+      "criteria": [
+        {
+          "id": "C1",
+          "text": "export works"
+        }
+      ],
+      "contract": "GET /export.csv",
+      "surfaces": [
+        {
+          "key": "api",
+          "tasks": [
+            "endpoint"
+          ]
+        }
+      ],
+      "risks": [],
+      "assumptions": [
+        "UTF-8"
+      ],
+      "questions": [],
+      "size": "M"
+    },
+    "error": null,
+    "warning": null,
+    "createdAt": "2026-12-14T14:17:28.750Z",
+    "updatedAt": "2026-12-14T14:17:35.237Z",
+    "costUsd": 0.5,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {
+      "build": 0
+    },
+    "sessionLead": false,
+    "driver": {
+      "pid": 3469,
+      "start": 1797257851,
+      "by": "cli",
+      "at": "2026-12-14T14:17:35.237Z"
+    }
+  },
+  "waiting": [],
+  "drive": {
+    "pid": 3469,
+    "start": 1797257851,
+    "log": "/sandbox/.claude/cohorte-ui/drives/70b7536f1f/remind-patients.log",
+    "args": [
+      "checkpoint",
+      "remind-patients",
+      "approve",
+      "--note=go",
+      "--no-interactive",
+      "--project",
+      "/sandbox/app"
+    ],
+    "startedAt": "2026-12-14T14:17:31.075Z",
+    "running": true,
+    "tail": [
+      "# cohorte checkpoint remind-patients approve --note=go --no-interactive --project /sandbox/app — 2026-12-14T14:17:31.073Z",
+      "CP1 · approve — the lead freezes the spec, then the autopilot runs",
+      "",
+      "lead: Frozen.",
+      "",
+      "▶ build · sonnet",
+      "  decider: Which validation library? → zod (Recommended) (spec §5)",
+      "✓ build · done · $0.50",
+      "▶ review · sonnet"
+    ]
+  },
+  "rest": {
+    "code": 0,
+    "waiting": "autopilot"
+  },
+  "control": {
+    "action": "pause",
+    "at": "2026-12-14T14:17:35.555Z",
+    "by": "cli"
+  }
+}

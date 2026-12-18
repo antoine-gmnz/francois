@@ -8,11 +8,11 @@ const running = (controls: boolean | 'absent' = true, waiting: Parameters<typeof
   featureState(waiting, { phase }, controls === 'absent' ? {} : { controls });
 
 describe('showsControls', () => {
-  it('shows on a running autopilot when the CLI has drive controls (cohorte 4.3)', () => {
+  it('shows on a running autopilot when the CLI has drive controls', () => {
     expect(showsControls(running(true))).toBe(true);
   });
 
-  it('is hidden with cohorte 4.2.0 (controls false or absent)', () => {
+  it('is hidden when the CLI has none (controls false or absent)', () => {
     expect(showsControls(running(false))).toBe(false);
     expect(showsControls(running('absent'))).toBe(false);
     expect(controlView(running(false), { pending: null, cancelArmed: false })).toBeNull();

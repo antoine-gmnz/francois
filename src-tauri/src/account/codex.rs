@@ -14,8 +14,7 @@
 //! `francois://account/event`, so the modal updates itself the same way.
 
 use super::registry::build_list;
-use super::{emit, AccountEvent, AccountInner, AccountKind, AccountRecord, AccountState};
-use crate::account::Account;
+use super::{emit, AccountEvent, AccountState};
 use crate::ipc::{AppError, ErrorCode};
 
 use std::sync::atomic::Ordering;
@@ -28,36 +27,11 @@ use tauri::{AppHandle, Manager};
 const LOGIN_TIMEOUT_SECS: u64 = 300;
 const POLL: Duration = Duration::from_millis(500);
 
-/// FR-18: append a freshly-minted Codex row. The caller has already validated
-/// the label, minted `id` and created `config_dir` on disk — this only touches
-/// the in-memory registry, mirroring `apply_add_endpoint`.
-///
-/// FR-19: **no mirror of `~/.claude`**, and no seeding of any kind. The dir
-/// starts empty and `codex login` is what fills it; copying an existing
-/// `~/.codex` in would silently share one credential across rows that the user
-/// created precisely to keep apart.
-pub fn apply_add_codex(
-    inner: &mut AccountInner,
-    id: String,
-    config_dir: String,
-    label: String,
-) -> Account {
-    inner.records.push(AccountRecord {
-        id: id.clone(),
-        label,
-        email: None,
-        organization: None,
-        config_dir,
-        created_at: crate::ids::now_ms(),
-        kind: AccountKind::CodexCli,
-        endpoint: None,
-        pi: None,
-    });
-    build_list(inner)
-        .into_iter()
-        .find(|a| a.id == id)
-        .expect("just inserted")
-}
+// FR-18/FR-19: a Codex row is minted by `vendor_login::apply_add_cli` with
+// `AccountKind::CodexCli` (MP-6) — no mirror of `~/.claude`, no seeding: the
+// dir starts empty and `codex login` is what fills it; copying an existing
+// `~/.codex` in would silently share one credential across rows that the user
+// created precisely to keep apart.
 
 /// FR-25: run `codex login` against one account's `CODEX_HOME`.
 ///
@@ -266,6 +240,7 @@ fn publish(app: &AppHandle, account_id: &str) {
 mod tests {
     use super::*;
     use crate::account::testutil::inner_fixture;
+    use crate::account::{Account, AccountInner, AccountKind, AccountRecord};
 
     #[test]
     fn native_login_reservation_is_atomic() {
@@ -290,8 +265,9 @@ mod tests {
     #[test]
     fn a_codex_row_is_added_with_its_kind_and_no_endpoint() {
         let mut inner = inner_fixture(&[], "default");
-        let account = apply_add_codex(
+        let account = crate::account::apply_add_cli(
             &mut inner,
+            AccountKind::CodexCli,
             "acct-1".into(),
             "/tmp/codex-home".into(),
             "Work ChatGPT".into(),
@@ -315,8 +291,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut inner = inner_fixture(&[], "default");
-        let account = apply_add_codex(
+        let account = crate::account::apply_add_cli(
             &mut inner,
+            AccountKind::CodexCli,
             "acct-1".into(),
             dir.to_string_lossy().into_owned(),
             "Work".into(),
@@ -333,8 +310,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut inner = inner_fixture(&[], "default");
-        apply_add_codex(
+        crate::account::apply_add_cli(
             &mut inner,
+            AccountKind::CodexCli,
             "acct-1".into(),
             dir.to_string_lossy().into_owned(),
             "Work".into(),
@@ -366,8 +344,9 @@ mod tests {
             endpoint: None,
             pi: None,
         });
-        apply_add_codex(
+        crate::account::apply_add_cli(
             &mut inner,
+            AccountKind::CodexCli,
             "codex-1".into(),
             "/tmp/codex-home".into(),
             "Work".into(),

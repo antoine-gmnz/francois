@@ -1,194 +1,241 @@
-// contract/multi-provider-grok.ts — xAI / Grok integration, a fourth agent
-// runtime. Authored from specs/multi-provider-grok.md §5, then RECONCILED
-// against the real CLI per FR-11 (see "FR-11 reconciliation" below). Holds ONLY
-// the Grok wire format — the account verbs (`addGrok`, `grokLogin`) live in
-// contract/multi-account.ts in place, beside AccountAddCodexPayload, per the
-// standing decision that a re-keyed domain is never split across a second file.
+// contract/multi-provider-grok.ts — xAI / Grok, the fourth agent runtime, on
+// the generic ACP transport (MP-5, FRAN-7). Holds ONLY the Grok wire — the
+// account verbs (`addCli`, `cliLogin` since MP-6) live in contract/multi-account.ts.
 //
-// AgentRuntime gained 'grok' in common.ts (FR-1); AccountKind gained 'grok-cli'
-// in multi-account.ts (FR-2); CAPABILITIES gained a 'grok' row in
-// multi-provider-seam.ts (FR-26). RuntimeCapability itself is unchanged —
-// 'permissions' already exists.
+// AgentRuntime has 'grok' in common.ts; AccountKind has 'grok-cli' in
+// multi-account.ts; the capability row and `runtimeDescriptor('grok')` (with
+// `liveOnlyKeys: ['permissions']`) are in multi-provider-seam.ts.
 //
-// Core-internal by construction: mirrored by the parser in
-// src-tauri/src/session/adapter/grok/wire.rs and translated there into the
-// SessionEvent members the transcript already renders (FR-13). No frontend
-// imports these; they live in contract/ because this is the file a reader
-// checks that mirror against.
+// Core-internal by construction: the core speaks it in
+// src-tauri/src/session/adapter/acp/ (generic ACP) and acp/xai.rs (xAI's
+// extensions), and translates it into the RuntimeEvents the transcript, the
+// approval cards and the question cards already render. No frontend imports
+// these types; they live in contract/ because this is the file a reader checks
+// the core against.
 //
-// ── FR-11 reconciliation (2026-08-17) ──────────────────────────────────────
-// The frozen §5 was PROVISIONAL, derived from xAI's published docs + the Agent
-// Client Protocol standard, and it guessed the envelope WRONG. `grok` 1.0.5
-// (`@xai-official/grok`) was installed and exercised during the build:
+// ── Provenance ────────────────────────────────────────────────────────────
+// Every shape below was captured LIVE from `grok agent stdio` 1.0.106
+// (`@xai-official/grok`), authenticated: specs/research/acp-transport.md
+// (spike FRAN-2 §4, FRAN-16 §7) and specs/research/fixtures/acp/*.ndjson.
+// The previous version of this file described the headless
+// `grok -p --output-format streaming-json` wire (a flat `type`-tagged NDJSON,
+// verified on 1.0.5 without a credential). That transport is retired: it
+// could carry neither an approval (`--always-approve` was forced) nor a
+// question, and its types are gone rather than kept alongside.
 //
-//   1. `--output-format streaming-json` is NOT JSON-RPC/ACP. There is no
-//      `{"jsonrpc":"2.0","method":"session/update","params":{"update":{
-//      "sessionUpdate":…}}}` envelope. Each stdout line is a FLAT `type`-tagged
-//      NDJSON object. Verified two ways: a live unauthenticated invocation
-//      emits `{"type":"error","message":"Not signed in. …"}` (pinned verbatim
-//      in wire.rs' tests), and the CLI's own bundled
-//      `$GROK_HOME/docs/user-guide/14-headless-mode.md` documents the full
-//      vocabulary — "Consume it by switching on `type`."
-//   2. Usage fields are snake_case (`input_tokens`, `cache_read_input_tokens`,
-//      …), not the guessed camelCase. §5 flagged this as its least-certain
-//      part; it was right to.
-//   3. `-s/--session-id` MINTS ONLY and errors on an existing id, so FR-8's
-//      "same argv every turn" does not hold — the core takes the Codex-shaped
-//      fallback FR-8 itself anticipated: `-s <id>` on the first turn,
-//      `--resume <id>` after, both naming Francois' own SessionId. Argv is not
-//      contract surface; see `grok/args.rs` for the full argv reconciliation
-//      (the prompt is a flag VALUE `-p <PROMPT>`, not stdin, and `--cwd` is
-//      real but deliberately unused).
-//
-// The types below describe the REAL wire. The ACP shapes the frozen §5 carried
-// are gone rather than kept alongside: a contract that names a format nothing
-// emits is worse than no contract. specs/multi-provider-grok.md §5 still
-// carries the provisional shapes and should be amended to match this file.
-//
-// Still not fully verified: no xAI credential was available, so no authenticated
-// turn was captured. `fixtures/exec_turn.jsonl` is assembled verbatim from the
-// bundled docs' own worked examples. Re-run FR-11's reconciliation against a
-// real authenticated capture when credentials exist.
+// The process: `grok --sandbox <GrokSandbox> --no-auto-update agent --no-leader
+// -m <model> [--reasoning-effort <e>] [--always-approve] stdio`, one per
+// session, `GROK_HOME` = the account's home. Argv is not contract surface; the
+// core's grok/mod.rs documents it.
 
-/**
- * One stdout line of `grok -p --output-format streaming-json`, discriminated on
- * `type`.
- *
- * FR-12 — a non-JSON line, a JSON value carrying no `type`, or a `type` this
- * version does not know is IGNORED, never fatal. The vocabulary is explicitly
- * non-exhaustive: the CLI's own docs note `max_turns_reached` and
- * `auto_compact_*` among others, which is exactly why the union ends in a
- * forward-compatibility member.
- */
-export type GrokLine =
-  /** FR-14: a chunk of assistant text — a DELTA. Append, never replace. */
-  | { type: 'text'; data: string }
-  /** FR-18: parsed and DROPPED. BlockKind has no thinking member (§2). */
-  | { type: 'thought'; data?: string }
-  /** FR-15: opens a tool card, addressed by `toolCallId`. */
+// ── Envelope ───────────────────────────────────────────────────────────────
+
+/** JSON-RPC 2.0, one object per line. Read BY KEY: key order varies by agent.
+ *  The agent's own request ids start at 0; it also answers ids the client
+ *  never sent (`"skills-reload"`), which the client drops. */
+export type AcpId = number | string;
+
+export type AcpMessage =
+  | { jsonrpc: '2.0'; id: AcpId; method: string; params?: unknown }
+  | { jsonrpc: '2.0'; method: string; params?: unknown }
+  | { jsonrpc: '2.0'; id: AcpId; result: unknown }
+  | { jsonrpc: '2.0'; id: AcpId; error: { code: number; message: string; data?: unknown } };
+
+// ── Client → agent ─────────────────────────────────────────────────────────
+
+/** `initialize` params. Francois advertises NO fs and NO terminal: Grok then
+ *  reads, writes and runs commands itself, inside its sandbox (fixture
+ *  grok-client-io-off.ndjson) — Francois never executes a tool call. */
+export interface AcpInitializeParams {
+  protocolVersion: 1;
+  clientCapabilities: { fs: { readTextFile: false; writeTextFile: false }; terminal: false };
+  clientInfo: { name: 'francois'; version: string };
+}
+
+/** `authenticate`, sent before `session/new` when `initialize.authMethods`
+ *  offers it. Without it `session/new` fails `-32000 Authentication required`. */
+export interface AcpAuthenticateParams {
+  methodId: 'grok.com';
+}
+
+/** `session/new` → `{ sessionId }` (a UUID v7 the AGENT mints — it becomes the
+ *  session's resume anchor). `session/resume` takes the same params plus
+ *  `sessionId` and replays nothing; `session/load` replays the history as
+ *  `session/update`s marked `_meta.isReplay`. */
+export interface AcpSessionParams {
+  cwd: string;
+  mcpServers: [];
+  sessionId?: string;
+}
+
+/** `session/set_mode` — only `plan` is used (Grok announces no modes but
+ *  accepts it). */
+export interface AcpSetModeParams {
+  sessionId: string;
+  modeId: 'plan';
+}
+
+/** `session/prompt`; its RESPONSE ends the turn. No deadline: it lasts the turn. */
+export interface AcpPromptParams {
+  sessionId: string;
+  prompt: Array<{ type: 'text'; text: string }>;
+}
+
+/** `session/cancel` — a NOTIFICATION. The pending prompt then answers
+ *  `stopReason: 'cancelled'`. */
+export interface AcpCancelParams {
+  sessionId: string;
+}
+
+// ── Agent → client: notifications ─────────────────────────────────────────
+
+/** `session/update` params. Anything else (`_x.ai/session_notification`,
+ *  `_x.ai/sessions/changed`, `_x.ai/session/setup`, …) is ignored. */
+export interface AcpSessionUpdateParams {
+  sessionId: string;
+  update: AcpSessionUpdate;
+}
+
+export type AcpSessionUpdate =
+  /** One token per chunk. Thoughts render as a thinking block. */
+  | { sessionUpdate: 'agent_message_chunk' | 'agent_thought_chunk'; content: { type: 'text'; text: string } }
+  /** Opens a card. Grok states the ACP `kind` only on the first update, and
+   *  its own tool in `_meta['x.ai/tool']`. */
   | {
-      type: 'tool_call';
+      sessionUpdate: 'tool_call';
       toolCallId: string;
       title?: string;
-      kind?: GrokToolKind;
-      status?: GrokToolStatus;
-      /** Grok's own tool name, e.g. `read_file`. The card DISPLAYS Claude Code's
-       *  vocabulary (Read/Write/Edit/Grep/Glob/Bash) per FR-15's naming rule. */
-      toolName?: string;
+      kind?: AcpToolKind;
+      status?: AcpToolStatus;
       rawInput?: unknown;
-      content?: GrokToolContent[];
-      locations?: unknown[];
+      _meta?: { 'x.ai/tool'?: GrokToolMeta };
     }
-  /** FR-15: completes that card IN PLACE, matched on the same `toolCallId`. */
   | {
-      type: 'tool_call_update';
+      sessionUpdate: 'tool_call_update';
       toolCallId: string;
-      status?: GrokToolStatus;
       title?: string;
-      content?: GrokToolContent[];
-      rawOutput?: unknown;
-      locations?: unknown[];
+      kind?: AcpToolKind;
+      status?: AcpToolStatus;
+      rawInput?: unknown;
+      content?: AcpToolContent[];
+      locations?: Array<{ path: string }>;
+      _meta?: { 'x.ai/tool'?: GrokToolMeta };
     }
-  /**
-   * A per-response usage boundary. Recognized but NOT applied to the context
-   * meter: FR-16 reads the meter off `end`'s aggregate only — one authoritative
-   * figure, not a running sum (the same rule codex's `turn.completed` follows).
-   */
-  | { type: 'usage'; messageId?: string; stopReason?: GrokStopReason; usage?: GrokUsage;
-      signature?: string }
-  /** FR-18: parsed and DROPPED, same reasoning as `thought`. */
-  | { type: 'plan'; entries?: unknown[] }
-  /** The tool / slash-command inventory. No transcript block corresponds to it. */
-  | { type: 'available_commands'; availableCommands?: unknown[] }
-  /** FR-17: the turn's terminal line. */
-  | {
-      type: 'end';
-      stopReason?: GrokStopReason;
-      usage?: GrokUsage;
-      sessionId?: string;
-      requestId?: string;
-      num_turns?: number;
-      modelUsage?: unknown;
-    }
-  /**
-   * FR-17: a failed spawn / auth / turn. Ends the turn ERRORED with `message`
-   * surfaced. This is the line a `grok` with no credential emits before exiting.
-   */
-  | { type: 'error'; message?: string }
-  /** Forward compatibility (FR-12): a `type` this version does not know. */
-  | { type: string };
+  /** Recognized, nothing rendered. */
+  | { sessionUpdate: 'user_message_chunk' | 'plan' | 'available_commands_update' | 'current_mode_update' | 'config_option_update' }
+  /** ACP's own occupancy report; Grok sends none, other agents may. */
+  | { sessionUpdate: 'usage_update'; used: number; size?: number }
+  /** Forward compatibility: logged once, ignored. */
+  | { sessionUpdate: string };
 
-/**
- * FR-17. `refusal` or an `error` line ends the turn errored; `cancelled` after a
- * user brake ends it interrupted, not failed; anything else ends it cleanly.
- * Open-ended on purpose — an unrecognised reason must not fail a turn.
- */
-export type GrokStopReason =
-  | 'end_turn'
-  | 'max_tokens'
-  | 'max_turn_requests'
-  | 'refusal'
-  | 'cancelled'
-  | string;
-
-/**
- * FR-16 — snake_case off the real wire (reconciled; the frozen §5 guessed
- * camelCase). Both cache buckets occupy the context window even though they are
- * billed differently, so both count toward the meter; `reasoning_tokens` is a
- * SUBSET of `output_tokens` and must NOT be added twice — the CodexUsage lesson.
- * The docs' own total: input + cache_read + cache_creation + output.
- *
- * No usage reported ⇒ the meter stays empty rather than estimated.
- */
-export interface GrokUsage {
-  input_tokens?: number;
-  output_tokens?: number;
-  cache_read_input_tokens?: number;
-  cache_creation_input_tokens?: number;
-  /** A subset of `output_tokens`. Never added to the total. */
-  reasoning_tokens?: number;
+/** `ask_user` marks the question tool, whose card is hidden (the question card
+ *  renders it). */
+export interface GrokToolMeta {
+  name?: string;
+  kind?: 'read' | 'edit' | 'execute' | 'ask_user' | string;
+  label?: string;
+  read_only?: boolean;
 }
 
-/** A tool call's output. `content` members carry the text a card's body shows. */
-export interface GrokToolContent {
-  type: 'content' | 'diff' | string;
-  content?: GrokContent;
-  path?: string;
-  oldText?: string | null;
-  newText?: string;
+/** Selects the card the view draws: read → Read, edit/delete/move → Edit (and
+ *  a diff refresh), search → Grep, execute → Bash, fetch → WebFetch; anything
+ *  else falls back to Grok's own tool name. */
+export type AcpToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'switch_mode' | 'other' | string;
+
+export type AcpToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed';
+
+export type AcpToolContent =
+  | { type: 'content'; content: { type: 'text'; text: string } }
+  | { type: 'diff'; path: string; oldText?: string | null; newText: string };
+
+// ── Agent → client: requests ───────────────────────────────────────────────
+
+/** `session/request_permission` — in default mode only for edits (read-only
+ *  tools and plain commands are auto-approved by Grok itself). Parked as an
+ *  approval card offering `allowOnce` / `denyOnce`. */
+export interface AcpPermissionRequest {
+  sessionId: string;
+  toolCall: { toolCallId: string; kind?: AcpToolKind; title?: string; rawInput?: unknown };
+  options: Array<{ optionId: string; name: string; kind: AcpPermissionOptionKind }>;
 }
 
-/** A content block. Only `text` is rendered in v1. */
-export interface GrokContent {
-  type: 'text' | string;
-  text?: string;
+export type AcpPermissionOptionKind = 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always';
+
+/** The reply. The option is chosen BY KIND (allowOnce → `allow_once`, denyOnce
+ *  → `reject_once`), never by its id; `allow_always` is never sent. A reject
+ *  ends Grok's turn `stopReason: 'cancelled'` without a `session/cancel`; a
+ *  stop or a closed session answers every open request `cancelled`. */
+export type AcpPermissionResponse =
+  | { outcome: { outcome: 'selected'; optionId: string } }
+  | { outcome: { outcome: 'cancelled' } };
+
+/** `_x.ai/ask_user_question` — xAI's extension, outside ACP (FRAN-16). Parked
+ *  as a question card; `multiSelect: null` means single choice. */
+export interface GrokAskUserQuestionRequest {
+  sessionId: string;
+  toolCallId: string;
+  mode: 'default' | 'plan' | string;
+  questions: Array<{
+    question: string;
+    options: Array<{ label: string; description: string }>;
+    multiSelect: boolean | null;
+  }>;
 }
 
-/** FR-15: selects the card the view draws. Unknown ⇒ generic tool card. */
-export type GrokToolKind =
-  | 'read'
-  | 'edit'
-  | 'delete'
-  | 'move'
-  | 'search'
-  | 'execute'
-  | 'think'
-  | 'fetch'
-  | 'switch_mode'
-  | 'other'
-  | string;
+/** The reply, established by two live prompts (acp-transport.md §7). Answers
+ *  are keyed by the question's exact text; a value is a label, free text, or —
+ *  for a multi-select whose every piece is a label — a list of labels.
+ *  Francois sends `accepted` (an answered card) and `cancelled` (stop, close,
+ *  turn end); `chat_about_this` and `skip_interview` have no card. */
+export type GrokAskUserQuestionResponse =
+  | { outcome: 'accepted'; answers: Record<string, string | string[]> }
+  | { outcome: 'chat_about_this'; partial_answers?: Record<string, string | string[]> }
+  | { outcome: 'skip_interview' }
+  | { outcome: 'cancelled' };
 
-export type GrokToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed' | string;
+/** `fs/*`, `terminal/*` and any other agent request: `-32601 Method not found`. */
+export const ACP_METHOD_NOT_FOUND = -32601;
+
+// ── The turn's end ─────────────────────────────────────────────────────────
+
+/** The `session/prompt` result. `refusal` fails the turn; every other reason —
+ *  `cancelled` included, whether a stop or a denied permission — ends it
+ *  cleanly. */
+export interface AcpPromptResult {
+  stopReason: 'end_turn' | 'max_tokens' | 'max_turn_requests' | 'refusal' | 'cancelled' | string;
+  _meta?: GrokPromptMeta;
+}
+
+/** Grok's usage — no ACP `usage_update`. Top level = the LAST model call (the
+ *  context it occupied: `totalTokens` feeds the meter); `usage` = the turn's
+ *  totals over its calls (`inputTokens` / `outputTokens`). A cancelled turn
+ *  carries `totalTokens` only. Cost (`costUsdTicks`) is not read: its unit is
+ *  undocumented. */
+export interface GrokPromptMeta {
+  totalTokens?: number;
+  modelId?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  cachedReadTokens?: number;
+  reasoningTokens?: number;
+  usage?: {
+    inputTokens?: number;
+    outputTokens?: number;
+    totalTokens?: number;
+    cachedReadTokens?: number;
+    cacheCreationTokens?: number;
+    reasoningTokens?: number;
+    modelCalls?: number;
+    costUsdTicks?: number;
+  };
+}
 
 /**
- * FR-9: `permissionMode` → Grok's sandbox profile. Grok's own vocabulary,
- * confirmed against the CLI's `docs/user-guide/18-sandbox.md` — the one part of
- * the provisional contract FR-11 found already correct. The mapping lives in the
- * core (`grok/args.rs`) because argv construction is core-shaped, and is
- * mirrored here so the contract names every value that can reach the CLI.
- * `devbox` and `strict` are declared but never SELECTED — see FR-9.
- *
- * No 'ask' member on purpose: this transport is non-interactive and the core
- * pins `--always-approve` on every invocation (FR-6).
+ * `permissionMode` → Grok's sandbox profile (`docs/user-guide/18-sandbox.md`),
+ * which confines the agent process and every command it runs:
+ * default / acceptEdits / auto → `workspace` (edits are approved on cards;
+ * acceptEdits/auto answer edit requests themselves), bypassPermissions → `off`
+ * (+ `--always-approve`), plan → `read-only` (+ `session/set_mode plan`), any
+ * unknown mode → `read-only`. `devbox` and `strict` are never selected.
  */
 export type GrokSandbox = 'off' | 'workspace' | 'devbox' | 'read-only' | 'strict';

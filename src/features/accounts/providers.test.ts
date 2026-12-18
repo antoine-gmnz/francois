@@ -5,12 +5,13 @@
 
 import { describe, expect, it } from 'vitest';
 import type { SessionMeta } from '../../../contract/common';
-import type { Account } from '../../../contract/multi-account';
+import type { Account, CliToolStatus } from '../../../contract/multi-account';
 import {
   PROVIDERS,
   accountSessionNames,
   accountWantsAttention,
   baseUrlHost,
+  cliAccountRoute,
   credentialLoginLabel,
   cliSectionState,
   credentialSessionLine,
@@ -355,6 +356,56 @@ describe('credentialLoginLabel', () => {
     expect(credentialLoginLabel(grok({ signedIn: false }))).toBe('Sign in');
     expect(credentialLoginLabel(grok({ signedIn: true }))).toBe('Re-login');
   });
+
+  // MP-4: the first sign-in word is the CLI descriptor's, once the probe answered.
+  it('reads the first sign-in label off the CLI descriptor', () => {
+    const tool = { loginActionLabel: 'Connect' } as CliToolStatus;
+    expect(credentialLoginLabel(grok({ signedIn: false }), tool)).toBe('Connect');
+    expect(credentialLoginLabel(grok({ signedIn: true }), tool)).toBe('Re-login');
+    expect(credentialLoginLabel(claude({ builtIn: true }), tool)).toBeNull();
+  });
+});
+
+// MP-4 (FRAN-6): the catalog, not a component, says how a CLI login is added
+// and signed in — the route every former codex/grok twin now reads.
+describe('cliAccount routes', () => {
+  it('exists exactly for the CLI logins that are not the Claude PTY takeover', () => {
+    for (const spec of PROVIDERS) {
+      if (spec.cliAccount) expect(spec.cliLogin, spec.id).not.toBeNull();
+    }
+    expect(providerSpec('anthropic').cliLogin).toBe('claude');
+    expect(providerSpec('anthropic').cliAccount).toBeNull();
+    // MP-6: every non-Claude CLI login has a route — checked over the catalog,
+    // so a provider added with its route needs no edit here.
+    for (const spec of PROVIDERS) {
+      if (spec.cliLogin && spec.cliLogin !== 'claude') expect(spec.cliAccount, spec.id).not.toBeNull();
+    }
+    expect(PROVIDERS.filter((p) => p.cliAccount).map((p) => p.id)).toEqual(expect.arrayContaining(['openai', 'xai']));
+  });
+
+  it('maps each route to its own account kind, once', () => {
+    const kinds = PROVIDERS.flatMap((p) => (p.cliAccount ? [p.cliAccount.kind] : []));
+    expect(new Set(kinds).size).toBe(kinds.length);
+    expect(kinds).toEqual(expect.arrayContaining(['codex-cli', 'grok-cli']));
+    expect(cliAccountRoute(codex())).toBe(providerSpec('openai').cliAccount);
+    expect(cliAccountRoute(grok())).toBe(providerSpec('xai').cliAccount);
+    expect(cliAccountRoute(claude())).toBeNull();
+    expect(cliAccountRoute(endpoint('https://api.openai.com/v1'))).toBeNull();
+  });
+
+  it('keeps the two forms\' placeholders and login styles', () => {
+    expect(providerSpec('openai').cliAccount?.placeholder).toBe('ChatGPT');
+    expect(providerSpec('openai').cliAccount?.awaitsLoginEvents).toBe(true);
+    expect(providerSpec('xai').cliAccount?.placeholder).toBe('SuperGrok');
+    expect(providerSpec('xai').cliAccount?.awaitsLoginEvents).toBe(false);
+  });
+
+  it('wants attention for any never-signed-in CLI row, whatever its CLI', () => {
+    expect(accountWantsAttention(codex({ signedIn: false }))).toBe(true);
+    expect(accountWantsAttention(grok({ signedIn: false }))).toBe(true);
+    expect(accountWantsAttention(grok({ signedIn: true }))).toBe(false);
+    expect(accountWantsAttention(claude())).toBe(false);
+  });
 });
 
 describe('the catalog itself', () => {
@@ -391,8 +442,14 @@ describe('the catalog itself', () => {
 
   // The converse guard: a provider we can neither drive nor install must not
   // grow a card offering to install something that has no package behind it.
+  // MP-6: over the whole catalog rather than a list of ids — a provider with
+  // no sign-in route here ships no tool either (the shape xAI had before
+  // FR-28 is gone; bringing it back is a decision this test makes visible).
   it('claims no CLI for the providers whose tools it does not ship', () => {
-    for (const id of ['google', 'moonshot', 'qwen', 'openrouter', 'deepseek', 'custom'] as const) {
+    for (const spec of PROVIDERS) {
+      if (!spec.cliLogin) expect(spec.cliTool, spec.id).toBeNull();
+    }
+    for (const id of ['moonshot', 'qwen', 'openrouter', 'deepseek', 'custom'] as const) {
       expect(providerSpec(id).cliTool).toBeNull();
     }
   });

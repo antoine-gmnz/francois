@@ -15,7 +15,8 @@
 // belongs to the model-level flag set (streaming, vision, reasoning,
 // parallel_tool_calls, structured_output) a later feature will need.
 
-import type { AgentRuntime, RuntimeCapabilities } from './common';
+import type { AgentRuntime, RuntimeCapabilities, RuntimeCapability } from './common';
+import type { AccountKind } from './multi-account';
 
 export type { CapabilityState, RuntimeCapability, RuntimeCapabilities } from './common';
 
@@ -104,17 +105,18 @@ const CAPABILITIES: Record<AgentRuntime, RuntimeCapabilities> = {
     contextMetrics: { available: true },
     costMetrics: { available: false, reason: 'Codex does not report a monetary cost for ChatGPT plan turns.' },
   },
-  // multi-provider-grok FR-26. Grok owns its own loop like claude-code and codex,
-  // over the same shape of NON-INTERACTIVE transport as codex (`grok -p
-  // --output-format streaming-json`, prompt on stdin, stdin then closed) — so the
-  // same reasoning drives most of these falses.
+  // multi-provider-grok FR-26, amended by FRAN-7 (MP-5). Grok owns its own loop
+  // like claude-code and codex, now over the generic ACP transport (`grok agent
+  // stdio`, one long-lived child per session) instead of the one-shot headless
+  // mode — so its approvals and questions reach the cards.
   //
-  // `permissions` DIVERGES from both other rows for the same reason codex's does:
-  // not a gap, Grok enforces with an OS-level sandbox chosen from permissionMode
-  // (FR-9). `usageBar` diverges from BOTH: a Grok CLI session bills against a
-  // SuperGrok / X Premium+ plan, which is neither francois' "bills per token, not
-  // against a plan" nor codex's ChatGPT wording — so it gets its own sentence
-  // rather than reusing either.
+  // `permissions` is live-only, exactly like codex's: the agent's
+  // `session/request_permission` can only be answered while its connection is
+  // up. Rules stay Claude Code's (`permissionRulesCapability`). `usageBar`
+  // diverges from BOTH other rows: a Grok CLI session bills against a
+  // SuperGrok / X Premium+ plan, which is neither francois' "bills per token,
+  // not against a plan" nor codex's ChatGPT wording — so it gets its own
+  // sentence rather than reusing either.
   grok: {
     mcp: { available: false, reason: "MCP servers aren't available on this provider yet." },
     subagents: { available: false, reason: "Subagents aren't available on this provider yet." },
@@ -130,15 +132,40 @@ const CAPABILITIES: Record<AgentRuntime, RuntimeCapabilities> = {
       available: false,
       reason: "Slash commands aren't available on this provider yet.",
     },
-    permissions: {
-      available: false,
-      reason: 'Grok enforces permissions with its own sandbox.',
-    },
+    permissions: { available: false, reason: 'Grok approvals require a live Grok connection.' },
     remoteControl: { available: false, reason: 'Remote Control is an Anthropic service.' },
     usageBar: {
       available: false,
       reason: 'A Grok CLI session bills against your SuperGrok / X Premium+ plan.',
     },
+    compaction: { available: false, reason: "Compaction isn't available on this provider yet." },
+    steering: { available: false, reason: "Steering isn't available on this provider yet." },
+    followUps: { available: false, reason: "Follow-ups aren't available on this provider yet." },
+    resumableSessions: { available: false, reason: "Resumable sessions aren't available on this provider yet." },
+    modelSwitching: { available: true },
+    images: { available: true },
+    contextMetrics: { available: false, reason: "Context metrics aren't available on this provider yet." },
+    costMetrics: { available: false, reason: "Cost metrics aren't available on this provider yet." },
+  },
+  // MP-6 (FRAN-8): Google's `gemini` CLI over the same generic ACP transport
+  // as grok — the same live-only `permissions`, and no MCP/skills/agents
+  // surface Francois reads yet.
+  gemini: {
+    mcp: { available: false, reason: "MCP servers aren't available on this provider yet." },
+    subagents: { available: false, reason: "Subagents aren't available on this provider yet." },
+    skills: { available: false, reason: "Skills aren't available on this provider yet." },
+    skillsInstall: {
+      available: false,
+      reason: "Installing skills isn't available on this provider yet.",
+    },
+    workflows: { available: false, reason: "Workflows aren't available on this provider yet." },
+    interactiveCommands: {
+      available: false,
+      reason: "Slash commands aren't available on this provider yet.",
+    },
+    permissions: { available: false, reason: 'Gemini approvals require a live Gemini connection.' },
+    remoteControl: { available: false, reason: 'Remote Control is an Anthropic service.' },
+    usageBar: { available: false, reason: 'A Gemini CLI session uses the quota of your Google sign-in.' },
     compaction: { available: false, reason: "Compaction isn't available on this provider yet." },
     steering: { available: false, reason: "Steering isn't available on this provider yet." },
     followUps: { available: false, reason: "Follow-ups aren't available on this provider yet." },
@@ -171,4 +198,85 @@ const CAPABILITIES: Record<AgentRuntime, RuntimeCapabilities> = {
 
 export function runtimeCapabilities(runtime: AgentRuntime): RuntimeCapabilities {
   return CAPABILITIES[runtime];
+}
+
+// ------------------------------------------------------- runtime descriptor
+//
+// MP-4 (FRAN-6): the frontend mirror of the core's `ProviderDescriptor`
+// (src-tauri/src/session/adapter/descriptor.rs) — the per-runtime facts that
+// are NOT capability states. Helpers in src/ read a field here instead of
+// comparing a runtime or an account kind to a provider's name.
+// multi-provider-seam.test.ts parses descriptor.rs and holds the two to the
+// same account kind and live-only keys.
+
+export interface RuntimeDescriptor {
+  /** The one account kind whose sessions this runtime drives (`account_kind`). */
+  accountKind: AccountKind;
+  /** Keys supported only while the negotiated live transport exists (`live_only_keys`). */
+  liveOnlyKeys: readonly RuntimeCapability[];
+  /** The runtime's own name, in copy that is about the runtime rather than the vendor. */
+  name: string;
+  /** MCP servers authenticate through the runtime's own native flow, not Claude's. */
+  nativeMcpAuth: boolean;
+  /** A profile's system prompt and argv configure the runtime's own config, not Claude's. */
+  nativeProfileConfig: boolean;
+}
+
+const DESCRIPTORS: Record<AgentRuntime, RuntimeDescriptor> = {
+  'claude-code': {
+    accountKind: 'claude-code-oauth',
+    liveOnlyKeys: [],
+    name: 'Claude Code',
+    nativeMcpAuth: false,
+    nativeProfileConfig: false,
+  },
+  francois: {
+    accountKind: 'openai-compatible',
+    liveOnlyKeys: [],
+    name: 'Francois',
+    nativeMcpAuth: false,
+    nativeProfileConfig: false,
+  },
+  codex: {
+    accountKind: 'codex-cli',
+    liveOnlyKeys: ['permissions', 'remoteControl'],
+    name: 'Codex',
+    nativeMcpAuth: true,
+    nativeProfileConfig: true,
+  },
+  grok: {
+    accountKind: 'grok-cli',
+    liveOnlyKeys: ['permissions'],
+    name: 'Grok',
+    nativeMcpAuth: false,
+    nativeProfileConfig: false,
+  },
+  gemini: {
+    accountKind: 'gemini-cli',
+    liveOnlyKeys: ['permissions'],
+    name: 'Gemini',
+    nativeMcpAuth: false,
+    nativeProfileConfig: false,
+  },
+  pi: {
+    accountKind: 'pi',
+    liveOnlyKeys: [],
+    name: 'Pi',
+    nativeMcpAuth: false,
+    nativeProfileConfig: false,
+  },
+};
+
+export function runtimeDescriptor(runtime: AgentRuntime): RuntimeDescriptor {
+  return DESCRIPTORS[runtime];
+}
+
+/**
+ * The runtime whose sessions an account kind drives — the core's
+ * `descriptor_for_kind`, read backwards off `accountKind` (a bijection).
+ */
+export function runtimeForAccountKind(kind: AccountKind): AgentRuntime {
+  const runtimes = Object.keys(DESCRIPTORS) as AgentRuntime[];
+  // Total by construction: every AccountKind is some row's accountKind (tested).
+  return runtimes.find((r) => DESCRIPTORS[r].accountKind === kind) ?? 'claude-code';
 }

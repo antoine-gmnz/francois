@@ -1,0 +1,22 @@
+{
+  "schema": "cohorte.metrics/1",
+  "generatedAt": "2026-12-14T14:17:47.020Z",
+  "projectRoot": "/sandbox/app",
+  "checkouts": [
+    "/sandbox/app",
+    "/sandbox/app-add-login",
+    "/sandbox/app-customer-emails",
+    "/sandbox/app-export-csv",
+    "/sandbox/app-invoice-model",
+    "/sandbox/app-lost-driver",
+    "/sandbox/app-remind-patients"
+  ],
+  "pricesUpdated": "2026-08-22",
+  "totals": {
+    "sessions": 0,
+    "runs": 0,
+    "cost": 0,
+    "agents": 0
+  },
+  "commands": []
+}

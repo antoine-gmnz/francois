@@ -232,6 +232,59 @@ export function domainCycleFindings(files, baseline = []) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// FRAN-6 (MP-4) — the frontend is driven by the provider catalog.
+//
+// Adding a provider is writing a descriptor (core) and a catalog row
+// (`providers.ts`). A vendor-CLI name spelled as a string anywhere else in
+// src/ is a branch on that provider's NAME — the `if provider == X` this epic
+// removes — so it is an error. Comments count too: grep is how a reviewer
+// checks this, and a comment naming a literal is how one creeps back in.
+// Exempt: the catalog itself, tests (they assert on concrete kinds), and the
+// demo fleet, which fabricates sessions and is compiled out of every build.
+// ---------------------------------------------------------------------------
+
+/** The one file in src/ allowed to spell a vendor CLI's id or account kind. */
+export const PROVIDER_CATALOG = 'src/features/accounts/providers.ts';
+
+/**
+ * MP-6 (FRAN-8): the vendor CLIs are read off `VendorCliRuntime` in
+ * contract/common.ts — the one union a CLI provider is added to — so a new
+ * provider is covered by this rule with no edit here. check.mjs reads the file
+ * and hands the ids in (`baselines.vendorClis`); each id is forbidden bare and
+ * as its `-cli` account kind.
+ */
+export function vendorCliIds(commonTs) {
+  const union = /export type VendorCliRuntime\s*=([^;]+);/.exec(commonTs)?.[1] ?? '';
+  return [...union.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+}
+
+function providerLiteral(vendorClis) {
+  const names = vendorClis.flatMap((id) => [id, `${id}-cli`]).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`(['"\`])(${names.join('|')})\\1`, 'g');
+}
+const PROVIDER_LITERAL_EXEMPT = [/\.test\.tsx?$/, /(^|\/)testutil\.ts$/, /^src\/demo\//];
+
+export function providerLiteralFindings(files, vendorClis = []) {
+  const out = [];
+  if (vendorClis.length === 0) return out;
+  const PROVIDER_LITERAL = providerLiteral(vendorClis);
+  for (const { path, source } of files) {
+    if (typeof source !== 'string' || !/^src\/.+\.tsx?$/.test(path)) continue;
+    if (path === PROVIDER_CATALOG || PROVIDER_LITERAL_EXEMPT.some((re) => re.test(path))) continue;
+    for (const match of source.matchAll(PROVIDER_LITERAL)) {
+      const line = source.slice(0, match.index).split('\n').length;
+      out.push({
+        rule: 'provider-literal',
+        severity: 'error',
+        path,
+        message: `${path}:${line} spells ${match[0]} — read it from the provider catalog (${PROVIDER_CATALOG}), the CliToolStatus descriptor or the runtime table in contract/multi-provider-seam.ts instead of branching on a provider's name.`,
+      });
+    }
+  }
+  return out;
+}
+
 /**
  * Every rule, in one pass. `files` is
  * `[{ path, lines, imports, spawnSites, crateRefs }]`, and `baselines` is
@@ -247,6 +300,7 @@ export function allFindings(files, baselines = {}) {
     ...bareSpawnFindings(files, b.bareSpawn ?? {}),
     ...domainCycleFindings(files, b.domainCycle ?? []),
     ...nativeBoundaryFindings(files),
+    ...providerLiteralFindings(files, b.vendorClis ?? []),
   ];
 }
 

@@ -174,8 +174,8 @@ repo, live CI job steps and in-app step logs, through the `gh` / `glab` CLI's ow
 
 ### 12. Cohorte
 
-In a project set up for Cohorte 4 (`PIPELINE.md` + `.claude/pipeline.json`, `cohorte` CLI
-`>=4.2.0 <5.0.0`), Francois polls the CLI and shows tickets, each feature's phase and the checkpoint
+In a project set up for Cohorte 1.x (`npm i -g @plica/cohorte`; `PIPELINE.md` + `.claude/pipeline.json`, `cohorte` CLI
+`>=1.0.0 <2.0.0`), Francois polls the CLI and shows tickets, each feature's phase and the checkpoint
 waiting on you — roster, notification, a Cohorte tab in the session panel, a tickets tab and
 Settings · Cohorte. Relayed answers go through the CLI; person-only decisions run in a PTY inside the
 waiting card, where the user types Cohorte's `yes`. Nothing runs in a project that is not detected.

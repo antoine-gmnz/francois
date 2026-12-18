@@ -133,8 +133,8 @@ pub struct TicketCreateDraft {
 pub struct CohorteDraftData {
     pub action: TicketCreateDraft,
     pub expected_id: String,
-    /// Fields sent inside `need` because the CLI lacks the flag: none on cohorte 4.2.0, which
-    /// takes `--requester` and `--priority` (fixture `v4.2.0/ticket-create-jira.json`).
+    /// Fields sent inside `need` because the CLI lacks the flag: none today, cohorte takes
+    /// `--requester` and `--priority` (fixture `v1.0.1/ticket-create-jira.json`).
     pub folded: Vec<&'static str>,
 }
 
@@ -150,6 +150,16 @@ pub fn map_priority(jira: Option<&str>) -> Option<&'static str> {
         "medium" => Some("medium"),
         "low" | "lowest" => Some("low"),
         _ => None,
+    }
+}
+
+/// FR-8: cohorte's own table (its docs/reference/tickets.md): Bug → bug, Task → tech, else feature.
+/// A tech ticket needs no criterion to be filed; a feature or a bug does.
+pub fn map_type(jira: &str) -> &'static str {
+    match jira.trim().to_lowercase().as_str() {
+        "bug" => "bug",
+        "task" | "tâche" => "tech",
+        _ => "feature",
     }
 }
 
@@ -186,11 +196,7 @@ pub fn draft(src: &DraftSource, name: &str) -> Result<CohorteDraftData, AppError
         action: TicketCreateDraft {
             title,
             need: Some(cut_bytes(&need, NEED_MAX_BYTES)),
-            kind: if src.type_name.trim().eq_ignore_ascii_case("bug") {
-                "bug".into()
-            } else {
-                "feature".into()
-            },
+            kind: map_type(&src.type_name).into(),
             criteria: src
                 .criteria
                 .iter()
@@ -218,6 +224,20 @@ pub fn already_filed(link: &KeyLink) -> AppError {
         format!("Already filed in cohorte as {}.", link.found.id),
         serde_json::json!({ "cohorteId": link.found.id }),
     )
+}
+
+/// A cohorte project whose `tickets.provider` is `jira` sends every ticket it creates to Jira, with
+/// no way to say that this one is already there: filing it would make a second issue.
+pub fn check_provider(view: &crate::cohorte::RootView) -> Result<(), AppError> {
+    if view.provider.as_deref() != Some("jira") {
+        return Ok(());
+    }
+    Err(AppError::with_detail(
+        ErrorCode::InvalidInput,
+        "cohorte syncs this project's tickets with Jira itself: filing this one from here would \
+         create it a second time in Jira. Run `cohorte ticket pull` in the project instead.",
+        serde_json::json!({ "field": "root", "provider": "jira" }),
+    ))
 }
 
 // ---------- FR-9b: the host session ----------
@@ -395,6 +415,31 @@ mod tests {
     }
 
     #[test]
+    fn a_project_cohorte_mirrors_to_jira_itself_is_not_filed_into() {
+        let mut v = view(vec![], &[]);
+        assert!(check_provider(&v).is_ok());
+        v.provider = Some("markdown".into());
+        assert!(check_provider(&v).is_ok());
+        v.provider = Some("jira".into());
+        let e = check_provider(&v).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput);
+        assert!(e.message.contains("cohorte ticket pull"), "{}", e.message);
+    }
+
+    #[test]
+    fn types_map_as_cohorte_maps_them() {
+        for (j, c) in [
+            ("Bug", "bug"),
+            (" task ", "tech"),
+            ("Tâche", "tech"),
+            ("Story", "feature"),
+            ("", "feature"),
+        ] {
+            assert_eq!(map_type(j), c, "{j:?}");
+        }
+    }
+
+    #[test]
     fn need_is_cut_to_8_kib_and_criteria_to_the_relay_cap() {
         let mut s = src();
         s.description = "é".repeat(10_000);
@@ -427,15 +472,14 @@ mod tests {
             parent: None,
             pr: None,
             updated: "2026-12-10T00:00:00Z".into(),
-            acceptance: None,
-            acceptance_at: None,
         }
     }
 
     fn view(tickets: Vec<crate::cohorte::Ticket>, phases: &[(&str, &str)]) -> RootView {
         RootView {
             root: "/orbit".into(),
-            version: Some("4.2.0".into()),
+            version: Some("1.0.1".into()),
+            provider: None,
             tickets,
             phases: phases
                 .iter()

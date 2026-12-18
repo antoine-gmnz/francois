@@ -1,18 +1,18 @@
 // jira-cohorte-bridge FR-19 (JI-11) — the Ticket tab of a cohorte-linked ticket, as checkpoints.
 import { describe, expect, it } from 'vitest';
 import type { CohorteFeatureState, CohorteStage, CohorteTicketStatus } from '../../../contract/cohorte-native-v4';
-import type { Cp4Proposal, JiraCohorteTable, StageGroup } from '../../../contract/jira-cohorte-bridge';
+import type { JiraCohorteTable, StageGroup } from '../../../contract/jira-cohorte-bridge';
 import { featureState, ticket } from '../cohorte/cohorte.testutil';
 import { checkpointsView, criterionOrigin, type CheckpointsInput } from './ticket-checkpoints';
 
-const GROUPS: StageGroup[] = ['intake', 'backlog', 'working', 'review', 'acceptance', 'done', 'rejected'];
+const GROUPS: StageGroup[] = ['intake', 'backlog', 'working', 'review', 'done', 'rejected'];
 const settings = { todoCountsAsValidated: true };
 const table = (over: Partial<Record<StageGroup, string | null>> = {}): JiraCohorteTable => ({
   connectionId: 'a',
   stages: GROUPS.map((group) => ({
     group,
-    status: { intake: null, backlog: 'To Do', working: 'In Progress', review: 'In Review', acceptance: 'Acceptance', done: 'Done', rejected: null, ...over }[group] ?? null,
-    post: group === 'review' || group === 'acceptance',
+    status: { intake: null, backlog: 'To Do', working: 'In Progress', review: 'In Review', done: 'Done', rejected: null, ...over }[group] ?? null,
+    post: group === 'review',
   })),
   tableSaved: true,
 });
@@ -25,7 +25,6 @@ function input(status: CohorteTicketStatus, state: CohorteFeatureState | undefin
     cohorte: { ticket: ticket({ id: 'orb-412-oauth', status, requester: 'Léa M.', criteria: ['From the ticket'] }), state, others: [], active: status !== 'done' && status !== 'rejected' },
     settings,
     table: table(),
-    cp4: undefined,
     jiraCriteria: [],
     ...over,
   };
@@ -41,7 +40,7 @@ describe('checkpointsView — rows (frame 68)', () => {
       ['cp1', 'CP1 Plan', 'In Progress'],
       ['autopilot', 'Autopilot', '—'],
       ['cp3', 'CP3 Ship', 'In Review'],
-      ['cp4', 'CP4 Acceptance', 'Done'],
+      ['merged', 'Merged', 'Done'],
     ]);
     expect(v.rows.map((r) => r.glyph)).toEqual(['done', 'done', 'running', 'pending', 'pending']);
     expect(v.rows[2].sub).toBe('build ✓ · review round 1 · then fix, verify');
@@ -65,16 +64,13 @@ describe('checkpointsView — rows (frame 68)', () => {
     expect(checkpointsView(input('validate', undefined)).rows[0].sub).toBe('Not validated yet');
   });
 
-  it('an open checkpoint is waiting on you (violet); a held CP4 proposal outlines the row', () => {
-    const cp3 = featureState({ code: 'checkpoint', word: 'cp3' }, { phase: 'checkpoint', checkpoint: { kind: 'cp3', reason: null, openedAt: 'x' } });
+  it('an open checkpoint is waiting on you (violet), and so is a merge', () => {
+    const cp3 = featureState({ code: 'checkpoint', word: 'cp3' }, { phase: 'cp3', checkpoint: { kind: 'cp3', reason: null, openedAt: 'x' } });
     expect(checkpointsView(input('checkpoint', cp3)).rows.find((r) => r.id === 'cp3')?.glyph).toBe('approval');
-    const proposal: Cp4Proposal = { site: 'acme.atlassian.net', ticketId: '1', key: 'ORB-412', cohorteId: 'orb-412-oauth', root: '/r', verdict: 'ok', movedTo: 'Done', by: { accountId: 'a', displayName: 'Léa M.' }, at: 1 };
-    const accept = featureState({ code: 'person', word: 'accept' }, { phase: 'closing', pr: 'https://github.com/o/r/pull/131' });
-    const v = checkpointsView(input('acceptance', accept, { cp4: { site: 'acme.atlassian.net', ticketId: '1', key: 'ORB-412', proposal } }));
-    const cp4 = v.rows.find((r) => r.id === 'cp4');
-    expect(cp4).toMatchObject({ glyph: 'approval', held: true, sub: 'Léa moved it to Done in Jira — confirm' });
-    expect(v.rows.find((r) => r.id === 'cp3')?.sub).toBe('Shipped · PR #131');
-    expect(checkpointsView(input('acceptance', accept)).rows.find((r) => r.id === 'cp4')).toMatchObject({ held: false, sub: 'Léa M. — from Jira or here' });
+    const merging = featureState({ code: 'person', word: 'merge' }, { phase: 'pr', pr: 'https://github.com/o/r/pull/131' });
+    const v = checkpointsView(input('pr', merging));
+    expect(v.rows.find((r) => r.id === 'cp3')).toMatchObject({ glyph: 'done', sub: 'Shipped · PR #131' });
+    expect(v.rows.find((r) => r.id === 'merged')).toMatchObject({ glyph: 'approval', sub: 'Waiting on you — merge the PR' });
   });
 
   it('done: every row done', () => {
@@ -85,21 +81,19 @@ describe('checkpointsView — rows (frame 68)', () => {
 describe('checkpointsView — text', () => {
   it('the mirror line names the key, and what the table posts', () => {
     expect(checkpointsView(input('building', reviewing)).mirror).toBe(
-      "cohorte drives this ticket; Francois mirrors it. Each time the cohorte ticket changes stage, Francois sets the Jira status in this column and posts the PR link and the acceptance note. Francois's own Start and Hand back writes are off for ORB-412.",
+      "cohorte drives this ticket; Francois mirrors it. Each time the cohorte ticket changes stage, Francois sets the Jira status in this column and posts the PR link. Francois's own Start and Hand back writes are off for ORB-412.",
     );
     const quiet = table();
     quiet.stages = quiet.stages.map((m) => ({ ...m, post: false }));
     expect(checkpointsView(input('building', reviewing, { table: quiet })).mirror).toContain('in this column. Francois');
   });
 
-  it('notes a move by someone else, and the other filings', () => {
+  it('names the other filings', () => {
     const v = checkpointsView(
-      input('acceptance', reviewing, {
-        cp4: { site: 'acme.atlassian.net', ticketId: '1', key: 'ORB-412', proposal: null, otherMove: { movedTo: 'Done', by: { accountId: 'b', displayName: 'Sam K.' }, at: 1 } },
-        cohorte: { ticket: ticket({ id: 'orb-412-oauth', status: 'acceptance' }), state: reviewing, others: ['orb-412-oauth-2'], active: true },
+      input('pr', reviewing, {
+        cohorte: { ticket: ticket({ id: 'orb-412-oauth', status: 'pr' }), state: reviewing, others: ['orb-412-oauth-2'], active: true },
       }),
     );
-    expect(v.otherMove).toBe('moved to Done by Sam K. — not the requester');
     expect(v.others).toBe('also filed as orb-412-oauth-2');
   });
 });

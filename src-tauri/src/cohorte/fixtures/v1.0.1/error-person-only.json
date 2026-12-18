@@ -1,0 +1,8 @@
+{
+  "schema": "cohorte.error/1",
+  "error": {
+    "kind": "person",
+    "message": "CP0 — validate \"Reset password\" is a person's decision — type it yourself in a terminal:\n  cohorte ticket move reset-password backlog --no-interactive --project /sandbox/app"
+  },
+  "exit": 5
+}

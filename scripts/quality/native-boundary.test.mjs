@@ -31,7 +31,7 @@ test('session application imports values and explicit ports only', () => {
 });
 test('no adapter writes the session; the projection is the only writer (MP-1)', () => {
   const at = (path, source) => nativeBoundaryFindings([{ path, source }]);
-  const grok = 'src-tauri/src/session/adapter/grok/runner.rs';
+  const grok = 'src-tauri/src/session/adapter/grok/mod.rs';
   const openai = 'src-tauri/src/session/adapter/openai/runner.rs';
   for (const path of [grok, openai]) {
     assert.equal(at(path, 'fn f(app: &AppHandle) { emit(app, ev); }').length, 1, path);
@@ -81,6 +81,10 @@ test('a vendor runtime is named only under session/adapter/, persistence and tes
   assert.equal(at(any, 'fn f(r: AgentRuntime) -> bool { r != AgentRuntime :: Grok }').length, 1);
   assert.equal(at(any, 'fn f() { let r = crate::session::AgentRuntime::Francois; }').length, 1);
   assert.equal(at('src-tauri/src/project/commands.rs', 'fn f() { g(AgentRuntime::Codex); }').length, 1);
+  // MP-6: any vendor variant, not a fixed list — a provider added later is covered.
+  assert.equal(at(any, 'fn f(r: AgentRuntime) -> bool { r == AgentRuntime::SomeNewVendor }').length, 1);
+  assert.equal(at(any, 'use crate::session::AgentRuntime::{ClaudeCode, SomeNewVendor};').length, 1);
+  assert.deepEqual(at(any, 'fn f() { let _ = AgentRuntime::from_account_kind(k); }'), []);
   // Importing the variants by name would let a bare `Codex` through.
   assert.equal(at(any, 'use crate::session::AgentRuntime::{ClaudeCode, Codex};').length, 1);
   assert.equal(at(any, 'use crate::session::AgentRuntime::*;').length, 1);

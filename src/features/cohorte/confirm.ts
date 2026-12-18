@@ -66,8 +66,6 @@ export function decisionLabel(d: CohortePersonDecision): string {
       return `Approve and ship ${d.ticket}`;
     case 'merge':
       return `Merge ${d.ticket}`;
-    case 'accept':
-      return d.verdict === 'ok' ? `Accept ${d.ticket}` : `Send ${d.ticket} back`;
     case 'take-over':
       return `Take over ${d.ticket}`;
   }

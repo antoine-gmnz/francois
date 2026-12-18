@@ -3,7 +3,9 @@
 // apart from asset availability (`providerMarkAsset`): a provider whose brand
 // kit we cannot use still has its own monogram, never the shared generic one.
 import { describe, expect, it } from 'vitest';
+import type { AgentRuntime } from '../../contract/common';
 import type { Account } from '../../contract/multi-account';
+import matrix from '../../src-tauri/src/session/adapter/capability-matrix.json';
 import {
   initialMarkPhase,
   MARK_LAND_MS,
@@ -33,6 +35,29 @@ function account(partial: Partial<Account> & Pick<Account, 'kind'>): Account {
 function endpoint(baseUrl: string): Account {
   return account({ kind: 'openai-compatible', endpoint: { baseUrl, hasKey: true } });
 }
+
+// MP-4: providerOf no longer names a runtime, so its switch is not exhaustive.
+// MP-6: a vendor-CLI runtime is marked by its own name, so the runtimes that
+// are NOT are the only ones written down. Every runtime the shared capability
+// matrix lists is checked: one without a mark of its own fails HERE (it would
+// land on `generic` without being an exception) until someone decides its mark.
+const MARK_EXCEPTIONS: Partial<Record<AgentRuntime, ReturnType<typeof providerOf>>> = {
+  'claude-code': 'claude',
+  francois: 'generic',
+  pi: 'generic',
+};
+
+describe('providerOf, every runtime', () => {
+  it('marks each runtime deliberately', () => {
+    const runtimes = Object.keys(matrix.cases) as AgentRuntime[];
+    expect(runtimes).toEqual(expect.arrayContaining(['claude-code', 'francois', 'codex', 'grok', 'pi']));
+    for (const runtime of runtimes) {
+      const mark = MARK_EXCEPTIONS[runtime] ?? runtime;
+      expect(PROVIDER_KINDS, `${runtime} has no mark of its own`).toContain(mark);
+      expect(providerOf(runtime, undefined), runtime).toBe(mark);
+    }
+  });
+});
 
 describe('providerOf', () => {
   it('claude-code is Claude, with or without an account', () => {

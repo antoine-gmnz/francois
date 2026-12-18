@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import {
   allFindings,
   summarize,
+  vendorCliIds,
   importsOf,
   spawnSitesOf,
   crateRefsOf,
@@ -63,7 +64,8 @@ function collect() {
       const rust = /\.rs$/.test(rel);
       files.push({
         path: rel,
-        source: rust ? source : undefined,
+        // Rust for native-boundary, TS for provider-literal (FRAN-6).
+        source: rust || /\.tsx?$/.test(rel) ? source : undefined,
         lines: source.length === 0 ? 0 : source.split('\n').length,
         imports: /\.tsx?$/.test(rel) ? importsOf(source) : [],
         spawnSites: rust ? spawnSitesOf(source) : [],
@@ -82,11 +84,34 @@ function readJson(file, fallback) {
   }
 }
 
+function readText(file) {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return ''; // a tree without the contract (a test fixture) names no vendor CLI
+  }
+}
+
+/** MP-6: the provider-literal rule's names. A contract that exists but no
+ *  longer declares `VendorCliRuntime` would switch the rule off silently —
+ *  that is a failure of the check, not an empty list. */
+function loadVendorClis() {
+  const common = readText(join(ROOT, 'contract', 'common.ts'));
+  const ids = vendorCliIds(common);
+  if (common !== '' && ids.length === 0) {
+    console.error('provider-literal: contract/common.ts declares no VendorCliRuntime union — fix the rule\'s source before linting.');
+    process.exit(1);
+  }
+  return ids;
+}
+
 function loadBaselines() {
   return {
     oversized: readJson(BASELINE, {}).oversized ?? [],
     bareSpawn: readJson(SPAWN_BASELINE, {}).allowed ?? {},
     domainCycle: readJson(CYCLE_BASELINE, {}).cycles ?? [],
+    // MP-6: the provider-literal rule's names, off the contract's own union.
+    vendorClis: loadVendorClis(),
   };
 }
 

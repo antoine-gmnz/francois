@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { featureState, ticket } from './cohorte.testutil';
-import { groupTickets, moveSelection, newTicketAction, resolveSelection, visibleTicketIds } from './tickets';
+import { groupTickets, missingForValidation, moveSelection, newTicketAction, resolveSelection, visibleTicketIds } from './tickets';
 
 describe('groupTickets', () => {
   it('orders groups by the Cohorte status order, drops empty ones and collapses discussion/rejected', () => {
@@ -73,21 +73,21 @@ describe('ticket row line + tone', () => {
       ],
       {
         A: featureState({ code: 'lead' }, { id: 'A', ticketId: 'A', phase: 'framing' }),
-        B: featureState({ code: 'question', answerAt: 'terminal' }, { id: 'B', ticketId: 'B', phase: 'checkpoint' }),
-        C: featureState({ code: 'none' }, { id: 'C', ticketId: 'C', phase: 'building' }),
+        B: featureState({ code: 'question', answerAt: 'terminal' }, { id: 'B', ticketId: 'B', phase: 'cp2' }),
+        C: featureState({ code: 'none' }, { id: 'C', ticketId: 'C', phase: 'autopilot' }),
         E: featureState({ code: 'none' }, { id: 'E', ticketId: 'E', phase: 'pr' }),
       },
     ).flatMap((g) => g.rows);
     const by = Object.fromEntries(rows.map((r) => [r.ticket.id, r]));
     expect([by.A.line, by.A.tone]).toEqual(['the lead asks', 'attention']);
     expect([by.B.line, by.B.tone]).toEqual(['checkpoint 2 · answer at a terminal', 'attention']);
-    expect([by.C.line, by.C.tone]).toEqual(['building', 'running']);
+    expect([by.C.line, by.C.tone]).toEqual(['autopilot', 'running']);
     expect([by.D.line, by.D.tone]).toEqual(['new — not taken yet', 'idle']);
     expect([by.E.line, by.E.tone]).toEqual(['pr open', 'idle']);
     expect([by.F.line, by.F.tone]).toEqual(['not taken yet', 'idle']);
   });
 
-  it('a running drive reads as running even outside the building phases', () => {
+  it('a running drive reads as running even outside the autopilot', () => {
     const [g] = groupTickets([ticket({ id: 'A', status: 'framing' })], {
       A: featureState({ code: 'none' }, { id: 'A', ticketId: 'A', phase: 'framing' }, { drive: { pid: 1, log: '', running: true, tail: [] } }),
     });
@@ -120,5 +120,18 @@ describe('visibleTicketIds / moveSelection', () => {
     expect(resolveSelection(['a', 'b'], 'b')).toBe('b');
     expect(resolveSelection(['a', 'b'], 'x')).toBe('a');
     expect(resolveSelection([], 'x')).toBeNull();
+  });
+});
+
+describe('missingForValidation', () => {
+  it('asks a feature or a bug for a need and one criterion, as cohorte does', () => {
+    expect(missingForValidation({ type: 'feature', need: 'why', criteria: ['a'] })).toBeNull();
+    expect(missingForValidation({ type: 'bug', need: ' ', criteria: ['a'] })).toBe('Cohorte asks for a need on a bug.');
+    expect(missingForValidation({ type: 'feature', need: 'why', criteria: ['', ' '] })).toBe('Cohorte asks for at least one acceptance criterion on a feature.');
+    expect(missingForValidation({})).toBe('Cohorte asks for a need and at least one acceptance criterion on a feature.');
+  });
+
+  it('asks a tech ticket for nothing more than its title', () => {
+    expect(missingForValidation({ type: 'tech' })).toBeNull();
   });
 });

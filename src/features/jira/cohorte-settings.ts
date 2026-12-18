@@ -25,7 +25,6 @@ export const STAGE_ROWS: readonly StageRow[] = [
   { group: 'backlog', stages: ['backlog'], posts: null },
   { group: 'working', stages: ['framing', 'building', 'checkpoint'], posts: 'the CP1 plan, as a comment' },
   { group: 'review', stages: ['pr'], posts: 'the PR link' },
-  { group: 'acceptance', stages: ['acceptance'], posts: 'the acceptance note, as a comment' },
   { group: 'done', stages: ['done'], posts: null },
   { group: 'rejected', stages: ['rejected', 'abandoned'], posts: 'why, as a comment' },
 ];
@@ -36,7 +35,6 @@ const NAMES: Record<StageGroup, readonly string[]> = {
   backlog: ['to do', 'à faire'],
   working: ['in progress', 'en cours'],
   review: ['in review', 'en revue'],
-  acceptance: ['acceptance', 'recette'],
   done: ['done', 'terminé'],
   rejected: ["won't do", 'abandonné'],
 };
@@ -181,7 +179,7 @@ export interface CohorteSectionInfo {
 
 /**
  * FR-21: the section shows iff at least one **mapped** project has cohorte `detected` (which is
- * the `>=4.2.0 <5.0.0` range). Independent of the bridge switch, which lives in the section.
+ * the `>=1.0.0 <2.0.0` range). Independent of the bridge switch, which lives in the section.
  */
 export function cohorteSection(
   mappings: readonly JiraProjectMapping[],

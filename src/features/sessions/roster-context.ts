@@ -1,5 +1,6 @@
 // What every roster row needs whatever its shape — built once in Sidebar.tsx, handed down whole.
 
+import type { PickMode } from './bulk-removal';
 import type { SessionId, SessionMeta } from '../../../contract/common';
 import type { SessionDerived } from '../../../contract/fleet-board';
 import type { PullSummary } from '../../../contract/github-page';
@@ -38,7 +39,10 @@ export interface RosterRowContext {
   paneOf: (session: SessionMeta) => PaneBadge | null;
   /** session id → the open/draft PR on its branch (useRosterPulls). */
   pulls: ReadonlyMap<string, PullSummary>;
-  onSelect: (id: SessionId) => void;
+  /** A plain click opens; Ctrl/Cmd or Shift picks the row for a bulk action instead. */
+  onSelect: (id: SessionId, pick?: PickMode) => void;
+  /** The rows picked for a bulk action. */
+  pickedIds: ReadonlySet<string>;
   /** Opens an orchestrator's Conductor, whatever tab the pane was on. */
   onReviewPlan: (id: SessionId) => void;
   onContext: (id: SessionId, x: number, y: number) => void;
@@ -69,6 +73,7 @@ export function rowClassNames(
   if (tone) names.push(`roster-row--${tone}`);
   if (session.id === ctx.activeSessionId || ctx.paneOf(session)) names.push('roster-row--selected');
   if (session.id === ctx.cursorId) names.push('roster-row--cursor');
+  if (ctx.pickedIds.has(session.id)) names.push('roster-row--picked');
   if (motion === 'attention') names.push('roster-row--entering');
   return names.join(' ');
 }

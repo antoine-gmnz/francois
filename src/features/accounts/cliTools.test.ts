@@ -13,7 +13,7 @@ import {
     outputTail,
     reduceInstall
 } from './cliTools';
-import { providerSpec } from './providers';
+import { PROVIDERS, providerSpec } from './providers';
 
 function tool(over: Partial<CliToolStatus> = {}): CliToolStatus {
   return {
@@ -22,6 +22,10 @@ function tool(over: Partial<CliToolStatus> = {}): CliToolStatus {
     installed: false,
     npmPackage: '@xai-official/grok',
     docsUrl: 'https://docs.x.ai/build/overview',
+    name: 'Grok',
+    installHint: 'could not start grok — install it with `npm i -g @xai-official/grok`',
+    needsFirstLogin: true,
+    loginActionLabel: 'Sign in',
     ...over,
   };
 }
@@ -74,7 +78,7 @@ describe('cliToolRationale', () => {
   // multi-provider-grok FR-28: xAI now has a real sign-in route, so its card
   // reads the same as every other provider Francois can drive a login through
   // — the "cannot drive it yet" honesty rule now applies to a provider with no
-  // cliLogin at all (covered on 'google' below).
+  // cliLogin at all (covered below).
   it('says the CLI runs the sessions for xAI, now that FR-28 gave it a login route', () => {
     const text = cliToolRationale(providerSpec('xai'), tool());
     expect(text).toContain('grok');
@@ -82,8 +86,11 @@ describe('cliToolRationale', () => {
   });
 
   it('still says outright that Francois cannot drive a CLI it has no login route for', () => {
-    const text = cliToolRationale(providerSpec('google'), tool({ id: 'claude', bin: 'gemini' }));
-    expect(text).toContain('cannot drive gemini');
+    // Any provider that names a CLI it has no login route for (MP-6: found,
+    // not named, so adding a provider's route never breaks this test).
+    const spec = PROVIDERS.find((p) => !p.cliLogin && p.cliName)!;
+    const text = cliToolRationale(spec, tool({ id: 'claude', bin: spec.cliName! }));
+    expect(text).toContain(`cannot drive ${spec.cliName}`);
   });
 });
 

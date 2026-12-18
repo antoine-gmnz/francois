@@ -4,7 +4,7 @@ title: "04 · Sessions Codex interactives"
 status: draft
 branch: feat/codex-interactive-session
 created: 2026-09-17
-depends_on: [provider-effective-capabilities]
+depends_on: [process-native-capabilities]
 reviewed_base:
 reviewed_digest:
 design_files: []

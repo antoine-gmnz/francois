@@ -2,7 +2,7 @@
 id: legacy-runtime-scope
 feature_id: legacy-runtime-scope
 title: "14 · Preserve existing runtimes outside the Pi rollback"
-status: in-review
+status: shipped
 branch: feat-rollback-pi-changes
 created: 2026-09-21
 depends_on: [process-runtime-decisions, pi-rollback-inventory]
@@ -10,6 +10,10 @@ design_files: []
 ---
 
 # 14 · Existing runtime scope decision
+
+> **Closed — MP-7 (FRAN-9), 2026-12-16.** A scope decision with no remaining build, landed with #145.
+> It still holds: Grok and the Francois/OpenAI-compatible loop are operational — Grok on the generic
+> ACP adapter since MP-5 (FRAN-7), with Gemini CLI added beside it by descriptor (MP-6, FRAN-8).
 
 ## Decision
 

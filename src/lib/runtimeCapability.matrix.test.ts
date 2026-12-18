@@ -49,7 +49,12 @@ describe('sessionCapability agrees with the core guard matrix', () => {
   const cases = matrix.cases as Record<AgentRuntime, Record<string, string[]>>;
 
   it('covers every runtime and five snapshot states', () => {
-    expect(Object.keys(cases).sort()).toEqual(['claude-code', 'codex', 'francois', 'grok', 'pi']);
+    // Every runtime the contract tables answer for (MP-6: no list to extend —
+    // the core's own test holds the matrix to its runtime enum).
+    expect(Object.keys(cases)).toEqual(expect.arrayContaining(['claude-code', 'codex', 'francois', 'grok', 'pi']));
+    for (const runtime of Object.keys(cases) as AgentRuntime[]) {
+      expect(runtimeCapabilities(runtime), runtime).toBeTruthy();
+    }
     for (const scenarios of Object.values(cases)) expect(Object.keys(scenarios)).toHaveLength(5);
   });
 

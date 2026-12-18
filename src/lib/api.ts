@@ -40,12 +40,12 @@ import type {
   SetCriterionInput,
   TicketWork,
 } from '../../contract/jira-tickets';
-import type { CohorteDraftData, CohorteDraftInput, CohorteHostInput, Cp4State, JiraCohorteSettings } from '../../contract/jira-cohorte-bridge';
+import type { CohorteDraftData, CohorteDraftInput, CohorteHostInput, JiraCohorteSettings } from '../../contract/jira-cohorte-bridge';
 import type { OpenTargetRequest, OpenTargetResponse } from '../../contract/open-target';
 import type { SessionProjectHealthResponse, SessionTrustFolderResponse } from '../../contract/claude-project-health';
 import type { ContextBreakdownResponse } from '../../contract/token-viewer';
 import { invalidateRequestReplies } from './request-replies';
-import type { SessionModelsInput, SessionModelsResponse } from '../../contract/session-engine';
+import type { SessionModelsInput, SessionModelsResponse, SessionRemoveData } from '../../contract/session-engine';
 // Typed wrappers over the Tauri session commands + the session event stream.
 // Each command resolves a Result<T> (never rejects) per the contract.
 
@@ -89,16 +89,16 @@ import type {
     AccountAddCodexResponse,
     AccountAddEndpointPayload,
     AccountAddEndpointResponse,
-    AccountAddGrokPayload,
-    AccountAddGrokResponse,
+    AccountAddCliPayload,
+    AccountAddCliResponse,
     AccountAddPayload,
     AccountAddResponse,
     AccountCliToolsResponse,
     AccountCodexLoginPayload,
     AccountCodexLoginResponse,
     AccountEvent,
-    AccountGrokLoginPayload,
-    AccountGrokLoginResponse,
+    AccountCliLoginPayload,
+    AccountCliLoginResponse,
     AccountInstallCliPayload,
     AccountInstallCliResponse,
     AccountListResponse,
@@ -330,7 +330,10 @@ export const sessionCreate = (
     Pick<ProjectAwareSessionCreateRequest, 'projectId'> &
     Pick<SessionCreateInput, 'worktree' | 'systemPrompt' | 'extraArgs' | 'profileId' | 'responseMode' | 'resourcePolicy' | 'piProfile' | 'runtimeModel' | 'env'>,
 ) => ipc<Result<SessionMeta>>('session_create', req);
-export const sessionRemove = (sessionId: SessionId) => ipc<Result<null>>('session_remove', { sessionId });
+// `removeWorktree`: the worktree goes after the session's processes are stopped — uncommitted files
+// are lost, the branch is kept (session-worktree FR-20).
+export const sessionRemove = (sessionId: SessionId, removeWorktree = false) =>
+  ipc<Result<SessionRemoveData>>('session_remove', { sessionId, removeWorktree });
 // session-rename §5: mutate a session's display name. The core validates/cleans it
 // (FR-1) and emits session.meta — the frontend's single update path (FR-13).
 export const sessionRename = (req: SessionRenameRequest) => ipc<SessionRenameResponse>('session_rename', req);
@@ -346,10 +349,6 @@ export const sessionWorktreeProbe = (req: WorktreeProbeRequest) =>
 // session-worktree §5: dirty/unpushed check before offering removal (FR-18).
 export const sessionWorktreeStatus = (sessionId: SessionId) =>
   ipc<Result<WorktreeStatusData>>('session_worktree_status', { sessionId });
-// session-worktree §5: `git worktree remove` + prune; never deletes the branch (FR-20).
-// `force` removes a dirty/unpushed worktree anyway (uncommitted files are lost).
-export const sessionWorktreeRemove = (sessionId: SessionId, force = false) =>
-  ipc<Result<null>>('session_worktree_remove', { sessionId, force });
 export const sessionPickDirectory = () => ipc<Result<PickDirectoryData>>('session_pick_directory');
 export const sessionSend = (sessionId: SessionId, blockId: string, text: string) =>
   ipc<Result<{ queued: boolean; queuePosition?: number }>>('session_send', { sessionId, blockId, text });
@@ -699,13 +698,14 @@ export const accountAddCodex = (payload: AccountAddCodexPayload) =>
   ipc<AccountAddCodexResponse>('account_add_codex', payload);
 export const accountCodexLogin = (payload: AccountCodexLoginPayload) =>
   ipc<AccountCodexLoginResponse>('account_codex_login', payload);
-// multi-provider-grok FR-20/FR-21. Same shape as the Codex pair above:
-// `addGrok` resolves the fresh list, `grokLogin` resolves as soon as the
-// browser round-trip starts and `signedIn` arrives later on account.list.
-export const accountAddGrok = (payload: AccountAddGrokPayload) =>
-  ipc<AccountAddGrokResponse>('account_add_grok', payload);
-export const accountGrokLogin = (payload: AccountGrokLoginPayload) =>
-  ipc<AccountGrokLoginResponse>('account_grok_login', payload);
+// multi-provider-grok FR-20/FR-21, generalized by MP-6 to every vendor CLI the
+// catalog routes through them. Same shape as the Codex pair above: `addCli`
+// resolves the fresh list, `cliLogin` resolves as soon as the browser
+// round-trip starts and `signedIn` arrives later on account.list.
+export const accountAddCli = (payload: AccountAddCliPayload) =>
+  ipc<AccountAddCliResponse>('account_add_cli', payload);
+export const accountCliLogin = (payload: AccountCliLoginPayload) =>
+  ipc<AccountCliLoginResponse>('account_cli_login', payload);
 // The vendor CLIs the login routes are driven by. `cliTools` re-probes PATH on
 // every call (never cached — installing one in a terminal is the normal case);
 // `installCli` resolves as soon as `npm i -g` is spawned, and its output plus
@@ -885,8 +885,6 @@ export const jiraCohorteDraft = (input: CohorteDraftInput) => ipc<Result<Cohorte
 /** FR-9b: the host session of a cohorte-driven ticket — no first turn, no Jira write. */
 export const jiraCohorteHost = (input: CohorteHostInput) => ipc<Result<SessionMeta>>('jira_cohorte_host', input);
 
-/** FR-20 (JI-11): the CP4 watch's current reading per linked ticket in `acceptance` — memory only in the core. */
-export const jiraCp4Proposals = () => ipc<Result<Cp4State[]>>('jira_cp4_proposals');
 /** Subscribe to francois://jira/event. */
 export function onJiraEvent(cb: (e: JiraEvent) => void): Promise<UnlistenFn> {
   return stream<JiraEvent>('francois://jira/event', cb);

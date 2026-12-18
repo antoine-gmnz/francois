@@ -12,6 +12,10 @@ reviewed_digest:
 
 # Cohorte — abandon a task from the Cohorte view
 
+> **Amended 2026-12-14 by [`cohorte-1x`](cohorte-1x.md)**: Francois follows `@plica/cohorte` 1.x. Where this
+> spec names cohorte 4.x, CP4, `accept`, the `acceptance` stage or a `/cohorte-*` command that was renamed,
+> `cohorte-1x` wins.
+
 ## 1. Summary
 
 `cohorte-native-v4` offered **Abandon…** only on the CP1/CP2/CP3 cards. A feature that was framing,

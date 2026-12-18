@@ -13,6 +13,10 @@ design_files: ["figma:YEY4c6AiWq1bKYuaju9qdV?node-id=421-45062 (C2 stage rows)",
 
 # Cohorte lisible — contract + core (FRAN-82 · FRAN-83)
 
+> **Amended 2026-12-14 by [`cohorte-1x`](cohorte-1x.md)**: Francois follows `@plica/cohorte` 1.x. Where this
+> spec names cohorte 4.x, CP4, `accept`, the `acceptance` stage or a `/cohorte-*` command that was renamed,
+> `cohorte-1x` wins.
+
 ## 1. Summary
 
 Epic FRAN-75 « Cohorte lisible ». This spec covers only the **contract and Rust core** half of

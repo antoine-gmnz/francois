@@ -10,7 +10,7 @@
 // call can outlive the modal (JI-4 note 12): the modal hands the session over as soon as its
 // `session.meta` lands, and a failed write arrives later as a toast.
 //
-// jira-cohorte-bridge (JI-9, Figma 67): when the ticket's project has cohorte ≥ 4.2 and the bridge
+// jira-cohorte-bridge (JI-9, Figma 67): when the ticket's project has a supported cohorte and the bridge
 // is on, *How to work it* offers **Through cohorte** — ⌘⏎ then files the ticket in cohorte, opens
 // cohorte's own CP0 strip above the footer for the user to type `yes`, takes it, and opens the host
 // session (useThroughCohorte.ts). A ticket cohorte already drives has its Start write hidden (FR-10).
@@ -237,7 +237,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initial }: Omit<
   // FR-10: cohorte drives this ticket — the start write is off (the core refuses it too).
   const cohorteDrives = tc.linked?.active ?? false;
   const canStart = tc.filing
-    ? !!ticket && !!draft && !nameErr && tc.draft.phase === 'ok' && !tc.step && !submitting && !!project?.rootExists
+    ? !!ticket && !!draft && !nameErr && tc.draft.phase === 'ok' && !tc.blocked && !tc.step && !submitting && !!project?.rootExists
     : !!ticket && !!draft && !briefErr && !nameErr && !branchErr && !submitting && !!project?.rootExists;
 
   // FR-9: Take <KEY> with the lead. Stops at the first failure; the reason stays in the footer.
@@ -591,7 +591,7 @@ function TicketPicker({ onClose, onCreated, onSubmittingChange, initial }: Omit<
           </span>
         ) : (
           <span className={submitError ? 'new-task__footer-note new-task__footer-note--error' : 'new-task__footer-note'}>
-            {submitError ? submitError.message : tc.filing ? filingFooter(tc.title) : 'Nothing is written to Jira until you start.'}
+            {submitError ? submitError.message : tc.filing ? (tc.blocked ?? filingFooter(tc.title)) : 'Nothing is written to Jira until you start.'}
           </span>
         )}
         <Button onClick={onClose}>Cancel</Button>

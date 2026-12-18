@@ -1,6 +1,6 @@
 //! cohorte-native-v4 FR-14…FR-16: the confirmation PTY.
 //!
-//! Cohorte takes a person-only decision (CP0, shipping at CP3, merge, accept,
+//! Cohorte takes a person-only decision (CP0, shipping at CP3, merge,
 //! abandon, take-over) only when a human types `yes` at a terminal. Francois
 //! runs that same command in a core-owned PTY and lets the user type the answer
 //! in the waiting card. The invariant this file exists to keep:
@@ -40,7 +40,7 @@ pub struct Pty {
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     alive: AtomicBool,
     /// Set by the first accepted input. After it the idle watchdog stands down:
-    /// a confirmed `merge` / `accept not-quite` legitimately runs for longer
+    /// a confirmed `merge` / `checkpoint reframe` legitimately runs for longer
     /// than five minutes, and killing it then would break "nothing was changed".
     answered: AtomicBool,
     /// Every string ever written to the PTY (without the trailing `\r`). The

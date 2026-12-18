@@ -50,19 +50,10 @@ struct ModelSection {
 /// 1.0.5, unauthenticated, in this environment): "Default model: grok-4.6" /
 /// "Available models: grok-4.6 (default), grok-4.5". NOT the spec's guessed
 /// `grok-4.6-mini`/`grok-build-0.1`, which do not exist in the real catalog —
-/// a build-step FR-11 finding, reported in the handoff.
+/// a build-step FR-11 finding, reported in the handoff. MP-6: the list is the
+/// profile's `models`, read the way every plain ACP agent's is.
 fn fallback() -> Vec<ModelInfo> {
-    ["grok-4.6", "grok-4.5"]
-        .iter()
-        .map(|id| ModelInfo {
-            id: (*id).to_string(),
-            label: (*id).to_string(),
-            brief: None,
-            default_effort: None,
-            context_tokens: None,
-            efforts: Vec::new(),
-        })
-        .collect()
+    crate::session::adapter::acp_session::profile_models(&super::GROK_ACP)
 }
 
 /// The pure half: config text → catalog. `None` when the file declares no

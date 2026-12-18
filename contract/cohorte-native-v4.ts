@@ -1,4 +1,4 @@
-// contract/cohorte-native-v4.ts — canonical payload shapes for the Cohorte 4 native integration
+// contract/cohorte-native-v4.ts — canonical payload shapes for the Cohorte (`@plica/cohorte` 1.x) native integration
 // (frontend <-> core). Authored from specs/cohorte-native-v4.md §5; implementers import read-only.
 // Error codes live in contract/error-code.ts.
 
@@ -14,12 +14,12 @@ export interface CohorteDetection {
   root?: string;                 // present iff detected / cli-*; the main checkout or the worktree root
   viaWorktree?: boolean;         // root found through git-common-dir
   cli?: { version: string; path: string };
-  supportedRange: '>=4.2.0 <5.0.0';
+  supportedRange: '>=1.0.0 <2.0.0';
 }
 
 export type CohorteTicketStatus =
   | 'discussion' | 'validate' | 'backlog' | 'framing' | 'building'
-  | 'checkpoint' | 'pr' | 'acceptance' | 'done' | 'rejected';
+  | 'checkpoint' | 'pr' | 'done' | 'rejected';
 
 export interface CohorteTicket {
   id: string;
@@ -38,10 +38,10 @@ export interface CohorteTicket {
 
 /** Cohorte's own phase names; unknown future values are kept as-is. */
 export type CohortePhase =
-  | 'provisioning' | 'framing' | 'freezing' | 'autopilot' | 'building' | 'checkpoint'
+  | 'provisioning' | 'framing' | 'cp1' | 'freezing' | 'autopilot' | 'cp2' | 'cp3' | 'shipping'
   | 'pr' | 'merging' | 'closing' | 'done' | 'failed' | 'abandoned' | (string & {});
 
-export type CohorteCheckpointKind = 'cp0' | 'cp1' | 'cp2' | 'cp3' | 'cp4';
+export type CohorteCheckpointKind = 'cp0' | 'cp1' | 'cp2' | 'cp3';
 
 export interface CohorteFeature {
   id: string;                    // = ticket id
@@ -131,8 +131,8 @@ export interface CohorteWaiting {
   reason: string | null;
   questions?: unknown[];         // CP2 questions as Cohorte sends them; rendered as text
   driver?: { by: 'ui' | 'terminal'; pid: number };
-  /** cohorte ≥ 4.3.0: this checkpoint takes its answer only at an interactive `cohorte autopilot <id>`
-   *  (from `rest.answerAt` / `feature.checkpoint.answerAt`; unknown values dropped). Absent on 4.2.0. */
+  /** This checkpoint takes its answer only at an interactive `cohorte autopilot <id>` (from
+   *  `rest.answerAt` / `feature.checkpoint.answerAt`; unknown values dropped). */
   answerAt?: 'terminal';
 }
 
@@ -152,11 +152,11 @@ export interface CohorteFeatureState {
   accountId: AccountId | null;
   polledAt: number;              // epoch ms
   /** cohorte-drive-control: the CLI takes `autopilot --pause|--cancel|--resume` (its documents carry a
-   *  `schema: "cohorte.<name>/1"`; cohorte 4.2.0's carry none). Always sent by the core; absent = false. */
+   *  `schema: "cohorte.<name>/1"`). Always sent by the core; absent = false. */
   controls?: boolean;
   /** cohorte-drive-control: the pause / cancel the status document says is pending (`autopilot --status`
-   *  `control`). `null` = nothing pending; ABSENT = the document did not say (4.2.0, an older 4.3 build,
-   *  a list- or action-derived state) — then only the control command's own reply is known. */
+   *  `control`). `null` = nothing pending; ABSENT = the document did not say
+   *  (a list- or action-derived state) — then only the control command's own reply is known. */
   control?: CohorteControlPending | null;
 }
 
@@ -256,13 +256,13 @@ export type CohorteAction =
       need?: string;
       type?: 'feature' | 'bug' | 'tech';
       criteria?: string[];
-      // jira-cohorte-bridge FR-8: cohorte 4.2.0 takes both as flags (pinned by
-      // src-tauri/src/cohorte/fixtures/v4.2.0/ticket-create-jira.json).
+      // jira-cohorte-bridge FR-8: cohorte takes both as flags (pinned by
+      // src-tauri/src/cohorte/fixtures/v1.0.1/ticket-create-jira.json).
       requester?: string;
       priority?: 'high' | 'medium' | 'low';
     };
 export interface CohorteActPayload { root: string; sessionId?: SessionId; action: CohorteAction }
-/** cohorte-drive-control — the drive controls of cohorte ≥ 4.3 and their reply (`cohorte.autopilot-control/1`). */
+/** cohorte-drive-control — the drive controls of cohorte and their reply (`cohorte.autopilot-control/1`). */
 export type CohorteControlOp = 'pause' | 'cancel' | 'resume';
 export type CohorteControlState = 'requested' | 'applied' | 'withdrawn';
 export interface CohorteControlReply { action: CohorteControlOp; state: CohorteControlState }
@@ -284,7 +284,6 @@ export type CohortePersonDecision =
   | { kind: 'cp3-approve'; ticket: string }                                      // checkpoint <t> approve
   | { kind: 'cp2-reframe'; ticket: string; note: string }                        // checkpoint <t> reframe --note=<text> (note required, non-blank)
   | { kind: 'merge'; ticket: string }
-  | { kind: 'accept'; ticket: string; verdict: 'ok' | 'not-quite'; note?: string } // accept <t> <verdict> [--note=<text>] (jira-cohorte-bridge FR-20c; ≤ 8 KiB, the user's own words)
   | { kind: 'take-over'; ticket: string };
 export interface CohorteConfirmStartPayload { root: string; sessionId?: SessionId; decision: CohortePersonDecision }
 export interface CohorteConfirmStartData { confirmId: string; command: string }   // command = what Cohorte will show as typed

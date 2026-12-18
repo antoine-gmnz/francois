@@ -4,8 +4,8 @@ import type { CohorteDetection, CohorteHealth, CohorteHealthCheck, CohorteMetric
 
 export type PageMode = 'loading' | 'detected' | 'cli-missing' | 'cli-incompatible' | 'not-detected';
 
-export const INSTALL_HINT = 'npm i -g cohorte';
-export const INIT_COMMAND = '/cohorte-init-pipeline';
+export const INSTALL_HINT = 'npm i -g @plica/cohorte && cohorte install';
+export const INIT_COMMAND = '/cohorte-setup';
 
 export function pageMode(d: CohorteDetection | null | undefined): PageMode {
   return d ? d.state : 'loading';

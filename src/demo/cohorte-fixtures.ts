@@ -22,8 +22,8 @@ const iso = (minutesAgo: number) => new Date(T - minutesAgo * 60_000).toISOStrin
 export function demoCohorteDetection(startDir: string): CohorteDetection {
   const inside = startDir === DEMO_COHORTE_ROOT || startDir.startsWith(`${DEMO_COHORTE_ROOT}/`) || startDir.startsWith(`${DEMO_COHORTE_ROOT}-`);
   return inside
-    ? { state: 'detected', root: DEMO_COHORTE_ROOT, viaWorktree: startDir !== DEMO_COHORTE_ROOT, cli: { version: '4.2.0', path: '/usr/local/bin/cohorte' }, supportedRange: '>=4.2.0 <5.0.0' }
-    : { state: 'not-detected', supportedRange: '>=4.2.0 <5.0.0' };
+    ? { state: 'detected', root: DEMO_COHORTE_ROOT, viaWorktree: startDir !== DEMO_COHORTE_ROOT, cli: { version: '1.0.1', path: '/usr/local/bin/cohorte' }, supportedRange: '>=1.0.0 <2.0.0' }
+    : { state: 'not-detected', supportedRange: '>=1.0.0 <2.0.0' };
 }
 
 function ticket(id: string, title: string, status: CohorteTicket['status'], over: Partial<CohorteTicket> = {}): CohorteTicket {
@@ -40,7 +40,7 @@ function feature(id: string, title: string, phase: string, waiting: Partial<Coho
   };
 }
 
-const cp = (kind: 'cp0' | 'cp1' | 'cp2' | 'cp3' | 'cp4', reason: string) => ({ kind, reason, openedAt: iso(3) });
+const cp = (kind: 'cp0' | 'cp1' | 'cp2' | 'cp3', reason: string) => ({ kind, reason, openedAt: iso(3) });
 
 export function demoCohorteData(): CohorteTicketsData {
   const features: Record<string, CohorteFeatureState> = {
@@ -51,7 +51,7 @@ export function demoCohorteData(): CohorteTicketsData {
       stages: [{ stage: 'lead', runId: 'lead-41', model: 'opus', status: 'done', costUsd: 1.84, startedAt: iso(29), endedAt: iso(26), note: null }],
     }),
     'T-42': {
-      ...feature('T-42', 'Rate-limit the public API', 'checkpoint', { code: 'question', word: 'question', reason: 'The lead needs two decisions before it freezes the plan.', questions: ['Which store backs the counters: Redis or Postgres?', { question: 'Should 429s carry a Retry-After header?' }] }, {
+      ...feature('T-42', 'Rate-limit the public API', 'cp2', { code: 'question', word: 'question', reason: 'The lead needs two decisions before it freezes the plan.', questions: ['Which store backs the counters: Redis or Postgres?', { question: 'Should 429s carry a Retry-After header?' }] }, {
         checkpoint: cp('cp2', 'Open questions'),
         worktree: '~/code/orbit-rate-limit',
         stages: [
@@ -78,7 +78,7 @@ export function demoCohorteData(): CohorteTicketsData {
         ],
       },
     },
-    'T-43': feature('T-43', 'Audit log export', 'checkpoint', { code: 'checkpoint', word: 'cp1', reason: 'Frame is ready for your approval.' }, {
+    'T-43': feature('T-43', 'Audit log export', 'cp1', { code: 'checkpoint', word: 'cp1', reason: 'Frame is ready for your approval.' }, {
       checkpoint: cp('cp1', 'Frame is ready for your approval.'),
       worktree: '~/code/orbit-audit-log-export',
       spec: '~/code/orbit-audit-log-export/specs/T-43.md',
@@ -122,10 +122,10 @@ export function demoCohorteData(): CohorteTicketsData {
       }),
       drive: { pid: 5120, log: '/tmp/cohorte/T-50.log', running: true, startedAt: iso(2), tail: ['# cohorte lead T-50 --note=Do as you think is better --no-interactive', 'lead: reading src/features/commands', 'lead: drafting the plan'] },
     },
-    'T-44': feature('T-44', 'Dark mode for the dashboard', 'pr', { code: 'person', word: 'cp3', reason: 'Reviewed and verified — ready to ship.' }, { checkpoint: cp('cp3', 'Reviewed and verified — ready to ship.'), pr: 'https://github.com/acme/orbit/pull/812' }),
-    'T-45': feature('T-45', 'Migrate sessions to Postgres', 'building', { code: 'elsewhere', word: 'elsewhere', reason: null, driver: { by: 'ui', pid: 812 } }),
+    'T-44': feature('T-44', 'Dark mode for the dashboard', 'cp3', { code: 'person', word: 'cp3', reason: 'Reviewed and verified — ready to ship.' }, { checkpoint: cp('cp3', 'Reviewed and verified — ready to ship.'), pr: 'https://github.com/acme/orbit/pull/812' }),
+    'T-45': feature('T-45', 'Migrate sessions to Postgres', 'autopilot', { code: 'elsewhere', word: 'elsewhere', reason: null, driver: { by: 'ui', pid: 812 } }),
     'T-46': feature('T-46', 'SSO login', 'failed', { code: 'error', word: 'failed', reason: 'Verification failed: 3 tests red.' }, { error: 'Verification failed: 3 tests red.' }),
-    'T-48': feature('T-48', 'Billing page', 'closing', { code: 'person', word: 'cp4', reason: 'Merged — does it do what you asked?' }, { checkpoint: cp('cp4', 'Merged — does it do what you asked?') }),
+    'T-48': feature('T-48', 'Billing page', 'done', { code: 'none', word: 'done' }),
     'T-49': feature('T-49', 'Webhook signing', 'merging', { code: 'person', word: 'merge', reason: 'CI is green.' }),
   };
   const tickets: CohorteTicket[] = [
@@ -137,7 +137,7 @@ export function demoCohorteData(): CohorteTicketsData {
     ticket('T-44', 'Dark mode for the dashboard', 'pr', { pr: 'https://github.com/acme/orbit/pull/812' }),
     ticket('T-45', 'Migrate sessions to Postgres', 'building', { type: 'tech' }),
     ticket('T-46', 'SSO login', 'building', { type: 'bug' }),
-    ticket('T-48', 'Billing page', 'acceptance'),
+    ticket('T-48', 'Billing page', 'done'),
     ticket('T-49', 'Webhook signing', 'pr'),
     ticket('T-50', 'Fix the command menu', 'framing', { type: 'bug', need: 'Clicking a command sends it at once — there is no way to type its arguments first.', criteria: ['A click inserts the command and lets me type'] }),
     ticket('T-30', 'Healthcheck endpoint', 'done'),
@@ -156,7 +156,7 @@ export function demoCohorteRun(runId: string): CohorteRun | null {
       return {
         ...base,
         id: runId,
-        command: '/cohorte-lead T-41',
+        command: '/cohorte-plan T-41',
         status: 'done',
         startedAt: iso(29),
         entries: [
@@ -204,7 +204,7 @@ export function demoCohorteRun(runId: string): CohorteRun | null {
       return {
         ...base,
         id: runId,
-        command: '/cohorte-lead T-50',
+        command: '/cohorte-plan T-50',
         status: 'running',
         startedAt: iso(12),
         entries: [
@@ -227,7 +227,7 @@ export function demoCohorteRun(runId: string): CohorteRun | null {
       return {
         ...base,
         id: runId,
-        command: '/cohorte-lead T-43',
+        command: '/cohorte-plan T-43',
         status: 'done',
         startedAt: iso(38),
         endedAt: iso(31),
@@ -245,7 +245,7 @@ export function demoCohorteRun(runId: string): CohorteRun | null {
 export function demoCohorteHealth(): CohorteHealth {
   return {
     checks: [
-      { id: 'cli', label: 'cohorte CLI', status: 'ok', detail: '4.2.0' },
+      { id: 'cli', label: 'cohorte CLI', status: 'ok', detail: '1.0.1' },
       { id: 'pipeline', label: 'PIPELINE.md', status: 'ok', detail: 'present' },
       { id: 'hooks', label: 'Guard hook', status: 'warn', detail: 'python3 not found on PATH', fix: 'brew install python3' },
       { id: 'gh', label: 'GitHub CLI', status: 'warn', detail: 'not authenticated', fix: 'gh auth login' },

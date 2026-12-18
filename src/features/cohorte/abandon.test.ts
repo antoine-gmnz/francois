@@ -12,7 +12,7 @@ describe('abandonOffer', () => {
     for (const phase of ABANDONABLE_PHASES) expect(abandonOffer(at(phase), { cardShown: false })).toBe('abandon');
   });
 
-  it('never on a merge, an acceptance, a finished feature or a phase it does not know', () => {
+  it('never on a merge, a finished feature or a phase it does not know', () => {
     for (const phase of ['shipping', 'merging', 'closing', 'done', 'abandoned', 'some-future-phase']) {
       expect(abandonOffer(at(phase), { cardShown: false })).toBeNull();
     }

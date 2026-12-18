@@ -7,7 +7,7 @@
 // Pi records are read-only compatibility data; no add/trust/setup/refresh Pi API exists.
 // Shared Pi-targeted mutations return RUNTIME_UNSUPPORTED before I/O.
 
-import type { AppError, AccountId, ClaudeRuntime, ModelInfo, Result, SessionId } from './common';
+import type { AppError, AccountId, ClaudeRuntime, ModelInfo, Result, SessionId, VendorCliRuntime } from './common';
 
 // AccountId lives in common.ts (SessionMeta.accountId / ProjectDefaults.accountId need it
 // and common.ts never imports from feature files) — re-exported here for import-site parity.
@@ -32,7 +32,14 @@ export const DEFAULT_ACCOUNT_ID: AccountId = 'default';
  * `PI_CODING_AGENT_DIR` and launches the certified Pi binary for its own
  * native `/login`. See `PiAccountConfig`.
  */
-export type AccountKind = 'claude-code-oauth' | 'openai-compatible' | 'codex-cli' | 'grok-cli' | 'pi';
+export type AccountKind = 'claude-code-oauth' | 'openai-compatible' | VendorCliAccountKind | 'pi';
+
+/**
+ * MP-6 (FRAN-8): a vendor CLI's account kind is its runtime id plus `-cli`
+ * ('codex-cli', 'grok-cli') — the persisted values, unchanged. Derived so that
+ * adding a vendor CLI to `VendorCliRuntime` (contract/common.ts) adds its kind.
+ */
+export type VendorCliAccountKind = `${VendorCliRuntime}-cli`;
 
 /**
  * The endpoint half of an 'openai-compatible' account. Present on `Account` iff
@@ -157,24 +164,27 @@ export interface AccountCodexLoginPayload {
 export type AccountCodexLoginResponse = Result<void>;
 // errors: 'INVALID_INPUT', 'SPAWN_FAILED', 'INTERNAL'
 
-// francois:account:addGrok → invoke('account_add_grok')
-// multi-provider-grok FR-20. Label only: a Grok account has no URL and no key,
-// just a GROK_HOME that `grok login` fills in afterwards.
-export interface AccountAddGrokPayload {
+// francois:account:addCli → invoke('account_add_cli')
+// multi-provider-grok FR-20, generalized by MP-6 (FRAN-8) to every vendor CLI
+// whose login is a plain spawn (Codex keeps addCodex/codexLogin above: its
+// login reports through account.login.* events). Label only: such an account
+// has no URL and no key, just a home its CLI's own login fills in afterwards.
+export interface AccountAddCliPayload {
+  kind: VendorCliAccountKind;
   label: string; // non-empty after trim
 }
-export type AccountAddGrokResponse = Result<Account[]>;
+export type AccountAddCliResponse = Result<Account[]>;
 // errors: 'INVALID_INPUT', 'INTERNAL'
 
-// francois:account:grokLogin → invoke('account_grok_login')
-// multi-provider-grok FR-21. Resolves as soon as `grok login` is spawned; the
-// browser round-trip happens out of band and the refreshed list arrives on
-// account.list once auth.json lands — no PTY and no loginId, mirroring
-// account:codexLogin exactly.
-export interface AccountGrokLoginPayload {
+// francois:account:cliLogin → invoke('account_cli_login')
+// multi-provider-grok FR-21, generalized by MP-6. Resolves as soon as the CLI's
+// login is spawned; the browser round-trip happens out of band and the
+// refreshed list arrives on account.list once its sign-in marker lands — no PTY
+// and no loginId.
+export interface AccountCliLoginPayload {
   accountId: AccountId;
 }
-export type AccountGrokLoginResponse = Result<void>;
+export type AccountCliLoginResponse = Result<void>;
 // errors: 'INVALID_INPUT', 'SPAWN_FAILED', 'INTERNAL'
 
 // ------------------------------------------------------------------- Pi
@@ -246,10 +256,11 @@ export type AccountTestEndpointResponse = Result<EndpointProbe>;
 // provider shares it, which is why this lives beside the account surface rather
 // than on `Account`.
 //
-// `grok` now backs a real `grok-cli` AccountKind (multi-provider-grok FR-2) —
-// installing it is the first half of the route, `addGrok` + `grokLogin` the rest.
+// Every vendor CLI backs a `<id>-cli` AccountKind — installing it is the first
+// half of the route, `addCli` + `cliLogin` (Codex: `addCodex` + `codexLogin`)
+// the rest. MP-6: derived from `VendorCliRuntime`, like the account kinds.
 
-export type CliToolId = 'claude' | 'codex' | 'grok';
+export type CliToolId = 'claude' | VendorCliRuntime;
 
 export interface CliToolStatus {
   id: CliToolId;
@@ -267,6 +278,24 @@ export interface CliToolStatus {
   /** What `npm i -g` would install — also what the UI shows as the manual command. */
   npmPackage: string;
   docsUrl: string;
+  // MP-4 (FRAN-6): the displayable half of the provider's descriptor, so the
+  // Accounts modal renders a CLI from data rather than from its name.
+  /** The product name a sentence uses — `Claude Code`, `Codex`, `Grok`. */
+  name: string;
+  /** What to tell a user whose CLI is missing — for `codex`/`grok`, the exact text of the core's spawn error. */
+  installHint: string;
+  /**
+   * An account on this CLI is created signed-out and needs a first sign-in
+   * (`Account.signedIn` is present and starts `false`). False for `claude`,
+   * whose accounts are minted BY the login.
+   */
+  needsFirstLogin: boolean;
+  /**
+   * The card's login action on an account of this CLI that has never signed in
+   * (`Sign in`). For a CLI with `needsFirstLogin: false` it is the only label
+   * its cards ever show (`Re-login`).
+   */
+  loginActionLabel: string;
 }
 
 // francois:account:cliTools → invoke('account_cli_tools')

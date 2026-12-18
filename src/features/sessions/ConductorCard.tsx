@@ -10,6 +10,7 @@
 // A settled one is a single quiet line. Whatever it reads, its fleet hangs under it: one 24px line
 // per step, in plan order (orchestrator-placement.ts).
 
+import { pickModeOf } from './bulk-removal';
 import type { ReactNode } from 'react';
 import type { SessionMeta } from '../../../contract/common';
 import { formatElapsed } from '../../../contract/conversation-view';
@@ -71,7 +72,7 @@ export function ConductorCard({ session, state, ctx, ask, note }: ConductorCardP
         <div
           className={rowClassNames(session, ctx, failed ? 'danger' : attention ? 'attention' : null, ctx.motionOf(session.id))}
           title={rowTitle(session, ctx.home)}
-          onClick={() => ctx.onSelect(session.id)}
+          onClick={(e) => ctx.onSelect(session.id, pickModeOf(e))}
           onContextMenu={(e) => {
             e.preventDefault();
             ctx.onContext(session.id, e.clientX, e.clientY);
@@ -207,12 +208,13 @@ function TreeRow({ line, ctx }: { line: TreeLine; ctx: RosterRowContext }) {
   if (child) classes.push('conductor__child--open');
   if (child && child.id === ctx.activeSessionId) classes.push('conductor__child--selected');
   if (line.id === ctx.cursorId) classes.push('conductor__child--cursor');
+  if (child && ctx.pickedIds.has(child.id)) classes.push('conductor__child--picked');
   if (ctx.motionOf(line.id) === 'unfold') classes.push('conductor__child--unfold');
   return (
     <div
       className={classes.join(' ')}
       title={child ? rowTitle(child, ctx.home) : line.name}
-      onClick={child ? () => ctx.onSelect(child.id) : undefined}
+      onClick={child ? (e) => ctx.onSelect(child.id, pickModeOf(e)) : undefined}
       onContextMenu={
         child
           ? (e) => {

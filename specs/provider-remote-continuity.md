@@ -4,13 +4,16 @@ title: "16 · Remote et cloud : équivalents et limites prouvées"
 status: draft
 branch: feat/provider-remote-continuity
 created: 2026-09-17
-depends_on: [provider-effective-capabilities]
+depends_on: [process-native-capabilities, remote-control, cloud-sessions]
 reviewed_base:
 reviewed_digest:
 design_files: []
 ---
 
 # 16 · Remote et cloud : équivalents et limites prouvées
+
+> **Décision MP-7 (FRAN-9), 2026-12-16 — garder, réduit : méthode par défaut + surcharge par runtime ; l’adoption cloud reste propre à Claude.** Défaut du trait : `remote_control` → `None` (le PTY hôte de Claude répond) ; Codex le surcharge sur son propre processus. Reste l'enquête sur les runtimes ACP. L'adoption d'une session Claude Code on the web (`cloud-sessions`) est un service propriétaire d'Anthropic : la chercher chez les autres moteurs est abandonné.
+> Hors périmètre de l'epic FRAN-1 : la décision est prise, rien n'est implémenté ici.
 
 > Draft de découpage — non dispatchable. Les critères ci-dessous fixent la cible, pas un contrat gelé.
 > Programme : [provider-capability-parity](provider-capability-parity.md), phase 4.

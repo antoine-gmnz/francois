@@ -1,0 +1,42 @@
+{
+  "schema": "cohorte.detached/1",
+  "detached": {
+    "pid": 99529,
+    "log": "/sandbox/.claude/cohorte-ui/drives/70b7536f1f/export-csv.log"
+  },
+  "feature": {
+    "v": 1,
+    "id": "export-csv",
+    "projectId": "70b7536f1f",
+    "ticketId": "export-csv",
+    "title": "Export CSV",
+    "worktree": "/sandbox/app-export-csv",
+    "branch": "feature/export-csv",
+    "phase": "framing",
+    "checkpoint": null,
+    "leadRunId": "e6baf4f7",
+    "currentRunId": null,
+    "stages": [],
+    "rounds": 0,
+    "decisions": [],
+    "corrections": [],
+    "pr": null,
+    "plan": null,
+    "error": null,
+    "warning": null,
+    "createdAt": "2026-12-14T14:17:19.192Z",
+    "updatedAt": "2026-12-14T14:17:19.230Z",
+    "costUsd": 0,
+    "reservationsAck": false,
+    "lastBlocking": null,
+    "failures": {},
+    "sessionLead": false,
+    "driver": {
+      "pid": 99529,
+      "start": 1797257839,
+      "by": "cli",
+      "at": "2026-12-14T14:17:19.230Z"
+    }
+  },
+  "next": "cohorte autopilot export-csv --follow"
+}

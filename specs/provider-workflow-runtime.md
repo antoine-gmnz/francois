@@ -1,7 +1,8 @@
 ---
 id: provider-workflow-runtime
 title: "10 · Workflows et orchestration portables"
-status: draft
+status: superseded
+superseded_by: orchestrator
 branch: feat/provider-workflow-runtime
 created: 2026-09-17
 depends_on: [provider-agent-control, capability-registry]
@@ -11,6 +12,9 @@ design_files: []
 ---
 
 # 10 · Workflows et orchestration portables
+
+> **Décision MP-7 (FRAN-9), 2026-12-16 — fusionné dans `orchestrator`.** `workflows` est une clé de capacité que seul Claude Code possède (outil natif `Workflow`, `workflow-panel`) ; aucun autre CLI intégré n'expose de workflow natif, et la clé suffit à masquer la vue. L'orchestration portable entre runtimes existe déjà : `orchestrator` lance et suit des sessions de n'importe quel runtime. Aucune méthode de trait à ajouter.
+> Hors périmètre de l'epic FRAN-1 : la décision est prise, rien n'est implémenté ici.
 
 > Draft de découpage — non dispatchable. Les critères ci-dessous fixent la cible, pas un contrat gelé.
 > Programme : [provider-capability-parity](provider-capability-parity.md), phase 3.

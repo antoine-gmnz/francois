@@ -13,6 +13,10 @@ design_files: ["figma:YEY4c6AiWq1bKYuaju9qdV?page=124:2 (Graphite & Signal redes
 
 # Cohorte 4 — native integration over the company-flow CLI
 
+> **Amended 2026-12-14 by [`cohorte-1x`](cohorte-1x.md)**: Francois follows `@plica/cohorte` 1.x. Where this
+> spec names cohorte 4.x, CP4, `accept`, the `acceptance` stage or a `/cohorte-*` command that was renamed,
+> `cohorte-1x` wins.
+
 ## 1. Summary
 
 Cohorte 4.2.0 (`npm i -g cohorte`, 2026-11-24) drives a ticket from validation to acceptance —

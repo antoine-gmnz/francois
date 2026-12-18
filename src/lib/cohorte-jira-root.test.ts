@@ -9,7 +9,7 @@ const A = 'acme.atlassian.net';
 const B = 'client-b.atlassian.net';
 const conn = (id: string, site: string) => ({ id, site }) as JiraConnection;
 const map = (connectionId: string | undefined, jiraProjectKey: string, projectId: string): JiraProjectMapping => ({ connectionId, jiraProjectKey, projectId });
-const at = (root: string): CohorteDetection => ({ state: 'detected', root, supportedRange: '>=4.2.0 <5.0.0' }) as CohorteDetection;
+const at = (root: string): CohorteDetection => ({ state: 'detected', root, supportedRange: '>=1.0.0 <2.0.0' }) as CohorteDetection;
 
 /** `p1` and `p2` in repositories of their own, `p3` in a subfolder of `p1`'s. */
 const scope = (mappings: JiraProjectMapping[], over: Partial<RootScope> = {}): RootScope => ({

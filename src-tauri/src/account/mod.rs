@@ -28,7 +28,7 @@
 // with no account lock held. Session metadata takes the account lock while
 // holding the session lock, so account mutation callbacks run after unlocking.
 
-/// The vendor CLIs the login routes are driven by (`claude`, `codex`, `grok`):
+/// The vendor CLIs the login routes are driven by (`claude` + `vendor_cli::ALL`):
 /// is one installed on this machine, and `npm i -g` it if not. A CHILD here
 /// rather than a domain of its own — it is machine-scoped, not account-scoped,
 /// but the only surface that asks is the Accounts modal.
@@ -47,31 +47,31 @@ mod endpoint;
 /// — multi-account FR-25's config-dir reachability plus pi-provider-auth's
 /// pinned runtime/distro, one concern, out of this file for the size cap.
 mod environment;
-/// multi-provider-grok FR-19..FR-22: `grok-cli` accounts — a per-account
-/// `GROK_HOME` that `grok login` fills in. Structurally identical to codex.rs
-/// (same trade, same file layout); a CHILD of its own rather than folded into
-/// codex.rs so a third CLI does not turn that file into a two-vendor module.
-mod grok;
 mod login;
 mod mirror;
 mod registry;
+/// multi-provider-grok FR-19..FR-22, generalized by MP-6 (FRAN-8): every
+/// vendor-CLI account whose login is a plain spawn polled for its row's
+/// sign-in marker (`grok-cli` and the CLIs after it) — add, sign in, poll.
+/// Codex keeps codex.rs: its login reports through `account.login.*` events.
+mod vendor_login;
 
 pub(crate) use cli_tools::*;
 pub(crate) use codex::*;
 pub use commands::*;
 pub(crate) use endpoint::*;
 pub use environment::*;
-pub(crate) use grok::*;
 pub use login::*;
 pub(crate) use mirror::*;
 pub use registry::*;
+pub(crate) use vendor_login::*;
 
 #[cfg(test)]
 mod testutil;
 
 use crate::ipc::{AppError, ErrorCode};
 use portable_pty::{ChildKiller, MasterPty};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
@@ -87,34 +87,10 @@ const EVENT_CHANNEL: &str = "francois://account/event";
 
 // ---------- contract shapes (contract/multi-account.ts, mirrored) ----------
 
-/// Mirrors `AccountKind` (contract/multi-account.ts). 'claude-code-oauth' is the
-/// only kind an account can carry today — the interactive Claude Code login this
-/// whole module drives; 'openai-compatible' is added by multi-provider-openai.
-/// multi-provider-seam FR-12: a persisted record without a `kind` key loads as
-/// `ClaudeCodeOauth`.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum AccountKind {
-    #[default]
-    #[serde(rename = "claude-code-oauth")]
-    ClaudeCodeOauth,
-    #[serde(rename = "openai-compatible")]
-    OpenAiCompatible,
-    /// multi-provider-codex FR-2: an interactive `codex login` with its own
-    /// `CODEX_HOME`. Structurally the same trade as `ClaudeCodeOauth` — a
-    /// per-account config dir the vendor's own CLI fills in — differing only in
-    /// which CLI and which env var (FR-18).
-    #[serde(rename = "codex-cli")]
-    CodexCli,
-    /// multi-provider-grok FR-2: an interactive `grok login` with its own
-    /// `GROK_HOME` — the same trade again, a third time (FR-19).
-    #[serde(rename = "grok-cli")]
-    GrokCli,
-    /// pi-provider-auth FR-1: a REFERENCE to an existing, user-owned
-    /// `PI_CODING_AGENT_DIR` — NOT a fourth interactive-CLI trade. Francois
-    /// never runs a login of its own for this kind; see `PiAccountConfig`.
-    #[serde(rename = "pi")]
-    Pi,
-}
+/// Mirrors `AccountKind` (contract/multi-account.ts). MP-6 (FRAN-8): declared
+/// in the `vendor_cli` leaf beside the CLI rows its vendor kinds sign in with,
+/// so adding a vendor CLI is one file on the account side.
+pub use crate::vendor_cli::AccountKind;
 
 /// PR #142 §5: what `account_add` answers when a Re-login names a row that does
 /// not sign in through the Claude login PTY (see `uses_claude_login`).
@@ -125,20 +101,13 @@ impl AccountKind {
     /// `account_add`'s Re-login? That PTY runs `claude` against the row's
     /// `configDir` and seeds it from `~/.claude` (`mirror_global`), so a Pi
     /// row must never reach it: its directory is the USER's own, not one
-    /// Francois creates and owns (pi-provider-auth FR-1/FR-2). Codex and Grok
-    /// rows have their own login commands (`account_codex_login`/
-    /// `account_grok_login`), and an endpoint row has no PTY login at all.
+    /// Francois creates and owns (pi-provider-auth FR-1/FR-2).
     ///
-    /// A `match` rather than a `==`: a sixth kind has to answer this question
-    /// explicitly.
+    /// Only a Claude row does: every vendor-CLI kind signs in with its own
+    /// row's login (`account_cli_login` / `account_codex_login`), and an
+    /// endpoint row has no PTY login at all.
     pub(crate) fn uses_claude_login(self) -> bool {
-        match self {
-            AccountKind::ClaudeCodeOauth => true,
-            AccountKind::CodexCli
-            | AccountKind::GrokCli
-            | AccountKind::Pi
-            | AccountKind::OpenAiCompatible => false,
-        }
+        self == AccountKind::ClaudeCodeOauth
     }
 }
 
@@ -168,7 +137,7 @@ pub struct Account {
     #[serde(skip_serializing_if = "Option::is_none")]
     endpoint: Option<AccountEndpoint>,
     /// multi-provider-codex FR-21a, widened by multi-provider-grok FR-22.
-    /// Present iff `kind == CodexCli | GrokCli`, and **derived** on every list
+    /// Present iff `kind.vendor_cli()` names a row, and **derived** on every list
     /// from `auth.json`'s existence (FR-20/FR-19) — the same shape and the same
     /// reasoning as `AccountEndpoint::has_key`.
     ///
@@ -651,7 +620,7 @@ pub fn identity_file_exists(config_dir: &str) -> bool {
 /// `codex logout` in a terminal, and would then block turns on an account that
 /// is actually fine (or, worse, wave through one that is not).
 pub fn codex_auth_file_exists(config_dir: &str) -> bool {
-    Path::new(config_dir).join("auth.json").is_file()
+    crate::vendor_cli::CODEX.signed_in(config_dir)
 }
 
 /// multi-provider-grok FR-19/FR-22: the same question for a `grok-cli`
@@ -661,7 +630,7 @@ pub fn codex_auth_file_exists(config_dir: &str) -> bool {
 /// `GROK_HOME/auth.json` as "Cached OAuth2/API credentials", the direct
 /// analogue of Codex's file.
 pub fn grok_auth_file_exists(config_dir: &str) -> bool {
-    Path::new(config_dir).join("auth.json").is_file()
+    crate::vendor_cli::GROK.signed_in(config_dir)
 }
 
 /// FR-22/23: flag an account's credential failure (in-memory only) and publish

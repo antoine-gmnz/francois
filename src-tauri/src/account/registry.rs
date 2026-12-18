@@ -196,15 +196,7 @@ pub(crate) fn build_list(inner: &AccountInner) -> Vec<Account> {
             // FR-22: derived live from `auth.json`, never persisted — a stored
             // flag would go stale the moment the user ran `codex logout`/`grok
             // logout` in a terminal.
-            signed_in: match r.kind {
-                AccountKind::CodexCli => {
-                    Some(crate::account::codex_auth_file_exists(&r.config_dir))
-                }
-                AccountKind::GrokCli => Some(crate::account::grok_auth_file_exists(&r.config_dir)),
-                AccountKind::ClaudeCodeOauth | AccountKind::OpenAiCompatible | AccountKind::Pi => {
-                    None
-                }
-            },
+            signed_in: r.kind.vendor_cli().map(|cli| cli.signed_in(&r.config_dir)),
             // pi-provider-auth FR-1: present iff `kind == Pi` — `configDir` is
             // NOT repeated here (`Account.config_dir` above already carries
             // it).

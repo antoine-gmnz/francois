@@ -346,6 +346,7 @@ pub fn session_compact(
         extra_args,
         turn_response_mode,
         session_env,
+        hameau_declarations,
     ) = {
         let mut map = engine.sessions.lock().unwrap_or_else(|p| p.into_inner());
         let Some(s) = map.get_mut(&session_id) else {
@@ -384,6 +385,8 @@ pub fn session_compact(
             s.response_mode,
             // session-env FR-8: /compact is a session child like any turn.
             s.session_env.clone(),
+            // session-env FR-13: and its Hameau declarations, derived now.
+            s.hameau_declarations(),
         )
     };
     // orchestrator FR-3: /compact is a claude spawn too — same mode, tool
@@ -440,6 +443,7 @@ pub fn session_compact(
         &extra_args,
         turn_response_mode,
         &session_env,
+        &hameau_declarations,
         // cli-companion FR-10: /compact is a turn child of this session.
         &crate::caller_identity::session_vars(&session_id),
         limit,

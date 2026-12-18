@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { Cp4Proposal } from '../../../contract/jira-cohorte-bridge';
 import { featureState } from './cohorte.testutil';
 import { driveCaption, isClipped, panelWaits, toggleOpen, waitAsk, waitSince } from './panel-model';
 
@@ -19,18 +18,12 @@ describe('panelWaits (CL-6 FR-6)', () => {
 
 describe('waitAsk', () => {
   it("is the card's own heading", () => {
-    expect(waitAsk(featureState({ code: 'lead' }), null)).toBe('The lead asks');
-    expect(waitAsk(featureState({ code: 'elsewhere' }), null)).toBe('Driven elsewhere');
+    expect(waitAsk(featureState({ code: 'lead' }))).toBe('The lead asks');
+    expect(waitAsk(featureState({ code: 'elsewhere' }))).toBe('Driven elsewhere');
   });
 
   it('says when the answer is taken only at a terminal', () => {
-    expect(waitAsk(featureState({ code: 'question', answerAt: 'terminal' }), null)).toBe('Checkpoint 2 · at a terminal');
-  });
-
-  it("reads a CP4 held from Jira as the roster does, but never over another kind's card", () => {
-    const held = { verdict: 'ok', by: { displayName: 'Léa M.' } } as unknown as Cp4Proposal;
-    expect(waitAsk(featureState({ code: 'person', word: 'cp4' }), held)).toBe('CP4 · Léa accepted in Jira — confirm');
-    expect(waitAsk(featureState({ code: 'lead' }), held)).toBe('The lead asks');
+    expect(waitAsk(featureState({ code: 'question', answerAt: 'terminal' }))).toBe('Checkpoint 2 · at a terminal');
   });
 });
 

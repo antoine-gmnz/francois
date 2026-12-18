@@ -14,7 +14,6 @@ export const TICKET_ORDER: readonly CohorteTicketStatus[] = [
   'building',
   'checkpoint',
   'pr',
-  'acceptance',
   'done',
   'discussion',
   'rejected',
@@ -27,7 +26,6 @@ const LABEL: Record<CohorteTicketStatus, string> = {
   building: 'building',
   checkpoint: 'checkpoint',
   pr: 'pr',
-  acceptance: 'acceptance',
   done: 'done',
   discussion: 'discussion',
   rejected: 'rejected',
@@ -60,7 +58,7 @@ export interface TicketGroup {
   rows: TicketRow[];
 }
 
-const RUNNING_PHASES = new Set(['autopilot', 'building']);
+const RUNNING_PHASES = new Set(['autopilot', 'shipping']);
 
 function waitingLine(state: CohorteFeatureState): string {
   const kind = cardKind(state);
@@ -136,6 +134,20 @@ export function moveSelection(ids: readonly string[], current: string | null, de
 export function resolveSelection(ids: readonly string[], chosen: string | null): string | null {
   if (chosen !== null && ids.includes(chosen)) return chosen;
   return ids[0] ?? null;
+}
+
+/**
+ * What `cohorte ticket create --status validate` would refuse, in plain words; null when complete.
+ * A feature or a bug goes to its requester with a need and at least one criterion; a tech ticket
+ * needs only its title. Francois says so before sending, and never writes a criterion itself.
+ */
+export function missingForValidation(t: { type?: string; need?: string; criteria?: readonly string[] }): string | null {
+  if (t.type === 'tech') return null;
+  const noNeed = !t.need?.trim();
+  const noCriteria = !t.criteria?.some((c) => c.trim() !== '');
+  if (!noNeed && !noCriteria) return null;
+  const what = noNeed && noCriteria ? 'a need and at least one acceptance criterion' : noNeed ? 'a need' : 'at least one acceptance criterion';
+  return `Cohorte asks for ${what} on a ${t.type ?? 'feature'}.`;
 }
 
 /** FR-33: the `ticket create --status validate` action from the sheet's fields, or null without a title. */

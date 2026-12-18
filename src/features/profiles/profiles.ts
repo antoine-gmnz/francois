@@ -17,7 +17,7 @@ import type { AppError, ProfileId } from '../../../contract/common';
 import type { Account } from '../../../contract/multi-account';
 import { MAX_PROFILE_NAME, type SessionProfile } from '../../../contract/session-profiles';
 import { profilesList } from '../../lib/api';
-import { accountSupportsClaudeTools, accountUsesCodex, profileIsRetired } from '../../lib/runtimeCapability';
+import { accountSupportsClaudeTools, nativeProfileRuntimeName, profileIsRetired } from '../../lib/runtimeCapability';
 
 // ---------- resolution (FR-15/FR-16) ----------
 
@@ -200,12 +200,14 @@ export const REPLACE_MODE_NOTE =
   'A system prompt here replaces the selected runtime’s base instructions. Runtime-specific guidance and default tool-use instructions may change.';
 
 export function profilePromptNote(account: Pick<Account, 'kind'> | null): string {
-  if (accountUsesCodex(account)) return 'Replaces Codex base instructions. Project instructions and native approval controls still follow Codex configuration.';
+  const native = nativeProfileRuntimeName(account);
+  if (native) return `Replaces ${native} base instructions. Project instructions and native approval controls still follow ${native} configuration.`;
   if (accountSupportsClaudeTools(account)) return 'Replaces Claude Code’s system prompt, including its default framing and tool-use instructions.';
   return REPLACE_MODE_NOTE;
 }
 
 export function profileArgsNote(account: Pick<Account, 'kind'> | null): string {
-  if (accountUsesCodex(account)) return 'Codex profiles accept Codex configuration overrides (-c/--config key=value) and feature flags (--enable/--disable). Claude-specific options are rejected.';
+  const native = nativeProfileRuntimeName(account);
+  if (native) return `${native} profiles accept ${native} configuration overrides (-c/--config key=value) and feature flags (--enable/--disable). Claude-specific options are rejected.`;
   return 'Extra arguments follow the selected runtime’s configuration rules and are validated when the session starts.';
 }

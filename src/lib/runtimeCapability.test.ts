@@ -17,7 +17,7 @@ import {
   sessionIsRetired,
   permissionRulesCapability,
   accountSupportsClaudeTools,
-  accountUsesCodex,
+  nativeProfileRuntimeName,
   sessionUsesNativeMcpAuth,
   sessionSupportsContextBreakdown,
 } from './runtimeCapability';
@@ -177,7 +177,10 @@ it('distinguishes native approval requests from persistent Claude rules and Git 
   expect(accountSupportsClaudeTools({ kind: 'claude-code-oauth' })).toBe(true);
   expect(accountSupportsClaudeTools({ kind: 'codex-cli' })).toBe(false);
   expect(accountSupportsClaudeTools(null)).toBe(false);
-  expect(accountUsesCodex({ kind: 'codex-cli' })).toBe(true);
+  expect(nativeProfileRuntimeName({ kind: 'codex-cli' })).toBe('Codex');
+  expect(nativeProfileRuntimeName({ kind: 'grok-cli' })).toBeNull();
+  expect(nativeProfileRuntimeName({ kind: 'claude-code-oauth' })).toBeNull();
+  expect(nativeProfileRuntimeName(null)).toBeNull();
   expect(sessionUsesNativeMcpAuth(codex)).toBe(true);
   expect(sessionUsesNativeMcpAuth(meta({ agentRuntime: 'claude-code' }))).toBe(false);
 });
@@ -253,7 +256,9 @@ describe('runtime-name mapping predicates (process-frontend-boundaries)', () => 
 
   it('derives live-generation request authority from the capability table, not a runtime name', () => {
     expect(requestNeedsLiveGeneration(meta({ agentRuntime: 'codex' }))).toBe(true);
-    for (const agentRuntime of ['claude-code', 'grok', 'francois', 'pi'] as const) {
+    // MP-5: Grok's asks ride its live ACP connection.
+    expect(requestNeedsLiveGeneration(meta({ agentRuntime: 'grok' }))).toBe(true);
+    for (const agentRuntime of ['claude-code', 'francois', 'pi'] as const) {
       expect(requestNeedsLiveGeneration(meta({ agentRuntime }))).toBe(false);
     }
     expect(requestNeedsLiveGeneration(null)).toBe(false);

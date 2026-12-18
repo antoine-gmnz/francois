@@ -2,7 +2,9 @@
 // scripts/release/version.test.mjs covers version.mjs. The I/O half (check.mjs)
 // is proven by `npm run lint:conventions` in CI and by the pre-push hook.
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
+  vendorCliIds,
   MAX_FILE_LINES,
   SPAWN_FACADE,
   oversizedFindings,
@@ -17,6 +19,8 @@ import {
   summarize,
   importsOf,
   allFindings,
+  providerLiteralFindings,
+  PROVIDER_CATALOG,
 } from './conventions.mjs';
 
 const big = MAX_FILE_LINES + 1;
@@ -327,5 +331,61 @@ describe('allFindings', () => {
   it('accepts a plain array as the oversized baseline', () => {
     const files = [{ path: 'src/old.ts', lines: big, imports: [] }];
     expect(allFindings(files, ['src/old.ts'])[0].severity).toBe('warn');
+  });
+});
+
+describe('providerLiteralFindings (FRAN-6 / MP-4)', () => {
+  const CLIS = ['codex', 'grok'];
+  const at = (path, source) => providerLiteralFindings([{ path, source }], CLIS);
+
+  it('reads the vendor CLIs off the contract union (MP-6)', () => {
+    expect(vendorCliIds("export type VendorCliRuntime = 'codex' | 'grok' | 'x-y';")).toEqual(['codex', 'grok', 'x-y']);
+    expect(vendorCliIds('export type Other = 1;')).toEqual([]);
+    const common = readFileSync(new URL('../../contract/common.ts', import.meta.url), 'utf8');
+    expect(vendorCliIds(common)).toEqual(expect.arrayContaining(CLIS));
+  });
+
+  it('finds nothing without a vendor list', () => {
+    expect(providerLiteralFindings([{ path: 'src/lib/x.ts', source: "'grok'" }])).toEqual([]);
+  });
+
+  it('errors on a vendor-CLI name as a string literal anywhere in src/', () => {
+    for (const lit of ["'codex'", '"grok"', "`codex-cli`", "'grok-cli'"]) {
+      const found = at('src/features/accounts/AccountsPage.tsx', `if (x === ${lit}) go();`);
+      expect(found, lit).toHaveLength(1);
+      expect(found[0].severity).toBe('error');
+      expect(found[0].rule).toBe('provider-literal');
+      expect(found[0].message).toContain(PROVIDER_CATALOG);
+    }
+  });
+
+  it('counts every hit, comments included, with the line in the message', () => {
+    const found = at('src/lib/x.ts', "// a 'codex-cli' account\nconst a = 'grok';\n");
+    expect(found).toHaveLength(2);
+    expect(found[1].message).toContain(':2');
+  });
+
+  it('ignores names that only contain a vendor name', () => {
+    expect(at('src/lib/x.ts', "const a = 'codexForm'; const b = 'acc-grok-label-input'; // codex and grok\n")).toEqual([]);
+  });
+
+  it('exempts the catalog, tests, the demo fleet and everything outside src/', () => {
+    const src = "const a = 'codex';";
+    expect(at(PROVIDER_CATALOG, src)).toEqual([]);
+    expect(at('src/lib/x.test.ts', src)).toEqual([]);
+    expect(at('src/ui/y.test.tsx', src)).toEqual([]);
+    expect(at('src/features/z/testutil.ts', src)).toEqual([]);
+    expect(at('src/demo/fixtures.ts', src)).toEqual([]);
+    expect(at('contract/common.ts', src)).toEqual([]);
+    expect(at('scripts/quality/x.mjs', src)).toEqual([]);
+  });
+
+  it('skips a file without source text', () => {
+    expect(providerLiteralFindings([{ path: 'src/lib/x.ts' }], CLIS)).toEqual([]);
+  });
+
+  it('is part of allFindings', () => {
+    const found = allFindings([{ path: 'src/lib/x.ts', lines: 1, imports: [], source: "'grok'" }], { vendorClis: CLIS });
+    expect(found.map((f) => f.rule)).toContain('provider-literal');
   });
 });

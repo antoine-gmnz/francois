@@ -2,8 +2,6 @@
 // data. Figma C1 421:44610 (linked) and C3 421:45514 (unlinked).
 
 import type { CohorteFeatureState } from '../../../contract/cohorte-native-v4';
-import type { Cp4Proposal } from '../../../contract/jira-cohorte-bridge';
-import { cp4RosterLine, jiraCp4Takes } from './cp4-jira-card';
 import { parseDriveTail } from './drive-lines';
 import { clock } from './feature-detail';
 import { isWaitingOnYou } from './linkage';
@@ -14,12 +12,10 @@ export function panelWaits(states: readonly CohorteFeatureState[]): CohorteFeatu
   return [...states.filter((s) => isWaitingOnYou(s.waiting.code)), ...states.filter((s) => s.waiting.code === 'elsewhere')];
 }
 
-/** What a wait asks, in the words of the card it opens. `held` = the CP4 held from Jira, if any. */
-export function waitAsk(state: CohorteFeatureState, held: Cp4Proposal | null): string {
-  const kind = cardKind(state);
-  if (jiraCp4Takes(kind, held)) return cp4RosterLine(held);
+/** What a wait asks, in the words of the card it opens. */
+export function waitAsk(state: CohorteFeatureState): string {
   if (answeredAtTerminal(state)) return 'Checkpoint 2 · at a terminal';
-  return cardHeading(kind).label;
+  return cardHeading(cardKind(state)).label;
 }
 
 /** The row's tooltip: the question itself. */
