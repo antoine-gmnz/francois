@@ -29,6 +29,7 @@ import { stepProgress, type TreeLine, type TreeLineKind } from './orchestrator-p
 import { rowClassNames, type RosterRowContext } from './roster-context';
 import { attentionNote, rowTitle } from './roster-row';
 import { RowHead } from './RowHead';
+import { foldedSummary } from './tree-fold';
 import type { SessionState } from './state-groups';
 import './conductor-card.css';
 
@@ -53,6 +54,8 @@ export function ConductorCard({ session, state, ctx, ask, note }: ConductorCardP
   const unseen = useStore((s) => s.unseenTurns[session.id] === true);
 
   const lines = ctx.placement.trees.get(session.id) ?? NO_LINES;
+  const painted = ctx.paintedTrees.get(session.id) ?? NO_LINES;
+  const folded = ctx.collapsedTrees.has(session.id);
   const line = orchestratorRosterLine(orchestratorPhase(fleet, sessions));
   const plan = fleet?.pending;
   const budget = !plan && budgetHolds(fleet);
@@ -123,7 +126,8 @@ export function ConductorCard({ session, state, ctx, ask, note }: ConductorCardP
         </div>
         {lines.length > 0 && (
           <div className="conductor__tree">
-            {lines.map((l) => (
+            <TreeToggle lines={lines} folded={folded} onToggle={() => ctx.onToggleTree(session.id)} />
+            {painted.map((l) => (
               <TreeRow key={l.id} line={l} ctx={ctx} />
             ))}
           </div>
@@ -163,6 +167,25 @@ function TokenLine({ meters, full = false }: { meters: FleetMeters; full?: boole
     <div className="conductor__meterline" title={tokens.title ?? undefined}>
       <Meter className="conductor__tokens" fraction={tokens.fraction} tone={full ? 'attention' : 'default'} />
       <span className="conductor__figure truncate">{tokens.text} tokens</span>
+    </div>
+  );
+}
+
+/** The tree's head: folds the fleet away behind a count, or opens it again. */
+function TreeToggle({ lines, folded, onToggle }: { lines: readonly TreeLine[]; folded: boolean; onToggle: () => void }) {
+  return (
+    <div
+      className="conductor__toggle"
+      role="button"
+      aria-expanded={!folded}
+      title={folded ? 'Show the sessions of this orchestrator' : 'Hide the sessions of this orchestrator'}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+    >
+      <span className="roster-state__caret">{folded ? '▸' : '▾'}</span>
+      <span className="truncate">{folded ? foldedSummary(lines) : `${lines.length} ${lines.length === 1 ? 'session' : 'sessions'}`}</span>
     </div>
   );
 }
