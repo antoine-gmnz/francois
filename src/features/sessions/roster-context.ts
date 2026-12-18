@@ -6,7 +6,7 @@ import type { SessionDerived } from '../../../contract/fleet-board';
 import type { PullSummary } from '../../../contract/github-page';
 import type { ProjectHue } from '../../lib/project-tile';
 import type { CohorteRosterModel } from '../cohorte/linkage';
-import type { RosterPlacement } from './orchestrator-placement';
+import type { RosterPlacement, TreeLine } from './orchestrator-placement';
 import type { RosterMotionKind } from './roster-motion';
 
 export interface TileIdentity {
@@ -50,6 +50,10 @@ export interface RosterRowContext {
   cohorte: CohorteRosterModel;
   /** orchestrator FR-20 as amended by FRAN-70: the trees and the `via` lines. */
   placement: RosterPlacement;
+  /** The orchestrator cards folded shut (tree-fold.ts), and their trees as painted. */
+  collapsedTrees: ReadonlySet<SessionId>;
+  paintedTrees: ReadonlyMap<SessionId, readonly TreeLine[]>;
+  onToggleTree: (id: SessionId) => void;
   /** jira-tickets FR-25: rows nested under their ticket's lead (they read as plain rows). */
   ticketNested: ReadonlySet<string>;
   /** jira-tickets FR-25: Jira is set up — a row without a ticket says *No ticket*. */

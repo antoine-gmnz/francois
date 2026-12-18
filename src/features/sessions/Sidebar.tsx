@@ -21,6 +21,7 @@ import { FilterInput } from './FilterInput';
 import { loadCollapsedTiers, persistCollapsedTiers, withGroupTiers } from './group-tier';
 import { placeOrchestratorChildren } from './orchestrator-placement';
 import { placeTicketSessions } from './ticket-placement';
+import { foldTrees, loadCollapsedTrees, persistCollapsedTrees, toggleCollapsedTree } from './tree-fold';
 import { fleetPulse, type PulseSegment } from './fleet-pulse';
 import { FleetPulse } from './FleetPulse';
 import { childWorktreeOf, fleetChildren, fleetProblemsMessage, removeFleetChildren, type FleetCheck, type FleetRemovalProblem } from './fleet-removal';
@@ -155,6 +156,7 @@ export default function Sidebar({ home }: { home: string }) {
   const [collapsedStates, setCollapsedStates] = useState<ReadonlySet<string>>(loadCollapsedStates);
   const [collapsedTiers, setCollapsedTiers] = useState<ReadonlySet<string>>(loadCollapsedTiers);
   const [openedFolds, setOpenedFolds] = useState<ReadonlySet<string>>(loadOpenedFolds);
+  const [collapsedTrees, setCollapsedTrees] = useState<ReadonlySet<string>>(loadCollapsedTrees);
 
   // The painted model, in order: an orchestrator's children leave the bands for its tree (FRAN-70),
   // the bands split into group tiers (roster-group-tier), a ticket's sessions nest under its lead
@@ -176,21 +178,30 @@ export default function Sidebar({ home }: { home: string }) {
 
   // FRAN-69: IDLE past its five most recent folds into `N older` — never the open session, one a
   // pane holds, or the row the keyboard is on.
+  const opened = useMemo(() => {
+    const ids = new Set<string>();
+    if (activeSessionId !== null) ids.add(activeSessionId);
+    for (const pane of extraPanes) if (pane.kind === 'session' && pane.sessionId !== null) ids.add(pane.sessionId);
+    return ids;
+  }, [activeSessionId, extraPanes]);
   const groupedStateNodes = useMemo(() => {
-    const keep = new Set<string>();
-    if (activeSessionId !== null) keep.add(activeSessionId);
+    const keep = new Set(opened);
     if (anchoredId !== null) keep.add(anchoredId);
-    for (const pane of extraPanes) if (pane.kind === 'session' && pane.sessionId !== null) keep.add(pane.sessionId);
     for (const id of picked) keep.add(id); // a picked row never folds out of sight
     return foldIdle(placedNodes, { keep, unseen: unseenTurns, nested: ticketNested, trees: placement.trees, opened: openedFolds });
-  }, [placedNodes, activeSessionId, anchoredId, extraPanes, picked, unseenTurns, ticketNested, placement, openedFolds]);
+  }, [placedNodes, opened, anchoredId, picked, unseenTurns, ticketNested, placement, openedFolds]);
+  // A collapsed orchestrator card shows no tree, bar the lines of the sessions open in a pane or picked.
+  const paintedTrees = useMemo(
+    () => foldTrees(placement.trees, collapsedTrees, picked.size > 0 ? new Set([...opened, ...picked]) : opened),
+    [placement, collapsedTrees, opened, picked],
+  );
 
   // The FLAT painted order — what the keyboard cursor walks, so ↑/↓ always
   // follows what is actually on screen (a collapsed group's rows are not). The
   // Cohorte orphan rows (FR-35) lead it, as they lead the painted roster.
   const visible = useMemo(
-    () => rosterCursorRows(groupedStateNodes, collapsedStates, collapsedTiers, cohorte.orphans, placement.trees),
-    [groupedStateNodes, collapsedStates, collapsedTiers, cohorte.orphans, placement],
+    () => rosterCursorRows(groupedStateNodes, collapsedStates, collapsedTiers, cohorte.orphans, paintedTrees),
+    [groupedStateNodes, collapsedStates, collapsedTiers, cohorte.orphans, paintedTrees],
   );
 
   // FRAN-65: counted before children move into their trees, so every session in view counts once.
@@ -246,6 +257,14 @@ export default function Sidebar({ home }: { home: string }) {
       if (next.has(key)) next.delete(key);
       else next.add(key);
       persistCollapsedTiers(next);
+      return next;
+    });
+  };
+
+  const toggleTree = (id: string) => {
+    setCollapsedTrees((prev) => {
+      const next = toggleCollapsedTree(prev, id, new Set(sessions.filter((s) => s.orchestrator).map((s) => s.id)));
+      persistCollapsedTrees(next);
       return next;
     });
   };
@@ -560,6 +579,9 @@ export default function Sidebar({ home }: { home: string }) {
     },
     cohorte,
     placement,
+    collapsedTrees,
+    paintedTrees,
+    onToggleTree: toggleTree,
     ticketNested,
     ticketMode,
     motionOf,

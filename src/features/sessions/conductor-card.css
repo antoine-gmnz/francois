@@ -142,6 +142,24 @@
 .conductor__child--failed .conductor__child-status {
   color: var(--state-danger-text);
 }
+/* The tree's head: a caret and a count — folded, it says what it hides. */
+.conductor__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  height: 20px;
+  padding: 0 var(--space-10);
+  color: var(--text-faint);
+  font: var(--type-mono-small);
+  white-space: nowrap;
+  cursor: pointer;
+  border-radius: 0 var(--radius-5) var(--radius-5) 0;
+}
+.conductor__toggle:hover {
+  color: var(--text-secondary);
+  background: var(--bg-raised);
+}
+
 /* FRAN-72: a step that joins the fleet unfolds into the tree. */
 .conductor__child--unfold {
   animation: conductor-unfold var(--dur-base) var(--ease-calm);
